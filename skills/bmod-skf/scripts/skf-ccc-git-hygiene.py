@@ -251,7 +251,8 @@ def _ensure_excludes(path: Path, warnings: list[str]) -> list[str] | None:
     """Append the EXCLUDE_ENTRIES missing from `path` as exact lines.
 
     Returns the entries added ([] when all were there), or None after a
-    read or write failure, which is recorded in `warnings`.
+    read or write failure, which is recorded in `warnings`. A failed write
+    leaves the lines already there as they were.
     """
     try:
         try:
@@ -273,7 +274,14 @@ def _ensure_excludes(path: Path, warnings: list[str]) -> list[str] | None:
             0o644,
         )
         try:
-            os.write(fd, block.encode("utf-8"))
+            end = os.fstat(fd).st_size
+            rest = memoryview(block.encode("utf-8"))
+            try:
+                while rest:
+                    rest = rest[os.write(fd, rest):]  # os.write may write fewer bytes than asked
+            except OSError:
+                os.ftruncate(fd, end)  # a line cut short could ignore files of the user's
+                raise
         finally:
             os.close(fd)
     except OSError as e:

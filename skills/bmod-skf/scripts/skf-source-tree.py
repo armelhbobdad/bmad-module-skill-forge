@@ -346,6 +346,7 @@ credential-manager prompt and no hooks. It needs git 2.15 or newer.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import bisect
 import errno
 import importlib.util
@@ -1205,14 +1206,25 @@ def _new_run_dir(warnings: list[str]) -> Path | None:
         return None
 
 
-def _write_json(path: str | Path, obj: dict) -> None:
+def _write_json(path: Path, obj: dict) -> None:
+    """Write obj through a temp file and one rename: `close` needs run.json whole to remove the run folder."""
+    tmp = path.with_name(path.name + ".skf-tmp")
     # O_BINARY (Windows only; 0 elsewhere) suppresses the text-mode \n -> \r\n
     # translation that would otherwise corrupt verbatim writes on Windows.
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o644)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0)
     try:
-        os.write(fd, json.dumps(obj).encode("utf-8"))
-    finally:
-        os.close(fd)
+        fd = os.open(tmp, flags, 0o644)
+        try:
+            rest = memoryview(json.dumps(obj).encode("utf-8"))
+            while rest:
+                rest = rest[os.write(fd, rest):]  # os.write may write fewer bytes than asked
+        finally:
+            os.close(fd)
+        os.replace(tmp, path)
+    except OSError:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
 
 
 def _read_record(run: Path) -> dict | None:
