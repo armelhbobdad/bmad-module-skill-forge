@@ -163,11 +163,12 @@ PINS = {
                       "version's. Set `analysis_confidence: remote-only`."),
     # Brief Skill's auto path: the docs of the version the skill is built from
     "auto-docs-ref": ("skf-brief-skill/references/step-auto-brief.md",
-                      "Pass `--ref` when the brief holds a `target_ref` and its `forge_tier` is not `Quick`: the helper then reads the "
-                      "README and the `docs/` folder at the version Create Skill reads, not at the default branch. Leave it out "
-                      "otherwise: at Quick tier Create Skill reads the default branch.\n"),
+                      "Pass `--ref` when the brief holds a `target_ref` and the run's `tier`, which preflight.md bound with any "
+                      "`tier_override` applied, as Create Skill does, is not `Quick`: the helper then reads the README and the `docs/` "
+                      "folder at the version Create Skill reads, not at the default branch. Leave it out otherwise: at Quick tier "
+                      "Create Skill reads the default branch.\n"),
     "auto-docs-bound": ("skf-brief-skill/references/step-auto-brief.md",
-                        "`target_ref` ← `brief.target_ref`, `forge_tier` ← `brief.forge_tier`"),
+                        "`target_ref` ← `brief.target_ref`, `scope_type` ←"),
     "auto-docs-fallback": ("skf-brief-skill/references/step-auto-brief.md",
                            "- **A `REF_FALLBACK` line on stderr** (with exit 0 or 1): GitHub could not resolve `{target_ref}`, so the "
                            "helper read the README and `docs/` on the default branch. Keep the entries, and record it: `uv run "
