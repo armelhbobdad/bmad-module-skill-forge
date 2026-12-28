@@ -30,6 +30,10 @@ results by hand:
     gives nothing, a status script that fails is named by its `error` or
     its last stderr line, and `--campaign-only` reads it alone, as the On
     Activation step 5 call that runs as written does
+  - a stack skill takes `SS <name>` wherever another takes US, with
+    `mode=compose` when its provenance map holds a `constituents` list; every
+    other code of a stack, and a skill whose metadata.json cannot be read,
+    stay as they are. `stack_rebuild` gives that code for one skill
 """
 
 from __future__ import annotations
@@ -417,6 +421,113 @@ def test_drift_counts_for_a_skill_never_tested(exported_skill):
     audit(exported_skill / "forge", "x", "1.0.0", "SIGNIFICANT", "2026-03-02T09:00:00Z")
     x = by_name(run(exported_skill))["x"]
     assert (x["verdict"], x["drift"], x["next"]) == (None, "SIGNIFICANT", "US x")
+
+
+CONSTITUENTS = {"constituents": [{"skill_name": "hono"}]}
+
+
+def make_stack(root: Path, name: str = "x", version: str = "1.0.0", skill_type="stack", provenance=None) -> Path:
+    """Gives the skill's package `skill_type`, and its forge folder a provenance map; returns its metadata.json."""
+    metadata = root / "skills" / name / version / name / "metadata.json"
+    _write_json(metadata, {**json.loads(_read(metadata)), "skill_type": skill_type})
+    if provenance is not None:
+        _write_json(root / "forge" / name / version / mod.PROVENANCE_MAP, provenance)
+    return metadata
+
+
+@pytest.mark.parametrize("provenance,rebuild", [
+    pytest.param({"entries": []}, "SS x", id="code-mode"),
+    pytest.param(CONSTITUENTS, "SS x mode=compose", id="compose-mode"),
+    pytest.param({"constituents": []}, "SS x mode=compose", id="compose-mode-of-none"),
+    pytest.param({"constituents": None}, "SS x", id="constituents-no-list"),
+    pytest.param([], "SS x", id="map-no-object"),
+    pytest.param(None, "SS x", id="no-map"),
+])
+@pytest.mark.parametrize("verdict_,severity,moved", [
+    pytest.param("FAIL", None, False, id="fail"),
+    pytest.param("PASS", "MINOR", False, id="drift"),
+    pytest.param("FAIL", "CRITICAL", False, id="fail-then-drift"),
+    pytest.param(None, "SIGNIFICANT", True, id="upstream-moved"),
+])
+def test_a_stack_takes_create_stack_skill_where_another_skill_takes_us(exported_skill, provenance, rebuild, verdict_,
+                                                                       severity, moved):
+    """Update Skill refuses every stack, so WS never names it for one."""
+    forge = exported_skill / "forge"
+    if verdict_:
+        verdict(forge, "x", "1.0.0", verdict_, TESTED)
+    if severity:
+        audit(forge, "x", "1.0.0", severity, "2026-03-02T09:00:00Z", upstream_moved=moved,
+              upstream_ref="v2.0.0" if moved else None)
+    before = by_name(run(exported_skill))["x"]
+    assert before["next"].startswith("US x")
+    make_stack(exported_skill, provenance=provenance)
+    result = run(exported_skill)
+    assert by_name(result)["x"] == {**before, "next": rebuild} and result["warnings"] == []
+    assert result["recommended"] == [rebuild]
+    assert mod.stack_rebuild(exported_skill / "skills", forge, "x") == rebuild
+
+
+@pytest.mark.parametrize("verdict_,exported,nxt", [
+    pytest.param(None, None, "TS x", id="no-verdict"),
+    pytest.param("INCONCLUSIVE", None, "TS x", id="inconclusive"),
+    pytest.param("PASS", None, "EX x", id="not-exported"),
+    pytest.param("PASS", "1.0.0", None, id="up-to-date"),
+])
+def test_a_stacks_other_codes_stay(tmp_path, verdict_, exported, nxt):
+    make_skill(tmp_path / "skills", "x")
+    make_stack(tmp_path, provenance=CONSTITUENTS)
+    if verdict_:
+        verdict(tmp_path / "forge", "x", "1.0.0", verdict_)
+    if exported:
+        export(tmp_path / "skills", {"x": exported})
+    assert by_name(run(tmp_path))["x"]["next"] == nxt
+
+
+@pytest.mark.parametrize("skill_type", ["single", None, ["stack"], "Stack"])
+def test_only_the_skill_type_makes_a_stack(exported_skill, skill_type):
+    """A provenance map with constituents does not, nor does a name that ends in -stack."""
+    verdict(exported_skill / "forge", "x", "1.0.0", "FAIL")
+    make_stack(exported_skill, skill_type=skill_type, provenance=CONSTITUENTS)
+    assert by_name(run(exported_skill))["x"]["next"] == "US x --from-test-report"
+    assert mod.stack_rebuild(exported_skill / "skills", exported_skill / "forge", "x") is None
+
+
+def test_the_active_versions_type_counts(exported_skill):
+    """An older version that was a stack says nothing of the active one, and the other way round."""
+    verdict(exported_skill / "forge", "x", "1.0.0", "FAIL")
+    make_skill(exported_skill / "skills", "y", "2.0.0")
+    verdict(exported_skill / "forge", "y", "2.0.0", "FAIL")
+    old = exported_skill / "skills" / "x" / "0.9.0" / "x" / "metadata.json"
+    _write_json(old, {"name": "x", "version": "0.9.0", "generated_by": "create-stack-skill", "skill_type": "stack"})
+    make_stack(exported_skill, "y", "2.0.0")
+    _write_json(exported_skill / "forge" / "y" / "1.0.0" / mod.PROVENANCE_MAP, CONSTITUENTS)
+    got = {name: s["next"] for name, s in by_name(run(exported_skill)).items()}
+    assert got == {"x": "US x --from-test-report", "y": "SS y"}
+
+
+@pytest.mark.parametrize("text", [b"{", b"\xff\xfe\x00", b"[" * 200000, b"[]"], ids=["cut", "not-utf8", "deep", "array"])
+def test_a_file_that_cannot_be_read_stops_nothing(exported_skill, text):
+    """Unreadable metadata.json: the US code, as before. An unreadable map: the plain SS code."""
+    forge, skill = exported_skill / "forge", {"name": "x", "active_version": "1.0.0"}
+    metadata = make_stack(exported_skill, provenance=CONSTITUENTS)
+    skill["active_path"] = str(metadata.parent)
+    assert mod._rebuild(skill, forge) == "SS x mode=compose"
+    (forge / "x" / "1.0.0" / mod.PROVENANCE_MAP).write_bytes(text)
+    assert mod._rebuild(skill, forge) == "SS x"
+    metadata.write_bytes(text)
+    assert mod._rebuild(skill, forge) is None
+    metadata.unlink()
+    assert mod._rebuild(skill, forge) is None
+    assert mod._rebuild({**skill, "active_path": None}, forge) is None
+    assert mod._rebuild({**skill, "active_version": None}, forge) is None
+
+
+def test_stack_rebuild_is_none_when_there_is_no_skill_to_read(exported_skill, tmp_path):
+    make_stack(exported_skill)
+    skills, forge = exported_skill / "skills", exported_skill / "forge"
+    assert mod.stack_rebuild(skills, forge, "x") == "SS x"
+    assert mod.stack_rebuild(skills, forge, "missing") is None
+    assert mod.stack_rebuild(skills, forge, "x", tmp_path / "no-inventory.py") is None
 
 
 def test_an_audit_is_read_beside_a_flat_skills_verdict(tmp_path):

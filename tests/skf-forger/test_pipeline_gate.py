@@ -26,6 +26,9 @@ TS, AS or VS instead of reading the result by hand, through
   - the gate's fields and value sets match the workflows' own result
     contracts (their envelope schemas once they have them) and the Circuit
     Breakers table, and the call step 4d documents runs as written
+  - a stack skill: an AS that halts at CRITICAL or goes on to US, and an AN
+    redirect, name the `SS` code that builds it again in their message, and
+    decide what they decide for any other skill
 """
 
 from __future__ import annotations
@@ -500,6 +503,85 @@ def test_upstream_moved_keeps_the_rule_of_today(tmp_path):
 def test_a_value_missing_keeps_the_rule_of_today(tmp_path, missing):
     folders = {**current_project(tmp_path), missing: None}
     _today(decide("AS", as_envelope("CLEAN"), next_code="US", **folders))
+
+
+STACK = "a stack skill, which Update Skill refuses and Create Stack Skill builds again"
+
+
+def _stack(folders: dict, *, composed: bool = False) -> str:
+    """Makes the project's skill a stack; returns the code that builds it again."""
+    name = folders["skill"]
+    package = Path(folders["skills_output_folder"]) / name / "1.0.0" / name
+    _write_json(package / "metadata.json", {"name": name, "version": "1.0.0", "generated_by": "create-stack-skill",
+                                            "skill_type": "stack"})
+    _write_json(Path(folders["forge_data_folder"]) / name / "1.0.0" / "provenance-map.json",
+                {"entries": [], **({"constituents": [{"skill_name": "hono"}]} if composed else {})})
+    return f"SS {name} mode=compose" if composed else f"SS {name}"
+
+
+@pytest.mark.parametrize("composed", [False, True], ids=["code-mode", "compose-mode"])
+@pytest.mark.parametrize("severity,fields", [
+    pytest.param("CRITICAL", {"next_workflow": "update-skill"}, id="critical"),
+    pytest.param("SIGNIFICANT", {}, id="significant"),
+    pytest.param("MINOR", {}, id="minor"),
+    pytest.param("CLEAN", {"next_workflow": "update-skill", "upstream_moved": True, "upstream_ref": "v2.0.0"},
+                 id="upstream-moved"),
+])
+def test_an_audit_of_a_stack_names_create_stack_skill(tmp_path, severity, fields, composed):
+    """The message alone changes: the decision, reason, skip and handoff are those of any other skill."""
+    folders = current_project(tmp_path)
+    before = decide("AS", as_envelope(severity, **fields), next_code="US", **folders)
+    code = _stack(folders, composed=composed)
+    after = decide("AS", as_envelope(severity, **fields), next_code="US", **folders)
+    assert {**after, "message": None} == {**before, "message": None}
+    if severity == "CRITICAL":
+        assert before["message"] == "AS found CRITICAL drift: review the drift report, then run US on the skill."
+        assert after["message"] == f"AS found CRITICAL drift: review the drift report, then run {code}: it is {STACK}."
+    else:
+        assert after["message"] == f"{before['message']} demo is {STACK}: run {code} in place of US."
+
+
+def test_a_stack_with_no_us_step_ahead_gets_the_message_of_any_other_skill(tmp_path):
+    folders = current_project(tmp_path)
+    _stack(folders)
+    assert decide("AS", as_envelope("MINOR"), next_code="TS", **folders)["message"] == "AS drift severity MINOR."
+    assert decide("AS", as_envelope("CLEAN"), next_code="US", **folders)["message"] == CURRENT_MESSAGE
+
+
+@pytest.mark.parametrize("missing", ["forge_data_folder", "skills_output_folder", "skill"])
+def test_with_a_value_missing_the_message_names_us(tmp_path, missing):
+    folders = current_project(tmp_path)
+    _stack(folders)
+    d = decide("AS", as_envelope("CRITICAL"), next_code="US", **{**folders, missing: None})
+    assert d["message"].endswith("then run US on the skill.")
+    assert decide("AS", as_envelope("MINOR"), next_code="US", **{**folders, missing: None})["message"] == (
+        "AS drift severity MINOR.")
+
+
+@pytest.mark.parametrize("composed", [False, True], ids=["code-mode", "compose-mode"])
+def test_an_redirect_to_a_stack_names_create_stack_skill(tmp_path, composed):
+    folders = current_project(tmp_path)
+    line = envelope("AN", status="redirect", redirect_to="US", skill_name="demo", skill_path="/skills/demo")
+    # AN's own `skill` is the target it was given, never the skill it redirects to.
+    values = {**folders, "skill": "https://github.com/acme/demo"}
+    before = decide("AN", line, **values)
+    assert (before["reason"], before["message"]) == ("redirect", "AN routed the target to an update of demo: run US demo.")
+    code = _stack(folders, composed=composed)
+    after = decide("AN", line, **values)
+    assert after == {**before, "message": f"AN routed the target to an update of demo, {STACK}: run {code}."}
+    assert decide("AN", line) == before
+    unnamed = decide("AN", envelope("AN", status="redirect"), **values)
+    assert unnamed["message"] == "AN routed the target to an update of the existing skill: run US the existing skill."
+
+
+def test_no_forge_status_or_no_inventory_names_us_for_a_stack(tmp_path, monkeypatch):
+    folders = current_project(tmp_path)
+    _stack(folders)
+    with monkeypatch.context() as m:
+        m.setattr(mod, "FORGE_STATUS", tmp_path / "missing.py")
+        assert "run US on the skill" in decide("AS", as_envelope("CRITICAL"), next_code="US", **folders)["message"]
+    empty = {**folders, "skills_output_folder": str(tmp_path / "none")}
+    assert "run US on the skill" in decide("AS", as_envelope("CRITICAL"), next_code="US", **empty)["message"]
 
 
 def test_no_forge_status_or_no_inventory_keeps_the_rule_of_today(tmp_path, monkeypatch):

@@ -67,6 +67,10 @@ Subcommands:
            the code's HANDED_ON name, which wins over a --set one, and the
            line's `result_path` and `report_path` as outputs; a completed
            step whose line names no such value halts `handoff-missing`.
+           Each of the line's `warnings` joins the journal's, once, led by
+           the step's code and the skill it worked on (`AS[hono]: ...`), or
+           the code alone when neither the line, the step's bracket nor the
+           journal names one. They decide nothing.
            --gate reads the JSON pipeline-gate.py printed on stdin:
            `continue` records the step `completed`, `skip` also records
            `skipped`, with the gate's reason, each step it passes over, and
@@ -220,8 +224,9 @@ A headless pick that named no run id passes --newest to `reopen`. When other
 chains wait parked, the call then leaves one warning, `resume_took_newest`,
 that names the chain taken and each chain parked at that time with its
 `prompt`. It prints the warning in its `warnings` and keeps it in the
-journal's, which `finish` copies into the pipeline result's `warnings`; each
---newest call sets that entry anew, and leaves any other in place.
+journal's, which `finish` copies into the pipeline result's `warnings` with
+the warnings of the steps; each --newest call sets that entry anew, and leaves
+any other in place.
 
 Only text of a run id's shape is read as one: --run-id refuses any other, and
 a journal whose `run_id` has another shape does not read, so no printed
@@ -568,7 +573,7 @@ USER_ACTIONS = {
     "create-missing-skills": "create skills for the architecture's technologies (for example forge-quick <package>)",
     "fix-brief-scope": "fix the brief's scope.include or target_version so it reaches the package's public exports",
     "new-target": "start a new chain with another target, or with a scope hint",
-    "update-existing-skill": "run US on the skill the target already has",
+    "update-existing-skill": "run US on the skill the target already has, or SS when it is a stack skill",
     "start-rest-by-hand": "start the steps left as a new chain, with the value the step made in the first one's "
                           "bracket (for example TS[<skill>] EX)",
 }
@@ -1347,10 +1352,15 @@ def read_envelope(code: str, text: str | None) -> tuple[list[dict], str | None]:
     return (values, None) if all(isinstance(v, dict) for v in values) else ([], "result-unreadable")
 
 
+def _payload(code: str, result: dict) -> dict:
+    """The object of an envelope that holds its fields (PAYLOADS), or {} when it has none."""
+    payload = result.get(PAYLOADS[code]) if code in PAYLOADS else result
+    return payload if isinstance(payload, dict) else {}
+
+
 def envelope_outcome(code: str, result: dict) -> tuple[str, str | None]:
     """The status a step with no gate records from its envelope, and its halt reason (None when it completed)."""
-    payload = result.get(PAYLOADS[code]) if code in PAYLOADS else result
-    payload = payload if isinstance(payload, dict) else {}
+    payload = _payload(code, result)
     status = _text(payload.get("status"))
     if status is None:
         return "halted", "no-status"
@@ -1390,6 +1400,27 @@ def envelope_values(code: str, results: list[dict]) -> tuple[dict, list[str]]:
         outputs += [p for p in (_text(result.get(name)) for name in OUTPUT_FIELDS) if p]
     values = {HANDED_ON[code]: items[0] if len(items) == 1 else items} if items else {}
     return values, outputs
+
+
+def step_warnings(journal: dict, step: dict, results: list[dict]) -> list[str]:
+    """What the `step`'s envelope lines warn of, each led by its code and the skill it worked on (`AS[hono]: ...`).
+
+    The line names the skill (EX's names each in `skills`), else the step's bracket, else the journal for a code that
+    works on its skill; a journal that holds several (a CS batch) names none.
+    """
+    code, found = step["code"], []
+    several = isinstance(journal["data"].get("skill_name"), list)
+    for result in results:
+        payload = _payload(code, result)
+        skills = payload.get("skills")
+        skill = (_text(payload.get("skill_name")) or _text(_at(payload, ("summary", "skill_name")))
+                 or ", ".join(filter(None, map(_text, skills if isinstance(skills, list) else [])))
+                 or _text(step.get("target"))
+                 or (_skill_name(journal) if code in SKILL_TARGET_CODES and not several else None))
+        held = payload.get("warnings")
+        found += [f"{code}[{skill}]: {text}" if skill else f"{code}: {text}"
+                  for text in map(_text, held if isinstance(held, list) else []) if text]
+    return found
 
 
 def _decided(decision: dict, steps: list, index: int, code: str,
@@ -1500,7 +1531,8 @@ def cmd_step(args) -> dict:
     found: dict = {}
     outputs: list[str] = []
     # The skill the gated step works on: its own bracket, else the journal's skill. AS's gate reads it to skip
-    # `US TS EX` of a skill that is current, and a skip passes over only the steps of that skill.
+    # `US TS EX` of a skill that is current and to name SS for a stack, and a skip passes over only the steps of that
+    # skill.
     gated = steps[index].get("target")
     skill = gated.strip() if isinstance(gated, str) and gated.strip() else _skill_name(journal)
     if args.envelope:
@@ -1517,7 +1549,7 @@ def cmd_step(args) -> dict:
             minimum = plan_min if args.code == "AN" and isinstance(plan_min, int) else 1
             next_code = steps[index + 1]["code"] if index + 1 < len(steps) else None
             on_disk = {"forge_data_folder": args.forge_data_folder, "skills_output_folder": args.skills_output_folder,
-                       "sidecar": args.sidecar, "skill": skill} if args.code == "AS" else {}
+                       "sidecar": args.sidecar, "skill": skill} if args.code in ("AS", "AN") else {}
             decision = _checked_decision(gate.gate(args.code, text, next_code=next_code, minimum=minimum, **on_disk),
                                          args.code)
         else:
@@ -1553,6 +1585,9 @@ def cmd_step(args) -> dict:
     journal["data"].update(values)
     paths = list(dict.fromkeys([*outputs, *(args.output or [])]))
     journal["outputs"].extend({"code": args.code, "path": p} for p in paths)
+    for warning in step_warnings(journal, steps[index], results):
+        if warning not in journal["warnings"]:
+            journal["warnings"].append(warning)
     if status == "halted":
         journal["status"] = "halted"
     now = _now()
@@ -2031,7 +2066,8 @@ def _build_parser() -> argparse.ArgumentParser:
                       help="With --envelope after TS and US in a chain with --repair=gaps, where the repair loop reads "
                            "this folder and the next: the forge data folder. "
                            "With --envelope after AS: the forge data folder (test and audit records), which the gate "
-                           "reads with the next two and the journal's skill to skip `US TS EX` of a skill that is "
+                           "reads with the next two and the journal's skill to name SS in place of US for a stack "
+                           "skill (after an AN redirect too) and to skip `US TS EX` of a skill that is "
                            "current; each of those codes passes over the step it matches, in that order, while that "
                            "step works on the same skill.")
     step.add_argument("--skills-output-folder", help="With --envelope after AS, and after TS and US in a chain with "

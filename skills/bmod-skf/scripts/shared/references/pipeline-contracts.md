@@ -138,7 +138,7 @@ The forger keeps a chain's state on disk, never only in the conversation, so a c
 | `one_session` | true when the invocation carried `--one-session`, which keeps `single` at every resume |
 | `split` | true when the invocation carried `--split-sessions`, which keeps `split` at every resume unless `one_session` is true |
 | `handoffs` | each session boundary the chain crossed: the step it parked at (`index`, `code`) and when (`at`) |
-| `warnings` | what the last headless `resume` with no run id left parked when it took this chain, and the `repair:` line of a chain that made several skills (Repair Loop, below), for the pipeline result's `warnings` |
+| `warnings` | what the last headless `resume` with no run id left parked when it took this chain, and the `repair:` line of a chain that made several skills (Repair Loop, below), for the pipeline result's `warnings`; and, for the same place, each warning a workflow's envelope line carried, once, led by its code and the skill it worked on (`AS[hono]: ...`, the code alone when nothing names the skill) |
 | `repair` | only in a chain that carries `--repair=gaps`: the state of its repair loop (Repair Loop, below), with one entry of `rounds` per repair, `stop`, the reason the loop ended or null while it is open, once it is over the `line` that says why, and `replaced_by` once a resume dropped a repair: the run id of the test that replaced its own, or `none of <version>` when that active version had none. In such a chain `step` refuses the TS line of a test whose report `outputs` lists: the chain has recorded that test already, in this loop or in one before it |
 
 Each entry of `steps` has one shape, in the journal and in the pipeline result alike:
@@ -176,7 +176,7 @@ Every chained workflow's data context carries `pipeline_mode: true`, which marks
 }
 ```
 
-`status` and `summary.status` are `success` when no step halted, `partial` when a step halted after another completed, and `failed` when one halted before any completed, or when the chain stopped before its journal started (its input folder could not be made, `run-folder-failed`; at its parse; or a `start` that failed) or lost it: such a record lists no step. `summary.halt_reason` is the halted step's `reason`, null on success, and `summary.steps` lists every step of the plan in the Pipeline State shape, one that never ran as `pending` (the example shows two of five). `headless_decisions` stays empty, and `warnings` names what `finish` could not do (save or read the journal, or delete the run folder) and, after a headless `resume` with no run id that left other chains parked, the chain it took and the prompt of each one parked at that time (`resume_took_newest: ...`). A chain whose repair loop ended adds the loop's one line, which starts with `repair:`.
+`status` and `summary.status` are `success` when no step halted, `partial` when a step halted after another completed, and `failed` when one halted before any completed, or when the chain stopped before its journal started (its input folder could not be made, `run-folder-failed`; at its parse; or a `start` that failed) or lost it: such a record lists no step. `summary.halt_reason` is the halted step's `reason`, null on success, and `summary.steps` lists every step of the plan in the Pipeline State shape, one that never ran as `pending` (the example shows two of five). `headless_decisions` stays empty. `warnings` holds each warning the envelope lines of the chain's workflows carried, whether the step went on or halted, once each and led by the step's code and skill (`AS[hono]: ...`); none of them changes a `status` or a `halt_reason`. It also names what `finish` could not do (save or read the journal, or delete the run folder) and, after a headless `resume` with no run id that left other chains parked, the chain it took and the prompt of each one parked at that time (`resume_took_newest: ...`). A chain whose repair loop ended adds the loop's one line, which starts with `repair:`.
 
 ## Repair Loop
 
@@ -219,7 +219,7 @@ At activation the forger runs `pipeline-journal.py resume`, which reads the newe
 | VS | `zero-coverage` | `create-missing-skills` | create skills for the architecture's technologies (for example `forge-quick <package>`) | VS |
 | CS | `zero-exports` | `fix-brief-scope` | fix the brief's `scope.include` or `target_version` so it reaches the package's public exports | CS |
 | AN | `no-skillable-units`, `units-below-min`, `skipped` | `new-target` | start a new chain with another target, or with a scope hint | no resume |
-| AN | `redirect` | `update-existing-skill` | run `US` on the skill the target already has | no resume |
+| AN | `redirect` | `update-existing-skill` | run `US` on the skill the target already has, or `SS` when it is a stack skill | no resume |
 | CS, QS, SS, US, AN, BS, RA | `handoff-missing` | `start-rest-by-hand` | start the steps left as a new chain, with the value the step made in the first one's bracket (for example `TS[<skill>] EX`) | no resume |
 
 A halt with no resume leaves no journal behind: `finish` deletes its run folder, as it does after a chain that succeeded, and its `route` is `no resume:` and the `user_action`.

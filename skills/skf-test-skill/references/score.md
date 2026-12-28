@@ -121,6 +121,8 @@ When `thresholdFallback` is true, the script accepted a FAIL at the 80% floor: `
 
 Recommend the next workflow by the **settled verdict** (§3b); §6's settle writes the `nextWorkflow` that matches it.
 
+**A stack skill** (`skill_type` is `stack` in its metadata.json): where a branch below recommends update-skill, recommend create-stack-skill, which builds the stack again, since Update Skill refuses every stack. The `nextWorkflow` stays the one settle writes.
+
 **IF PASS:**
 - Recommend export-skill: the skill passed the checks the Completeness Score section's **Checked:** line names, so it is ready for export.
 - **Drift override:** if the `{outputFile}` frontmatter's `workspaceDrift`

@@ -94,6 +94,8 @@ AS → US → TS → EX
 3. **TS** re-verifies the updated skill
 4. **EX** re-exports the updated package
 
+A stack skill has no US step, since Update Skill refuses every stack: after an AS that found drift, **SS** with the stack's name builds it again, then TS → EX.
+
 ### Management
 
 ```
@@ -120,6 +122,7 @@ RS or DS → EX
 | User has a package name, wants fast results | QS |
 | User wants to skill their entire project | AN → CS (batch) |
 | User has an existing skill that may be outdated | AS → US |
+| User has a stack skill that may be outdated | AS, then SS with the stack's name when it found drift |
 | User wants to verify tech stack before building | CS×N → VS → RA → SS (compose) |
 | User needs many skills built in dependency order across sessions | CA |
 

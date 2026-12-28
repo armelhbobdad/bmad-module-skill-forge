@@ -61,6 +61,8 @@ For each classified drift finding (`findings[]` of `{auditDataFolder}/severity.j
 
 Rows of step 3's **Provenance label differences (not drift)** table are not findings: they get no remediation row and do not count toward the Workflow Recommendation.
 
+**A stack skill** (the frontmatter's `is_stack_skill` is true). Update Skill refuses every stack, so where a block of the template below tells the user to run `[US] Update Skill`, write `[SS] Create Stack Skill` there, without `--target-ref`: `@Ferris SS {skill_name}`, with `mode=compose` after it when `compose_mode_stack` is true. It builds the stack again; it does not apply the Priority Actions one by one.
+
 **Public API outside the skill's scope.** Step 2's snapshot lists in `outside_scope` the files the skill does not cover whose public API a package entry point exports: the recipe runner's entry-point diff found them, so nothing here is judged by eye. Render their subsection from the snapshot, never by hand. `{renderDriftTablesScript}` resolves relative to the skill root; from `{project-root}`, run:
 
 ```bash

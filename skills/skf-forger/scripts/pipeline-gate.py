@@ -106,6 +106,13 @@ Output (stdout, one object):
     "handoff": null | {"target_ref": "<ref>"}    # what the step hands the next, by Data Flow name
   }
 
+An AS that stops at CRITICAL, or goes on to a US step, and an AN redirect name
+the workflow that can act on the skill: for a stack skill (forge-status.py's
+stack_rebuild, from the two folders and the skill) the `message` names
+`SS <name>`, since Update Skill refuses every stack. The decision is the same,
+and with a value missing or nothing to read the message names US, as for any
+other skill.
+
 `handoff` is set only after an AS whose result says upstream moved
 (`upstream_moved` true) and names the new ref (`upstream_ref`): a continue,
 or a CRITICAL halt, whose review-drift-report repair picks the chain up at
@@ -153,6 +160,8 @@ VS_VERDICTS = ("FEASIBLE", "CONDITIONALLY_FEASIBLE", "NOT_FEASIBLE")
 ERROR_STATUSES = frozenset({"error", "failed"})
 EXPORT_ROUTE = "export-skill"
 UPDATE_ROUTE = "update-skill"
+# Why a message names SS and not US.
+STACK_NOTE = "a stack skill, which Update Skill refuses and Create Stack Skill builds again"
 # forge-status.py, beside this script: whether an audited skill is current is its rule.
 FORGE_STATUS = Path(__file__).resolve().parent / "forge-status.py"
 # In the sidecar: SF writes the tier there, and BS and CS rewrite it when they update its qmd and ccc
@@ -299,14 +308,16 @@ def _gate_ts(result: dict) -> dict:
     return _go("TS", "TS verdict PASS: the skill goes on to export.")
 
 
-def _gate_an(result: dict, minimum: int) -> dict:
+def _gate_an(result: dict, minimum: int, folders: dict | None = None) -> dict:
     if _is_error(result):
         reason = _halt_reason(result)
         return _halt("AN", reason, f"AN halted ({reason}).")
     status = str(result.get("status", "")).strip().lower()
     if status == "redirect":
         name = result.get("skill_name") or "the existing skill"
-        return _halt("AN", "redirect", f"AN routed the target to an update of {name}: run US {name}.")
+        rebuild = _stack_rebuild(**{**(folders or {}), "skill": name})
+        what = f"{name}, {STACK_NOTE}: run {rebuild}" if rebuild else f"{name}: run US {name}"
+        return _halt("AN", "redirect", f"AN routed the target to an update of {what}.")
     if status == "skipped":
         why = result.get("skipped_reason") or "AN skipped the target"
         return _halt("AN", "skipped", f"{why}: there is no brief to go on with.")
@@ -370,6 +381,24 @@ def current_skill(forge_data_folder=None, skills_output_folder=None, sidecar=Non
     return entry if all(when <= tested for when in changed) else None
 
 
+def _stack_rebuild(forge_data_folder=None, skills_output_folder=None, sidecar=None, skill=None) -> str | None:
+    """forge-status.py's code that builds `skill` again when it is a stack, else None (a value missing or nothing to
+    read, too)."""
+    if not all((forge_data_folder, skills_output_folder)) or not _one_folder(skill):
+        return None
+    status = _load_forge_status()
+    try:
+        return status and status.stack_rebuild(Path(skills_output_folder), Path(forge_data_folder), skill)
+    except (OSError, ValueError):
+        return None
+
+
+def _to_update(message: str, next_code: str | None, folders: dict | None) -> str:
+    """`message` of an AS that goes on, and, before a US step on a stack skill, what to run in its place."""
+    rebuild = _stack_rebuild(**(folders or {})) if next_code == "US" else None
+    return f"{message} {folders['skill']} is {STACK_NOTE}: run {rebuild} in place of US." if rebuild else message
+
+
 def _gate_as(result: dict, next_code: str | None, folders: dict | None = None) -> dict:
     if _is_error(result):
         reason = _halt_reason(result)
@@ -382,12 +411,14 @@ def _gate_as(result: dict, next_code: str | None, folders: dict | None = None) -
     ref = _field(result, "upstream_ref", "upstream_ref")
     handoff = {"target_ref": ref.strip()} if moved and isinstance(ref, str) and ref.strip() else None
     if severity == "CRITICAL":
-        message = "AS found CRITICAL drift: review the drift report, then run US on the skill."
-        return _halt("AS", "CRITICAL", message, handoff)
+        rebuild = _stack_rebuild(**(folders or {}))
+        then = f"run {rebuild}: it is {STACK_NOTE}" if rebuild else "run US on the skill"
+        return _halt("AS", "CRITICAL", f"AS found CRITICAL drift: review the drift report, then {then}.", handoff)
     if severity == "CLEAN" and next_code == "US":
         if _field(result, "next_workflow", "next_workflow") == UPDATE_ROUTE:
             where = f" to {ref.strip()}" if isinstance(ref, str) and ref.strip() else ""
-            return _go("AS", f"AS found no drift, but upstream moved{where}: updating.", handoff)
+            message = _to_update(f"AS found no drift, but upstream moved{where}: updating.", next_code, folders)
+            return _go("AS", message, handoff)
         entry = None if moved else current_skill(**(folders or {}))
         if entry is not None:
             name, version = entry["name"], entry["active_version"]
@@ -396,7 +427,7 @@ def _gate_as(result: dict, next_code: str | None, folders: dict | None = None) -
                        f"US, and TS and EX where they come right after it. Run TS {name} to test it again.")
             return _decision("AS", "skip", "current", message, skip=CURRENT_SKIP)
         return _decision("AS", "skip", "CLEAN", "No drift detected: skipping update.", skip="US")
-    return _go("AS", f"AS drift severity {severity}.", handoff)
+    return _go("AS", _to_update(f"AS drift severity {severity}.", next_code, folders), handoff)
 
 
 def _gate_vs(result: dict) -> dict:
@@ -430,21 +461,23 @@ def gate(code: str, text: str | None, *, next_code: str | None = None, minimum: 
          sidecar: str | Path | None = None, skill: str | None = None) -> dict:
     """Decide continue, skip or halt for `code` from the text its step produced.
 
-    The folders, the sidecar and the skill are read for AS only: a CLEAN AS
-    of a skill that is current (current_skill) skips `US TS EX`, which the
-    journal matches in that order to the steps after AS.
+    The sidecar and the skill are read for AS only: a CLEAN AS of a skill that
+    is current (current_skill) skips `US TS EX`, which the journal matches in
+    that order to the steps after AS. The two folders also say, for AS and for
+    an AN redirect, whether the skill is a stack, whose message names SS in
+    place of US (_stack_rebuild).
     """
     code = code.upper()
     result, problem = read_result(code, text)
     if problem:
         return _halt(code, problem, _UNREADABLE[problem].format(code=code))
+    folders = {"forge_data_folder": forge_data_folder, "skills_output_folder": skills_output_folder,
+               "sidecar": sidecar, "skill": skill}
     if code == "TS":
         return _gate_ts(result)
     if code == "AN":
-        return _gate_an(result, minimum)
+        return _gate_an(result, minimum, folders)
     if code == "AS":
-        folders = {"forge_data_folder": forge_data_folder, "skills_output_folder": skills_output_folder,
-                   "sidecar": sidecar, "skill": skill}
         return _gate_as(result, next_code.upper() if next_code else None, folders)
     return _gate_vs(result)
 
@@ -486,10 +519,12 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--forge-data-folder",
-        help="The forge data folder (test and audit records). Read for AS only, with the next three: a CLEAN AS "
-             "of a skill that is current skips `US TS EX`.",
+        help="The forge data folder (test and audit records). Read for AS, with the next three: a CLEAN AS of a "
+             "skill that is current skips `US TS EX`. Read for an AN redirect too, with the next one: the message "
+             "names SS for a stack skill.",
     )
-    parser.add_argument("--skills-output-folder", help="The skills output folder (the inventory). Read for AS only.")
+    parser.add_argument("--skills-output-folder",
+                        help="The skills output folder (the inventory). Read for AS and an AN redirect.")
     parser.add_argument("--sidecar",
                         help=f"The forger's sidecar folder, which holds {TIER_FILE} and {PREFERENCES_FILE} (their "
                              f"modification times are read, never their YAML). Read for AS only.")
