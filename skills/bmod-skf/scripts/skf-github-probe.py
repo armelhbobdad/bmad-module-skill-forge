@@ -85,6 +85,8 @@ Output (one ASCII JSON line; every key of the command is always present):
          `v<version>` and, with --name, `<name>@<v>`,
          `@<scope>/<name>@<v>` (any scope), `<name>/v<v>`, `<name>/<v>`
          and `<name>-v<v>`, where <v> drops a leading `v` of the version.
+         A version that ends in `+incompatible`, Go's mark for a module
+         without a go.mod, is looked for without it when no tag has it.
          A monorepo's package tags (`astro@4.16.0`) match through --name.
          A tag whose name holds a character a shell reads inside quotes
          (git takes `v1$(...)`) or starts with `-` is read as absent: a
@@ -623,6 +625,8 @@ def probe_tags(owner: str, repo: str, wants: list[str], limit: int, version: str
     wanted = list(dict.fromkeys(wants))
     found = {tag: tags[tag] for tag in wanted if tag in tags}
     named = _sibling().match_tags(tags, version, package or None) if version else []
+    if version and not named:
+        named = _sibling().match_tags(tags, version.removesuffix("+incompatible"), package or None)
     return p.output("ok", via, tags=ordered[:limit] if limit > 0 else ordered, count=len(ordered),
                     match=next((tag for tag in (*wanted, *named) if tag in tags), None), found=found,
                     missing=[tag for tag in wanted if tag not in tags],

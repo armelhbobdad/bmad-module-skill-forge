@@ -107,6 +107,8 @@ uv run {githubFetch} --repo {owner}/{repo} --ref='{source_ref or HEAD}' --tree-f
 
 **If `scope_hint` provided:** fetch the manifest under `{scope_hint}/` when the listing holds one, and pass `--scope="$(cat "{run_dir}/scope-hint.txt")"` to the entries call, so extraction reads the scoped folder instead of the repo root.
 
+**If step 1 §4 set `fallback_module` and `source_ref` is unset:** the path the user gave names a major version, and this step reads the default branch, which may hold another one. Compare `{fallback_module}` with the `module` line of each `go.mod` fetched above. When a line names the same path with another `/v<N>` at its end, or with none, record once `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning 'other_major_version: the default branch holds another major version than {fallback_module}; to read that one, give the path with one of its versions'`.
+
 For multi-module Maven (`<modules>`) and multi-project Gradle (`include(...)`) builds, fetch the parent manifest first: §3's multi-module loop fetches the modules.
 
 **Skills module** (`repo_shape: skills-module`): run no entries call and fetch no entry-point files. Fetch the manifest from the table when the root has one and §1 did not fetch it, and the files the sniff listed in `{run_dir}/skills-fetch.txt`, each skill folder's `SKILL.md` and then the `module-help.csv` directly in the skills root (`<skills root>/module-help.csv`) when the listing shows one, as a BMAD v6 module does: <!-- legacy migration input -->

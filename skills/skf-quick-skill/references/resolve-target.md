@@ -151,15 +151,15 @@ When the target carried a version (§1b), verify the tag exists in the resolved 
 List the repository's tags once, looking for every form a tag gives the version: `0.5.0`, `v0.5.0`, or a monorepo package's `<name>@0.5.0`:
 
 ```bash
-uv run {githubProbe} tags --repo {owner}/{repo} --version='{target_version}' --name='{package_name or repo_name}' --limit 5 [--want='{version_tag}']
+uv run {githubProbe} tags --repo {owner}/{repo} --version='{target_version}' --name='{package_name or repo_name}' --limit 5 [--want='{each of version_tags}' ...]
 ```
 
-Pass `--want` when §2's `ask-module-host` gave a `version_tag`: the tag of a Go module that lies in a folder, such as `service/s3/v1.50.0`, which comes before the repository's own `v1.50.0`. When a `version_tag` was given and `match` is another tag, go by `version_tag_required`:
+Pass one `--want` for each of the `version_tags` §2's `ask-module-host` gave, in their order: the tags of a Go module that lies in a folder, the nearest folder first, such as `service/s3/types/v1.50.0` and `service/s3/v1.50.0`, which come before the repository's own `v1.50.0`. When a `version_tag`, the first of them, was given and `match` is another tag, go by `version_tag_required`:
 
 - `true`: the page names the module, so no other tag is its version. Go on as for `match` null below, but name `{version_tag}` in place of `{target_version}` in the message's first line and in the halt it stages, write "the repository has no tag `{version_tag}`" in place of "no tag of the resolved repository names it", and leave the tag in `match` out of the tags shown. When no other is left, show "(none but `{match}`, which is not this module's)".
 - `false`: log "`{owner}/{repo}` has no tag `{version_tag}`; reading `{match}`" and go on with `match`.
 
-- **`status: "ok"` with `match` set**: set `source_ref` ← `match`, which replaces a `/tree/` URL's ref. Step 3's ref-aware source reading uses this value to fetch from the tagged commit. Proceed to §4.
+- **`status: "ok"` with `match` set**: set `source_ref` ← `match`, which replaces a `/tree/` URL's ref. Step 3's ref-aware source reading uses this value to fetch from the tagged commit. Drop a `+incompatible` at the end of `target_version`: it is a mark of Go's, and no part of the version. Proceed to §4.
 - **`status: "ok"` with `match` null**: the listing lacks the tag. Offer the tags it holds:
 
   "**Tag `{target_version}` not found in `{owner}/{repo}`.**
@@ -195,7 +195,7 @@ The probe reads the tree through gh, and through GitHub's unauthenticated API wh
 
 **The folder of a module path:** when `scope_hint` came from the `subdir` of `ask-module-host` (§2), look in `{run_dir}/tree.json` whether a file lies below that folder. Search the file for it, and do not print the listing. When none does, take the first of these that applies:
 
-- One of `fallbacks` holds. Try them in their order: one holds when a file lies below its `subdir`, or when its `subdir` is null, which is the repository's root. For the first that holds, set `scope_hint` ← its `subdir` (clear `scope_hint` when that is null) and `repo_name` ← its `skill_name`.
+- One of `fallbacks` holds. Try them in their order, but first the one whose `version_tag` is `source_ref`, the tag §3a found, if any: one holds when a file lies below its `subdir`, or when its `subdir` is null, which is the repository's root. For the first that holds, set `scope_hint` ← its `subdir` (clear `scope_hint` when that is null), `repo_name` ← its `skill_name` and `fallback_module` ← its `module`, which step 3 reads. Log "`{owner}/{repo}` has no folder `{subdir}`; reading `{that entry's subdir, or / for the root}`", with "the part GitHub lists of `{owner}/{repo}`" in place of "`{owner}/{repo}`" when the listing is `truncated`.
 - The listing is `truncated`: keep `scope_hint`.
 - Otherwise clear `scope_hint`, set `repo_name` ← `{repo}` in kebab-case, so the skill covers the whole repository under the repository's name, and record it with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning 'folder_not_found: {owner}/{repo} has no folder {subdir}; read the whole repository'`.
 

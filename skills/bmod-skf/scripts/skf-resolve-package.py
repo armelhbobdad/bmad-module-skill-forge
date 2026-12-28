@@ -177,12 +177,12 @@ resolve output (stdout JSON):
   `ssh+git`) do not count. One on a host of GitHub's own, on a package registry
   or on docs.rs names none. `url` is the address as the entry gives it, less
   `git+` and any login before its own host (the `git@` of `git@<host>:<path>`
-  stays). Where no login stands there, a `<user>:<secret>@` in its path goes
-  too; a user without a secret stays in a path. Its query and fragment stay only
-  when every parameter is one of PAGE_PARAMETERS, no value holds a `?`, `&` or
-  `=`, the fragment is a bare word such as `#readme`, and neither holds an `@`;
-  else both go. Every character but ASCII
-  letters, digits and `%/:?#@+=,~&;-._` is percent-encoded.
+  stays), and less a `<user>:<secret>@` in its path, behind a scheme or not; a
+  user without a secret stays in a path. Its query and fragment stay only when
+  every parameter is one of PAGE_PARAMETERS, no value holds a `?`, `&` or `=`,
+  nor that of `root` a `:`, the fragment is a bare word such as `#readme`, and
+  neither holds an `@`; else both go. Every character but ASCII letters, digits
+  and `%/:?#@+=,~&;-._` is percent-encoded.
 
   An error (a registry that could not be read: an HTTP error other than
   404, a refused connection, an unreadable answer) counts as an answer,
@@ -216,7 +216,10 @@ it. The output (stdout JSON; every key is always present):
                   (`client-v3`, `kms-apiv1`); the repository's name for its
                   root and for a folder that is a version alone
   fallbacks:      the other folders the package can lie in, a list of
-                  {"subdir", "skill_name"}. From its version 2 on a module's
+                  {"subdir", "skill_name", "version_tag", "module"}, the
+                  last two being the tag in version_tags (null for the
+                  version itself) and the path of the module that has the
+                  package there. From its version 2 on a module's
                   path ends in `/v<N>`, for which a repository need not hold a
                   folder, and a path alone does not say which `v<N>` part that
                   is. So each entry leaves one such part out, N being 2 or
@@ -236,6 +239,13 @@ it. The output (stdout JSON; every key is always present):
                   Where the target does not name its module, the path up to
                   the last part `fallbacks` leaves out stands for it, and
                   without one the whole path
+  version_tags:   ok: version_tag, then that version's tags for the modules
+                  above it that can hold the package, the nearest first:
+                  `service/s3/types/v1.50.0`, `service/s3/v1.50.0`,
+                  `service/v1.50.0`. With `fallbacks`, one for each part they
+                  leave out; without, one for each folder of the path, but for
+                  those named for a major version. version_tag alone where the
+                  target names its module; empty where version_tag is null
   version_tag_required:  ok: true when the target is a page that names its
                   module, `<module>@<version>/<package>`, and version_tag is
                   set: no other tag is that version. Else false
@@ -729,13 +739,18 @@ def _asked_host(host: str) -> str:
 
 
 def _without_secret(address: str) -> str:
-    """An address less the login before its own host, else less `<user>:<secret>@`, wherever it stands.
+    """An address less the login before its own host and less `<user>:<secret>@` after it.
 
     A secret can hold a `/` and an `@`, so the latter ends at the last `@` before a host, else at the last `@`.
     """
     login = _LOGIN_RE.match(address)
     if login and _asked_host(login.group(2)):
-        return login.group(1) + address[login.start(2):]
+        return login.group(1) + address[login.start(2):login.end()] + _without_secret_in(address[login.end():])
+    return _without_secret_in(address)
+
+
+def _without_secret_in(address: str) -> str:
+    """An address, or its path, less one `<user>:<secret>@`, wherever it stands."""
     ends = [match.start() for match in re.finditer(r"@([^/:@]*)", address) if _asked_host(match.group(1))]
     end = ends[-1] if ends else address.rfind("@")
     colon = re.search(r":(?!//|[0-9]+/)", address[:max(end, 0)])  # not a scheme's, nor a port's
@@ -748,7 +763,8 @@ def _page_part(tail: str) -> str:
     """The query and fragment of an address when they only say which page it is, else "" (see the module docstring)."""
     query, _, fragment = tail.partition("#")
     parameters = [part.partition("=") for part in re.split("[&;]", query[1:])] if query else []
-    plain = (all(name in PAGE_PARAMETERS and not re.search("[?&=]", urllib.parse.unquote(value))
+    plain = (all(name in PAGE_PARAMETERS
+                 and not re.search("[?&=:]" if name == "root" else "[?&=]", urllib.parse.unquote(value))
                  for name, _, value in parameters)
              and not re.search("[=:]", urllib.parse.unquote(fragment)))
     return tail if plain and "@" not in urllib.parse.unquote(tail) else ""
@@ -1138,9 +1154,9 @@ def ask_module_host(text: str) -> dict:
     """Take a target's GitHub repository from the host of its module path (see the module docstring)."""
     asked = _module_path(parse_target(text))
     out = dict.fromkeys(("status", "module_path", "resolved_url", "repo_owner", "repo_name", "subdir", "skill_name",
-                         "fallbacks", "target_version", "version_tag", "version_tag_required", "version_query",
-                         "warning", "reason"))
-    out.update(status="none", fallbacks=[], version_tag_required=False)
+                         "fallbacks", "target_version", "version_tag", "version_tags", "version_tag_required",
+                         "version_query", "warning", "reason"))
+    out.update(status="none", fallbacks=[], version_tags=[], version_tag_required=False)
     if asked is None:
         out["reason"] = "not-a-module-path"
         return out
@@ -1170,13 +1186,29 @@ def ask_module_host(text: str) -> dict:
     subdir = _clean_subdir("/".join((folder, *below)))
     out.update(status="ok", resolved_url=url, repo_owner=owner, repo_name=repo, subdir=subdir,
                skill_name=_folder_skill_name(subdir, repo))
+
+    def tag_in(parts: list[str]) -> Optional[str]:
+        """The tag of the version for a module in this folder below the prefix; None at the root, or with no version."""
+        place = _clean_subdir("/".join((folder, *parts))) if asked.version and not asked.incompatible else None
+        return f"{place}/v{asked.version.lstrip('vV')}" if place else None
+
     if subdir:
-        others = dict.fromkeys(_clean_subdir("/".join((folder, *below[:n], *below[n + 1:]))) for n in majors)
-        out["fallbacks"] = [{"subdir": other, "skill_name": _folder_skill_name(other, repo)} for other in others]
-    module_folder = _clean_subdir("/".join((folder, *(below[:majors[-1]] if majors else of_module))))
-    if module_folder and asked.version and not asked.incompatible:
-        out.update(version_tag=f"{module_folder}/v{asked.version.lstrip('vV')}",
-                   version_tag_required=asked.module is not None)
+        others: dict[Optional[str], dict] = {}
+        for n in majors:
+            other = _clean_subdir("/".join((folder, *below[:n], *below[n + 1:])))
+            others.setdefault(other, {"subdir": other, "skill_name": _folder_skill_name(other, repo),
+                                      "version_tag": tag_in(below[:n]), "module": "/".join((prefix, *below[:n + 1]))})
+        out["fallbacks"] = list(others.values())
+    if majors:
+        modules = [below[:n] for n in reversed(majors)]
+    elif asked.module:
+        modules = [of_module]
+    else:  # the path, then each folder above it that is not named for another major version
+        modules = [below[:n] for n in range(len(below), -1, -1)
+                   if n in (0, len(below)) or not _GO_MAJOR_RE.fullmatch(below[n - 1])]
+    out["version_tags"] = list(dict.fromkeys(tag for parts in modules if (tag := tag_in(parts))))
+    if out["version_tags"]:
+        out.update(version_tag=out["version_tags"][0], version_tag_required=asked.module is not None)
     if asked.query and _GO_COMMIT_RE.fullmatch(asked.query):
         out["warning"] = (f"version_not_used: {asked.query} is the version of a commit and has no tag; "
                           "read the default branch")

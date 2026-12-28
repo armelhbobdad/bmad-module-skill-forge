@@ -1326,6 +1326,24 @@ def test_docs_describe_the_skipped_ecosystem_check():
         assert stale not in _read(page), (page.name, stale)
 
 
+# The release notes on a Go module path's folder and tag. tools/changes.js refuses an edit to a fragment once it is
+# released, so each is read while it is there.
+QUICK_MODULE_FRAGMENTS = {
+    "quick-skill-module-path-host.yaml": (
+        "When the repository has no folder of the whole path, the run leaves out a major version in it (such as `v5`); when it has none "
+        "of these folders, the run reads the whole repository and records a warning.",),
+    "quick-skill-module-path-tags.yaml": (
+        "It looks for that version's tag in each folder of the path, the nearest first (`service/s3/types/v1.50.0`, then "
+        "`service/s3/v1.50.0`), and for the repository's own tag last.",
+        "where only a tag in between exists, a headless run that stopped with `resolution-failure` (exit code 3) now goes on, and where "
+        "the repository's own tag exists too, the run now reads the folder's tag in its place.",
+        "now finds the tag `v24.0.7` and gives a skill of version `24.0.7`; a headless run stopped there until now.",
+        "the skill now covers the folder the tag belongs to when the repository holds both folders.",
+        "With no version given, it then also records the warning `other_major_version` when the `go.mod` of the default branch names "
+        "another major version than the path,"),
+}
+
+
 def test_quick_skill_walkthrough_names_the_registry_lookup():
     """#582: every registry is asked, a language hint asks one, and a headless run records `also_found_in`."""
     resolve = _read(QUICK / "references" / "resolve-target.md")
@@ -1344,8 +1362,16 @@ def test_quick_skill_walkthrough_names_the_registry_lookup():
     assert ("GitHub URLs, or a Go module path (`go.uber.org/zap`, or its `pkg.go.dev` page) whose own host names a GitHub "
             "repository. A path or page of one package, such as `cloud.google.com/go/storage`, gives a skill of that package's "
             "folder. When the repository has no folder of the whole path, QS leaves out a major version in it (such as `v5`); when it "
-            "has none of these folders, QS reads the whole repository and records a warning. A path on github.com gives the whole repository: for one folder of it, give its `pkg.go.dev` page or a "
+            "has none of these folders, QS reads the whole repository and records a warning. With no version given, QS reads the "
+            "default branch, and records a warning when the `go.mod` there names another major version than the path. A path on "
+            "github.com gives the whole repository: for one folder of it, give its `pkg.go.dev` page or a "
             "`/tree/<ref>/<folder>` URL.") in _read(DOCS / "workflows.md")
+    assert ("For a Go module path, QS looks for the tag of the package's own module first, such as `service/s3/v1.50.0`. When the "
+            "repository has no tag for that version,") in _read(DOCS / "workflows.md")
+    for name, sentences in QUICK_MODULE_FRAGMENTS.items():
+        fragment = REPO_ROOT / "changes" / name
+        for sentence in sentences if fragment.exists() else ():
+            assert _read(fragment).count(sentence) == 1, sentence
     assert ("A `pkg.go.dev` page can show the version of a commit, `v0.0.0-<time>-<commit>`, which has no tag: when a package, a `?` or a "
             "`#` follows it, QS records a warning and reads the default branch. With nothing after it, QS looks for its tag as for any "
             "version, finds none, and a headless run stops.") in _read(DOCS / "workflows.md")

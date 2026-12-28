@@ -984,11 +984,29 @@ class TestResolvePackage:
         ("git@git.example.com:x/https://me:secret@gitlab.com/widgets", "git@git.example.com:x/https://gitlab.com/widgets",
          "git.example.com"),
         ("https://git.example.com/me@acme/widgets", "https://git.example.com/me@acme/widgets", "git.example.com"),
-        # After a login before the host, the path stays as it is.
+        # Behind a login before the host, one in the path goes too, behind a scheme or not.
+        ("https://me@proxy.example.com/https://oauth2:secret@gitlab.com/acme/widgets.git",
+         "https://proxy.example.com/https://gitlab.com/acme/widgets.git", "proxy.example.com"),
+        ("ssh://git@git.example.com/https://oauth2:sec/r@t@gitlab.com/acme/widgets.git",
+         "ssh://git.example.com/https://gitlab.com/acme/widgets.git", "git.example.com"),
+        ("ssh://git@git.example.com:22/me:secret@gitlab.com/acme/widgets", "ssh://git.example.com:22/gitlab.com/acme/widgets",
+         "git.example.com"),
+        ("https://me:secret@git.example.com/x/me:secret@acme/widgets", "https://git.example.com/x/acme/widgets", "git.example.com"),
+        # Nothing else of the path does.
         ("https://me:secret@git.example.com:8443/@acme.io/widgets", "https://git.example.com:8443/@acme.io/widgets", "git.example.com"),
         ("git+https://me:secret@gitlab.com/acme/widgets.git@release.one", "https://gitlab.com/acme/widgets.git@release.one",
          "gitlab.com"),
         ("git@gitlab.com:acme/widgets.git@release.one", "git@gitlab.com:acme/widgets.git@release.one", "gitlab.com"),
+        ("https://me:secret@git.example.com/https://git@gitlab.com:8443/widgets",
+         "https://git.example.com/https://git@gitlab.com:8443/widgets", "git.example.com"),
+        # The login ends at the last `@` before the first `/` when a host follows it, whatever the secret holds.
+        ("https://me:sec@ret@git.example.com/@acme.io/widgets", "https://git.example.com/@acme.io/widgets", "git.example.com"),
+        ("https://me@acme.io:secret@git.example.com/@acme.io/widgets", "https://git.example.com/@acme.io/widgets", "git.example.com"),
+        ("HTTPS://me:secret@git.example.com/@acme.io/widgets", "HTTPS://git.example.com/@acme.io/widgets", "git.example.com"),
+        ("https://me:sec\nret@git.example.com/@acme.io/widgets", "https://git.example.com/@acme.io/widgets", "git.example.com"),
+        ("https://me:sec@x/ret@gitlab.com/acme/widgets", "https://gitlab.com/acme/widgets", "gitlab.com"),
+        ("https://me:a@b/secret@gitlab.com/acme/widgets", "https://gitlab.com/acme/widgets", "gitlab.com"),
+        ("git@git.example.com:me@a.example/widgets", "git@git.example.com:me@a.example/widgets", "git.example.com"),
         # An `@` without a secret before it is part of the path, and so is one after the login.
         ("https://git.example.com:8443/@acme/widgets@v1", "https://git.example.com:8443/@acme/widgets@v1", "git.example.com"),
         ("https://me:secret@git.example.com/@acme/widgets", "https://git.example.com/@acme/widgets", "git.example.com"),
@@ -1019,7 +1037,9 @@ class TestResolvePackage:
         "#me%3asecret", "?url=//me:secret@a.example/", "?url=me%40a.example", "#me@a.example", "?key=secret#readme",
         # A value that holds a query of its own.
         "?url=https://a.example/w?private_token=secret", "?url=https%3A//a.example/w%3Fkey", "?p=a%26key", "?p=key=secret",
-        "?p=key%3Dsecret", "?a=1&p=w?x"])
+        "?p=key%3Dsecret", "?a=1&p=w?x",
+        # A root that names a user and a password.
+        "?root=me:secret", "?root=me%3Asecret", "?a=1&root=me:secret"])
     def test_any_other_query_or_fragment_goes_whole(self, tail):
         assert mod._other_host(f"https://git.example.com/w{tail}").url == "https://git.example.com/w"
 

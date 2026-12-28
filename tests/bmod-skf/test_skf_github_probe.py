@@ -368,6 +368,23 @@ class TestTags:
         assert _mod().probe_tags("acme", "lib", [], 5, "2.0.0")["match"] == "v2.0.0"
         assert _mod().probe_tags("acme", "lib", [], 5, "v2.0.0", "astro")["match"] == "v2.0.0"
 
+    @pytest.mark.parametrize("version, tags, match", [
+        # `+incompatible` is Go's mark for a version of a module without a go.mod: the tag does not have it.
+        ("v24.0.7+incompatible", ["v24.0.7", "v24.0.6"], "v24.0.7"),
+        ("24.0.7+incompatible", ["v24.0.7"], "v24.0.7"),
+        ("24.0.7+incompatible", ["24.0.7", "docker@24.0.7"], "24.0.7"),
+        ("24.0.7+incompatible", ["docker@24.0.7"], "docker@24.0.7"),
+        # A tag that has it is still the one read, as before.
+        ("v24.0.7+incompatible", ["v24.0.7", "v24.0.7+incompatible"], "v24.0.7+incompatible"),
+        # Any other build word is part of the version.
+        ("v24.0.7+build5", ["v24.0.7"], None),
+        ("v24.0.7+incompatible.1", ["v24.0.7"], None),
+        ("v24.0.7+incompatible", ["v24.0.8"], None),
+    ])
+    def test_a_version_with_go_s_mark_matches_the_tag_without_it(self, script, version, tags, match):
+        script.gh[TAGS] = ("ok", _gh_tags([(tag, SHA_A) for tag in tags]))
+        assert _mod().probe_tags("acme", "lib", [], 5, version, "docker")["match"] == match
+
     def test_a_missing_version_lists_the_nearest_tags(self, script):
         script.gh[TAGS] = ("ok", _gh_tags(self.ASTRO))
         out = _mod().probe_tags("acme", "lib", [], 5, "4.16.5", "astro")
