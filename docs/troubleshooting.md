@@ -117,7 +117,7 @@ Create Skill (`CS`) always needs a skill brief. Given a skill name, it loads `<f
 
 ### "Could not read `<address>`" for a repository outside GitHub
 
-Skill Forge reads a repository on another host than github.com (GitLab, Bitbucket, Codeberg, GitHub Enterprise or a server of your own) only through git, at every tier. When git cannot read it, Create Skill stops with exit code 3 (`source-not-found`) and shows git's message: the address is wrong, the host cannot be reached, or git has no access to a private repository.
+Skill Forge reads a repository on another host than github.com (GitLab, Bitbucket, Codeberg, GitHub Enterprise or a server of your own) only through git, at every tier. The address must hold an owner and a name, as `https://git.example.com/acme/widgets` does. When it holds no owner, or git cannot read it, Create Skill stops with exit code 3 (`source-not-found`) and shows the reason, which is git's message when git was asked: the address is wrong, the host cannot be reached, or git has no access to a private repository.
 
 **Fix:** check that `git ls-remote <address>` works in your terminal, then run Create Skill again. If you use the GitHub CLI with a GitHub Enterprise host, `gh auth setup-git --hostname <host>` lets git use that login. Otherwise clone the repository yourself and set `source_repo` in the brief to the folder. Brief Skill reads GitHub repositories and local folders only, so give it the folder too; its headless run stops with exit code 3 (`target-inaccessible`) for a repository on another host.
 

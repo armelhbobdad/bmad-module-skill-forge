@@ -642,8 +642,8 @@ def _stop(proc: subprocess.Popen, windows: bool = os.name == "nt") -> bool:
     return killed
 
 
-def _run(argv: list[str], timeout: float | None) -> tuple[int | None, bytes, bytes, bool]:
-    """Run argv with no stdin and _child_env(); (returncode, stdout, stderr, killed).
+def _run(argv: list[str], timeout: float | None, env: dict | None = None) -> tuple[int | None, bytes, bytes, bool]:
+    """Run argv with no stdin and _child_env(), the variables of `env` added; (returncode, stdout, stderr, killed).
 
     returncode is None when the time limit stopped the call, and killed is
     True when it then had to be killed (see _stop). Output goes to
@@ -659,8 +659,8 @@ def _run(argv: list[str], timeout: float | None) -> tuple[int | None, bytes, byt
     else:
         kwargs["start_new_session"] = True
     with tempfile.TemporaryFile() as out_f, tempfile.TemporaryFile() as err_f:
-        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out_f, stderr=err_f, env=_child_env(),
-                                **kwargs)
+        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out_f, stderr=err_f,
+                                env={**_child_env(), **(env or {})}, **kwargs)
         killed = False
         try:
             returncode = proc.wait(timeout=timeout)

@@ -129,15 +129,16 @@ def parse_owner_repo(repo_url: str) -> Optional[Tuple[str, str]]:
 def parse_host(repo_url: str) -> str:
     """The host a repository address names, as `gh api --hostname` takes it.
 
-    github.com for the bare `owner/repo` shorthand, as everywhere in SKF. gh
-    otherwise asks the host it is set up for, which need not be this one.
+    github.com for the bare `owner/repo` shorthand, as everywhere in SKF, and
+    for the names it also answers to. gh otherwise asks the host it is set up
+    for, which need not be this one. No port: gh refuses a host with one.
     """
     url = repo_url.strip()
     match = (re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^@/]+@)?(?P<host>[^/]+)/", url)
              or re.match(r"^(?:[^@/:]+@)(?P<host>[^/:]+):", url)
              or re.match(r"^(?P<host>[^/@]+\.[^/@]+)/[^/]+/[^/]", url))
-    host = match.group("host").lower() if match else "github.com"
-    return "github.com" if host == "www.github.com" else host
+    host = match.group("host").lower().partition(":")[0] if match else "github.com"
+    return "github.com" if host in ("www.github.com", "ssh.github.com") else host
 
 
 def _gh_env(host: str) -> Dict[str, str]:
@@ -276,8 +277,7 @@ def run(state_file: str, brief_file: str, runner: Runner = _default_runner) -> i
         if rc != 0:
             error = err.strip() or f"gh api repos/{owner}/{repo} failed"
             if host != "github.com":
-                error = (f"{host}: a campaign reads repositories on github.com, or on a GitHub Enterprise host "
-                         f"gh is signed in to: {error}")
+                error = f"{host}: a campaign reads repositories on github.com. gh said: {error}"
             fail(error, _classify_error(rc, err))
             continue
 
