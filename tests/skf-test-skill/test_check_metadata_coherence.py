@@ -500,30 +500,28 @@ def test_a_long_line_is_left_out_and_named(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("line", [
-    "## Notes" + " " * 30_000 + "x",
-    "- 1" + " " * 30_000 + "x:",
-    "1 " * 15_000 + ":",
-    "1 T1 " * 6_000,
-    "`a` 2 b: " * 3_000,
-    "- 3 globs, not 4 " * 1_500,
-])
-def test_no_rule_backtracks_on_a_long_line(tmp_path, line):
-    import time
-    root = _package(tmp_path, [line, line])
-    start = time.perf_counter()
-    _prose(root)
-    assert time.perf_counter() - start < 5
+    lambda k: "## Notes" + " " * (3_750 * k) + "x",
+    lambda k: "- 1" + " " * (3_750 * k) + "x:",
+    lambda k: "1 " * (1_875 * k) + ":",
+    lambda k: "1 T1 " * (750 * k),
+    lambda k: "`a` 2 b: " * (375 * k),
+    lambda k: "- 3 globs, not 4 " * (188 * k),
+], ids=["spaces-in-a-heading", "spaces-in-an-item", "numbers", "tier-counts", "code-and-counts", "corrections"])
+def test_no_rule_backtracks_on_a_long_line(tmp_path, cpu_growth, line):
+    short, long = (_package(tmp_path / str(k), [line(k), line(k)]) for k in (1, 8))
+    assert cpu_growth(_prose, short, long) < 24
 
 
-def test_many_corrections_stay_fast(tmp_path):
-    import time
-    lines = [f"- `cmd{i}` returns 1 row, not 2." for i in range(2000)]
-    lines += [f"- `cmd{i}` returns 2 rows." for i in range(2000)]
-    root = _package(tmp_path, lines)
-    start = time.perf_counter()
-    result = _prose(root)
-    assert time.perf_counter() - start < 5
-    assert len(result["findings"]) == cmc.MAX_CORRECTIONS
+def test_many_corrections_stay_fast(tmp_path, cpu_growth):
+    """Past MAX_CORRECTIONS (200) no further correction is compared with every count, at 250 lines nor at 2,000."""
+    def package(count):
+        lines = [f"- `cmd{i}` returns 1 row, not 2." for i in range(count)]
+        lines += [f"- `cmd{i}` returns 2 rows." for i in range(count)]
+        return _package(tmp_path / str(count), lines)
+
+    results = []
+    assert cpu_growth(lambda root: results.append(_prose(root)), package(250), package(2000)) < 24
+    assert {len(result["findings"]) for result in results} == {cmc.MAX_CORRECTIONS}
 
 
 def test_a_tier_count_after_its_tier_in_parentheses(tmp_path):

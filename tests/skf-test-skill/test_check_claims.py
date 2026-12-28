@@ -297,17 +297,18 @@ def test_a_change_note_is_no_candidate(tmp_path):
     assert findings_of(root, "history-as-present") == []
 
 
-def test_many_history_notes_stay_fast(tmp_path):
-    import time
-    claims = [f"- Since 1.{i}.0 `cmd{i}` routes warnings and errors to stderr so stdout stays parseable "
-              "[EXT:https://docs.example.dev/changelog.md]" for i in range(1500)]
-    notes = [f"- From 2.0.{i} `cmd{i}` failures print a document on stdout instead of stderr "
-             "[EXT:https://docs.example.dev/changelog.md]" for i in range(1500)]
-    root = history_package(tmp_path, claims, note_lines=notes, version="2.1.0")
-    start = time.perf_counter()
-    result = cc.run_checks(root)
-    assert time.perf_counter() - start < 10
-    assert any("past the 500 it compares" in s for s in result["skipped"])
+def test_many_history_notes_stay_fast(tmp_path, monkeypatch, cpu_growth):
+    """Past MAX_HISTORY_ITEMS no further claim is compared with every note."""
+    def package(count):
+        claims = [f"- Since 1.{i}.0 `cmd{i}` routes warnings and errors to stderr so stdout stays parseable "
+                  "[EXT:https://docs.example.dev/changelog.md]" for i in range(count)]
+        notes = [f"- From 2.0.{i} `cmd{i}` failures print a document on stdout instead of stderr "
+                 "[EXT:https://docs.example.dev/changelog.md]" for i in range(count)]
+        return history_package(tmp_path / str(count), claims, note_lines=notes, version="2.1.0")
+
+    assert any("past the 500 it compares" in s for s in cc.run_checks(package(600))["skipped"])
+    monkeypatch.setattr(cc, "MAX_HISTORY_ITEMS", 100)
+    assert cpu_growth(cc.run_checks, package(200), package(1600)) < 24
 
 
 def test_a_long_heading_is_read_in_linear_time(tmp_path):
