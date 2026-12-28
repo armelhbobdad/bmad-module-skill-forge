@@ -90,13 +90,11 @@ Each refusal is a HARD HALT (exit 5, `halt_reason: "not-skf-output"`, or `halt_r
 uv run {atomicWriteHelper} stage-dir --target {skill_package}
 mkdir -p {skill_staging}/references/integrations
 mkdir -p {forge_version}
-[ ! -f "{forge_version}/provenance-map.skf-tmp" ] || mv -f "{forge_version}/provenance-map.skf-tmp" "{forge_version}/provenance-map.json"
-[ ! -f "{forge_version}/provenance-map.json" ] || cp -f "{forge_version}/provenance-map.json" "{forge_version}/provenance-map.skf-tmp"
 ```
 
-The last two keep the map of the stack this run replaces, which §7 overwrites, until §9 has published the new one (the first puts back the one an interrupted run left).
+The provenance map of the stack this run replaces stays in place: §7 and §8 write the new one beside it, `{forge_version}/provenance-map.skf-tmp`, and §9 publishes it together with the package. So a run that fails or is killed before that leaves the earlier map beside the package it describes.
 
-**Rollback contract.** If a write of §2 to §9 fails, run `uv run {atomicWriteHelper} commit-dir --rollback --target {skill_package}`, put the earlier map back beside the package it describes (`[ ! -f "{forge_version}/provenance-map.skf-tmp" ] || mv -f "{forge_version}/provenance-map.skf-tmp" "{forge_version}/provenance-map.json"`), purge any `{forge_version}/*-tmp` staging artifacts and HALT (exit 4, `halt_reason: "write-failure"`, phase `generate-output:write`, unless the section names another halt), keeping the run folder.
+**Rollback contract.** If a write of §2 to §9 fails, run `uv run {atomicWriteHelper} commit-dir --rollback --target {skill_package}`, purge any `{forge_version}/*-tmp` staging artifacts (the new provenance map is one) and HALT (exit 4, `halt_reason: "write-failure"`, phase `generate-output:write`, unless the section names another halt), keeping the run folder.
 
 ### 2. Stage SKILL.md
 
@@ -148,18 +146,18 @@ It reads every library of `{bundleFile}`, with its `per_library_extractions[].co
 
 ### 7. Write Forge Data Artifacts (Workspace)
 
-Write `{forge_version}/provenance-map.json`, the variant of the run's mode in `assets/provenance-map-schema.md`; if the write fails, invoke the rollback contract from §1.
+Write the stack's `provenance-map.json`, the variant of the run's mode in `assets/provenance-map-schema.md`, under its staging name `{forge_version}/provenance-map.skf-tmp`; if the write fails, invoke the rollback contract from §1.
 
 - **In code-mode:** `entries[]` is the `entries` of `{exportRecordsFile}`, the records step 4 checked, and `integrations[]` holds the pairs of `{bundleFile}`, each with its co-import files from `{pairsFile}`: the call below writes both from those files as they stand. Pipe it only the map's `provenance_version`, `skill_name`, `skill_type`, `source_repo`, `source_commit` and `generated_at`. On exit `2` its stderr names the input it refused (fix it and run it again) or the write that failed.
 
   ```bash
-  <the other map fields as JSON> | uv run {renderStackMetadataHelper} provenance --records "{exportRecordsFile}" --bundle "{bundleFile}" --pairs "{pairsFile}" --input - --target "{forge_version}/provenance-map.json"
+  <the other map fields as JSON> | uv run {renderStackMetadataHelper} provenance --records "{exportRecordsFile}" --bundle "{bundleFile}" --pairs "{pairsFile}" --input - --target "{forge_version}/provenance-map.skf-tmp"
   ```
 
 - **In compose-mode:** write only the entries, as `{"entries": [...]}`, to `{composeEntriesFile}`, each with its `source_library` and cited fields, its `export_name` the literal identifier of the cited contract as the staged `SKILL.md` or a file directly in `references/` writes it, never a descriptive label (§8 checks it). The call below sets each entry's `confidence`, `signature_source` and `extraction_method` from its constituent's `per_library_extractions[].confidence` and adds `integrations[]` and `constituents[]`, each `metadata_hash` copied from `{stackInventoryFile}`, never a fresh hash. Pipe it the code-mode fields and `source_ref`, the `source_*` fields null; exit `2` as in code mode.
 
   ```bash
-  <the other map fields as JSON> | uv run {renderStackMetadataHelper} provenance --records "{composeEntriesFile}" --bundle "{bundleFile}" --inventory "{stackInventoryFile}" --skills-root "{skills_output_folder}" --project-root "{project-root}" --input - --target "{forge_version}/provenance-map.json"
+  <the other map fields as JSON> | uv run {renderStackMetadataHelper} provenance --records "{composeEntriesFile}" --bundle "{bundleFile}" --inventory "{stackInventoryFile}" --skills-root "{skills_output_folder}" --project-root "{project-root}" --input - --target "{forge_version}/provenance-map.skf-tmp"
   ```
 
 **Source lines (code mode only).** Check that each entry's `source_line` defines its export: use `{verifyProvenanceCompletenessHelper}` (SKF's `skf-verify-provenance-completeness.py` helper under the module root) and run `verify`, `fix`, then `verify` again, with `{project_root}` the project root, `project_root` from step 1, that each `source_file` is relative to (never `{scan_root}`):
@@ -167,12 +165,12 @@ Write `{forge_version}/provenance-map.json`, the variant of the run's mode in `a
 ```bash
 uv run {verifyProvenanceCompletenessHelper} verify \
     --metadata {skill_staging}/metadata.json \
-    --provenance {forge_version}/provenance-map.json \
+    --provenance {forge_version}/provenance-map.skf-tmp \
     --source-root {project_root} \
     -o {forge_version}/provenance-verify.skf-tmp
 uv run {verifyProvenanceCompletenessHelper} fix \
     --verify {forge_version}/provenance-verify.skf-tmp \
-    --provenance {forge_version}/provenance-map.json \
+    --provenance {forge_version}/provenance-map.skf-tmp \
     --skill-dir {skill_staging}
 ```
 
@@ -181,16 +179,17 @@ Read the JSON, not the exit code, ignoring `missing` and `orphaned` (a stack's `
 **Cited text (code mode only).** Once the map's lines are final (after the last `verify`, or after the write above when that check did not run), record in the map a hash of each cited line and of each cited file inside the project, which Audit Skill compares with the project later. They are the hashes of the project at this moment, not when step 4 read it. `{stackCitationsHelper}` is SKF's `skf-stack-citations.py` helper under the module root. If it is missing, invoke the rollback contract from §1, with exit 3, `halt_reason: "helper-missing"` and phase `generate-output:cited-text` for its HALT. Otherwise run:
 
 ```bash
-uv run {stackCitationsHelper} stamp "{forge_version}/provenance-map.json" --project-root "{project_root}"
+uv run {stackCitationsHelper} stamp "{forge_version}/provenance-map.skf-tmp" --project-root "{project_root}"
 ```
 
 Read the line it prints:
 
-- **`recorded` is 0 and `entries` is not:** not one cited line could be read, so no audit could ever compare this stack. Check `{project_root}` and that each entry's `source_file` is relative to it, correct what is wrong and run the call again. When it is still 0, do not publish: invoke the rollback contract from §1, with exit 3, `halt_reason: "resolution-failure"` and phase `generate-output:cited-text` for its HALT.
-- **`recorded` is lower than `entries`:** record a `workflow_warnings[]` entry (`code: "cited-text-not-recorded"`, `message`: "{recorded} of {entries} citations have their text recorded; an audit lists the others as not compared") and go on.
+- **`recorded` is 0 and `entries` is not:** check `{project_root}` and that each entry's `source_file` is relative to it, correct what is wrong and run the call again.
+- **`recorded` is lower than `entries`, also when it is still 0:** record a `workflow_warnings[]` entry (`code: "cited-text-not-recorded"`, `message`: "{recorded} of {entries} citations have their text recorded; an audit lists the others as not compared.", and at 0 also "No audit can compare this stack until it is built again with files that can be read.") and go on.
 - **Exit `1`:** its `error` says that the project root is not a folder (fill in `{project_root}` and run it again), names the map it could not read (write the map again with the call above, then run this one again) or the write that failed (invoke the rollback contract from §1).
+- **Any other exit, or no JSON:** the helper crashed or could not run. Invoke the rollback contract from §1, with exit 3, `halt_reason: "helper-missing"` and phase `generate-output:cited-text` for its HALT, showing its first stderr line.
 
-Never write a hash by hand, and run it again after any later change to the map: §8b refuses a code-mode map without these hashes.
+Never write a hash by hand, and run it again after any later change to the map: §8b refuses a code-mode map it never ran on.
 
 ### 8. Pre-Commit Gate
 
@@ -210,7 +209,7 @@ If the validator does not resolve or cannot run, the gate is advisory (`pre-comm
 **Compose-mode export names (compose mode only).** `skf-test-skill` counts an entry toward Export Coverage only when the package writes its `export_name`: use `{namesPresentHelper}` (SKF's `skf-names-present.py` helper under the module root) and run:
 
 ```bash
-uv run {namesPresentHelper} --provenance {forge_version}/provenance-map.json --skill-dir {skill_staging}
+uv run {namesPresentHelper} --provenance {forge_version}/provenance-map.skf-tmp --skill-dir {skill_staging}
 ```
 
 When its `absent[]` is empty, go on to §8b. Otherwise rename each absent entry whose contract a staged file names by a literal identifier to that identifier in `{composeEntriesFile}` and run the §7 compose-mode `provenance` call again; then run the call above with `--drop-absent` to drop every entry still absent. Record a `workflow_warnings[]` entry (`message`: its `source_library` and `export_name`, old and new for a rename) per renamed entry (`code: "compose-export-name-renamed"`) and per `dropped[]` entry (`code: "compose-export-name-dropped"`). The check is advisory (`compose-export-names-unchecked`).
@@ -220,21 +219,21 @@ When its `absent[]` is empty, go on to §8b. Otherwise rename each absent entry 
 With the §8 gate's warnings recorded, write `evidence-report.md` with the helper §3 resolved, running the call of the run's mode:
 
 ```bash
-uv run {renderStackMetadataHelper} evidence-report --bundle "{bundleFile}" --run-dir "{run_dir}" --provenance "{forge_version}/provenance-map.json" --pairs "{pairsFile}" --target "{forge_version}/evidence-report.md"
-uv run {renderStackMetadataHelper} evidence-report --bundle "{bundleFile}" --run-dir "{run_dir}" --provenance "{forge_version}/provenance-map.json" --target "{forge_version}/evidence-report.md"
+uv run {renderStackMetadataHelper} evidence-report --bundle "{bundleFile}" --run-dir "{run_dir}" --provenance "{forge_version}/provenance-map.skf-tmp" --pairs "{pairsFile}" --target "{forge_version}/evidence-report.md"
+uv run {renderStackMetadataHelper} evidence-report --bundle "{bundleFile}" --run-dir "{run_dir}" --provenance "{forge_version}/provenance-map.skf-tmp" --target "{forge_version}/evidence-report.md"
 ```
 
-**evidence-report.md** lists each library's extraction summary and tier from `{bundleFile}` (its `failed[]` included); each pair's integration result; every `workflow_warnings[]` entry, each line of `{run_dir}/warnings.jsonl` decoded as the JSON string it holds; each auto-decision of `{run_dir}/headless-decisions.jsonl` as its `gate`, `taken_action` and `reason` (the scope gate's dropped libraries and `prior_kept` included), or "none"; and the final map's entries binned by `signature_source` with `skf-render-metadata-stats.py`, one count per entry (`metadata.json` counts libraries), or "not computed" with its reason when that helper is missing or the map cannot be read. On exit `2` its stderr names the input it refused (fix it and run the call again; for a code-mode map with no recorded hashes, run §7's `stamp` first and act on what it prints) or the write that failed; when the write fails or the call cannot run, invoke the rollback contract from §1.
+**evidence-report.md** lists each library's extraction summary and tier from `{bundleFile}` (its `failed[]` included); each pair's integration result; every `workflow_warnings[]` entry, each line of `{run_dir}/warnings.jsonl` decoded as the JSON string it holds; each auto-decision of `{run_dir}/headless-decisions.jsonl` as its `gate`, `taken_action` and `reason` (the scope gate's dropped libraries and `prior_kept` included), or "none"; and the final map's entries binned by `signature_source` with `skf-render-metadata-stats.py`, one count per entry (`metadata.json` counts libraries), or "not computed" with its reason when that helper is missing or the map cannot be read. On exit `2` its stderr names the input it refused (fix it and run the call again; for a code-mode map that §7's `stamp` never ran on, run it first and act on what it prints) or the write that failed; when the write fails or the call cannot run, invoke the rollback contract from §1.
 
 ### 9. Commit Staging Directory
 
-With §2 to §6 staged, swap the staging dir into place:
+With §2 to §8b staged, swap the staging dir into place and, in the same command, publish the map that describes it:
 
 ```bash
-uv run {atomicWriteHelper} commit-dir --target {skill_package}
+uv run {atomicWriteHelper} commit-dir --target {skill_package} && mv -f "{forge_version}/provenance-map.skf-tmp" "{forge_version}/provenance-map.json"
 ```
 
-On failure, invoke the rollback contract from §1. Then delete the working files no later step reads: `rm -rf "{draftFolder}" "{bundleFile}" "{exportRecordsFile}" "{importCountsFile}" "{pairsFile}" "{stackInventoryFile}" "{composeEntriesFile}" "{forge_version}/provenance-map.skf-tmp"`; the run folder keeps its warnings and decisions for step 9's envelope.
+When `commit-dir` fails, invoke the rollback contract from §1. When it printed `committed` and only the `mv` failed, the new package stands, so never invoke that contract, which would purge its map: run the `mv` alone again and, when it still fails, HALT (exit 4, `halt_reason: "write-failure"`, phase `generate-output:write`, `path` `{forge_version}/provenance-map.skf-tmp`), saying that the stack is published and that this file has to be renamed to `provenance-map.json`. Then delete the working files no later step reads: `rm -rf "{draftFolder}" "{bundleFile}" "{exportRecordsFile}" "{importCountsFile}" "{pairsFile}" "{stackInventoryFile}" "{composeEntriesFile}"`; the run folder keeps its warnings and decisions for step 9's envelope.
 
 ### 10. Flip Active Symlink
 

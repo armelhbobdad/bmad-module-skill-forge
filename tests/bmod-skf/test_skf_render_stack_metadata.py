@@ -2667,12 +2667,12 @@ def test_a_code_mode_map_that_was_not_stamped_is_refused(tmp_path, provenance):
     assert not target.exists()
 
 
-def test_a_code_mode_map_with_no_line_recorded_is_refused(tmp_path):
-    """#1496: `stamp` found none of the cited lines, as with a wrong project root, so no audit could compare the stack."""
-    entries = [dict(entry, source_line_hash=None) for entry in MAP["entries"]]
+@pytest.mark.parametrize("entries", [[dict(entry, source_line_hash=None) for entry in MAP["entries"]],
+                                     [dict(MAP["entries"][0], source_line_hash=None)], []], ids=["none", "its-one", "no-entry"])
+def test_a_code_mode_map_with_no_line_recorded_still_builds(tmp_path, entries):
+    """#1496: `stamp` ran and could read none of the cited lines (a library installed outside the project). Such a stack
+    was built before the hashes existed, so it still is, with a warning."""
     result, target = _evidence(tmp_path, provenance=dict(MAP, entries=entries))
-    assert result.returncode == 2 and "recorded none of the lines" in result.stderr and not target.exists()
-    result, target = _evidence(tmp_path, provenance=dict(MAP, entries=[]))
     assert result.returncode == 0 and target.is_file(), result.stderr
 
 

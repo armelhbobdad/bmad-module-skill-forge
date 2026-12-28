@@ -2140,9 +2140,6 @@ def _check_stamped(prov: dict, path: str) -> None:
     if not isinstance(prov.get("cited_files"), dict) or not all("source_line_hash" in entry for entry in entries):
         raise InputError(f"the provenance map {path} holds no hashes of the lines it cites: run "
                          "skf-stack-citations.py stamp on it, then this call again")
-    if entries and all(entry["source_line_hash"] is None for entry in entries):
-        raise InputError(f"skf-stack-citations.py stamp recorded none of the lines the provenance map {path} cites: "
-                         "check the --project-root it was given and each source_file, run it again, then this call")
 
 
 def _cmd_evidence_report(args: argparse.Namespace) -> dict:
