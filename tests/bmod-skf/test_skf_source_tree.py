@@ -1011,56 +1011,53 @@ def test_time_limit_is_shared_by_every_call(monkeypatch):
                                           "--target", "x").timeout == 100
 
 
-def _grandchild_script(marker: Path) -> str:
-    """A child that starts a grandchild sharing its output, as git starts ssh.
-
-    The grandchild gets the marker path as an argument, not inside its
-    code, so a Windows path's backslashes cannot break the code.
-    """
-    return ("import subprocess, sys, time\n"
-            "subprocess.Popen([sys.executable, '-c', 'import pathlib, sys, time; time.sleep(3); "
-            "pathlib.Path(sys.argv[1]).write_text(\"x\")', sys.argv[1]])\n"
-            "time.sleep(60)\n")
+# Starts a grandchild that shares its output, as git starts ssh.
+STARTS_A_GRANDCHILD = "import subprocess, sys, time; subprocess.Popen([sys.executable, *sys.argv[1:]]); time.sleep(60)"
 
 
-def test_a_stopped_call_takes_what_it_started_with_it(tmp_path):
+def test_a_stopped_call_takes_what_it_started_with_it(grandchild, limit_from):
     """POSIX stops the process group, Windows runs taskkill /T: the grandchild never survives."""
-    marker = tmp_path / "grandchild-survived"
+    limit_from(grandchild.started)
     start = time.monotonic()
-    returncode, _out, _err, killed = _mod()._run([sys.executable, "-c", _grandchild_script(marker), str(marker)], 1)
+    returncode, _out, _err, killed = _mod()._run([sys.executable, "-c", STARTS_A_GRANDCHILD, *grandchild.argv], 1)
     assert returncode is None and killed is (os.name == "nt")
-    assert time.monotonic() - start < 10
-    time.sleep(4)
-    assert not marker.exists()
+    assert time.monotonic() - start < 30
+    assert not grandchild.survived()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="SIGTERM is POSIX")
-def test_a_stopped_call_gets_sigterm_first(tmp_path):
+def test_a_stopped_call_gets_sigterm_first(tmp_path, monkeypatch, limit_from):
     """git removes its lock files on SIGTERM; SIGKILL would leave them."""
-    cleaned = tmp_path / "cleaned"
+    cleaned, ready = tmp_path / "cleaned", tmp_path / "ready"
+    limit_from(ready)
+    monkeypatch.setattr(_mod(), "KILL_WAIT_SEC", 30)  # for a slow machine: the call ends itself, so nothing waits
     code = ("import pathlib, signal, sys, time\n"
             "def bye(*_):\n"
             "    pathlib.Path(sys.argv[1]).write_text('x')\n"
             "    sys.exit(1)\n"
             "signal.signal(signal.SIGTERM, bye)\n"
             "print('ready', flush=True)\n"
+            "pathlib.Path(sys.argv[2]).write_text('x')\n"
             "time.sleep(60)\n")
-    returncode, out, _err, killed = _mod()._run([sys.executable, "-c", code, str(cleaned)], 2)
+    returncode, out, _err, killed = _mod()._run([sys.executable, "-c", code, str(cleaned), str(ready)], 1)
     assert returncode is None and out.strip() == b"ready"
     assert cleaned.is_file() and killed is False
 
 
 @pytest.mark.skipif(os.name == "nt", reason="SIGTERM is POSIX")
-def test_a_call_that_outlives_sigterm_is_killed_and_says_so(tmp_path):
+def test_a_call_that_outlives_sigterm_is_killed_and_says_so(tmp_path, limit_from):
     """SIGKILL leaves git's lock files: only then may the helper remove one."""
-    code = ("import signal, time\n"
+    ready = tmp_path / "ready"
+    limit_from(ready)
+    code = ("import pathlib, signal, sys, time\n"
             "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
             "print('ready', flush=True)\n"
+            "pathlib.Path(sys.argv[1]).write_text('x')\n"
             "time.sleep(60)\n")
     start = time.monotonic()
-    returncode, out, _err, killed = _mod()._run([sys.executable, "-c", code], 2)
+    returncode, out, _err, killed = _mod()._run([sys.executable, "-c", code, str(ready)], 1)
     assert returncode is None and out.strip() == b"ready" and killed is True
-    # It ends 4 s in: the 2 s limit, then the 2 s wait after SIGTERM. The call itself sleeps for 60.
+    # It ends about 3 s in: the 1 s limit, then the 2 s wait after SIGTERM. The call itself sleeps for 60.
     assert time.monotonic() - start < 30
 
 
@@ -1429,27 +1426,36 @@ class TestAdvance:
 
     @pytest.mark.skipif(os.name == "nt", reason="the slow filter is a POSIX shell script")
     @pytest.mark.parametrize("stop", ["sigterm", "forced"])
-    def test_checkout_stopped_part_way_leaves_no_lock_or_ref(self, env, monkeypatch, stop):
+    def test_checkout_stopped_part_way_leaves_no_lock_or_ref(self, env, monkeypatch, limit_from, stop):
         """The limit stops the checkout in the clone: no index.lock or refs/skf/advance stays behind.
 
         A smudge filter stands in for a slow checkout (git-lfs, a large diff
-        on a slow disk). `forced` stops git the way taskkill /F does on
+        on a slow disk), and the checkout gets 1 s from the start of that
+        filter, however long the calls before it took. `forced` stops git the way taskkill /F does on
         Windows, so git cannot remove its own index.lock.
         """
         mod = _mod()
         m3 = env.sha("main")
         env.clone_at("HEAD")
-        slow = env.tmp_path / "slow-smudge"
-        _write(slow, '#!/bin/sh\nif [ -n "$SKF_TEST_SLOW_SMUDGE" ]; then sleep 30; fi\nexec cat\n')
+        slow, begun = env.tmp_path / "slow-smudge", env.tmp_path / "smudge-begun"
+        _write(slow, '#!/bin/sh\nif [ -n "$SKF_TEST_SLOW_SMUDGE" ]; then echo x > "$SKF_TEST_SLOW_SMUDGE"; sleep 30; fi\n'
+                     'exec cat\n')
         os.chmod(slow, 0o755)
         with env.gitconfig.open("ab") as fh:
             fh.write(f'[filter "slow"]\n\tsmudge = {_config_value(slow)}\n'.encode("utf-8"))
         target = env.push({".gitattributes": "*.bin filter=slow\n", "data.bin": "payload\n",
                            "src/core.py": "def a(): pass\n"}, "slow")
         tree = _m4_tree(env, m3)
-        monkeypatch.setenv("SKF_TEST_SLOW_SMUDGE", "1")
-        monkeypatch.setattr(mod, "NETWORK_RESERVE_SEC", 1.0)
-        monkeypatch.setattr(mod, "FINAL_READ_SEC", 0.5)
+        monkeypatch.setenv("SKF_TEST_SLOW_SMUDGE", str(begun))
+        limit_from(begun)
+        real = mod._git
+
+        def one_second_for_the_checkout(cwd, *args, **kw):
+            if "checkout" in args:
+                monkeypatch.setattr(mod, "_deadline", time.monotonic() + mod.FINAL_READ_SEC + 1)
+            return real(cwd, *args, **kw)
+
+        monkeypatch.setattr(mod, "_git", one_second_for_the_checkout)
         if stop == "forced":
             def forced(proc, windows=False):
                 os.killpg(proc.pid, signal.SIGKILL)
@@ -1458,8 +1464,7 @@ class TestAdvance:
 
             monkeypatch.setattr(mod, "_stop", forced)
         out = mod.advance(_args("advance", "--clone", str(env.clone), "--source-repo", URL, "--target", target,
-                                "--expect-commit", m3, "--tree", tree, "--drift-helper", str(DRIFT),
-                                "--timeout", "5"))
+                                "--expect-commit", m3, "--tree", tree, "--drift-helper", str(DRIFT)))
         assert out["status"] == "skipped" and out["skip_reason"] == "checkout-interrupted", out
         assert out["head_sha"] == m3 and _g(env.clone, "rev-parse", "HEAD") == m3
         assert not os.path.lexists(env.clone / ".git" / "index.lock")

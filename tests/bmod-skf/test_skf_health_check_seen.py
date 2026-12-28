@@ -1054,9 +1054,10 @@ class TestGhEndToEnd:
     def test_the_limit_is_ten_seconds(self):
         assert _mod().GH_TIMEOUT_SEC == 10.0
 
-    def test_lookup_hands_gh_the_ten_second_limit(self, tmp_path, fake_gh, monkeypatch):
-        """The limit lookup passes reaches skf-source-tree.py's _run, which stops a hanging gh there.
-        The wrapper runs the real _run with a 1-second cap, so the test does not wait the 10."""
+    def test_lookup_hands_gh_the_ten_second_limit(self, tmp_path, fake_gh, monkeypatch, limit_from):
+        """The limit lookup passes reaches skf-source-tree.py's _run, which stops a hanging gh there. The wrapper runs
+        the real _run with a cap of 1 second from gh's own log line on, so the test does not wait the 10."""
+        limit_from(fake_gh)
         monkeypatch.setenv("FAKE_GH_MODE", "hang")
         tree = _mod()._load(_mod().SOURCE_TREE_HELPER)
         real_run = tree._run
