@@ -662,7 +662,8 @@ def installed(root: Path, folder: str, dist: str, *files: str, extra: str = "") 
      ("opentelemetry_instrumentation_requests-0.48b0", "opentelemetry/instrumentation/requests/__init__.py")),
     ("apache-airflow", "airflow", SITE, "apache_airflow-2.10.0", "airflow/models/dag.py",
      ("apache_airflow_providers_http-4.13.0", "airflow/providers/http/hooks/http.py")),
-    ("google-auth", "google.auth", SITE, "google_auth-2.35.0", "google/auth/default.py",
+    # An older installer keeps the dashes of the name.
+    ("google-auth", "google.auth", SITE, "google-auth-2.35.0", "google/auth/default.py",
      ("google_auth_httplib2-0.2.0", "google/auth/compat.py")),
     ("lib-b", "lib_b", "myenv/Lib/site-packages", "Lib_B-1.0+cu118", "lib_b.py", ("requests_b-1.0", "requests_b.py")),
     ("liba", "liba", "__pypackages__/3.11/lib", "liba-1.2.0", "liba/api.pyi", ("libb-1.0", "libb/api.py")),
@@ -696,6 +697,7 @@ def test_an_installed_copy_is_what_the_librarys_own_record_lists(tmp_path, libra
     (f"{SITE}/requests/api.py", [("requests_oauthlib-2.0.0", ["requests/api.py"])], False),
     # An upgrade in place can leave the older version's folder: a file of either version is the library's.
     (f"{SITE}/requests/api.py", [("requests-2.30.0", ["requests/api.py"]), ("requests-2.31.0", None)], True),
+    (f"{SITE}/requests/api.py", [("requests-2.30.0", ["requests/api.py"]), ("requests-2.31.0", [])], True),
     (f"{SITE}/requests/api.py", [("requests-2.30.0", []), ("requests-2.31.0", ["requests/api.py"])], True),
     (f"{SITE}/requests/api.py", [("requests-2.30.0", []), ("requests-2.31.0", ["requests/a.py"])], False),
     # A folder that only looks like an install, and a module of the project beside a dist-info folder.
@@ -703,9 +705,9 @@ def test_an_installed_copy_is_what_the_librarys_own_record_lists(tmp_path, libra
     ("mocks/site-packages/requests/__init__.py", [], False),
     ("src/requests/__init__.py", [("requests-2.31.0", None)], False),
     ("requests.py", [("requests-2.31.0", None)], False),
-], ids=["no-dist-info", "no-record", "not-listed", "listed-by-another", "older-version-lists-it",
-        "newer-version-lists-it", "no-version-lists-it", "fixture-tree", "mock-tree", "project-module",
-        "project-root-module"])
+], ids=["no-dist-info", "no-record", "not-listed", "listed-by-another", "newer-version-has-no-record",
+        "older-version-lists-it", "newer-version-lists-it", "no-version-lists-it", "fixture-tree", "mock-tree",
+        "project-module", "project-root-module"])
 def test_a_file_that_no_record_of_the_library_lists_gets_t1_low(tmp_path, file, dists, kept):
     folder = file.partition("/requests")[0] if "/" in file else "."
     for dist, listed in dists:
