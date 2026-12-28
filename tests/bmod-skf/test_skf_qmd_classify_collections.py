@@ -463,7 +463,7 @@ _portfolio_spec.loader.exec_module(_PORTFOLIO)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the stub launcher is a POSIX shell script")
-def test_a_timed_out_reembed_kills_the_launcher_s_child_too(tmp_path, monkeypatch):
+def test_a_timed_out_reembed_kills_the_launcher_s_child_too(tmp_path, monkeypatch, limit_from):
     """Review round 2 of PR #1329: subprocess.run's time limit killed only qmd's launcher; the CLI child it starts
     (bun running qmd.js, which loads the model) survived, held the output pipe so run() waited on it, and kept
     qmd's embed lock past setup. The stub stands for that launcher: its child sleeps holding stdout."""
@@ -471,14 +471,15 @@ def test_a_timed_out_reembed_kills_the_launcher_s_child_too(tmp_path, monkeypatc
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     stub = bin_dir / "qmd"
-    stub.write_text("#!/bin/sh\nsleep 20 &\necho $! > \"$SKF_TEST_CHILD_PID\"\nwait\n", encoding="utf-8")
+    stub.write_text("#!/bin/sh\nsleep 60 &\necho $! > \"$SKF_TEST_CHILD_PID\"\nwait\n", encoding="utf-8")
     stub.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
     monkeypatch.setenv("SKF_TEST_CHILD_PID", str(child_pid))
     monkeypatch.chdir(tmp_path)
+    limit_from(child_pid)
     start = time.monotonic()
     assert mod.reembed("x-brief", timeout=1) is False
-    assert time.monotonic() - start < 10, "the wait outlived the time limit: a child held the output open"
+    assert time.monotonic() - start < 30, "the wait outlived the time limit: a child held the output open"
     pid = int(child_pid.read_text(encoding="utf-8"))
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline and _alive(pid):

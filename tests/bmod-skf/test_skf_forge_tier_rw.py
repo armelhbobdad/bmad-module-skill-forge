@@ -1601,18 +1601,16 @@ class TestAtomicWriteWindowsRename:
         assert tmp_target.read_bytes() == b"new: true\n"
         assert sorted(p.name for p in tmp_target.parent.iterdir()) == ["forge-tier.yaml"]
 
-    def test_a_rename_refused_past_the_wait_exits_2_and_keeps_the_file(self, tmp_target, monkeypatch, capsys):
+    def test_a_rename_refused_past_the_wait_exits_2_and_keeps_the_file(self, tmp_target, monkeypatch, capsys, stepped_clock):
         tmp_target.write_bytes(b"old: true\n")
         calls: list = []
+        now = stepped_clock(mod)
         monkeypatch.setattr(mod, "_IS_WINDOWS", True)
-        monkeypatch.setattr(mod, "_REPLACE_WAIT_SECONDS", 0.05)
         monkeypatch.setattr(mod.os, "replace", self._refuse(None, calls))
-        started = time.monotonic()
         with pytest.raises(SystemExit) as exit_info:
             mod._atomic_write(tmp_target, "new: true\n")
-        elapsed = time.monotonic() - started
         assert exit_info.value.code == 2 and len(calls) > 1
-        assert 0.05 <= elapsed < 2.0
+        assert mod._REPLACE_WAIT_SECONDS <= now[0] < mod._REPLACE_WAIT_SECONDS + 1
         assert json.loads(capsys.readouterr().err)["message"].startswith(f"atomic write failed for {tmp_target}")
         assert tmp_target.read_bytes() == b"old: true\n"
         assert sorted(p.name for p in tmp_target.parent.iterdir()) == ["forge-tier.yaml"]
