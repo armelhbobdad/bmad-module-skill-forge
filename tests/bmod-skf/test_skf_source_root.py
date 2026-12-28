@@ -298,6 +298,16 @@ class TestASourceRepo:
         for url in ("file:///home/jane/src", "file://~/src", "file://./vendor/zod", "file://."):
             assert tree.parse_remote(url) is None
 
+    def test_a_folder_named_as_an_address_is_the_folder(self, project, tmp_path, monkeypatch):
+        """A Go workspace's `github.com/acme/demo` folder of the project is recorded as a folder, in a form no step
+        reads as a repository. From another folder the words name the repository, as `vendor/zod` does."""
+        (project / "github.com" / "acme" / "demo").mkdir(parents=True)
+        assert mod.record_repo("github.com/acme/demo", project) == "./github.com/acme/demo"
+        assert _load("skf-source-tree").parse_remote("./github.com/acme/demo") is None
+        monkeypatch.chdir(tmp_path)
+        for value in ("github.com/acme/demo", "vendor/zod"):
+            assert mod.record_repo(value, project) == value
+
     def test_every_spelling_of_one_folder_has_one_form(self, project, tmp_path):
         """Two spellings of one folder are one source: an older skill's absolute path, the recorded form and what
         the user types. A path inside the project starts with `./`: `vendor/zod` alone is a GitHub repository."""

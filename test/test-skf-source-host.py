@@ -12,6 +12,7 @@ set up for. These tests hold the host on every read:
 """
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
 import os
@@ -54,20 +55,29 @@ def _files() -> dict[str, str]:
 # The scans: no command takes a repository without its host
 # --------------------------------------------------------------------------
 
+# A command to its end: a `|` or a `;` inside quotes is part of an argument.
+ARGS = r"(?:'[^'`\n]*'|\"[^\"`\n]*\"|[^'\"`|;\n])*"
 # Where a command names a repository: the group is what it takes.
 TAKES = {
-    "gh api": r"\bgh api\b[^`|\n]*?\brepos/([^\s'\"`]+?)(?=/(?:git|contents|readme|commits|tags|releases|pages|issues|pulls)\b|['\"`\s]|$)",
+    "gh api": r"\bgh api\b" + ARGS + r"?['\"]?/?\brepos/([^\s'\"`]+?)"
+              r"(?=/(?:git|contents|readme|commits|tags|releases|pages|issues|pulls)\b|['\"`\s]|$)",
+    "gh by name": r"\bgh (?!api\b)" + ARGS + r"?(?:--repo|-R)[= ]['\"]?([^\s'\"`]+)",
+    "gh repo": r"\bgh repo (?:view|clone|fork|sync) ['\"]?([^\s'\"`-][^\s'\"`]*)",
     "helper": r"(?:skf-github-(?:fetch|probe)\.py|\{github(?:Fetch|Probe)(?:Helper)?\}|skf-extract-public-api\.py"
               r"|\{extractPublicApiHelper\}|\{publicApiExtractor\})[^`\n]*?--repo[= ]['\"]?([^\s'\"`\]]+)",
     "docs or pins": r"--repo-url[= ]['\"]?([^\s'\"`\]]+)",
     "gh_bridge": r"\b(?:list_tree|read_file)\(([^)]*?)(?:, (?:path|ref|source_ref|branch)\b[^)]*)?\)",
     "raw": r"raw\.githubusercontent\.com/([^\s'\"`]+)",
-    "clone": r"\bgit clone\b[^`\n]*?https://github\.com/([^\s'\"`]+?)(?:\.git)?(?=['\"`\s])",
+    "git or curl": r"\b(?:git|curl|wget) " + ARGS + r"?['\"]?https://(?:api\.)?github\.com/(?:repos/)?([^\s'\"`]+?)"
+                   r"(?:\.git)?(?=['\"`\s]|$)",
 }
+# An owner and a name side by side in any command, whatever its options. Behind `{host}/` they are SKF's own clone.
+COMMAND = r"(?<![\w/.-])(?:gh|git|curl|wget|uv run|python3?) " + ARGS
+SIDE_BY_SIDE = r"(?<!\{host\}/)(\{(?:owner|org)\}/\{(?:repo|name)\})"
 # What a command may take: the value a helper gave for the whole address, the whole address (Analyze Source's
 # `{clone_url}` is the one git reads), or a folder (`{project_path}`).
 BOUND = {"{github_repo}", "github_repo", "https://github.com/{github_repo}", "{source_repo}", "{url}", "{clone_url}",
-         "{project_path}", "{healthCheckOwnerRepo}"}
+         "{project_path}", "{healthCheckOwnerRepo}", "{healthCheckRepo}"}
 # The steps that take an owner and a name apart, with the reason.
 APART = {
     "skf-quick-skill/references/resolve-target.md": "parse-target gave the two, and only for a github.com target",
@@ -76,16 +86,24 @@ APART = {
 
 
 def _taken(files: dict[str, str]) -> list[tuple[str, str, str]]:
-    return [(rel, form, m.group(1)) for rel, text in files.items() for form, pattern in TAKES.items()
-            for m in re.finditer(pattern, text, re.MULTILINE)]
+    return ([(rel, form, m.group(1)) for rel, text in files.items() for form, pattern in TAKES.items()
+             for m in re.finditer(pattern, text, re.MULTILINE)]
+            + [(rel, "side by side", m.group(1)) for rel, text in files.items() for command in re.finditer(COMMAND, text)
+               for m in re.finditer(SIDE_BY_SIDE, command.group(0))])
 
 
 def _hostless(files: dict[str, str]) -> list[tuple[str, str]]:
-    """Each `gh api` command that names no host: a call for a repository, or for the login that owns it (`user` and an
-    option: a warning that only names the call has none)."""
-    calls = [(rel, m.group(0)) for rel, text in files.items() for m in re.finditer(r"\bgh api [^`|\n]*", text)]
-    return [(rel, call) for rel, call in calls if re.search(r"\brepos/|\buser --", call)
-            and "--hostname github.com " not in call and "{healthCheckHostFlag} " not in call]
+    """Each `gh` command that names no host: a call for a repository, or for the login that owns it (`user` and an option:
+    a warning that only names the call has none)."""
+    calls = [(rel, m.group(0)) for rel, text in files.items() for m in re.finditer(r"\bgh api " + ARGS, text)]
+    loose = [(rel, call) for rel, call in calls if re.search(r"\brepos/|\buser --|\bgraphql\b", call)
+             and "--hostname github.com " not in call and "{healthCheckHostFlag} " not in call]
+    # `gh search` has no option for a host: it follows the variable. Any other command takes the host before the owner.
+    return loose + [(rel, m.group(0)) for rel, text in files.items()
+                    for m in re.finditer(r"(?<!GH_HOST=github\.com )\bgh search " + ARGS, text)
+                    ] + [(rel, m.group(0)) for rel, text in files.items()
+                         for m in re.finditer(r"\bgh (?!api\b|search\b)" + ARGS, text)
+                         if re.search(r"(?<!github\.com/)\{github_repo\}", m.group(0))]
 
 
 def test_every_command_takes_a_repository_with_its_host():
@@ -99,8 +117,10 @@ def test_every_command_takes_a_repository_with_its_host():
     assert seen >= {(RESOLUTION, "gh api"), (RESOLUTION, "helper"), (RESOLUTION, "gh_bridge"),
                     (CREATE + "load-brief.md", "helper"), (CREATE + "component-extraction.md", "gh api"),
                     (SHARED + "entry-points-by-hand.md", "gh api"), (SHARED + "source-resolution-protocols.md", "helper"),
-                    (BRIEF + "analyze-target.md", "helper"), (BRIEF + "analyze-target.md", "clone"),
-                    (BRIEF + "analyze-target.md", "docs or pins"), (BRIEF + "headless-args.md", "gh api")}
+                    (BRIEF + "analyze-target.md", "helper"), (BRIEF + "analyze-target.md", "git or curl"),
+                    (BRIEF + "analyze-target.md", "docs or pins"), (BRIEF + "headless-args.md", "gh api"),
+                    ("bmod-skf/scripts/shared/health-check-findings.md", "gh by name"),
+                    ("skf-quick-skill/references/quick-extract.md", "side by side")}
 
 
 @pytest.mark.parametrize("command", [
@@ -114,6 +134,13 @@ def test_every_command_takes_a_repository_with_its_host():
     "gh_bridge.read_file(owner, repo, path, source_ref)", "gh_bridge.list_tree(owner, repo, branch)",
     "curl -sL https://raw.githubusercontent.com/{owner}/{repo}/{source_ref}/{path}",
     "git clone --depth 1 \"https://github.com/{owner}/{repo}.git\" \"{run_dir}/clone\"",
+    "gh api --jq '.tree[] | .path' 'repos/{org}/{name}/git/trees/HEAD?recursive=1'",
+    "gh api -H 'Accept: x|y' repos/{owner}/{repo}/readme?ref={source_ref}", "gh repo view {owner}/{repo} --json defaultBranchRef",
+    "gh repo clone {name_of_the_source} \"{run_dir}/clone\"", "gh release list --limit 5 --repo {name_of_the_source}",
+    "gh release list -R {owner}/{repo}", "git ls-remote \"https://github.com/{name_of_the_source}\" HEAD",
+    "git -C \"{run_dir}\" fetch 'https://github.com/{owner}/{repo}.git' HEAD", "curl -sL https://api.github.com/repos/{name_of_the_source}",
+    "curl -H 'Accept: x|y' https://github.com/{owner}/{repo}/raw/HEAD/README.md",
+    "uv run {fetchTemporalHelper} --title 'a; b' {owner}/{repo}",
 ])
 def test_the_scan_sees_a_repository_without_its_host(command):
     for text in (f"Read it with `{command}`.\n", f"```bash\n{command}\n```\n"):
@@ -126,9 +153,23 @@ def test_the_scan_sees_a_repository_without_its_host(command):
     ("gh api --hostname github.com user --jq .login", True),
     ("gh api {healthCheckHostFlag} -X POST repos/{healthCheckOwnerRepo}/issues/{N}/reactions", True),
     ("gh api --hostname {host} 'repos/{github_repo}/tags'", False), ("gh api user failed", True),
+    ("gh search issues --repo {github_repo} parse", False),
+    ("gh api --jq '.tree[] | .path' 'repos/{github_repo}/git/trees/{ref}?recursive=1'", False),
+    ("gh api graphql -f query='query{repository(owner:\"acme\",name:\"widgets\"){id}}'", False),
+    ("gh repo view {github_repo} --json defaultBranchRef", False), ("gh release list --repo '{github_repo}'", False),
+    ("gh release list --repo 'github.com/{github_repo}'", True), ("gh issue list --repo {healthCheckRepo} --state open", True),
 ])
 def test_the_scan_sees_a_call_that_names_no_host(command, named):
     assert _hostless({"a/b.md": f"Run `{command}`.\n"}) == ([] if named else [("a/b.md", command)])
+
+
+def test_the_scan_takes_a_search_with_its_host():
+    assert _hostless({"a/b.md": "Run `GH_HOST=github.com gh search issues --repo {github_repo} parse`.\n"}) == []
+
+
+def test_the_scan_leaves_skfs_own_clone_alone():
+    text = "Run `git -C \"{workspace_root}/repos/{host}/{owner}/{repo}\" rev-parse HEAD`.\n"
+    assert _taken({"a/b.md": text}) == []
 
 
 # Every place that fills `{github_repo}`, and what with. A new one has to give a helper the whole address.
@@ -137,12 +178,41 @@ FILLED = {
     BRIEF + "headless-args.md": ["bind `{github_repo}` ← its `owner` and `repo` joined with a `/`"],
     BRIEF + "analyze-target.md": ["`{github_repo}` ← its `owner` and `repo` joined with a `/`"],
 }
+# Every sentence that says what the value is, or takes its owner. The rest only ask whether it is set or null.
+SAID = {
+    BRIEF + "headless-args.md": ["Compare it with the owner in `{github_repo}`, both lower-cased"],
+    BRIEF + "analyze-target.md": ["`{github_repo}` is the `owner/repo` of a target on github.com, the one value"],
+    RESOLUTION: ["`{github_repo}` is the `repo` (`owner/repo`) that `skf-github-probe.py` prints for the source's whole address, or "
+                 "`skf-resolve-package.py parse-target` for a Brief Skill target. It is null for a source that is not on github.com, "
+                 "and then no `gh_bridge` row runs:"],
+    SHARED + "entry-points-by-hand.md": ["`{github_repo}` is the `owner/repo` create-skill's step 1 bound"],
+}
+ASKED = r"`\{github_repo\}`(?: is (?:null|set)\b| null\b)"
+
+
+def _said(text: str) -> int:
+    """How many times a text says what `{github_repo}` is, in any words."""
+    return text.count("`{github_repo}`") - len(re.findall(ASKED, text))
+
+
+@pytest.mark.parametrize("sentence, said", [
+    ("When null, bind `{github_repo}` ← the last two parts of `{source_repo}`.", 1),
+    ("When it is null, set `{github_repo}` to the last two parts of `{source_repo}`.", 1),
+    ("`{github_repo}` is the owner and the name in `{source_repo}`.", 1), ("Take `{github_repo}` from the URL.", 1),
+    ("When `{github_repo}` is null, halt.", 0), ("Leave `{github_repo}` null and go on.", 0),
+])
+def test_the_scan_sees_a_sentence_that_fills_the_repository(sentence, said):
+    assert _said(sentence) == said
 
 
 def test_only_a_helpers_answer_to_the_whole_address_fills_the_repository():
     files = _files()
-    assert {rel: text.count("`{github_repo}` ←") for rel, text in files.items() if "`{github_repo}` ←" in text} == {
-        rel: len(bindings) for rel, bindings in FILLED.items()}
+    listed = {rel: [*FILLED.get(rel, []), *SAID.get(rel, [])] for rel in {*FILLED, *SAID}}
+    assert {rel: _said(text) for rel, text in files.items() if _said(text)} == {rel: len(all_) for rel, all_ in listed.items()}, (
+        "a helper's answer to the whole address fills {github_repo}: add a sentence that says so to FILLED or SAID")
+    for rel, sentences in SAID.items():
+        for sentence in sentences:
+            assert files[rel].count(sentence) == 1, (rel, sentence)
     for rel, bindings in FILLED.items():
         for binding in bindings:
             assert files[rel].count(binding) == 1, (rel, binding)
@@ -153,19 +223,54 @@ def test_only_a_helpers_answer_to_the_whole_address_fills_the_repository():
         assert files[rel].count('uv run {resolvePackageHelper} parse-target --local-first --target-file "{run_dir}/target.txt"') == 1
 
 
+# The two helpers whose `_run_gh(["api", ...])` calls get their host in that one function, and the line that gives it.
+THROUGH = {"skf-detect-docs.py": '["gh", args[0], "--hostname", GH_HOST, *args[1:]]',
+           "skf-validate-pins.py": '["gh", args[0], "--hostname", "github.com", *args[1:]]'}
+
+
+def _hostless_calls(name: str, code: str) -> list[int]:
+    """The lines of each argument list for `gh api` that has no `--hostname` after `api`."""
+    tree, inside = ast.parse(code), set()
+    for node in ast.walk(tree):
+        if name in THROUGH and isinstance(node, ast.Call) and ast.unparse(node.func) == "_run_gh":
+            inside.update(id(arg) for arg in node.args)
+    lines = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.List) and id(node) not in inside:
+            words = [item.value if isinstance(item, ast.Constant) else ast.unparse(item) for item in node.elts[:3]] + [None] * 2
+            command = words[1:] if words[0] in ("gh", "exe") else words
+            if command[0] == "api" and command[1] != "--hostname":
+                lines.append(node.lineno)
+    return lines
+
+
+@pytest.mark.parametrize("name, code, loose", [
+    ("skf-new-helper.py", 'path = f"repos/{owner}/{repo}"\nsubprocess.run(["gh", "api", path])\n', [2]),
+    ("skf-new-helper.py", '_run_gh(["api", f"repos/{owner}/{repo}"])\n', [1]),
+    ("skf-new-helper.py", 'tree._run([exe, "api", "-H", "Accept: x", path])\n', [1]),
+    ("skf-new-helper.py", 'tree._run([exe, "api", "--hostname", "github.com", path])\n', []),
+    ("skf-detect-docs.py", '_run_gh(["api", path])\nsubprocess.run(["gh", "api", path])\n', [2]),
+    ("skf-validate-pins.py", '_run_gh(["api", path])\nsubprocess.run(["gh", "api", path])\n', [2]),
+])
+def test_the_scan_sees_a_helper_that_names_no_host(name, code, loose):
+    assert _hostless_calls(name, code) == loose
+
+
 def test_every_helper_that_runs_gh_api_names_the_host():
-    """`gh api` in a helper names its host at the call, or in the one function its calls go through."""
-    through = {"skf-detect-docs.py": '["gh", args[0], "--hostname", GH_HOST, *args[1:]]',
-               "skf-validate-pins.py": '["gh", args[0], "--hostname", "github.com", *args[1:]]'}
-    loose = {}
-    for path in sorted(SKILLS.rglob("*.py")):
-        text = path.read_text(encoding="utf-8")
-        calls = re.findall(r"\[(?:exe, |\"gh\", )?\"api\",(?! \"--hostname\")[^\]]*", text.replace("\n", " "))
-        calls = [call for call in calls if "repos/" in call or "user" in call]
-        if calls and through.get(path.name, "\0") not in text:
-            loose[path.name] = calls
-    assert loose == {}
+    """`gh api` in a helper names its host at the call, or in the one function its calls go through. What a call takes makes
+    no difference: a path can be in a variable."""
+    assert {path.name: loose for path in sorted(SKILLS.rglob("*.py"))
+            if (loose := _hostless_calls(path.name, path.read_text(encoding="utf-8")))} == {}
+    for name, line in THROUGH.items():
+        assert (SCRIPTS / name).read_text(encoding="utf-8").count(line) == 1, name
     assert _load(SCRIPTS / "skf-detect-docs.py").GH_HOST == "github.com"
+    # `gh search` has no option for a host: the one helper that searches gives its calls the variable.
+    searches = {path.name for path in SKILLS.rglob("*.py")
+                if re.search(r"\"search\", \"(?:issues|prs|code|repos|commits)\"", path.read_text(encoding="utf-8"))}
+    assert searches == {"skf-fetch-temporal.py"}
+    temporal = _load(SCRIPTS / "skf-fetch-temporal.py")
+    assert temporal.HOST == "github.com"
+    assert (SCRIPTS / "skf-fetch-temporal.py").read_text(encoding="utf-8").count('timeout, {"GH_HOST": HOST})') == 1
 
 
 @pytest.mark.parametrize("name, call", [
@@ -242,12 +347,66 @@ def _probe(address: str, monkeypatch, capsys) -> tuple[dict, list]:
     return json.loads(capsys.readouterr().out), asked
 
 
-@pytest.mark.parametrize("address", [GITHUB, GITHUB + ".git", "acme/widgets", "github.com/acme/widgets",
-                                     "git@github.com:acme/widgets.git", "https://www.github.com/acme/widgets"])
+# Each way GitHub, git or a person writes one address of github.com.
+GITHUB_FORMS = [
+    GITHUB, GITHUB + ".git", GITHUB + "/", "acme/widgets", "acme/widgets/", "acme/widgets.git", "github.com/acme/widgets",
+    "https://www.github.com/acme/widgets", "https://github.com:443/acme/widgets", "github.com:443/acme/widgets",
+    "git@github.com:acme/widgets.git", "org-14957082@github.com:acme/widgets.git", "github.com:acme/widgets.git",
+    "github.com:8080/acme/widgets", "ssh://git@github.com/acme/widgets.git", "ssh://git@github.com:22/acme/widgets.git", "git@github.com:22/acme/widgets.git",
+    "ssh://org-14957082@github.com/acme/widgets.git", "ssh://git@ssh.github.com:443/acme/widgets.git",
+    "git@ssh.github.com:acme/widgets.git",
+]
+
+
+@pytest.mark.parametrize("address", GITHUB_FORMS)
 def test_a_github_address_binds_its_repository(address, monkeypatch, capsys):
+    """One grammar reads them all, for the probe of Create Skill and for the target of Brief Skill and Quick Skill."""
     result, asked = _probe(address, monkeypatch, capsys)
     assert (result["status"], result["repo"], result["default_branch"]) == ("ok", "acme/widgets", "main")
     assert asked and asked[0][0] == "_gh"
+    resolver = _load(SCRIPTS / "skf-resolve-package.py")
+    assert resolver.github_target(address) == {"owner": "acme", "repo": "widgets", "ref": None, "subdir": None}
+    target = resolver.parse_target(address)
+    assert (target["kind"], target["owner"], target["repo"], target["url"]) == ("github", "acme", "widgets", GITHUB)
+
+
+def test_git_is_given_the_repository_the_probe_bound(hosts):
+    """Create Skill binds `{github_repo}` by the GitHub grammar and reads the source by the address git takes: both name one
+    repository. Two forms git has no reading for: it takes a number after `user@host:` as a folder, and a slash after
+    `owner/repo` as a local path, so git reads neither, as before."""
+    parse_remote = _load(SCRIPTS / "skf-source-tree.py").parse_remote
+    other = {"acme/widgets/": None, "git@github.com:22/acme/widgets.git": ("github.com", ("22", "acme"), "widgets")}
+    for address in GITHUB_FORMS:
+        host, *rest = parse_remote(address) or (None,)
+        if address in other:
+            assert parse_remote(address) == other[address], address
+        else:
+            assert rest == [("acme",), "widgets"] and host in ("github.com", "www.github.com", "ssh.github.com"), address
+
+
+@pytest.mark.parametrize("address", [
+    "notgithub.com:acme/widgets", "git@github.com.example.com:acme/widgets.git", "https://ssh.github.com.example.com/acme/widgets",
+    "gist@xgithub.com:acme/widgets", "example.com/x@github.com:acme/widgets", "https://example.com/github.com:acme/widgets",
+    "gist.github.com:acme/widgets", "ssh://git@github.example.com:443/acme/widgets.git",
+])
+def test_a_host_that_only_looks_like_github_binds_nothing(address, monkeypatch, capsys):
+    result, asked = _probe(address, monkeypatch, capsys)
+    assert (result["cause"], result["repo"], asked) == ("invalid-repo", None, [])
+    assert _load(SCRIPTS / "skf-resolve-package.py").parse_target(address)["kind"] != "github"
+
+
+@pytest.mark.parametrize("address, repo", [("git@github.com:22/widgets.git", "22/widgets"), ("github.com:443/widgets/", "443/widgets"),
+                                           ("git@github.com:2222/widgets.git", "2222/widgets")])
+def test_a_number_is_the_owner_when_only_a_name_follows(address, repo, monkeypatch, capsys):
+    assert _probe(address, monkeypatch, capsys)[0]["repo"] == repo
+
+
+@pytest.mark.parametrize("address", ["https://github.com/acme", "github.com:acme", "https://www.github.com/", "github.com/acme",
+                                     "ssh://git@ssh.github.com:443/acme", "git@ssh.github.com:acme"])
+def test_a_github_address_with_no_repository_is_no_other_host(address, monkeypatch, capsys):
+    """Brief Skill and Quick Skill ask for a repository then, and never say that the address is on another host."""
+    assert _probe(address, monkeypatch, capsys)[0]["repo"] is None
+    assert _load(SCRIPTS / "skf-resolve-package.py").parse_target(address)["kind"] == "unparsed"
 
 
 @pytest.mark.parametrize("address", [GITLAB, GITLAB + ".git", "https://gitlab.com/group/sub/widgets", "gitlab.com/acme/widgets",
@@ -303,6 +462,27 @@ def test_another_host_git_cannot_read_gives_the_halt_its_message(hosts):
     assert out["message"]
 
 
+@pytest.mark.parametrize("address", ["https://git.example.com/widgets.git", "https://git.example.com/widgets",
+                                     "git@git.example.com:/srv/git/widgets.git"])
+def test_an_address_with_no_owner_ends_in_the_same_halt(address, hosts, monkeypatch, capsys):
+    """No GitHub repository and none git is asked for: the run stops there, and never reads the address as a folder."""
+    brief = hosts / "brief.yaml"
+    brief.write_text(f"name: widgets\nsource_repo: {address}\ntarget_version: '1.0.0'\n", encoding="utf-8")
+    code, out = _resolve(address, brief)
+    assert (code, out["status"], out["skip_reason"], out["message"], out["tree"]) == (0, "skipped", "not-remote", None, None)
+    assert _probe(address, monkeypatch, capsys)[0]["repo"] is None
+    [skipped] = [line for line in _read(CREATE + "remote-source-access.md").splitlines() if line.startswith("- **`skipped`** (exit 0)")]
+    halt = ("When `{github_repo}` is null and `{source_repo}` is no local folder, it is an address git cannot be given: halt as "
+            "step 3 §2a says for a repository on another host that git could not read, with `{source_resolve_message}` = \"an "
+            "address needs an owner and a name, as in `https://git.example.com/acme/widgets`, or for a path on an SSH server "
+            "`ssh://git@git.example.com/srv/git/widgets.git`\". Otherwise treat it as the local source §2a describes.")
+    assert skipped.endswith(halt)
+    # Both forms the message shows are addresses git is given.
+    parse_remote = _load(SCRIPTS / "skf-source-tree.py").parse_remote
+    for form in ("https://git.example.com/acme/widgets", "ssh://git@git.example.com/srv/git/widgets.git"):
+        assert parse_remote(form)[0] == "git.example.com" and parse_remote(form)[2] == "widgets"
+
+
 def test_without_git_the_message_names_git(hosts, monkeypatch):
     """No git on the PATH, at Quick tier too: the halt says what is missing, and no other tool is tried."""
     brief, empty = hosts / "brief.yaml", hosts / "bin"
@@ -316,8 +496,16 @@ def test_without_git_the_message_names_git(hosts, monkeypatch):
 
 HALT = ("**HARD HALT** (exit code 3, `source-not-found`, phase `extract`): \"Could not read `{source_repo}`: "
         "{source_resolve_message}. Skill Forge reads a repository on another host than github.com only through git. Clone it and "
-        "set `source_repo` in the brief to that folder. If `gh` is signed in to the host, `gh auth setup-git --hostname {host}` "
-        "lets git read it too. Then re-run create-skill.\"")
+        "set `source_repo` in the brief to that folder. {access} Then re-run create-skill.\" `{host}` is the host the address "
+        "names, without a port, and `{access}` goes by the kind of address:\n\n"
+        "- `https://`, or no scheme and a `/` after the host: \"If `gh` is signed in to the host, `gh auth setup-git --hostname "
+        "{host}` lets git read it too.\"\n"
+        "- SSH (`ssh://`, or a `:` after the host as in `git@{host}:owner/name`): \"Or check that your SSH key has access to "
+        "{host}. If `gh` is signed in to the host, you can also write the address in its `https://` form and run `gh auth "
+        "setup-git --hostname {host}`, which has no effect on an SSH address.\"\n- Any other: leave it out.\n\n"
+        "When `{source_resolve_status}` is `skipped`, leave `{access}` out. When `{source_resolve_reason}` is `git-unavailable`, "
+        "leave it out too and put \"Install git, or clone the repository on another machine and set `source_repo` in the brief to "
+        "a copy of that folder.\" in place of the \"Clone it\" sentence.\n")
 
 
 def test_the_step_stops_when_git_cannot_read_another_host():
@@ -330,10 +518,28 @@ def test_the_step_stops_when_git_cannot_read_another_host():
     assert unavailable.index(away) < unavailable.index("Otherwise ⚠️ warn the user explicitly") < unavailable.index("gh_bridge.read_file")
     [failed] = [line for line in text.splitlines() if line.startswith("- **The helper is missing, or the command exits 1 or 2")]
     assert "continue as for `unavailable`, its halt included," in failed
-    [halt] = [line for line in extract.splitlines()
-              if line.startswith("**A repository on another host than github.com that git could not read**")]
-    assert HALT in halt
-    assert "When `{source_resolve_reason}` is `git-unavailable`, leave the `gh` sentence out and put \"Install git, or clone" in halt
+    assert extract.count("\n**A repository on another host than github.com that git could not read** (") == 1
+    assert extract.count("a repository of the same name on GitHub is another repository. " + HALT) == 1
+
+
+def test_create_skill_goes_on_without_github_for_another_host_and_stops_for_no_address():
+    """load-brief.md's three answers to the probe, whole and in this order: nothing stands between them or after them."""
+    load = _read(CREATE + "load-brief.md")
+    assert load.count(
+        "\n- **`status` is `ok`:** bind `{github_repo}` ← its `repo`: every later GitHub command takes this value and no other. Bind "
+        "`{branch}` ← its `default_branch` (`HEAD` when null), never the brief's `target_ref`: step 3's helper reads that ref from "
+        "the brief itself.\n"
+        "- **`cause` is `invalid-repo`, and the address names another host than github.com:** leave `{github_repo}` null, so that "
+        "nothing in this run asks GitHub for the source, and bind `{branch}` ← `HEAD`. Step 3 reads the repository through git, at "
+        "every tier, and halts when git cannot read it.\n"
+        "- **Anything else:** the source cannot be resolved. HALT as below, with the helper's `message` (or its first stderr line) "
+        "after the halt message.\n\n") == 1
+    protocols = _read(SHARED + "source-resolution-protocols.md")
+    assert protocols.count(
+        "degrades this run to source reading (T1-low), with the Quick tier extraction strategy, when the source is on github.com, "
+        "and halts for a source on another host, which only git reads.\n") == 1
+    assert protocols.count("- **Remote source step 3 §2a resolves** (every one but a Quick-tier source on github.com)**:** the "
+                           "`source_commit` resolve printed in step 3 §2a, the commit the tree holds") == 1
 
 
 def test_the_halt_is_one_the_envelope_takes(tmp_path):
@@ -369,6 +575,87 @@ def test_brief_skill_halts_for_another_host():
     # Before anything asks GitHub, and before the first command that takes the repository.
     assert headless.index(words) < headless.index("gh api --hostname github.com user") < headless.index("'repos/{github_repo}'")
     assert analyze.index(words) < analyze.index("--repo-url='https://github.com/{github_repo}'")
+    [row] = [line for line in headless.splitlines() if line.startswith("| `target_repo` |")]
+    assert ("HALT (exit 3, `halt_reason: \"target-inaccessible\"`) if §4 reads it as a repository on another host than github.com."
+            in row)
+    assert "\n- `other-host`: Brief Skill cannot read the repository. Emit the halt envelope first, `uv run " in headless
+    assert ("\n- Any other `kind`, a missing helper, or no JSON: leave `{github_repo}` null and go on. Step 2 reads the target as a "
+            "local path.\n") in headless
+
+
+def test_brief_skill_reads_the_target_before_it_chooses_how_to_analyze_it():
+    """The check stands above both headings, so a target on another host reaches it. Every kind has its own way on, and a
+    folder needs no helper."""
+    analyze = _read(BRIEF + "analyze-target.md")
+    section = analyze.split("### 1. Resolve Target Location\n", 1)[1]
+    parse, github = section.split("\n**For GitHub URLs:**\n", 1)
+    assert "\n**For local paths:** `{source_path}` is the path.\n" in github
+    assert "\n**Read the target first, whatever it looks like.** " in parse and "\n**For " not in parse
+    assert "write the target (in a ratify run, the brief's `source_repo`) to `{run_dir}/target.txt`" in parse
+    assert ("A headless run read the target in step 1: go on under **For GitHub URLs** when `{github_repo}` is set, else under "
+            "**For local paths**. In any other run,") in parse
+    ways = [line for line in parse.splitlines() if line.startswith("- ")]
+    assert [way.split(":", 1)[0] for way in ways] == ["- `github`", "- `other-host`", "- Any other `kind`", "- A missing helper, or no JSON"]
+    assert ways[0].endswith("Go on under **For GitHub URLs**.") and "HALT (exit code 3)" in ways[1]
+    assert ways[2] == "- Any other `kind`: leave `{github_repo}` null and read the target as a local path, under **For local paths**."
+    assert ways[3].startswith("- A missing helper, or no JSON: read a target that is a folder as a local path, under **For local "
+                              "paths**. For any other target, HALT as for `other-host`: ")
+
+
+def test_an_ssh_alias_is_another_host_to_brief_skill():
+    """Only the user's own SSH settings know what an alias points at, so the texts name the form to write instead."""
+    parse = _load(SCRIPTS / "skf-resolve-package.py").parse_target
+    assert (parse("git@github-work:owner/name.git")["kind"], parse("https://github.com/owner/name")["kind"]) == ("other-host", "github")
+    for path in (REPO / "docs" / "troubleshooting.md", REPO / "changes" / "brief-skill-source-host.yaml"):
+        if path.exists():  # A release folds the fragments into the changelog.
+            text = path.read_text(encoding="utf-8")
+            assert "`git@github-work:owner/name`" in text and "`https://github.com/owner/name`" in text, path.name
+
+
+def test_the_login_and_the_description_are_asked_for_the_address_they_always_were():
+    """Both probes move what a headless brief says of itself: an `official` skill can no longer be renamed headless."""
+    headless = _read(BRIEF + "headless-args.md")
+    asked = "`{github_repo}` is set and `target_repo` starts with `https://github.com/`"
+    for start in ("When `normalized.source_authority` is absent, `source_type` is `source`, ",
+                  "  2. The repository's own description, when "):
+        [line] = [line for line in headless.splitlines() if line.startswith(start)]
+        assert line.startswith(start + asked), line
+
+
+# The hosts a person names for the repositories they hold. Any other host with no scheme can be a package's import path.
+FORGES = ["gitlab.com", "bitbucket.org", "codeberg.org", "git.sr.ht", "gitee.com"]
+
+
+def test_quick_skill_searches_no_repository_of_the_same_name():
+    route = _read("skf-quick-skill/references/resolve-target.md")
+    named = ", ".join(f"`{host}`" for host in FORGES[:-1]) + f" or `{FORGES[-1]}`"
+    rule = (f"Make no search for an `other-host` input whose `host` is {named} (`www.` before it or not): it names a repository "
+            "there, and one of the same name on GitHub is another repository. Show its redirect at once, as for the same address "
+            "with its scheme.")
+    [line] = [line for line in route.splitlines() if rule in line]
+    assert line.index("run the web-search step of §3's `fallthrough` branch") < line.index(rule)
+    parse = _load(SCRIPTS / "skf-resolve-package.py").parse_target
+    for host in FORGES:
+        assert [(out["kind"], out["host"]) for out in map(parse, (f"{host}/acme/widgets", f"https://{host}/acme/widgets"))] == [
+            ("other-host", host)] * 2
+    for package in ("go.uber.org/zap", "k8s.io/client-go", "gopkg.in/yaml.v3"):
+        assert parse(package)["kind"] == "other-host" and parse(package)["host"] not in FORGES
+
+
+def test_test_skill_asks_another_host_only_when_gh_is_signed_in_there():
+    """gh sends an enterprise token to any host a call names, so State 4 calls none that gh does not list."""
+    [state] = [line for line in _read(SHARED + "source-access-protocol.md").splitlines() if line.startswith("`access.json` gives `state` null")]
+    for sentence in (
+        "a repository of the same name on another host never stands in for it.",
+        "On github.com, use `skf-github-fetch.py`, which takes the whole `{source_repo}` as its `--repo` and refuses any other host.",
+        "On another host, use `gh api --hostname <host>`, and only when gh is signed in there: gh sends an enterprise token to "
+        "whatever host a call names, so run `gh auth status --json hosts` first, with no `--hostname`, and look for the host in "
+        "its `hosts`. When that check fails or does not list the host, this is State 5.",
+        "The tool must read the host `source_repo` names, and",
+        "When neither `source_commit` nor `source_ref` names a ref (null, empty, `HEAD` or `local`), or it cannot be read there, "
+        "read the default branch instead",
+    ):
+        assert state.count(sentence) == 1, sentence
 
 
 def test_the_contract_and_the_docs_say_where_another_host_ends():
@@ -379,15 +666,29 @@ def test_the_contract_and_the_docs_say_where_another_host_ends():
             in _read("skf-update-skill/references/load-baseline.md"))
     for page, sentences in {
         "troubleshooting.md": (
-            "only through git, at every tier. When git cannot read it, Create Skill stops with exit code 3 (`source-not-found`)",
-            "`gh auth setup-git --hostname <host>` lets git use that login. Otherwise clone the repository yourself and set "
-            "`source_repo` in the brief to the folder.",
-            "its headless run stops with exit code 3 (`target-inaccessible`) for a repository on another host.",
+            "only through git, at every tier. The address must hold an owner and a name, as `https://git.example.com/acme/widgets` "
+            "does. When it holds no owner, or git cannot read it, Create Skill stops with exit code 3 (`source-not-found`)",
+            "check that `git ls-remote <address>` works in your terminal without asking for a password, because Skill Forge runs "
+            "git with its prompts off.",
+            "- **SSH address** (`git@host:owner/name` or `ssh://`): check that your SSH key has access to the host.\n",
+            "`gh auth setup-git --hostname <host>` lets git use that login. It has no effect on an SSH address: write the "
+            "`https://` form in the brief to use it.\n",
+            "- **Neither works:** clone the repository yourself and set `source_repo` in the brief to the folder.\n",
+            "Two of its runs stop with exit code 3 (`target-inaccessible`) for a repository on another host: a headless run that "
+            "gets it as `target_repo`, and `[R] Revise Scope` on a brief that names it.",
+            "Opening such a brief and approving it without `[R] Revise Scope` works, whether you give its path, pick `[U] Revise` "
+            "or pass `from_brief` in a headless run.",
+            "for a skill built from a remote repository at Forge tier or above, or at Quick tier from another host than GitHub, when",
+            "and the skill was built from a remote repository at Forge tier or above, or at Quick tier from another host than GitHub: "
+            "drop the flag",
             "from documentation only, or at Quick tier from a repository on GitHub.\n"),
         "verifying-a-skill.md": (
             "it cloned (Forge tier and above, and at Quick tier when the repository is on another host than GitHub) |",
             "| Create Skill at Quick tier, from a repository on GitHub (it clones none) |",
-            "| Create Skill, from a repository on GitHub it failed to clone (Forge tier and above) |"),
+            "| Create Skill, from a repository on GitHub it failed to clone (Forge tier and above) |",
+            "at Forge tier and above, and at Quick tier from another host than GitHub, reads a remote source in a private checkout"),
+        "index.md": ("Create Skill clones a remote repository at Forge tier and above, and at Quick tier from another host than GitHub.\n",),
+        "concepts.md": ("Create Skill does so at Forge tier and above, and at Quick tier from another host than GitHub.",),
     }.items():
         text = (REPO / "docs" / page).read_text(encoding="utf-8")
         for sentence in sentences:

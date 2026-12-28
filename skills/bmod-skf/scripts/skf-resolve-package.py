@@ -93,7 +93,9 @@ the kind has none):
     github         an https, http, git, ssh or git+ URL of github.com
                    (www. included, `:` or a port after the host),
                    `github.com/<owner>/<repo>`,
-                   `git@github.com:<owner>/<repo>`,
+                   `git@github.com:<owner>/<repo>` (any user, or none),
+                   either of the last two on ssh.github.com, GitHub's SSH
+                   host for port 443,
                    `github:<owner>/<repo>` or `<owner>/<repo>`; `.git`, a
                    trailing slash, a query, a fragment and any other path
                    after the repository are dropped
@@ -214,20 +216,25 @@ PYPI_SOURCE_LABELS = ("source", "sourcecode", "repository", "github")
 # keep that name and what it takes and returns.
 
 # A github.com URL: scheme URLs (userinfo, and a port or the scp-like `:`
-# after the host, allowed), the scp-like ssh form and a URL without a
-# scheme. The path is split by _github_location.
+# after the host, allowed), the scp-like ssh form with any user or none
+# (GitHub gives `org-<id>@github.com:` to an organization that signs its
+# members' SSH keys) and a URL without a scheme. ssh.github.com is GitHub's
+# SSH host for a network that closes port 22. Without a scheme, a number
+# after `github.com:` is a port when an owner and a repository follow it, and
+# the owner when only a repository does. The path is split by _github_location.
 _GITHUB_URL_RE = re.compile(
-    r"^(?:(?:https?|git|ssh)://(?:[^@/\s]+@)?(?:www\.)?github\.com(?::\d+)?[/:]"
-    r"|git@github\.com:"
+    r"^(?:(?:https?|git|ssh)://(?:[^@/\s]+@)?(?:(?:www|ssh)\.)?github\.com(?::\d+)?[/:]"
+    r"|(?:[^@/:\s]+@)?(?:(?:www|ssh)\.)?github\.com:(?:\d+/(?=[^/]+/[^/]))?"
     r"|(?:www\.)?github\.com/)"
     r"(?P<path>\S*)$",
     re.IGNORECASE,
 )
+_GITHUB_HOSTS = frozenset({"github.com", "www.github.com", "ssh.github.com"})
 # A GitHub owner or repository name: letters, digits, `-`, `_` and `.`,
 # with at least one letter or digit.
 _NAME_RE = re.compile(r"^(?=.*[A-Za-z0-9])[A-Za-z0-9_.-]+$")
-# `<owner>/<repo>`: a GitHub owner has no dot, so `<host>/<path>` never matches.
-_SHORTHAND_RE = re.compile(r"^(?P<owner>[A-Za-z0-9][A-Za-z0-9_-]*)/(?P<repo>[A-Za-z0-9_.-]+)$")
+# `<owner>/<repo>`, a slash after it or none: a GitHub owner has no dot, so `<host>/<path>` never matches.
+_SHORTHAND_RE = re.compile(r"^(?P<owner>[A-Za-z0-9][A-Za-z0-9_-]*)/(?P<repo>[A-Za-z0-9_.-]+)/?$")
 # A version starts with a digit, or with `v` and a digit; npm's dist-tags
 # (`latest`, `canary`) start with a letter.
 _VERSION_RE = re.compile(r"^[vV]?[0-9][A-Za-z0-9._+-]*$")
@@ -319,6 +326,8 @@ def parse_github_url(url: str) -> Optional[tuple[str, str, str]]:
       - git+https://github.com/owner/repo.git
       - git://github.com/owner/repo.git, ssh://git@github.com/owner/repo.git
       - git@github.com:owner/repo.git, ssh://git@github.com:owner/repo.git
+      - org-123@github.com:owner/repo.git, github.com:owner/repo.git
+      - ssh://git@ssh.github.com:443/owner/repo.git
       - github:owner/repo (npm shortcut)
       - any of these with a `/tree/<ref>/<folder>` or other path, a query
         or a fragment after the repository
@@ -479,7 +488,7 @@ def _parse_shape(text: str, local_first: bool = False) -> dict:
     located = _url_host(body)
     if located is not None:
         host, path = located
-        if host in ("github.com", "www.github.com"):
+        if host in _GITHUB_HOSTS:
             return out  # a github.com URL that names no repository
         page = _registry_page(host, path)
         if page is not None:

@@ -255,14 +255,18 @@ class TestRun:
         ("github.com/o/r", "github.com"), ("git@github.com:o/r.git", "github.com"), ("https://GitHub.com/o/r/", "github.com"),
         ("https://ghe.example.com/o/r", "ghe.example.com"), ("git@ghe.example.com:o/r.git", "ghe.example.com"),
         ("ssh://git@ghe.example.com/o/r", "ghe.example.com"), ("ghe.example.com/o/r", "ghe.example.com"),
-        ("https://me@ghe.example.com:8443/o/r", "ghe.example.com:8443"), ("https://gitlab.com/group/sub/r", "gitlab.com"),
+        ("https://me@ghe.example.com:8443/o/r", "ghe.example.com"), ("https://gitlab.com/group/sub/r", "gitlab.com"),
+        ("ghe.example.com:8443/o/r", "ghe.example.com"), ("https://github.com:443/o/r", "github.com"),
+        ("ssh://git@ssh.github.com:443/o/r.git", "github.com"),
     ])
     def test_every_call_asks_the_host_the_address_names(self, tmp_path, url, host):
-        """github.com for the shorthand; a brief written by hand can name an enterprise host gh is signed in to."""
+        """github.com for the shorthand and for the names it also answers to, whatever host gh is set up for."""
         assert mod.parse_host(url) == host
         calls = []
 
         def runner(args):
+            if ":" in args[3]:  # as gh does
+                return 1, "", "invalid hostname"
             calls.append(args)
             return 0, "deadbeef\n" if "/commits/" in args[4] else "main\n", ""
 
@@ -277,8 +281,8 @@ class TestRun:
         assert mod.run(str(sf), str(bf), runner=_failing_runner("unauthenticated")) == 1
         [record] = json.loads(capsys.readouterr().out)["results"]
         assert (record["status"], record["error_class"], record["commit_sha"]) == ("inaccessible", "unauthenticated", None)
-        assert record["error"].startswith("gitlab.com: a campaign reads repositories on github.com, or on a GitHub Enterprise "
-                                          "host gh is signed in to: ")
+        assert record["error"] == ("gitlab.com: a campaign reads repositories on github.com. gh said: "
+                                   + GH_STDERR["unauthenticated"][1].strip())
 
     @pytest.mark.parametrize("host, gh_host, kept", [
         ("github.com", None, True), ("github.com", "ghe.example.com", True),

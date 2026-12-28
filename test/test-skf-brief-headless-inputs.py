@@ -239,7 +239,7 @@ def test_a_local_target_without_intent_is_seeded_from_its_manifest_then_checked(
     assert "composeDescriptionHelper: '{project-root}/_bmad/skf/scripts/skf-compose-description.py'" in \
         _frontmatter(HEADLESS_ARGS)
     derive = _section(text, "### 5. Derive the Brief Fields")
-    assert "  1. `intent`.\n  2. The repository's own description, when `{github_repo}` is set" in derive
+    assert "  1. `intent`.\n  2. The repository's own description, when `{github_repo}` is set and `target_repo` starts" in derive
     compose = _derive_command("uv run {composeDescriptionHelper} compose")
     helper = str(SCRIPTS / "skf-compose-description.py")
     target = tmp_path / "libs" / "tinylib"

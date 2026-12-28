@@ -94,6 +94,9 @@ class TestParseGithubUrl:
              ("https://github.com/substack/node-optimist", "substack", "node-optimist")),
             ("git+ssh://git@github.com/owner/repo.git", ("https://github.com/owner/repo", "owner", "repo")),
             ("ssh://git@github.com:22/owner/repo.git", ("https://github.com/owner/repo", "owner", "repo")),
+            ("org-123@github.com:owner/repo.git", ("https://github.com/owner/repo", "owner", "repo")),
+            ("github.com:owner/repo.git", ("https://github.com/owner/repo", "owner", "repo")),
+            ("ssh://git@ssh.github.com:443/owner/repo.git", ("https://github.com/owner/repo", "owner", "repo")),
             # The scp-like `:` after a scheme, which skf-github-probe.py also reads.
             ("git+ssh://git@github.com:owner/repo.git", ("https://github.com/owner/repo", "owner", "repo")),
             ("ssh://git@github.com:owner/repo.git", ("https://github.com/owner/repo", "owner", "repo")),

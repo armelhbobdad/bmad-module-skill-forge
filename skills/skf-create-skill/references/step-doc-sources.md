@@ -41,7 +41,7 @@ Otherwise check that `{source_repo}` is available from the skill brief.
 - Add evidence note: `"Doc sources: detection skipped, no source_repo in brief"`
 - Skip to step 3, with no detected entries.
 
-**If `{source_repo}` is a local folder (never `github.com/owner/repo`, although step 3 reads that form as a local source too, with `{source_ref}` `local`) or a repository on another host than `github.com` or `www.github.com` (`https://gitlab.com/owner/repo`, `git@gitlab.com:owner/repo.git`):**
+**If `{source_repo}` is a local folder (`owner/repo` and `github.com/owner/repo` name one only when `{source_ref}` is `local`: step 3 found a folder of that name) or a repository on another host than `github.com` or `www.github.com` (`https://gitlab.com/owner/repo`, `git@gitlab.com:owner/repo.git`):**
 - Run no detection: the helper reads only github.com repositories, and exits 2 with `INVALID_URL` on any other source
 - Add evidence note: `"Doc sources: detection skipped, {source_repo} is not a github.com repository"`
 - Skip §2a and continue at §3, with no detected entries: it still records the README of a local source.

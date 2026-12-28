@@ -22,7 +22,7 @@ AI agents hallucinate API calls. They invent function names, guess parameter typ
 
 ## The fix
 
-Skill Forge reads a library's source code and docs and writes a skill: an instruction file (SKILL.md) your AI agent loads before it writes code. With Create Skill, which [forge-auto](/docs/forge-auto.md) runs for you, almost every documented export comes with a receipt. The receipt points back to where the export came from: a file and line in the source, or the documentation page it was read from. When Create Skill clones the source repository, the skill also records the commit it read. Create Skill clones a remote repository at Forge tier and above.
+Skill Forge reads a library's source code and docs and writes a skill: an instruction file (SKILL.md) your AI agent loads before it writes code. With Create Skill, which [forge-auto](/docs/forge-auto.md) runs for you, almost every documented export comes with a receipt. The receipt points back to where the export came from: a file and line in the source, or the documentation page it was read from. When Create Skill clones the source repository, the skill also records the commit it read. Create Skill clones a remote repository at Forge tier and above, and at Quick tier from another host than GitHub.
 
 <div class="receipt-sample">
   <span class="receipt-sample__label">An ast-grep receipt looks like</span>
