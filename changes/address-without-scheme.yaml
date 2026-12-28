@@ -2,3 +2,4 @@ type: fixed
 scope: skf-create-skill, skf-audit-skill, drift sentinel
 summary: |
   A `source_repo` written as an address without `https://`, such as `github.com/owner/repo`, `gitlab.com/group/project` or `git.example.com:8443/owner/repo`, is now read as that repository. Analyze Source accepts this form and keeps it in the briefs it writes, but from Forge tier up Create Skill took it for a local folder and stopped with `write-failed`. A folder of that name in the project, as a Go workspace has, still comes first. The drift sentinel now checks a skill recorded with such an address, instead of answering that its source is a local folder, so it can report that the source moved. Update Skill still updates a skill that an earlier release built from such an address as it did, `--source-root` included.
+prs: [  - See `gh event listen --help` for other event types.]
