@@ -36,14 +36,14 @@ Display the line it prints, then stop with the halt's exit code. If the emitter 
 
 Label every export by the tool that produced it, never by the tier: T1 with `extraction_method: ast-grep` for an ast-grep match; T1-low with `extraction_method: source-read` and `ast_node_type: null` for one read by eye.
 
-- **Quick:** no runner runs: §3 reads every file by text pattern, through gh_bridge or direct file I/O.
+- **Quick:** no runner runs: §3 reads every file by text pattern, from `{source_root}`.
 - **Forge:** one recipe-runner call (§3) over the bounded scan list (§2) extracts, as the **AST Extraction Protocol** in `{extractionPatternsData}` says: read that file from its `## AST Extraction Protocol` heading up to its `## Running the Recipes Without the Runner` heading. While it can run, never run the recipes one at a time, batch them, or merge and dedupe their matches by hand.
 - **Forge+:** as Forge; ccc rename detection runs in step 3 (`structural-diff.md` §1b).
 - **Deep:** as Forge; step 4 (semantic diff) queries QMD, not this step.
 
 **Tier degradation:** a file ast-grep cannot parse is read by eye alone, and the runner's exports in other files stay T1; with no ast-grep, every export is T1-low. Silent degradation is forbidden: the snapshot names each file's status, and the run names each file read after an ast-grep failure, and why (§3, §4).
 
-**Tool resolution:** `gh_bridge` → `gh api` commands or direct file I/O if local. `ast_bridge`, only when the runner cannot run (the protocol's **When the Runner Cannot Run**): the ast-grep MCP tool `find_code_by_rule` with a recipe and `output_format="json"`, or the protocol's CLI streaming template (`ast-grep scan -r {recipe_file} --json=stream`); `find_code` only as the fallback of Known Limitation #4. See `knowledge/tool-resolution.md`.
+**Tool resolution:** `gh_bridge` → direct file I/O under `{source_root}`, never the GitHub API: the audit compares the skill with that folder, and GitHub would answer with its default branch. `ast_bridge`, only when the runner cannot run (the protocol's **When the Runner Cannot Run**): the ast-grep MCP tool `find_code_by_rule` with a recipe and `output_format="json"`, or the protocol's CLI streaming template (`ast-grep scan -r {recipe_file} --json=stream`); `find_code` only as the fallback of Known Limitation #4. See `knowledge/tool-resolution.md`.
 
 ### 2. Build Bounded Scan List
 

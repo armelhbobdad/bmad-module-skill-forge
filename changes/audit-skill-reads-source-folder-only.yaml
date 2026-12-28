@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-audit-skill
+summary: |
+  Audit Skill's instructions allowed reading the source files through the GitHub API, which answers with the default branch, although every audit compares the skill with a folder on disk. They now say to read that folder only.
+prs: [1489]

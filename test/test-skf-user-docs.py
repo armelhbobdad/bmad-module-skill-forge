@@ -3818,7 +3818,8 @@ _STACK_COMMIT_WORDS = dict.fromkeys((
 # and the default branch.
 _EXTRACT_COMMIT_WORDS = {"source-commit capture, version reconciliation": 1, "Source Commit Capture and Version Reconciliation": 2,
                          "`source_ref`, `source_commit`, `tag_resolution` (the object": 1, '"source_commit": "<source_commit>"': 1,
-                         "its `source_ref` is `HEAD`": 1}
+                         "its `source_ref` is `HEAD`": 1,
+                         "A Quick-tier remote source is listed at `HEAD`, whatever `source_ref` the brief holds.": 1}
 _DOCS_FOLLOW = ("a step now speaks of a commit or of uncommitted changes. When it makes a row of the table in Verifying a Skill false, change the docs "
                 "first. When it does not, add its words, and how often they stand, to a list of known words for that scan.")
 
@@ -3894,7 +3895,7 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
                         (protocols, "--ref='{source_ref}'"),
                         (create["skills/skf-create-skill/references/compile.md"], "and `source_ref` (a tag, a branch or `HEAD`) from the inventory's `run`"),
                         (extract, "A Quick-tier remote source is read through `gh_bridge`"),
-                        (extract, "its `source_ref` is `HEAD`"), (texts[f"{shared}extraction-patterns.md"], "`gh_bridge.read_file(owner, repo, path)`"),
+                        (extract, "its `source_ref` is `HEAD`"), (texts[f"{shared}extraction-patterns.md"], "`gh_bridge.read_file(owner, repo, path, source_ref)`"),
                         (capture, '- **Local path:** `git -C "{source_root}" rev-parse HEAD`, if the path is a git repo'),
                         (capture, "- **Quick tier (remote, no clone):** `gh api"),
                         (capture, "(not a git repo, API unavailable), set `source_commit: null`"),

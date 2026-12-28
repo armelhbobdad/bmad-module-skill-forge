@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-create-skill
+summary: |
+  When Create Skill cannot clone a remote repository, it reads the files from GitHub one by one. It listed them at the tag, branch or commit it had resolved and recorded that ref as `source_ref`, but the step that reads each source file named no ref, so the code could come from the default branch while the skill said it came from the tag. Every file is now read at the ref the list was made at, for a component library too, and `source_ref` names what was read. When no ref could be resolved, the run still reads the default branch and records `HEAD`, as at Quick tier. A file the tag does not hold is not in the list, so no run stops over it. If a skill was built after the warning "Degrading to source reading", run Create Skill again to rebuild it from the right version.
+prs: [1489]
