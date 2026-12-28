@@ -35,7 +35,7 @@ resolve asks git for the ref, so it names none when git is not installed or cann
 uv run {sourceTreeHelper} ref --source-repo='{source_repo}' --brief "{brief_path}"
 ```
 
-When this run made that choice already (**`ambiguous`** above), pass `--target-ref='{chosen}'` (`HEAD` for the default branch) in place of `--brief`. Dispatch on the `status` of its JSON:
+Give this command the longest shell timeout too: the helper stops itself within 100 seconds and still prints its result. When this run made that choice already (**`ambiguous`** above), pass `--target-ref='{chosen}'` (`HEAD` for the default branch) in place of `--brief`. Dispatch on the `status` of its JSON:
 
 - **`found`** (exit 0) **or `unavailable`** (exit 3: GitHub did not say, and its `source_ref` is `HEAD`): bind `source_ref` ← `source_ref` and `tag_resolution` ← `tag_resolution`, display each entry of `warnings`, and `message` when it is not null, and report the outcome of `tag_resolution` as `{sourceResolutionData}` "Tag Resolution" says.
 - **Several tags match** (`ambiguous`, exit 0): choose one and run this command again with it, as for resolve's `ambiguous` above.

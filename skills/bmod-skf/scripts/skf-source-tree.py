@@ -216,14 +216,19 @@ ref
   A --target-ref is what resolve takes: HEAD, a full commit, or the name of
   a tag or a branch, looked up by that name. A short commit, `tags/<name>`,
   `heads/<name>`, `refs/...` and `@` are none of these, though GitHub reads
-  some of them: update-skill later gives the recorded ref to git.
+  some of them: a brief names the same ref whether git or GitHub is asked.
+  One input differs: a full commit the repository does not have is a missing
+  ref here (a warning, then the version or HEAD), where resolve stops with
+  `fetch-failed`.
 
   A --version is looked up by the names its tag can have, one short call
   for each. The tag list, which can take minutes, is read in the time left,
   and only when it can change the answer: when no name was found (for the
   nearest tags), or with --name (for a scoped `@<scope>/<name>@<v>` tag). A
-  list read to its end decides, as in resolve. Otherwise the names found
-  decide, with a warning.
+  list read to its end decides, as in resolve, together with the names found.
+  Otherwise the names found decide, with a warning. When none was found and
+  GitHub answered for every name the tag can have, no tag matches, and the
+  warning says that the nearest tags are not known.
 
   Output (one ASCII line; every key is always present):
     status          "found" | "ambiguous" | "skipped" | "unavailable"
@@ -236,7 +241,8 @@ ref
                     was given or GitHub did not say (unavailable); null when
                     ambiguous or skipped
     tag_resolution  as resolve prints it; `reason` is "not-read" when
-                    GitHub did not say
+                    GitHub did not say: a name got no answer, or a scoped
+                    tag could match and the list was not read
     via             the probe that found the ref or listed the tags ("gh",
                     "api" or "git"), else null
     warnings        list of strings: every fallback to a version or to
@@ -1462,9 +1468,10 @@ def _no_target_ref(out: dict, source_repo: str, target_ref: str, version: str) -
                            + ("falling back to version matching" if version else "reading HEAD"))
 
 
-def _pick_tag(out: dict, tags, source_repo: str, version: str, name: str, args: argparse.Namespace) -> str | None:
+def _pick_tag(out: dict, tags, source_repo: str, version: str, name: str, args: argparse.Namespace,
+              unlisted: str | None = None) -> str | None:
     """The one tag of `tags` that names `version`, else None: with `status` set to ambiguous when several do, and
-    with the warning that `HEAD` is read when none does."""
+    with the warning that `HEAD` is read when none does. `unlisted` says why the tag list could not be read."""
     picked = out["tag_resolution"]
     picked["candidates"] = candidates = match_tags(tags, version, name or None, implicit=args.implicit)
     if len(candidates) > 1:
@@ -1478,8 +1485,9 @@ def _pick_tag(out: dict, tags, source_repo: str, version: str, name: str, args: 
         return candidates[0]
     nearest = nearest_tags(tags, version)
     picked.update(status="fallback-head", reason="no-matching-tag", nearest=nearest)
-    out["warnings"].append(f"no tag of {source_repo} matches version {version}; reading HEAD, the "
-                           f"default branch (nearest tags: {', '.join(nearest) or 'none'})")
+    near = f"nearest tags: {', '.join(nearest) or 'none'}" if unlisted is None else (
+        f"the tag list could not be read, so the nearest tags are not known: {unlisted}")
+    out["warnings"].append(f"no tag of {source_repo} matches version {version}; reading HEAD, the default branch ({near})")
     return None
 
 
@@ -1662,17 +1670,25 @@ def ref_on_github(args: argparse.Namespace) -> tuple[int, dict]:
         answer = probe.probe_refs(*parsed, asked)
         tags = [tag.removeprefix("tags/") for tag in answer["found"]]
         all_asked = answer["status"] == "ok" and len(asked) == len(forms) and not after
+        unlisted = None
         if not (tags and all_asked):
-            listed = probe.probe_tags(*parsed, [], 0, patient=True)
+            # A gh that has just hung would take the time git needs.
+            hung = [call["result"] for call in answer["probes"] if call["probe"] == "gh"][-1:] == ["timeout"]
+            listed = probe.probe_tags(*parsed, [], 0, patient=True, ask_gh=not hung)
+            why = "; ".join(dict.fromkeys(call["detail"] for call in listed["probes"]
+                                          if call["target"] == "tags" and call["detail"]))
             if listed["status"] == "ok":
-                answer, tags = listed, listed["tags"]
+                answer, tags = listed, list(dict.fromkeys([*listed["tags"], *tags]))
+            elif all_asked:
+                unlisted = why
             elif tags:
                 out["warnings"].append(f"the tag list of {source_repo} was not read to its end; version {version} was "
                                        f"looked up by name ({', '.join(tags)}), and another tag can match it too")
             else:
-                return _not_read(f"a tag of version {version}", listed["message"])
+                return _not_read(f"a tag of version {version}", listed["message"] if answer["via"] is None else (
+                    f"GitHub answered for {source_repo}, but its tag list could not be read ({why})."))
         out["via"] = answer["via"]
-        ref = _pick_tag(out, tags, source_repo, version, name, args)
+        ref = _pick_tag(out, tags, source_repo, version, name, args, unlisted)
         if out["status"] == "ambiguous":
             return 0, out
 

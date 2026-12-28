@@ -1877,18 +1877,18 @@ class TestRef:
         github.call("--version", f"{ref}..")
         assert github.asked == ["/tags?per_page=100"]
 
-    @pytest.mark.parametrize("flags, path, wanted, requested", [
-        (("--target-ref", "v1", "--version", "2"), "git/matching-refs/tags/v1", "the ref v1", "v1"),
-        (("--target-ref", "main"), "git/matching-refs/heads/main", "the ref main", "main"),
-        (("--target-ref", "b" * 40), "git/trees/" + "b" * 40, "the ref " + "b" * 40, "b" * 40),
-        (("--version", "5"), "tags?per_page=100", "a tag of version 5", "5"),
+    @pytest.mark.parametrize("flags, paths, wanted, requested", [
+        (("--target-ref", "v1", "--version", "2"), ["git/matching-refs/tags/v1"], "the ref v1", "v1"),
+        (("--target-ref", "main"), ["git/matching-refs/heads/main"], "the ref main", "main"),
+        (("--target-ref", "b" * 40), ["git/trees/" + "b" * 40], "the ref " + "b" * 40, "b" * 40),
+        (("--version", "5"), ["git/matching-refs/tags/5", "tags?per_page=100"], "a tag of version 5", "5"),
     ])
     @pytest.mark.parametrize("result, says", [("network", "Could not reach GitHub to read acme/lib"),
                                               ("forbidden", "GitHub refused access to acme/lib")])
-    def test_no_answer_reads_head_and_names_the_ref_wanted(self, github, monkeypatch, flags, path, wanted, requested, result, says):
+    def test_no_answer_reads_head_and_names_the_ref_wanted(self, github, monkeypatch, flags, paths, wanted, requested, result, says):
         """GitHub that does not answer, or refuses to (HTTP 403), is no proof that the ref is missing: the run is told, and
         reads HEAD."""
-        github.said[f"repos/acme/lib/{path}"] = (result, "", "gh: no")
+        github.said.update({f"repos/acme/lib/{path}": (result, "", "gh: no") for path in paths})
         monkeypatch.setattr(github.probe, "_api", lambda path: ("network", "", "no network"))
         monkeypatch.setattr(github.probe, "_git", lambda *args: ("network", "", "no network"))
         code, found = github.call(*flags)
@@ -1897,6 +1897,77 @@ class TestRef:
         assert (record["status"], record["reason"], record["requested"]) == ("fallback-head", "not-read", requested)
         assert found["warnings"] == [f"GitHub did not say whether {URL} has {wanted}; reading HEAD, the default branch"]
         assert found["message"].startswith(says)
+
+    @pytest.mark.parametrize("flags, path", [(("--target-ref", "v1", "--version", "2"), "git/matching-refs/tags/v1"),
+                                             (("--target-ref", "b" * 40, "--version", "2"), "git/trees/" + "b" * 40)])
+    def test_a_repository_github_does_not_show_is_no_proof_either(self, github, monkeypatch, flags, path):
+        """Its 404 says nothing about the ref, so the run does not go on to the version as if the ref were missing."""
+        github.said.update({f"repos/acme/lib/{path}": ("not-found", "", "gh: Not Found (HTTP 404)"),
+                            "repos/acme/lib": ("not-found", "", "gh: Not Found (HTTP 404)"),
+                            "users/acme": ("ok", "{}", ""), "user": ("ok", '{"login": "me"}', "")})
+        monkeypatch.setattr(github.probe, "_git", lambda *args: ("not-found", "", "remote: Repository not found."))
+        code, found = github.call(*flags)
+        assert (code, found["status"], found["source_ref"], found["tag_resolution"]["reason"]) == (3, "unavailable", "HEAD", "not-read")
+        assert "does not resolve" not in found["warnings"][0] and found["message"].startswith("acme/lib was not found")
+
+    @pytest.mark.parametrize("flags", [("--version", "5", "--implicit"), ("--version", "5")])
+    @pytest.mark.parametrize("result", ["timeout", "network"])
+    def test_a_version_with_no_name_on_github_has_no_tag_without_the_list_too(self, github, monkeypatch, flags, result):
+        """GitHub answered for every name its tag can have. Only the nearest tags are not known then."""
+        github.said["repos/acme/lib/tags?per_page=100"] = (result, "", "gh gave no list")
+        monkeypatch.setattr(github.probe, "_git", lambda *args: ("missing", "", "git is not installed"))
+        code, found = github.call(*flags)
+        assert (code, found["status"], found["source_ref"], found["via"], found["message"]) == (0, "found", "HEAD", "gh", None)
+        record = found["tag_resolution"]
+        assert (record["status"], record["reason"], record["nearest"]) == ("fallback-head", "no-matching-tag", [])
+        assert found["warnings"] == [
+            f"no tag of {URL} matches version 5; reading HEAD, the default branch (the tag list could not be read, so the "
+            "nearest tags are not known: gh gave no list; git is not installed)"]
+
+    def test_a_scoped_tag_that_could_match_is_not_read_without_the_list(self, github, monkeypatch):
+        """No call by name can ask for `@<any scope>/lib@5`. GitHub answered for the repository through its API, so the
+        message does not call it private: it names what could not be read."""
+        there = github.probe._gh
+        monkeypatch.setattr(github.probe, "_gh", lambda *args: ("missing", "", "gh is not installed"))
+        monkeypatch.setattr(github.probe, "_api", there)
+        monkeypatch.setattr(github.probe, "_git", lambda *args: ("missing", "", "git is not installed"))
+        code, found = github.call("--version", "5", "--name", "lib")
+        assert (code, found["status"], found["source_ref"], found["tag_resolution"]["reason"]) == (3, "unavailable", "HEAD", "not-read")
+        assert found["warnings"] == [f"GitHub did not say whether {URL} has a tag of version 5; reading HEAD, the default branch"]
+        assert found["message"] == (f"GitHub answered for {URL}, but its tag list could not be read (gh is not installed; "
+                                    "git is not installed).")
+
+    @pytest.mark.parametrize("listed, candidates", [("", ["v2"]), ("[]", ["v2"]),
+                                                    ('[{"name": "@acme/lib@2"}, {"name": "v2"}]', ["v2", "@acme/lib@2"])])
+    def test_a_list_adds_to_the_names_found(self, github, listed, candidates):
+        """A tag GitHub has just confirmed by name stays one when the list leaves it out."""
+        github.said["repos/acme/lib/tags?per_page=100"] = ("ok", listed, "")
+        code, found = github.call("--version", "2", "--name", "lib")
+        assert (code, found["tag_resolution"]["candidates"], found["warnings"]) == (0, candidates, [])
+        assert found["source_ref"] == ("v2" if len(candidates) == 1 else None)
+
+    @pytest.mark.parametrize("result, asked", [("timeout", ["/git/matching-refs/tags/3.0.0"]),
+                                               ("network", ["/git/matching-refs/tags/3.0.0", "/tags?per_page=100"])])
+    def test_a_gh_that_has_just_hung_is_not_asked_for_the_list(self, env, github, monkeypatch, result, asked):
+        """It would take all the time that is left, and git can read the list in that time."""
+        _tag(env, "@acme/lib@3.0.0")
+        there, seconds = github.probe._gh, []
+
+        def by_name(path):
+            answer = there(path)
+            github.asked.pop()
+            return answer
+
+        def git(*args):
+            seconds.append(github.probe._budget())
+            return "ok", "".join(f"{env.sha(tag)}\trefs/tags/{tag}\n" for tag in _g(env.bare, "tag").splitlines()), ""
+
+        monkeypatch.setattr(github.probe, "_gh", lambda *args: (there(*args), (result, "", "gh gave no answer"))[1])
+        monkeypatch.setattr(github.probe, "_api", by_name)
+        monkeypatch.setattr(github.probe, "_git", git)
+        code, found = github.call("--version", "3.0.0", "--name", "lib")
+        assert (code, found["source_ref"], found["via"], found["warnings"]) == (0, "@acme/lib@3.0.0", "git", [])
+        assert github.asked == asked and 80 < seconds[0] <= 100
 
     def test_a_version_found_by_name_needs_no_tag_list(self, github):
         """Every name an implicit version can have was asked for, so the list can add none."""
@@ -1930,10 +2001,12 @@ class TestRef:
         code, found = github.call("--version", "3.0.0", "--implicit")
         assert (code, found["source_ref"], found["via"], len(found["warnings"])) == (0, "3.0.0", "gh", 1)
 
-    def test_the_tag_list_gets_the_time_that_is_left(self, github):
-        """One name gets 20 seconds at most. A list of thousands of tags needs more than that."""
-        github.call("--version", "5", "--timeout", "90")
-        assert 80 < github.seconds["/tags?per_page=100"] <= 90
+    @pytest.mark.parametrize("flags, limit", [(("--timeout", "90"), 90), ((), 100)])
+    def test_the_tag_list_gets_the_time_that_is_left(self, github, flags, limit):
+        """One name gets 20 seconds at most. A list of thousands of tags needs more than that, and the step's command
+        names no time limit of its own."""
+        github.call("--version", "5", *flags)
+        assert limit - 10 < github.seconds["/tags?per_page=100"] <= limit
         assert github.seconds["/git/matching-refs/tags/5"] == github.seconds["/git/matching-refs/tags/v5"] == 20
 
     @pytest.mark.parametrize("ref", ["v1", "a/b", "a.b", "a@b", "@a/b@1", "a-", "a/-b", "@", "a..b", "a//b", "a/", "a.", "a/.b", "a.lock",

@@ -27,6 +27,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -482,6 +483,19 @@ class TestRefs:
         assert seen[0] == 20 and 55 < seen[1] <= 60
         probe._start_clock(60)
         assert probe._budget() == 20
+        probe._start_clock(10)
+        assert 5 < probe._budget() <= 10
+
+    def test_a_listing_can_leave_a_gh_that_hung_alone(self, monkeypatch):
+        probe = _mod()
+        monkeypatch.setattr(probe, "_gh", lambda *args: pytest.fail(f"asked gh: {args}"))
+        monkeypatch.setattr(probe, "_git", lambda *args: ("ok", "c0\trefs/tags/v1\n", ""))
+        out = probe.probe_tags("o", "r", [], 0, ask_gh=False)
+        assert (out["status"], out["via"], out["tags"], out["gh"]) == ("ok", "git", ["v1"], "failed")
+        monkeypatch.setattr(probe, "_git", lambda *args: ("missing", "", "git is not installed"))
+        out = probe.probe_tags("o", "r", [], 0, ask_gh=False)
+        assert out["message"] == ("Could not reach GitHub to read o/r (gh did not answer the call before this one; git is not "
+                                  "installed); try again later.")
 
 
 def _tree_json(truncated: bool = False) -> str:
@@ -776,7 +790,14 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         for key, value in headers.items():
             self.send_header(key, value)
         self.end_headers()
-        self.wfile.write(body.encode("utf-8"))
+        if isinstance(body, str):
+            self.wfile.write(body.encode("utf-8"))
+            return
+        try:
+            for part in body():
+                self.wfile.write(part)
+        except OSError:  # the client has gone
+            pass
 
     def log_message(self, *_args):
         pass
@@ -820,6 +841,36 @@ class TestApiCall:
         got, out, detail = _mod()._api("repos/acme/lib")
         assert (got, out) == (result, "")
         assert f"HTTP {code}" in detail
+
+    def test_a_body_as_long_as_it_says_is_read_whole(self, api_server):
+        body = json.dumps(["x" * 200_000])
+        api_server["/repos/acme/lib"] = (200, {"Content-Length": str(len(body))}, body)
+        assert _mod()._api("repos/acme/lib") == ("ok", body, "")
+
+    @pytest.mark.parametrize("code, result, says", [(200, "network", "IncompleteRead"), (403, "forbidden", "HTTP 403"),
+                                                    (404, "not-found", "HTTP 404")])
+    def test_a_body_cut_short_is_no_answer(self, api_server, code, result, says):
+        """Not an exception, which would end the whole command."""
+        api_server["/repos/acme/lib"] = (code, {"Content-Length": "500"}, '{"private": false}')
+        got, out, detail = _mod()._api("repos/acme/lib")
+        assert (got, out) == (result, "") and says in detail
+
+    @pytest.mark.parametrize("code, result", [(200, "timeout"), (500, "network")])
+    def test_a_body_that_comes_in_drips_keeps_the_time_limit(self, api_server, code, result):
+        """Each drip comes in time, and the whole body never does."""
+        def drips():
+            while True:
+                yield b" "
+                time.sleep(0.05)
+
+        api_server["/repos/acme/lib"] = (code, {}, drips)
+        _mod()._start_clock(1.5)
+        started = time.monotonic()
+        try:
+            got, out, _detail = _mod()._api("repos/acme/lib")
+        finally:
+            _mod()._start_clock(None)
+        assert (got, out) == (result, "") and time.monotonic() - started < 15
 
     def test_closed_port_is_network(self, monkeypatch):
         import socket

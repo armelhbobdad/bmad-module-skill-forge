@@ -505,7 +505,12 @@ def test_several_tags_leave_the_choice_to_the_rule_that_never_halts(without_git)
     code, chosen = without_git(chosen=candidates[0])
     assert (code, chosen["status"], chosen["source_ref"]) == (0, "found", "v1.2.0")
     section = _read(CREATE + "remote-source-access.md").split("### The Ref Without Git\n", 1)[1].split("\n## ", 1)[0]
-    assert "choose one and run this command again with it, as for resolve's `ambiguous` above." in section
+    assert ("\n- **Several tags match** (`ambiguous`, exit 0): choose one and run this command again with it, as for resolve's "
+            "`ambiguous` above.\n") in section
+    assert section.startswith("\nresolve asks git for the ref, so it names none when git is not installed or cannot reach the "
+                              "repository. GitHub can still tell which ref the brief means. From `{project-root}`, run:\n")
+    assert ("Give this command the longest shell timeout too: the helper stops itself within 100 seconds and still prints its "
+            "result.") in section
     assert "None of these outcomes halts the run." in section and "HALT" not in section
     # A choice made before resolve failed is not asked again, and what the command cannot answer still reads a ref.
     assert ("When this run made that choice already (**`ambiguous`** above), pass `--target-ref='{chosen}'` (`HEAD` for the default "
@@ -513,13 +518,15 @@ def test_several_tags_leave_the_choice_to_the_rule_that_never_halts(without_git)
     assert ("\n- **`found`** (exit 0) **or `unavailable`** (exit 3: GitHub did not say, and its `source_ref` is `HEAD`): bind `source_ref` "
             "← `source_ref` and `tag_resolution` ← `tag_resolution`, display each entry of `warnings`, and `message` when it is not null, "
             "and report the outcome of `tag_resolution` as `{sourceResolutionData}` \"Tag Resolution\" says.\n") in section
-    assert ("or it prints no JSON or `skipped`): bind `source_ref` ← `HEAD` and ⚠️ warn: \"Could not look for {the brief's `target_ref`, else "
-            "its `target_version`, else its `version`} in `{source_repo}`, so this run reads `HEAD`, the default branch.\"") in section
+    assert ("\n- **Any other outcome** (the helper is missing, the command exits 1 or 2, or it prints no JSON or `skipped`): bind `source_ref` ← `HEAD` and ⚠️ warn: \"Could not look for {the brief's `target_ref`, else "
+            "its `target_version`, else its `version`} in `{source_repo}`, so this run reads `HEAD`, the default branch.\"\n") in section
     protocols = _read(SHARED + "source-resolution-protocols.md")
     assert ("When git cannot read a repository on github.com, the helper's `ref` subcommand picks the ref by the same rules from what GitHub "
-            "answers, and prints the same `tag_resolution`") in protocols
+            "answers, and prints the same `tag_resolution`: what this section says of resolve holds for it too. It gives a name, ") in protocols
     assert ("when a tag and a branch share it, resolve reads the tag, while here GitHub decides which of the two it reads.") in protocols
-    assert protocols.count("and resolve read `HEAD`. When no tag matched, the warning it printed names the nearest tags.") == 2
+    assert protocols.count("- **`fallback-head`:** no tag matched (or, with `reason` `not-read`, GitHub did not say), and resolve read "
+                           "`HEAD`. When no tag matched, the warning it printed names the nearest tags, or says why they are not known. ") == 2
+    assert "resolve printed (`status: \"fallback-head\"`, `requested`, `reason`) in the in-context evidence-report payload" in protocols
     code, head = without_git(chosen="HEAD")
     assert (code, head["status"], head["source_ref"], head["message"]) == (0, "found", "HEAD", None)
     assert "Step 3 §2a then runs the same command again with the chosen tag (or `HEAD`) as `--target-ref`." in protocols

@@ -135,6 +135,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import http.client
 import importlib.util
 import json
 import os
@@ -276,20 +277,39 @@ def _gh(*args: str) -> tuple[str, str, str]:
     return "network", "", detail or f"gh exited {rc}"
 
 
+def _read_body(resp, until: float) -> str:
+    """The whole body of an HTTP answer. urlopen's time limit counts for each read, so a server that sends a few bytes
+    at a time is stopped here, at `until`. A body shorter than its Content-Length is no answer."""
+    said = resp.headers.get("Content-Length") or ""
+    size = int(said) if said.isdecimal() and not resp.headers.get("Transfer-Encoding") else None
+    body = bytearray()
+    while size is None or len(body) < size:
+        if time.monotonic() > until:
+            raise TimeoutError
+        part = resp.read1(65536)
+        if not part:
+            break
+        body += part
+    if size is not None and len(body) < size:
+        raise http.client.IncompleteRead(bytes(body), size - len(body))
+    return body.decode("utf-8", errors="replace")
+
+
 def _api(path: str) -> tuple[str, str, str]:
     """GET {API_ROOT}/{path} without credentials: (result, body, detail)."""
     timeout = _budget()
     if timeout is None:
         return "timeout", "", "no time was left to call the GitHub API"
+    until = time.monotonic() + timeout
     req = urllib.request.Request(f"{API_ROOT}/{path}", headers={
         "Accept": "application/vnd.github+json", "User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return "ok", resp.read().decode("utf-8", errors="replace"), ""
+            return "ok", _read_body(resp, until), ""
     except urllib.error.HTTPError as e:
         try:
-            body = e.read().decode("utf-8", errors="replace")
-        except OSError:
+            body = _read_body(e, until)
+        except (OSError, http.client.HTTPException):
             body = ""
         detail = f"HTTP {e.code} from {API_ROOT}/{path}"
         if e.code == 404:
@@ -302,7 +322,7 @@ def _api(path: str) -> tuple[str, str, str]:
         return "network", "", detail
     except (TimeoutError, socket.timeout):
         return "timeout", "", f"{API_ROOT} did not answer within {timeout:g} seconds"
-    except (urllib.error.URLError, OSError, ValueError) as e:
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
         return "network", "", f"{API_ROOT}: {getattr(e, 'reason', e)}"
 
 
@@ -554,15 +574,19 @@ def release_of(ordered: list[str], ref: str | None) -> dict | None:
 
 
 def probe_tags(owner: str, repo: str, wants: list[str], limit: int, version: str | None = None,
-               package: str | None = None, ref: str | None = None, patient: bool = False) -> dict:
+               package: str | None = None, ref: str | None = None, patient: bool = False, ask_gh: bool = True) -> dict:
     """The tags of the repository. With `patient`, the listing may take all the time that is left: GitHub gives 100 tags
-    in about 2.5 seconds, and some repositories have thousands."""
+    in about 2.5 seconds, and some repositories have thousands. Without `ask_gh`, git alone is asked: the caller's last
+    call to gh got no answer in time."""
     if patient:
         _limit_a_probe(None)
     p = Probe(owner, repo)
     tags: dict[str, str | None] | None = None
     via = None
-    result, body = p.gh_call("tags", "--paginate", f"repos/{owner}/{repo}/tags?per_page=100")
+    if ask_gh:
+        result, body = p.gh_call("tags", "--paginate", f"repos/{owner}/{repo}/tags?per_page=100")
+    else:
+        result, body = p.record("gh", "tags", "timeout", "gh did not answer the call before this one"), ""
     if result == "ok":
         try:
             items = _json(body)

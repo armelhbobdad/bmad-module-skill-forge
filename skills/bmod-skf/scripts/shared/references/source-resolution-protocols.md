@@ -23,7 +23,7 @@ Outcomes, from `tag_resolution.status`:
 
 - **`matched`:** one form matched. resolve read that tag, and it is `source_ref`.
 - **`ambiguous`:** several tags matched, and nothing was read yet: see Several Matching Tags below.
-- **`fallback-head`:** no tag matched (or, with `reason` `not-read`, GitHub did not say), and resolve read `HEAD`. When no tag matched, the warning it printed names the nearest tags. ⚠️ Add: "**Extracted code may not match target version {target_version}.**"
+- **`fallback-head`:** no tag matched (or, with `reason` `not-read`, GitHub did not say), and resolve read `HEAD`. When no tag matched, the warning it printed names the nearest tags, or says why they are not known. ⚠️ Add: "**Extracted code may not match target version {target_version}.**"
 
 ### Implicit Tag Resolution (when only brief.version is set)
 
@@ -33,7 +33,7 @@ Outcomes, from `tag_resolution.status`:
 
 - **`matched`:** no warning; this is the expected path.
 - **`ambiguous`:** see Several Matching Tags below, where `HEAD` is one of the choices.
-- **`fallback-head`:** no tag matched (or, with `reason` `not-read`, GitHub did not say), and resolve read `HEAD`. When no tag matched, the warning it printed names the nearest tags. ⚠️ Add: "**Extracted code may not match the declared version {brief.version}.** If you intended to pin a specific version, set `target_version` explicitly in the brief." Keep the `tag_resolution` record resolve printed (`status: "fallback-head"`, `requested`, `reason`) in the in-context evidence-report payload so step 5 §7 surfaces the fallback in the evidence report: a persistent audit trail a reviewer can grep later, not just a one-shot warning.
+- **`fallback-head`:** no tag matched (or, with `reason` `not-read`, GitHub did not say), and resolve read `HEAD`. When no tag matched, the warning it printed names the nearest tags, or says why they are not known. ⚠️ Add: "**Extracted code may not match the declared version {brief.version}.** If you intended to pin a specific version, set `target_version` explicitly in the brief." Keep the `tag_resolution` record resolve printed (`status: "fallback-head"`, `requested`, `reason`) in the in-context evidence-report payload so step 5 §7 surfaces the fallback in the evidence report: a persistent audit trail a reviewer can grep later, not just a one-shot warning.
 
 **Do not halt on zero matches.** Implicit resolution never blocks compilation: `brief.version` is an auto-populated hint, and some repositories simply do not tag releases. The warning is sufficient notice; the evidence report in step 8 will surface the HEAD fallback for reviewers.
 
