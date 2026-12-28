@@ -417,6 +417,14 @@ def test_the_limit_itself_is_still_read():
                 mod._page_tags(answer, time.monotonic() + 60)
 
 
+def test_reading_stops_at_the_limit():
+    rest = [b" " * 65536] * 40
+    answer = _Pieces(*rest)
+    with pytest.raises(ValueError, match="the head is too large"):
+        mod._page_tags(answer, time.monotonic() + 60)
+    assert len(rest) - len(answer.pieces) == mod.MODULE_ANSWER_BYTES // 65536 + 1
+
+
 @pytest.mark.parametrize("raw", [
     HEAD + b"Content-Length: 5000\r\n\r\n" + ZAP.encode(),
     HEAD + b"Transfer-Encoding: chunked\r\n\r\n" + f"{len(ZAP):x}\r\n{ZAP}\r\n".encode(),
