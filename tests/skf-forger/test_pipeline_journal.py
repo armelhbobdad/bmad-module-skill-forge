@@ -1631,11 +1631,18 @@ def test_a_line_that_names_no_skill_takes_the_journals(chain):
                      halt_reason="helper-missing", exit_code=1)
     assert chain.envelope("TS", halted)["recorded"]["status"] == "halted"
     assert chain.data()["warnings"] == ["TS[cognee]: tools missing"]
-    # A code that works on no skill of the chain gets the code alone.
-    chain = Chain(chain.root / "vs", chain.cli, chain.clock)
-    chain.start("VS RA")
-    chain.envelope("VS", _warned("VS", "no PRD"))
-    assert chain.data()["warnings"] == ["VS: no PRD"]
+    # A code that works on no skill of the chain gets the code alone, also when the chain has one.
+    for invocation, before in (("VS RA", ()), ("QS[cognee] VS", ("QS",))):
+        chain = Chain(chain.root / "vs", chain.cli, chain.clock)
+        chain.start(invocation)
+        for code in before:
+            chain.envelope(code, envelope(code))
+        chain.envelope("VS", _warned("VS", "no PRD"))
+        assert chain.data()["warnings"] == ["VS: no PRD"]
+    for skills in ("cognee", 3, {"a": 1}, [None, " "]):  # no list of names: the journal's skill
+        journal = {"data": {"skill_name": "hono"}, "args": {}, "steps": []}
+        assert mod.step_warnings(journal, {"code": "EX", "target": None}, [{"skills": skills, "warnings": ["w"]}]) == [
+            "EX[hono]: w"]
 
 
 def test_the_texts_say_that_the_result_holds_the_steps_warnings():

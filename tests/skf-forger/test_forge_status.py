@@ -505,7 +505,7 @@ def test_the_active_versions_type_counts(exported_skill):
     assert got == {"x": "US x --from-test-report", "y": "SS y"}
 
 
-@pytest.mark.parametrize("text", [b"{", b"\xff\xfe\x00", b"[" * 200000, b"[]"], ids=["cut", "not-utf8", "deep", "array"])
+@pytest.mark.parametrize("text", [b"{", b"\xff\xfe\x00", b"[" * 200000, b"[1]"], ids=["cut", "not-utf8", "deep", "array"])
 def test_a_file_that_cannot_be_read_stops_nothing(exported_skill, text):
     """Unreadable metadata.json: the US code, as before. An unreadable map: the plain SS code."""
     forge, skill = exported_skill / "forge", {"name": "x", "active_version": "1.0.0"}
@@ -528,6 +528,9 @@ def test_stack_rebuild_is_none_when_there_is_no_skill_to_read(exported_skill, tm
     assert mod.stack_rebuild(skills, forge, "x") == "SS x"
     assert mod.stack_rebuild(skills, forge, "missing") is None
     assert mod.stack_rebuild(skills, forge, "x", tmp_path / "no-inventory.py") is None
+    make_skill(skills, "foreign", marked=False)  # a stack SKF did not make: SS could not build it again
+    make_stack(exported_skill, "foreign")
+    assert mod.stack_rebuild(skills, forge, "foreign") is None
 
 
 def test_an_audit_is_read_beside_a_flat_skills_verdict(tmp_path):
