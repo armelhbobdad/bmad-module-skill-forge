@@ -1130,6 +1130,20 @@ def test_a_diff_limited_to_files_lists_the_uses_of_those_files_only(tmp_path, ca
     assert [use["name"] for use in out["uses_gone"]] == ["a"] and out["summary"]["removed"] == 0
 
 
+@real_run
+def test_a_snapshot_whose_uses_alone_name_a_library_is_grouped(tmp_path):
+    """Of a map with a use, a record that names no library and one cited outside the project, only the one with no
+    library is left as an export: the uses show that the snapshot knows its libraries."""
+    root = tmp_path / "proj"
+    wrapper = "import axios from 'axios';\n\nexport function get(u) {\n  return axios.get(u);\n}\n"
+    _write(root, {**APP, "src/a.js": JS, "src/w.js": wrapper})
+    unnamed = {**record("get", "axios", "src/w.js", 3), "source_library": None}
+    result = audit(root, stack_map([record(*ms), unnamed, record("createCore", "@demo/core", "../x.js", 1)]))
+    assert [(e["name"], e.get("source_library")) for e in result["snapshot"]["exports"]] == [("get", None)]
+    assert (verdict(result, "ms"), verdict(result, "get")) == ("named", "same")
+    assert [(item["name"], item["file"]) for item in result["diff"]["removed"]] == [("createCore", "../x.js")]
+
+
 def test_a_gone_use_alone_makes_the_diff_exit_1(tmp_path, capsys):
     use = {"name": "ms", "source_library": "ms", "file": "src/a.js", "recorded_line": 1, "line": None, "reason": "r"}
     _write(tmp_path, {"map.json": json.dumps(stack_map([record(*ms)]))})
@@ -1189,10 +1203,15 @@ def generated(rng: random.Random, root: Path) -> tuple[dict, tuple[list, list], 
             (root / name).unlink()
         else:
             (root / name).write_bytes(text.encode("utf-8", "surrogateescape"))
-    read = [file for file in files if rng.random() < 0.3]
+    read = [file for file in files if rng.random() < 0.5]
     names = [entry["export_name"] for entry in entries] + ["fresh"]
     exports = [{"name": rng.choice(names), "file": file, "line": rng.randint(1, 9), "type": "function"}
-               for file in read for _ in range(rng.randint(0, 2))] if not untouched else []
+               for file in read for _ in range(rng.randint(0, 2))] if not untouched and rng.random() < 0.5 else []
+    # What the recipe runner would list: the functions and classes the files hold now.
+    exports += [{"name": found[1], "file": file, "line": text.count("\n", 0, found.start()) + 1, "type": "function"}
+                for file in read if (root / file).is_file()
+                for text in [(root / file).read_bytes().decode("utf-8", "replace")]
+                for found in re.finditer(r"\b(?:function|def|func|fn|class)\s+(\w+)", text)]
     return stack_map(entries, sha), (read, exports), untouched
 
 
