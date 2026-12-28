@@ -35,9 +35,9 @@ resolve asks git for the ref, so it names none when git is not installed or cann
 uv run {sourceTreeHelper} ref --source-repo='{source_repo}' --brief "{brief_path}"
 ```
 
-When this run chose a tag already (**`ambiguous`** above), pass `--target-ref='{chosen tag}'` in place of `--brief`. Dispatch on the `status` of its JSON:
+When this run made that choice already (**`ambiguous`** above), pass `--target-ref='{chosen}'` (`HEAD` for the default branch) in place of `--brief`. Dispatch on the `status` of its JSON:
 
-- **`found`** (exit 0) **or `unavailable`** (exit 3: GitHub did not say, and its `source_ref` is `HEAD`): bind `source_ref` ← `source_ref` and `tag_resolution` ← `tag_resolution`, display each entry of `warnings`, and report the outcome of `tag_resolution` as `{sourceResolutionData}` "Tag Resolution" says.
+- **`found`** (exit 0) **or `unavailable`** (exit 3: GitHub did not say, and its `source_ref` is `HEAD`): bind `source_ref` ← `source_ref` and `tag_resolution` ← `tag_resolution`, display each entry of `warnings`, and `message` when it is not null, and report the outcome of `tag_resolution` as `{sourceResolutionData}` "Tag Resolution" says.
 - **Several tags match** (`ambiguous`, exit 0): choose one and run this command again with it, as for resolve's `ambiguous` above.
 - **Any other outcome** (the helper is missing, the command exits 1 or 2, or it prints no JSON or `skipped`): bind `source_ref` ← `HEAD` and ⚠️ warn: "Could not look for {the brief's `target_ref`, else its `target_version`, else its `version`} in `{source_repo}`, so this run reads `HEAD`, the default branch."
 

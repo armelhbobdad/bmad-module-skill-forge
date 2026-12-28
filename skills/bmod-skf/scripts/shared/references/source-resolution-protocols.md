@@ -6,7 +6,7 @@ Every shell snippet in this document and in step 3 §2a uses `{...}` placeholder
 
 ## Tag Resolution
 
-Tag resolution maps a declared version in the brief onto a concrete git ref, so the skill is built from code matching its declared version. Three signals can drive it, in priority order: an explicit `brief.target_ref` (a ref the user states verbatim, highest priority), an **explicit** `brief.target_version` (deliberate user intent), or an **implicit** `brief.version` (auto-populated hint from `brief-skill`). They apply only to a remote source read into a tree (at Forge tier or above, and at Quick tier from another host than github.com): step 3 §2a hands them to the `resolve` subcommand of `{sourceTreeHelper}` as flags (its command shows which), and resolve lists the remote's tags and does the matching. When git cannot read a repository on github.com, the helper's `ref` subcommand picks the ref by the same rules from what GitHub answers, and prints the same `tag_resolution`: what this section says of resolve holds for it too. A Quick-tier source on github.com reads `HEAD`.
+Tag resolution maps a declared version in the brief onto a concrete git ref, so the skill is built from code matching its declared version. Three signals can drive it, in priority order: an explicit `brief.target_ref` (a ref the user states verbatim, highest priority), an **explicit** `brief.target_version` (deliberate user intent), or an **implicit** `brief.version` (auto-populated hint from `brief-skill`). They apply only to a remote source read into a tree (at Forge tier or above, and at Quick tier from another host than github.com): step 3 §2a hands them to the `resolve` subcommand of `{sourceTreeHelper}` as flags (its command shows which), and resolve lists the remote's tags and does the matching. When git cannot read a repository on github.com, the helper's `ref` subcommand picks the ref by the same rules from what GitHub answers, and prints the same `tag_resolution`: what this section says of resolve holds for it too. It gives a name, and the files are then read by that name: when a tag and a branch share it, resolve reads the tag, while here GitHub decides which of the two it reads. A Quick-tier source on github.com reads `HEAD`.
 
 | The brief sets | What resolve reads |
 |---|---|
@@ -23,7 +23,7 @@ Outcomes, from `tag_resolution.status`:
 
 - **`matched`:** one form matched. resolve read that tag, and it is `source_ref`.
 - **`ambiguous`:** several tags matched, and nothing was read yet: see Several Matching Tags below.
-- **`fallback-head`:** no tag matched (or, with `reason` `not-read`, GitHub did not say), and resolve read `HEAD`; the warning it printed names the nearest tags. ⚠️ Add: "**Extracted code may not match target version {target_version}.**"
+- **`fallback-head`:** no tag matched (or, with `reason` `not-read`, GitHub did not say), and resolve read `HEAD`. When no tag matched, the warning it printed names the nearest tags. ⚠️ Add: "**Extracted code may not match target version {target_version}.**"
 
 ### Implicit Tag Resolution (when only brief.version is set)
 
@@ -33,7 +33,7 @@ Outcomes, from `tag_resolution.status`:
 
 - **`matched`:** no warning; this is the expected path.
 - **`ambiguous`:** see Several Matching Tags below, where `HEAD` is one of the choices.
-- **`fallback-head`:** no tag matched (or, with `reason` `not-read`, GitHub did not say), and resolve read `HEAD`; the warning it printed names the nearest tags. ⚠️ Add: "**Extracted code may not match the declared version {brief.version}.** If you intended to pin a specific version, set `target_version` explicitly in the brief." Keep the `tag_resolution` record resolve printed (`status: "fallback-head"`, `requested`, `reason`) in the in-context evidence-report payload so step 5 §7 surfaces the fallback in the evidence report: a persistent audit trail a reviewer can grep later, not just a one-shot warning.
+- **`fallback-head`:** no tag matched (or, with `reason` `not-read`, GitHub did not say), and resolve read `HEAD`. When no tag matched, the warning it printed names the nearest tags. ⚠️ Add: "**Extracted code may not match the declared version {brief.version}.** If you intended to pin a specific version, set `target_version` explicitly in the brief." Keep the `tag_resolution` record resolve printed (`status: "fallback-head"`, `requested`, `reason`) in the in-context evidence-report payload so step 5 §7 surfaces the fallback in the evidence report: a persistent audit trail a reviewer can grep later, not just a one-shot warning.
 
 **Do not halt on zero matches.** Implicit resolution never blocks compilation: `brief.version` is an auto-populated hint, and some repositories simply do not tag releases. The warning is sufficient notice; the evidence report in step 8 will surface the HEAD fallback for reviewers.
 

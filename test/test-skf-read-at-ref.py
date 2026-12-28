@@ -450,6 +450,11 @@ def without_git(monkeypatch, tmp_path, capsys):
             return "ok", json.dumps([{"name": tag, "commit": {"sha": COMMIT}} for tag in tags]), ""
         if args[-1] == "repos/acme/lib":
             return "ok", "{}", ""
+        named = re.fullmatch(r"repos/acme/lib/git/matching-refs/(tags|heads)/(.+)", args[-1])
+        if named:
+            kind, name = named.group(1), urllib.parse.unquote(named.group(2))
+            there = [ref for ref in GITHUB if ref.startswith(name) and (ref in tags) == (kind == "tags")]
+            return "ok", json.dumps([{"ref": f"refs/{kind}/{ref}"} for ref in there]), ""
         ref = urllib.parse.unquote(re.fullmatch(r"repos/acme/lib/git/trees/([^/?]+)", args[-1]).group(1))
         return ("ok", json.dumps({"tree": []}), "") if ref in GITHUB else ("not-found", "", "gh: Not Found (HTTP 404)")
 
@@ -503,14 +508,20 @@ def test_several_tags_leave_the_choice_to_the_rule_that_never_halts(without_git)
     assert "choose one and run this command again with it, as for resolve's `ambiguous` above." in section
     assert "None of these outcomes halts the run." in section and "HALT" not in section
     # A choice made before resolve failed is not asked again, and what the command cannot answer still reads a ref.
-    assert "When this run chose a tag already (**`ambiguous`** above), pass `--target-ref='{chosen tag}'` in place of `--brief`." in section
-    assert ("**or `unavailable`** (exit 3: GitHub did not say, and its `source_ref` is `HEAD`): bind `source_ref` ← `source_ref` and "
-            "`tag_resolution` ← `tag_resolution`, display each entry of `warnings`") in section
+    assert ("When this run made that choice already (**`ambiguous`** above), pass `--target-ref='{chosen}'` (`HEAD` for the default "
+            "branch) in place of `--brief`.") in section
+    assert ("\n- **`found`** (exit 0) **or `unavailable`** (exit 3: GitHub did not say, and its `source_ref` is `HEAD`): bind `source_ref` "
+            "← `source_ref` and `tag_resolution` ← `tag_resolution`, display each entry of `warnings`, and `message` when it is not null, "
+            "and report the outcome of `tag_resolution` as `{sourceResolutionData}` \"Tag Resolution\" says.\n") in section
     assert ("or it prints no JSON or `skipped`): bind `source_ref` ← `HEAD` and ⚠️ warn: \"Could not look for {the brief's `target_ref`, else "
             "its `target_version`, else its `version`} in `{source_repo}`, so this run reads `HEAD`, the default branch.\"") in section
     protocols = _read(SHARED + "source-resolution-protocols.md")
     assert ("When git cannot read a repository on github.com, the helper's `ref` subcommand picks the ref by the same rules from what GitHub "
             "answers, and prints the same `tag_resolution`") in protocols
+    assert ("when a tag and a branch share it, resolve reads the tag, while here GitHub decides which of the two it reads.") in protocols
+    assert protocols.count("and resolve read `HEAD`. When no tag matched, the warning it printed names the nearest tags.") == 2
+    code, head = without_git(chosen="HEAD")
+    assert (code, head["status"], head["source_ref"], head["message"]) == (0, "found", "HEAD", None)
     assert "Step 3 §2a then runs the same command again with the chosen tag (or `HEAD`) as `--target-ref`." in protocols
     assert "the commit the tree holds, or null when resolve read no tree\n" in protocols
     rule = _read(SHARED + "source-resolution-protocols.md").split("### Several Matching Tags\n", 1)[1].split("\n### ", 1)[0]

@@ -536,8 +536,9 @@ def test_create_skill_goes_on_without_github_for_another_host_and_stops_for_no_a
         "after the halt message.\n\n") == 1
     protocols = _read(SHARED + "source-resolution-protocols.md")
     assert protocols.count(
-        "degrades this run to source reading (T1-low), with the Quick tier extraction strategy, when the source is on github.com, "
-        "and halts for a source on another host, which only git reads.\n") == 1
+        "\n**When no tree can be read** (resolve prints `unavailable`, or does not finish), step 3 §2a warns the user and degrades "
+        "this run to source reading (T1-low), with the Quick tier extraction strategy, at the ref the brief names when GitHub has "
+        "it, when the source is on github.com, and halts for a source on another host, which only git reads.\n") == 1
     assert protocols.count("- **Remote source step 3 §2a resolves** (every one but a Quick-tier source on github.com)**:** the "
                            "`source_commit` resolve printed in step 3 §2a, the commit the tree holds") == 1
 
@@ -596,7 +597,8 @@ def test_brief_skill_reads_the_target_before_it_chooses_how_to_analyze_it():
             "**For local paths**. In any other run,") in parse
     ways = [line for line in parse.splitlines() if line.startswith("- ")]
     assert [way.split(":", 1)[0] for way in ways] == ["- `github`", "- `other-host`", "- Any other `kind`", "- A missing helper, or no JSON"]
-    assert ways[0].endswith("Go on under **For GitHub URLs**.") and "HALT (exit code 3)" in ways[1]
+    assert ways[0].endswith("Go on under **For GitHub URLs**.")
+    assert ways[1].startswith("- `other-host`: emit the halt envelope first, `uv run ") and "HALT (exit code 3)" in ways[1]
     assert ways[2] == "- Any other `kind`: leave `{github_repo}` null and read the target as a local path, under **For local paths**."
     assert ways[3].startswith("- A missing helper, or no JSON: read a target that is a folder as a local path, under **For local "
                               "paths**. For any other target, HALT as for `other-host`: ")

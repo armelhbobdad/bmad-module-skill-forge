@@ -209,19 +209,29 @@ def parse_repo(value: str | None) -> tuple[str, str] | None:
 
 
 _deadline: float | None = None
+_probe_limit: float | None = PROBE_TIMEOUT_SEC
 
 
 def _start_clock(seconds: float | None) -> None:
     global _deadline
     _deadline = None if seconds is None else time.monotonic() + max(0.0, seconds)
+    _limit_a_probe(PROBE_TIMEOUT_SEC)
+
+
+def _limit_a_probe(seconds: float | None) -> None:
+    """The seconds one probe may take from now on; None for all that the clock has left."""
+    global _probe_limit
+    _probe_limit = seconds
 
 
 def _budget() -> float | None:
-    """Seconds the next probe may take: PROBE_TIMEOUT_SEC or what is left; None when nothing is."""
+    """Seconds the next probe may take: its limit or what is left; None when nothing is."""
     if _deadline is None:
         return PROBE_TIMEOUT_SEC
     left = _deadline - time.monotonic()
-    return min(PROBE_TIMEOUT_SEC, left) if left > 0.5 else None
+    if left <= 0.5:
+        return None
+    return left if _probe_limit is None else min(_probe_limit, left)
 
 
 def _last_line(text: str) -> str:
@@ -544,7 +554,11 @@ def release_of(ordered: list[str], ref: str | None) -> dict | None:
 
 
 def probe_tags(owner: str, repo: str, wants: list[str], limit: int, version: str | None = None,
-               package: str | None = None, ref: str | None = None) -> dict:
+               package: str | None = None, ref: str | None = None, patient: bool = False) -> dict:
+    """The tags of the repository. With `patient`, the listing may take all the time that is left: GitHub gives 100 tags
+    in about 2.5 seconds, and some repositories have thousands."""
+    if patient:
+        _limit_a_probe(None)
     p = Probe(owner, repo)
     tags: dict[str, str | None] | None = None
     via = None
@@ -590,6 +604,43 @@ def probe_tags(owner: str, repo: str, wants: list[str], limit: int, version: str
                     missing=[tag for tag in wanted if tag not in tags],
                     nearest=_sibling().nearest_tags(tags, version) if version else [],
                     release=release_of(ordered, ref))
+
+
+def probe_refs(owner: str, repo: str, wants: list[str], first: bool = False) -> dict:
+    """Which of `wants` (`tags/v1`, `heads/main`) the repository has, as `found`: each is asked for by its own name, one
+    short call however many tags there are. GitHub answers with every ref that starts with the name, so only an equal
+    one counts. With `first`, the first one it has is enough. When a call fails, `found` and `via` still say what the
+    calls before it gave."""
+    p = Probe(owner, repo)
+    found: list[str] = []
+    via, ask_gh = None, True
+
+    def names(result: str, body: str) -> set[str] | None:
+        try:
+            items = json.loads(body) if result == "ok" else None
+        except ValueError:
+            return None
+        return {item.get("ref") for item in items if isinstance(item, dict)} if isinstance(items, list) else None
+
+    for want in wants:
+        path = f"repos/{owner}/{repo}/git/matching-refs/{urllib.parse.quote(want)}"
+        there = None
+        if ask_gh:
+            result, body = p.gh_call("ref", path)
+            there, by = names(result, body), "gh"
+            if there is None and result == "not-found":  # The repository: a name it lacks gives an empty list.
+                return {**p.unavailable(found=found), "via": via}
+            ask_gh = there is not None
+        if there is None:
+            there, by = names(*p.api_call("ref", path)), "api"
+        if there is None:
+            return {**p.unavailable(found=found), "via": via}
+        via = by
+        if f"refs/{want}" in there:
+            found.append(want)
+            if first:
+                break
+    return p.output("ok", via, found=found)
 
 
 def _tree_ref(value: str | None) -> str:

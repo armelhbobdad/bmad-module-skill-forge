@@ -413,6 +413,77 @@ class TestTags:
 # --------------------------------------------------------------------------
 
 
+class TestRefs:
+    """probe_refs: names looked up by themselves, for skf-source-tree.py's `ref`."""
+
+    PATH = "repos/o/r/git/matching-refs/"
+
+    @staticmethod
+    def _refs(*names: str) -> tuple[str, str, str]:
+        return "ok", json.dumps([{"ref": f"refs/{name}"} for name in names]), ""
+
+    @pytest.fixture
+    def asked(self, monkeypatch):
+        """(gh, api): the answers by name, `calls` with each (probe, name)."""
+        probe, table, calls = _mod(), {"gh": {}, "api": {}}, []
+
+        def answer(which):
+            def call(*args):
+                name = args[-1].removeprefix(self.PATH)
+                calls.append((which, name))
+                return table[which].get(name, ("network", "", "no answer"))
+            return call
+
+        monkeypatch.setattr(probe, "_gh", answer("gh"))
+        monkeypatch.setattr(probe, "_api", answer("api"))
+        return SimpleNamespace(probe=probe, gh=table["gh"], api=table["api"], calls=calls)
+
+    def test_only_an_equal_name_counts(self, asked):
+        asked.gh.update({"tags/v1": self._refs("tags/v1.0", "tags/v10"), "tags/%40s/p%401%2Bb": self._refs("tags/@s/p@1+b")})
+        out = asked.probe.probe_refs("o", "r", ["tags/v1", "tags/@s/p@1+b"])
+        assert (out["status"], out["via"], out["found"]) == ("ok", "gh", ["tags/@s/p@1+b"])
+
+    def test_first_stops_at_the_first_one_there(self, asked):
+        asked.gh.update({"tags/x": self._refs("tags/x"), "heads/x": self._refs("heads/x")})
+        assert asked.probe.probe_refs("o", "r", ["tags/x", "heads/x"], first=True)["found"] == ["tags/x"]
+        assert asked.calls == [("gh", "tags/x")]
+
+    def test_a_gh_that_cannot_answer_is_asked_once(self, asked):
+        asked.gh["tags/1"] = ("missing", "", "gh is not installed")
+        asked.api.update({"tags/1": self._refs(), "tags/v1": self._refs("tags/v1")})
+        out = asked.probe.probe_refs("o", "r", ["tags/1", "tags/v1"])
+        assert (out["status"], out["via"], out["found"], out["gh"]) == ("ok", "api", ["tags/v1"], "missing")
+        assert asked.calls == [("gh", "tags/1"), ("api", "tags/1"), ("api", "tags/v1")]
+
+    def test_a_repository_gh_cannot_see_is_not_asked_for_again(self, asked):
+        """A name the repository lacks gives an empty list, so a 404 is the repository's own."""
+        asked.gh["tags/1"] = ("not-found", "", "gh: Not Found (HTTP 404)")
+        out = asked.probe.probe_refs("o", "r", ["tags/1", "tags/v1"])
+        assert (out["status"], out["cause"], out["found"], out["via"]) == ("unavailable", "repo-not-found", [], None)
+        assert [call for call in asked.calls if call[1].startswith("tags/")] == [("gh", "tags/1")]
+
+    @pytest.mark.parametrize("body", ["{}", "not json", '{"message": "x"}'])
+    def test_an_answer_that_is_no_list_is_none(self, asked, body):
+        asked.gh["tags/1"] = ("ok", body, "")
+        asked.api["tags/1"] = ("ok", body, "")
+        assert asked.probe.probe_refs("o", "r", ["tags/1"])["status"] == "unavailable"
+
+    def test_what_was_found_before_a_failure_is_kept(self, asked):
+        asked.gh["tags/1"] = self._refs("tags/1")
+        out = asked.probe.probe_refs("o", "r", ["tags/1", "tags/v1"])
+        assert (out["status"], out["found"], out["via"]) == ("unavailable", ["tags/1"], "gh")
+
+    def test_a_patient_listing_gets_all_the_time_left(self, monkeypatch):
+        probe, seen = _mod(), []
+        monkeypatch.setattr(probe, "_gh", lambda *args: seen.append(probe._budget()) or ("ok", "[]", ""))
+        probe._start_clock(60)
+        probe.probe_tags("o", "r", [], 0)
+        probe.probe_tags("o", "r", [], 0, patient=True)
+        assert seen[0] == 20 and 55 < seen[1] <= 60
+        probe._start_clock(60)
+        assert probe._budget() == 20
+
+
 def _tree_json(truncated: bool = False) -> str:
     return json.dumps({"sha": SHA_A, "truncated": truncated, "tree": [
         {"path": "package.json", "type": "blob"}, {"path": "src", "type": "tree"},

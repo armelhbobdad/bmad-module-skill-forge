@@ -210,9 +210,20 @@ ref
   Says which ref of a github.com repository resolve would read, for a run
   whose resolve was `unavailable` and that reads the files through GitHub
   instead. It reads the same arguments by the same rules as resolve, but
-  asks GitHub through skf-github-probe.py (the sibling in this folder): its
-  `tree` probe for a --target-ref, its `tags` probe for a --version. It
-  makes no tree and moves no clone.
+  asks GitHub through skf-github-probe.py (the sibling in this folder). It
+  needs no git, makes no tree and moves no clone.
+
+  A --target-ref is what resolve takes: HEAD, a full commit, or the name of
+  a tag or a branch, looked up by that name. A short commit, `tags/<name>`,
+  `heads/<name>`, `refs/...` and `@` are none of these, though GitHub reads
+  some of them: update-skill later gives the recorded ref to git.
+
+  A --version is looked up by the names its tag can have, one short call
+  for each. The tag list, which can take minutes, is read in the time left,
+  and only when it can change the answer: when no name was found (for the
+  nearest tags), or with --name (for a scoped `@<scope>/<name>@<v>` tag). A
+  list read to its end decides, as in resolve. Otherwise the names found
+  decide, with a warning.
 
   Output (one ASCII line; every key is always present):
     status          "found" | "ambiguous" | "skipped" | "unavailable"
@@ -226,9 +237,12 @@ ref
                     ambiguous or skipped
     tag_resolution  as resolve prints it; `reason` is "not-read" when
                     GitHub did not say
-    via             the probe that answered last ("gh", "api" or "git"), else null
+    via             the probe that found the ref or listed the tags ("gh",
+                    "api" or "git"), else null
     warnings        list of strings: every fallback to a version or to
-                    `HEAD` names the ref that was asked for
+                    `HEAD` names the ref that was asked for, and a tag list
+                    that was not read to its end is named when another tag
+                    could match too
 
   It gives no commit. metadata.json then keeps `source_commit` null, as in
   every run that read no tree: skf-drift-sentinel.py would ask git for a
@@ -977,6 +991,12 @@ def _ref_ok(ref: str) -> bool:
     return _ok(_git(tempfile.gettempdir(), "check-ref-format", "--allow-onelevel", f"refs/tags/{ref}"))
 
 
+def _ref_ok_without_git(ref: str) -> bool:
+    """_ref_ok for a machine that has no git: git's own rules, for the characters REF_RE lets through."""
+    return (bool(REF_RE.fullmatch(ref)) and ref != "@" and ".." not in ref and not ref.endswith(".")
+            and all(part and not part.startswith(".") and not part.endswith(".lock") for part in ref.split("/")))
+
+
 def resolve_ref(url: str, ref: str) -> tuple[str, str | None, str | None, str | None, str | None]:
     """(state, kind, sha, remote_ref, error) for ref on the remote at url.
 
@@ -1040,6 +1060,15 @@ def can_be_typed(tag: str) -> bool:
     return not tag.startswith("-") and not _SHELL_ACTIVE_RE.search(tag)
 
 
+def _tag_forms(version: str, name: str | None, implicit: bool) -> tuple[list[str], str, list[str]]:
+    """The names a tag of `version` can have, in the order they are tried: those before the scoped one, the version
+    without its leading `v`, and those after the scoped one, which no one can write down without the tag list."""
+    bare = version[1:] if re.match(r"^[vV]\d", version) else version
+    if not name or implicit:
+        return [version, f"v{bare}"], bare, []
+    return [version, f"v{bare}", f"{name}@{bare}"], bare, [f"{name}/v{bare}", f"{name}/{bare}", f"{name}-v{bare}"]
+
+
 def match_tags(tags, version: str, name: str | None = None, implicit: bool = False) -> list[str]:
     """The tags that name `version`, in the order the forms are tried.
 
@@ -1048,12 +1077,10 @@ def match_tags(tags, version: str, name: str | None = None, implicit: bool = Fal
     `<name>/v<v>`, `<name>/<v>` and `<name>-v<v>`, where <v> drops a
     leading `v` of the version. Only tags can_be_typed takes.
     """
-    bare = version[1:] if re.match(r"^[vV]\d", version) else version
-    forms = [version, f"v{bare}"]
-    if name and not implicit:
+    forms, bare, after = _tag_forms(version, name, implicit)
+    if after:
         scoped = re.compile(rf"@[^/@]+/{re.escape(name)}@{re.escape(bare)}")
-        forms += [f"{name}@{bare}", *sorted(t for t in tags if scoped.fullmatch(t)),
-                  f"{name}/v{bare}", f"{name}/{bare}", f"{name}-v{bare}"]
+        forms += [*sorted(t for t in tags if scoped.fullmatch(t)), *after]
     return [tag for tag in dict.fromkeys(forms) if tag in tags and can_be_typed(tag)]
 
 
@@ -1606,23 +1633,45 @@ def ref_on_github(args: argparse.Namespace) -> tuple[int, dict]:
         picked["requested"] = target_ref
         wanted = "HEAD" if target_ref.lower() == "head" else target_ref
         wanted = wanted.lower() if re.fullmatch(r"[0-9A-Fa-f]{40}", wanted) else wanted
-        answer = None if wanted == "HEAD" else probe.probe_tree(*parsed, wanted, recursive=False)
-        if answer is None or answer["status"] == "ok":
+        answer = None
+        if wanted == "HEAD":
+            there = True
+        elif SHA40_RE.match(wanted):
+            answer = probe.probe_tree(*parsed, wanted, recursive=False)
+            there = answer["status"] == "ok"
+        elif _ref_ok_without_git(wanted):
+            answer = probe.probe_refs(*parsed, [f"tags/{wanted}", f"heads/{wanted}"], first=True)
+            there = bool(answer["found"])
+        else:
+            there = False
+        if there:
             ref = wanted
             picked["status"] = "target-ref"
             out["via"] = answer and answer["via"]
-        elif answer["cause"] == "ref-not-found":
+        elif answer is None or answer["status"] == "ok" or answer["cause"] == "ref-not-found":
             _no_target_ref(out, source_repo, target_ref, version)
         else:
             return _not_read(f"the ref {target_ref}", answer["message"])
 
     if ref is None and version:
         picked.update(mode="implicit" if args.implicit else "explicit", requested=version, reason=None)
-        answer = probe.probe_tags(*parsed, [], 0)
-        if answer["status"] != "ok":
-            return _not_read(f"a tag of version {version}", answer["message"])
+        before, _bare, after = _tag_forms(version, name or None, args.implicit)
+        forms = list(dict.fromkeys([*before, *after]))
+        asked = [f"tags/{form}" for form in forms if _ref_ok_without_git(form)]
+        answer = probe.probe_refs(*parsed, asked)
+        tags = [tag.removeprefix("tags/") for tag in answer["found"]]
+        all_asked = answer["status"] == "ok" and len(asked) == len(forms) and not after
+        if not (tags and all_asked):
+            listed = probe.probe_tags(*parsed, [], 0, patient=True)
+            if listed["status"] == "ok":
+                answer, tags = listed, listed["tags"]
+            elif tags:
+                out["warnings"].append(f"the tag list of {source_repo} was not read to its end; version {version} was "
+                                       f"looked up by name ({', '.join(tags)}), and another tag can match it too")
+            else:
+                return _not_read(f"a tag of version {version}", listed["message"])
         out["via"] = answer["via"]
-        ref = _pick_tag(out, answer["tags"], source_repo, version, name, args)
+        ref = _pick_tag(out, tags, source_repo, version, name, args)
         if out["status"] == "ambiguous":
             return 0, out
 
