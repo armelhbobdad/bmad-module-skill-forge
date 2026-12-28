@@ -21,6 +21,7 @@ workspace clone, the run folders and the seven-day sweep never leave it.
 from __future__ import annotations
 
 import ast
+import contextlib
 import copy
 import importlib.util
 import json
@@ -1172,6 +1173,32 @@ def test_every_git_call_fits_the_time_limit(env, monkeypatch):
 # --------------------------------------------------------------------------
 
 
+# Takes the lock as the helper does and holds it until its stdin closes.
+LOCK_HOLDER = (
+    "import importlib.util, os, sys\n"
+    "spec = importlib.util.spec_from_file_location('m', sys.argv[1])\n"
+    "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
+    "m._acquire_lock(os.open(sys.argv[2], os.O_RDWR | os.O_CREAT, 0o644))\n"
+    "print('locked', flush=True)\n"
+    "sys.stdin.read()\n"
+)
+
+
+@contextlib.contextmanager
+def _held(*argv: str):
+    """argv holds a lock from the `locked` it prints until its stdin closes: when the test lets go, or has died."""
+    holder = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        assert holder.stdout.readline().strip() == "locked"
+        yield
+    finally:
+        holder.communicate(timeout=60)  # closes its stdin
+
+
+def _held_lock(lock: Path):
+    return _held(sys.executable, "-c", LOCK_HOLDER, str(HELPER), str(lock))
+
+
 def _advance(env, *extra: str, target: str, expect: str = "", drift: bool = True, tree: str | None = None):
     argv = ["advance", "--clone", str(env.clone), "--source-repo", URL, "--target", target]
     if expect:
@@ -1279,22 +1306,8 @@ class TestAdvance:
         m3 = env.sha("main")
         env.clone_at("HEAD")
         m4 = env.push_m4()
-        lock = env.clone / ".skf-workspace.lock"
-        holder = (
-            "import importlib.util, os, sys, time\n"
-            f"spec = importlib.util.spec_from_file_location('m', {str(HELPER)!r})\n"
-            "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
-            f"fd = os.open({str(lock)!r}, os.O_RDWR | os.O_CREAT, 0o644)\n"
-            "m._acquire_lock(fd)\n"
-            "print('locked', flush=True)\n"
-            "time.sleep(3)\n"
-        )
-        child = subprocess.Popen([sys.executable, "-c", holder], stdout=subprocess.PIPE, text=True)
-        try:
-            assert child.stdout.readline().strip() == "locked"
+        with _held_lock(env.clone / ".skf-workspace.lock"):
             r = _advance(env, "--lock-timeout", "0.5", target=m4, expect=m3)
-        finally:
-            child.wait(timeout=30)
         assert r.json["status"] == "skipped" and r.json["skip_reason"] == "lock-busy"
         assert r.json["lock"] == "busy"
         assert _g(env.clone, "rev-parse", "HEAD") == m3
@@ -1305,13 +1318,8 @@ class TestAdvance:
         env.clone_at("HEAD")
         m4 = env.push_m4()
         lock = env.clone / ".skf-workspace.lock"
-        child = subprocess.Popen(["flock", "-x", str(lock), "-c", "echo locked; sleep 3"],
-                                 stdout=subprocess.PIPE, text=True)
-        try:
-            assert child.stdout.readline().strip() == "locked"
+        with _held("flock", "-x", str(lock), "-c", "echo locked; cat"):
             r = _advance(env, "--lock-timeout", "0.5", target=m4, expect=m3)
-        finally:
-            child.wait(timeout=30)
         assert r.json["skip_reason"] == "lock-busy"
 
     def test_recreates_missing_clone(self, env):
@@ -2119,22 +2127,8 @@ class TestResolve:
 
     def test_update_clone_takes_the_workspace_lock(self, env):
         env.clone_at("v1")
-        lock = env.clone / ".skf-workspace.lock"
-        holder = (
-            "import importlib.util, os, sys, time\n"
-            f"spec = importlib.util.spec_from_file_location('m', {str(HELPER)!r})\n"
-            "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
-            f"fd = os.open({str(lock)!r}, os.O_RDWR | os.O_CREAT, 0o644)\n"
-            "m._acquire_lock(fd)\n"
-            "print('locked', flush=True)\n"
-            "time.sleep(3)\n"
-        )
-        child = subprocess.Popen([sys.executable, "-c", holder], stdout=subprocess.PIPE, text=True)
-        try:
-            assert child.stdout.readline().strip() == "locked"
+        with _held_lock(env.clone / ".skf-workspace.lock"):
             r = _resolve(env, "--target-ref", "v2", "--update-clone", "--lock-timeout", "0.5")
-        finally:
-            child.wait(timeout=30)
         assert (r.json["status"], r.json["clone_status"], r.json["clone_skip_reason"]) == (
             "ready", "skipped", "lock-busy")
         assert _g(env.clone, "rev-parse", "HEAD") == env.sha("v1")
