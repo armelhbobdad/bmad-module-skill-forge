@@ -255,6 +255,8 @@ GO = "https://go.googlesource.com/"
     ("golang.org/x/net", _import("golang.org/x/net", "https://go.googlesource.com.a.example/net"), None),
     ("golang.org/x/net", _import("golang.org/x/net", "https://goxgooglesource.com/net"), None),
     ("golang.org/x/net", _import("golang.org/x/net", GO + "a/net"), None),
+    ("golang.org/x/net", _import("golang.org/x/net", GO + "net/a"), None),
+    ("golang.org/x/net", _import("golang.org/x/net", GO + "net?a"), None),
     ("golang.org/x/net", _import("golang.org/x/net", GO), None),
     ("golang.org/x/net", _import("golang.org/x/net", "http://go.googlesource.com/net"), None),
     ("golang.org/x/net", _import("golang.org/x/net", GO + "net", vcs="hg"), None),
@@ -694,6 +696,7 @@ def test_the_version_of_a_commit_has_no_tag_to_look_for(asks, version):
     "https://pkg.go.dev/search?q=go.uber.org/zap", "pkg.go.dev/go.uber.org/zap@", "pkg.go.dev/go.uber.org/zap@/zapcore",
     "pkg.go.dev/go.uber.org/zap@v1$/zapcore", "pkg.go.dev/go.uber.org/zap@v1.27.0/zapcore@v1.26.0",
     "pkg.go.dev/go.uber.org/zap@v1.27.0/a@b", "pkg.go.dev/@v1.27.0/zapcore",
+    "go.uber.org/zap@v1.27.0@v1.26.0", "pkg.go.dev/go.uber.org/zap@v1.27.0@v1.26.0",
     # Only Go's own pages hold a version in the middle.
     "go.uber.org/zap@v1.27.0/zapcore", "a.pkg.go.dev/go.uber.org/zap@v1.27.0/zapcore",
     # Other kinds.
