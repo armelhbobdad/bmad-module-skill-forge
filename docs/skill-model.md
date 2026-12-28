@@ -14,7 +14,7 @@ SKF uses an additive tier model. You never lose capability by adding a tool.
 | Tier | Required Tools | What You Get |
 |------|---------------|-------------|
 | **Quick** | None (`gh_bridge` used when available; `tessl` when you opt in to Tessl Review) | Source reading + spec validation. Best-effort skills in under a minute. **Note:** Quick Skill (QS) ignores your tier on purpose. It always reads source without ast-grep and records `confidence_tier: Quick` and `source_authority: community`, whatever tools you have installed. It never runs Tessl Review. |
-| **Forge** | + `ast_bridge` (ast-grep) | Structural truth. Each export an ast-grep rule matches is AST-verified and labeled T1; one it cannot match is read by eye and labeled T1-low. Co-import detection, counted by the import-count helper rather than by ast-grep. |
+| **Forge** | + `ast_bridge` (ast-grep) | Structural truth. Each export an ast-grep rule matches is AST-verified and labeled T1; one it cannot match is read by eye and labeled T1-low. [A stack built from your project's code](#confidence-tiers) is an exception. Co-import detection, counted by the import-count helper rather than by ast-grep. |
 | **Forge+** | + `ccc_bridge` (cocoindex-code) | Semantic discovery. CCC ranks files by meaning, so a step that reads files one at a time reads the most relevant first; the ast-grep recipe runner reads every file in scope either way. Helps most on large codebases. |
 | **Deep** | `ast_bridge` + `gh_bridge` (gh) + `qmd_bridge` (QMD). CCC is optional and adds semantic discovery when installed. | Knowledge search. Temporal provenance (issue, PR and changelog history). Audit Skill adds QMD semantic comparison to its drift checks. Full intelligence. |
 
@@ -108,6 +108,8 @@ Each cited claim in a generated skill carries a confidence tier that says how it
 | **T3** | External documentation | `doc_fetcher` | External and untrusted, so SKF keeps it apart: a T3 claim keeps its `[EXT:...]` label and never overrides a T1, T1-low or T2 claim. |
 
 **Labels follow the tool that read each export, not the forge tier.** A Deep-tier skill can hold T1-low entries next to its T1 ones, and its provenance map records each entry's `extraction_method` (`ast-grep` or `source-read`) beside its `confidence`. Before SKF 3.0.0 the label followed the forge tier, so a skill built at Forge or above could claim T1 for an export nothing parsed. Expect lower T1 counts, in the skill's citations and in its `metadata.json` `confidence_distribution`, when you build or update a skill now, with nothing less extracted. Audit Skill lists a label that changed this way in its own table, "Provenance label differences (not drift)", and never counts it as drift.
+
+**A stack built from your project's code cites how your project uses a library.** Stack Skill reads the files of your project that import each library, so a citation usually names a line that imports or calls an export, not the line that defines it in the library. The signature of such an export comes from that use, so check it in the library before you rely on it. `T1` stands for a match on the definition here too, but a stack built by SKF 14.4.0 or earlier can also carry it on an import or a call: open the cited line to see which it is.
 
 ### Temporal Provenance
 
@@ -290,7 +292,7 @@ skills/{project}-stack/
                 └── pwa-auth.md   # Cross-library pattern
 ```
 
-In code-mode, the source is your project repo: SKF reads your dependency manifests and finds where libraries are imported together, and the skill cites files and lines in your project and its installed libraries. In compose-mode, when there is no code yet, SKF builds the stack skill from skills you already compiled plus your architecture document, and labels any integration it infers. Either way, `metadata.json` records `skill_type: "stack"`.
+In code-mode, the source is your project repo: SKF reads your dependency manifests and finds where libraries are imported together, and the skill cites files and lines in your project and its installed libraries. Most of those lines import or call an export; they do not define it, and [Confidence Tiers](#confidence-tiers) says what that means for the labels. In compose-mode, when there is no code yet, SKF builds the stack skill from skills you already compiled plus your architecture document, and labels any integration it infers. Either way, `metadata.json` records `skill_type: "stack"`.
 
 ---
 
