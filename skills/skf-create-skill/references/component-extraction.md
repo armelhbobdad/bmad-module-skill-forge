@@ -127,7 +127,7 @@ When the command exits non-zero, the helper is missing, or its selected candidat
 
 Extract props interfaces as the primary API contracts, then link to components.
 
-At Quick tier no recipe runs: read the shapes the steps below name from source, as T1-low. At Forge, Forge+ and Deep tiers, run the component-library recipes over `{scan_list}` in one call. `{extractPublicApiHelper}` is SKF's `skf-extract-public-api.py` helper under the module root; it writes `{extraction_json}`, which step 3 §2a bound beside the staging folder: step 3 §5's `init` seeds the inventory from it, so it sits outside the scratch folder Phase 6 removes. From `{project-root}`, create its folder (the runner creates none), remove the JSON an earlier run left there and run the runner with `{tier}` the forge tier (when `{scan_list}` is null, pass `--brief "{brief_file}"` in place of `--files-from "{scan_list}"`: the runner then lists the brief's files itself):
+At Quick tier, and at any tier with no local tree, no recipe runs: read the shapes the steps below name from source, as T1-low. With no local tree, read each file at `{source_ref}`, as Phase 1's file list is (`gh_bridge.read_file(owner, repo, path, source_ref)`). Otherwise, at Forge, Forge+ and Deep tiers, run the component-library recipes over `{scan_list}` in one call. `{extractPublicApiHelper}` is SKF's `skf-extract-public-api.py` helper under the module root; it writes `{extraction_json}`, which step 3 §2a bound beside the staging folder: step 3 §5's `init` seeds the inventory from it, so it sits outside the scratch folder Phase 6 removes. From `{project-root}`, create its folder (the runner creates none), remove the JSON an earlier run left there and run the runner with `{tier}` the forge tier (when `{scan_list}` is null, pass `--brief "{brief_file}"` in place of `--files-from "{scan_list}"`: the runner then lists the brief's files itself):
 
 ```bash
 mkdir -p "{project-root}/_bmad-output/.skf-stage"
@@ -181,7 +181,7 @@ Display: "**Variant consolidation: {components_unique} unique components across 
 
 ### Phase 6: Build Component Extraction Results
 
-Step 3 §5 takes the runner's exports from `{extraction_json}` as it wrote them. Prepare what it sends on top: an entry below for each export read by eye (Quick tier, a `file_issues` file, a file an `errors[]` item lists in `unread`, or the runner's fallback), the list Step 4 writes to `{read_by_eye_json}`, and each Props interface's fields as its `params`:
+Step 3 §5 takes the runner's exports from `{extraction_json}` as it wrote them. Prepare what it sends on top: an entry below for each export read by eye (as Phase 4 says), the list Step 4 writes to `{read_by_eye_json}`, and each Props interface's fields as its `params`:
 
 **Per-export entry (for Props interfaces, primary API):**
 
