@@ -95,23 +95,44 @@ Rules:
       match there says nothing of the library's definition: a record of one
       (ast_bridge or ast-grep) whose source_file is in its own library's
       files[] becomes source_reading, T1-low and T1-low, its ast_node_type
-      dropped. It is left as it is only when the library is a package of the
-      project and the match is its definition there, which takes all three:
-        - the file is part of that package: the nearest package.json, or
-          pyproject.toml for a Python file, names the library, and the file
-          lies in no vendored, test, fixture or example folder, a Python
-          file in a folder the package is imported from (`liba/` beside
-          that pyproject.toml, or in its `src/`);
+      dropped. It is left as it is only when the match is the library's own
+      definition, which takes all three:
+        - the file is part of the library: of a package of the project, or
+          of an installed copy inside the project (both rules are below);
         - the definition-line rules of skf-verify-provenance-completeness.py
           (Python, TypeScript and JavaScript) find that the cited line
-          defines the export, not that it imports or re-exports it;
+          defines the export, not that it imports or re-exports it. In the
+          library's own files an alias (`get = api.get`), a destructuring or
+          a wrapper counts as a definition too;
         - the line is no import statement by skf-count-imports.py's rules.
-      Where one of them cannot be told, the record takes T1-low, which
+      A package of the project: the nearest package.json, or pyproject.toml
+      for a Python file, names the library, and
+        - no folder of the file's path, above or below that manifest, holds
+          installed or vendored copies (node_modules, bower_components, venv,
+          site-packages, dist-packages, __pypackages__, vendor, vendored,
+          _vendor, third_party, third-party, thirdparty), tests (test, tests,
+          __tests__, spec, specs, e2e, fixture, fixtures, __fixtures__,
+          testdata) or stand-ins and samples (mock, mocks, __mocks__, stub,
+          stubs, example, examples, demo, demos, sample, samples);
+        - for a package.json, the first folder below it is none of docs,
+          scripts, migrations, playground, bench, benchmark, benchmarks,
+          testing, env, esm, cjs, umd, dist, build, out, target and coverage,
+          and no hidden folder. Above the manifest or deeper in the package
+          such a folder can hold package code, so it is no reason there;
+        - a Python file lies where the package is imported from: in an import
+          name of the library (`liba/`, `liba.py`) beside that
+          pyproject.toml, or in its `src/`.
+      An installed copy (Python): the file lies in an import name of the
+      library right below a site-packages or dist-packages folder, a
+      __pypackages__/<version>/lib folder, or a folder that holds the
+      library's own <name>-<version>.dist-info folder.
+      Where one of these cannot be told, the record takes T1-low, which
       claims less: a manifest that is missing, broken or names nothing, or a
       package of the project in a language with no definition-line rules
       (Go, Rust, Java, Ruby, PHP, Swift and the rest).
-      source_file is compared relative to --source-root, so `./src/a.js`,
-      `src\\a.js` and an absolute path are one file.
+      source_file is compared relative to --source-root, with the symlinks
+      of both resolved, so `./src/a.js`, `src\\a.js` and an absolute path
+      are one file.
 
   snippet trim
       While the snippet's tokens, len(text)//4 as skf-validate-output.py and
@@ -437,10 +458,15 @@ _QUICK_HELPER = "skf-render-quick-metadata.py"
 # skf-verify-provenance-completeness.py's, both beside this script.
 _IMPORTS_HELPER = "skf-count-imports.py"
 _LINES_HELPER = "skf-verify-provenance-completeness.py"
-# Folders that hold sample input for tests, beside the vendored, test and
-# example folders the definition-line helper's _walk_skips_folder names: a
-# manifest there describes no package of the project.
-_FIXTURE_FOLDERS = ("fixture", "testdata")
+# Folders of installed copies, test input, stand-ins and samples, beside the
+# vendored and test folders the definition-line helper names: at any depth, a
+# file there is no part of a package of the project (relabel's docstring rule).
+_COPY_AND_SAMPLE_FOLDERS = frozenset({
+    "node_modules", "bower_components", "venv", "site-packages", "dist-packages", "__pypackages__", "_vendor",
+    "fixture", "fixtures", "testdata", "mock", "mocks", "__mocks__", "stub", "stubs",
+    "example", "examples", "demo", "demos", "sample", "samples",
+})
+_PYTHON_SUFFIXES = (".py", ".pyi")
 # The method a record takes when nothing shows an ast-grep rule matched it.
 _READ_BY_EYE_METHOD = "source_reading"
 # The extraction_method values that name an ast-grep match, and the label a
@@ -852,15 +878,17 @@ def importing_files(data) -> dict[str, tuple[set[str], set[str]]]:
 
 def _project_path(value, root: str) -> str | None:
     """A record's source_file as the import counts spell a path: relative to
-    `root`, with forward slashes. `./src/a.js`, `src\\a.js` and the absolute
-    path give one answer. None when it names no path, or one on another drive."""
+    `root`, with forward slashes and symlinks resolved, as step 3 resolves
+    both. `./src/a.js`, `src\\a.js` and an absolute path, through a symlink
+    or not, give one answer. None when it names no path, or one on another
+    drive."""
     if not isinstance(value, str) or not value.strip():
         return None
     try:
-        path = os.path.relpath(os.path.join(root, value.strip().replace("\\", "/")), root)
+        path = os.path.realpath(os.path.join(root, value.strip().replace("\\", "/")))
+        return os.path.relpath(path, os.path.realpath(root)).replace(os.sep, "/")
     except ValueError:
         return None
-    return path.replace(os.sep, "/")
 
 
 def _package_name(manifest: Path) -> str | None:
@@ -880,36 +908,59 @@ def _package_name(manifest: Path) -> str | None:
     return next((name for name in names if isinstance(name, str) and name), None)
 
 
-def _in_own_package(path: str, library: str, import_names: set[str], root: Path, imports, lines) -> bool:
-    """True when the project file `path` is part of the package `library`
-    names, so it can define the library's exports, not only use them.
+def _in_import_name(file: PurePosixPath, folder: PurePosixPath, import_names: set[str]) -> bool:
+    """True when the module `file` is, with `folder` as an import root, is
+    one of `import_names` or lies in it."""
+    module = file.relative_to(folder).with_suffix("").parts
+    return any(module[:len(run)] == run for run in (tuple(name.split(".")) for name in import_names))
 
-    The nearest pyproject.toml (a Python file) or package.json (any other)
-    must name the library, a Python name compared by PEP 503. A Python file
-    must also lie where that package is imported from: in an import name of
-    the library, right beside that pyproject.toml or in its src/. A folder
-    that is only named like the library is no package of it, nor is a
-    vendored copy or a test's sample. False when any of it cannot be told.
+
+def _in_project_package(path: str, library: str, import_names: set[str], root: Path, imports, lines) -> bool:
+    """True when the project file `path` is part of a package of the project
+    that `library` names, by relabel's docstring rule. A folder that is only
+    named like the library is no package of it, nor is a vendored copy or a
+    test's sample. False when any of it cannot be told.
     """
     file = PurePosixPath(path)
-    if any(lines._walk_skips_folder(part, True) or part.lower() in _FIXTURE_FOLDERS for part in file.parent.parts):
+    skipped = lines._VENDORED_SEGMENTS | lines.TEST_FOLDERS | lines.LOOKUP_WALK_FOLDERS | _COPY_AND_SAMPLE_FOLDERS
+    if any(part.lower() in skipped for part in file.parent.parts):
         return False
-    python = file.suffix in (".py", ".pyi")
+    python = file.suffix in _PYTHON_SUFFIXES
     manifest = "pyproject.toml" if python else "package.json"
     folder = next((parent for parent in file.parents if os.path.lexists(root / parent / manifest)), None)
     name = None if folder is None else _package_name(root / folder / manifest)
     if name is None:
         return False
     if not python:
-        return name == library
-    if imports._pep503(name) != imports._pep503(library):
+        first = file.parent.relative_to(folder).parts[:1]
+        return name == library and not any(lines._walk_skips_folder(part, True) for part in first)
+    return imports._pep503(name) == imports._pep503(library) and (
+        _in_import_name(file, folder, import_names)
+        or file.is_relative_to(folder / "src") and _in_import_name(file, folder / "src", import_names))
+
+
+def _in_installed_copy(path: str, library: str, import_names: set[str], root: Path, imports) -> bool:
+    """True when the project file `path` is part of an installed copy of the
+    Python package `library`, by relabel's docstring rule. A file of another
+    package installed beside it is not: its module has another name."""
+    file = PurePosixPath(path)
+    if file.suffix not in _PYTHON_SUFFIXES:
         return False
-    module = file.relative_to(folder).with_suffix("").parts
-    module = module[1:] if module[0] == "src" else module
-    return any(module[:len(run)] == run for run in (tuple(item.split(".")) for item in import_names))
+    for folder in file.parents:
+        if not _in_import_name(file, folder, import_names):
+            continue
+        tail = [part.lower() for part in folder.parts[-3:]]
+        # [::2]: __pypackages__/<version>/lib without the version
+        if tail[-1:] in (["site-packages"], ["dist-packages"]) or tail[::2] == ["__pypackages__", "lib"]:
+            return True
+        # <name>-<version>.dist-info: a version holds no dash.
+        names = (info.stem.rpartition("-")[0] for info in (root / folder).glob("*.dist-info") if info.is_dir())
+        if any(imports._pep503(name) == imports._pep503(library) for name in names):
+            return True
+    return False
 
 
-def _cites_definition(record: dict, path: str, root: Path, imports, lines, cache) -> bool:
+def _cites_definition(record: dict, path: str, root: Path, imports, lines, cache, import_lines: dict) -> bool:
     """True when the line a record cites in the project file `path` defines
     its export: the definition-line rules find it there and it is no import
     statement. False for a language those rules do not read.
@@ -917,6 +968,9 @@ def _cites_definition(record: dict, path: str, root: Path, imports, lines, cache
     The rules pass an import, a re-export and a `require` as the line that
     binds a name, so an undotted name is asked for its declarations only. A
     dotted one is a class member, which that mode leaves out.
+
+    `cache` and `import_lines` (path to the lines of its import statements)
+    keep each file's lines and statements, so a file is read and parsed once.
     """
     name, line = record.get("export_name"), lines._coerce_line(record.get("source_line"))
     if not isinstance(name, str) or not isinstance(line, int):
@@ -924,20 +978,22 @@ def _cites_definition(record: dict, path: str, root: Path, imports, lines, cache
     found = lines._definition_matches(path, name, root, cache, declarations_only="." not in name)
     if found is None or line not in found.lines:
         return False
-    suffix = PurePosixPath(path).suffix
-    language = next((key for key, suffixes in imports.LANGUAGE_EXTENSIONS.items() if suffix in suffixes), None)
-    if language is None:
-        return False
-    text = (root / path).read_bytes().decode("utf-8", errors="replace")
-    return all(number != line for number, _kind, _value in imports.extract_records(language, text, path))
+    if path not in import_lines:
+        suffix = PurePosixPath(path).suffix
+        language = next((key for key, suffixes in imports.LANGUAGE_EXTENSIONS.items() if suffix in suffixes), None)
+        if language is None:
+            return False
+        text = "\n".join(cache.lines((root / path).resolve()))
+        import_lines[path] = {number for number, _kind, _value in imports.extract_records(language, text, path)}
+    return line not in import_lines[path]
 
 
 def importer_check(entries: list[dict], imports_file: str, source_root: str,
                    changes: dict[int, list[dict]]) -> str | None:
     """Demote, in place, each record of an ast-grep match that cites a file
     importing its own library, unless the match is the library's definition in
-    a package of the project (the docstring's relabel rule), and note each
-    change in `changes`.
+    a package of the project or an installed copy (the docstring's relabel
+    rule), and note each change in `changes`.
 
     Returns None, or `skipped: <why>` with no record changed when the import
     counts, the source root or a helper beside this script cannot be read.
@@ -961,10 +1017,13 @@ def importer_check(entries: list[dict], imports_file: str, source_root: str,
             return None
         imports = _load_sibling(_IMPORTS_HELPER, "skf_count_imports_rules", "no import statement can be read")
         lines = _load_sibling(_LINES_HELPER, "skf_definition_line_rules", "no definition line can be read")
-        cache = lines._SourceCache()
+        own = {(library, path): _in_project_package(path, library, importing[library][1], root, imports, lines)
+               or _in_installed_copy(path, library, importing[library][1], root, imports)
+               for library, path in {row[1:] for row in cited}}
+        cache, import_lines = lines._SourceCache(), {}
         demoted = [index for index, library, path in cited
-                   if not (_in_own_package(path, library, importing[library][1], root, imports, lines)
-                           and _cites_definition(entries[index], path, root, imports, lines, cache))]
+                   if not own[library, path]
+                   or not _cites_definition(entries[index], path, root, imports, lines, cache, import_lines)]
     except (InputError, ImportError, OSError) as exc:
         return f"skipped: {' '.join(str(exc).split())}"
     for index in demoted:
