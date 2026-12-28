@@ -1054,6 +1054,19 @@ def test_an_edit_no_commit_shows_proves_nothing(tmp_path):
     assert (use["state"], use["reason"]) == ("unchecked", "the file does not name it, nor did it at the map's commit")
 
 
+@real_run
+def test_each_file_is_read_at_the_commit_from_its_own_part_of_gits_answer(tmp_path):
+    """One git call gives the texts of all the cited files, one after the other, and says which ones it lacks."""
+    root, calls = tmp_path / "proj", ("cyan", "red", "bold")
+    texts = {f"src/{name}.js": f"import kleur from 'kleur';\n\nkleur.{name}('x');\n" for name in calls}
+    _write(root, {**APP, **texts})
+    sha = _commit(root)
+    _write(root, {file: "import kleur from 'kleur';\n\nkleur.dim('x');\n" for file in (*texts, "src/a.js")})
+    entries = [record(f"kleur.{name}", "kleur", f"src/{name}.js", 3) for name in calls]
+    result = audit(root, stack_map([*entries, record("kleur.blue", "kleur", "src/a.js", 3)], sha))
+    assert [verdict(result, f"kleur.{name}") for name in (*calls, "blue")] == ["gone", "gone", "gone", "unchecked"]
+
+
 def test_all_calls_of_git_share_one_time_limit(tmp_path, monkeypatch):
     """A stack's map may name fifteen libraries' commits, and git may hang: one call asks for all of them, one reads all
     the files, and the second has only what the first left of the time."""
