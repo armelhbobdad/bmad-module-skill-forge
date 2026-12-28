@@ -1,0 +1,4 @@
+type: docs
+summary: |
+  Skill Model and Concepts now say what a stack skill built from your project's code cites. Stack Skill reads the files of your project that import each library, so a citation usually names a line that imports or calls an export, not the line that defines it in the library, and the signature comes from that use. The docs said that every ast-grep match is `T1`, which reads as if the library's definition had been matched: Concepts, Skill Model and Troubleshooting now tie `T1` to a match on the definition. In a stack built by SKF 14.4.0 or earlier, `T1` can also sit on an import or a call, so open the cited line to see which it is.
+prs: [1492]

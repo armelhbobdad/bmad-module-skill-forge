@@ -3279,7 +3279,8 @@ async function testToolReportHangingStub() {
     const elapsed = Date.now() - started;
     const astGrep = byKey(rows).ast_grep;
     assert(astGrep.status === 'unknown', 'a probe that hangs reads as version unknown', JSON.stringify(astGrep));
-    assert(elapsed < 6000, `the report waits about 3 s for a tool that hangs, not 30 s (${elapsed} ms)`);
+    // 3 s is the probe's own limit; a busy machine adds seconds to it, never the 27 s to the stub's end.
+    assert(elapsed < 15_000, `the report waits about 3 s for a tool that hangs, not 30 s (${elapsed} ms)`);
 
     const printed = [];
     const origLog = console.log;

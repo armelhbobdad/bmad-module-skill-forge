@@ -808,9 +808,15 @@ def test_the_label_check_runs_between_extraction_and_the_summary():
     assert order.index("3") + 1 == order.index("3a") == order.index("4") - 1
     check = sections["3a"]
     call = _relabel_call()
-    assert call.strip() == 'uv run {renderStackMetadataHelper} relabel --records "{exportRecordsFile}"', call
+    # --imports and --source-root run the helper's importer check: without them a match on a call keeps T1.
+    assert call.strip() == ('uv run {renderStackMetadataHelper} relabel --records "{exportRecordsFile}" '
+                            '--imports "{importCountsFile}" --source-root "{project_root}"'), call
     for needle in ("`coherence.violations[]`", "`confidence_distribution`", "`relabeled[]`", "export-labels-relabeled",
-                   "label-check-skipped"):
+                   "label-check-skipped",
+                   "or prints an `importer_check` (the check of the files that import each library did not run), append",
+                   "With the import counts, it also sets to `source_reading` an ast-grep match in a project file that "
+                   "imports the library, unless the match is the library's definition, in a package of this "
+                   "project or in a Python copy installed inside it."):
         assert needle in check, needle
     # The helper relabels and reruns the check: the step copies no `expected` value, runs no loop
     # and leaves the helper's own steps to its --help.
@@ -873,10 +879,31 @@ def test_the_records_file_lives_in_the_run_folder():
 
 
 def test_the_label_check_call_runs_as_written(tmp_path):
-    """The documented relabel call fixes the records in place, so the next run finds nothing to fix."""
+    """The documented relabel call fixes the records in place, so the next run finds nothing to fix. liba is a
+    package of the project that imports itself, so its own file is among the files step 3 counted for it."""
     records = tmp_path / "run" / "export-records.json"
     records.parent.mkdir()
-    argv = _argv(_relabel_call(), "renderStackMetadataHelper", {"{exportRecordsFile}": str(records)})
+    root = tmp_path / "project"
+    liba = root / "libs" / "liba"
+    liba.mkdir(parents=True)
+    (liba / "pyproject.toml").write_text('[project]\nname = "liba"\n', encoding="utf-8")
+    (liba / "liba.py").write_bytes(LIBA_API + b"\n\nimport liba.errors\n")
+    (root / "main.py").write_text("from liba import connect\n\nconnect('x')\n", encoding="utf-8")
+    counts = records.parent / "import-counts.json"
+    counted = subprocess.run([sys.executable, str(COUNT_IMPORTS), "count", str(root), "--deps", "-",
+                              "--relative-to", str(root)], input='["liba"]', capture_output=True, text=True)
+    assert counted.returncode == 0, counted.stderr
+    counts.write_text(counted.stdout, encoding="utf-8")
+    assert [f["path"] for f in json.loads(counted.stdout)["dependencies"][0]["files"]] == [
+        "libs/liba/liba.py", "main.py"]
+    argv = _argv(_relabel_call(), "renderStackMetadataHelper", {
+        "{exportRecordsFile}": str(records), "{importCountsFile}": str(counts), "{project_root}": str(root)})
+
+    def liba_records(client_tier: str = "T1-low") -> list[dict]:
+        """_liba_records in liba.py, with get_config at its `def`."""
+        entries = [dict(entry, source_file="libs/liba/liba.py") for entry in _liba_records(client_tier)]
+        entries[1]["source_line"] = 13
+        return entries
 
     def run():
         result = subprocess.run([sys.executable, str(STACK_METADATA), *argv], capture_output=True, text=True)
@@ -884,7 +911,7 @@ def test_the_label_check_call_runs_as_written(tmp_path):
         return json.loads(result.stdout)
 
     # Client was read by eye but labeled T1, the Forge-tier label before #555.
-    records.write_text(json.dumps({"entries": _liba_records(client_tier="T1")}), encoding="utf-8")
+    records.write_text(json.dumps({"entries": liba_records(client_tier="T1")}), encoding="utf-8")
     out = run()
     assert [(r["entry_index"], r["export_name"], r["source_library"]) for r in out["relabeled"]] == [
         (2, "Client", "liba")]
@@ -892,11 +919,52 @@ def test_the_label_check_call_runs_as_written(tmp_path):
         ("confidence", "T1-low"), ("signature_source", "T1-low")]
     assert out["coherence"] == {"ok": True, "violations": []}
     assert out["confidence_distribution"] == {"t1": 2, "t1_low": 1, "t2": 0, "t3": 0}  # §4's label counts
-    assert json.loads(records.read_text(encoding="utf-8")) == {"entries": _liba_records()}
+    assert json.loads(records.read_text(encoding="utf-8")) == {"entries": liba_records()}
     # The stats helper the step used to run agrees: the records pass its check now.
     stats = _load(STATS_HELPER, "skf_render_metadata_stats_stack_rules")
-    assert stats.check_label_agreement({"entries": _liba_records()}) == []
+    assert stats.check_label_agreement({"entries": liba_records()}) == []
     assert run()["relabeled"] == []
+    # The same export known only from the project's call is read by eye, whatever tool matched the call.
+    call = dict(liba_records()[0], source_file="main.py", source_line=3)
+    records.write_text(json.dumps({"entries": [*liba_records(), call]}), encoding="utf-8")
+    out = run()
+    assert [(r["entry_index"], [c["to"] for c in r["changes"]]) for r in out["relabeled"]] == [
+        (3, ["source_reading", "T1-low", "T1-low"])]
+    assert "importer_check" not in out and out["confidence_distribution"]["t1"] == 2
+
+
+def test_only_a_match_at_the_definition_is_labeled_ast_bridge():
+    """Step 4 reads project files, where a rule matches imports and calls: §1, §2 and the report say so."""
+    sections = _sections(_body(_read(EXTRACT)))
+    (matched, by_eye) = [line for line in sections["1"].splitlines() if PAIRING_RE.search(line)]
+    assert matched.startswith("- An export an ast-grep rule matched at its definition: `extraction_method: \"ast_bridge\"`")
+    assert "known only from the project's imports and calls, even when a rule matched that import or call" in by_eye
+    reads = _from(sections["2"], "Each subprocess reads the files that import its library").split("```")[0]
+    assert ("a record that cites one is `source_reading`, unless the file is the library's own (in a package of this "
+            "project, or in a Python copy installed inside it) and the cited line defines the export there.") in reads
+    assert "one record per export the project uses, labeled by how its definition was read (§1)" in reads
+    assert "an export whose definition no tool read is `source_reading`" in _read(EXTRACT).split("## MANDATORY")[0]
+    assert "the line that imports or first calls it" in _from(sections["2"], "`source_line` is the export's")
+    assert "matched every export at its definition" in _sections(_body(_read(REPORT)))["1"]
+    assert "the line that imports or first calls it" in _h2_section(_read(SCHEMA), "## Code-mode variant")
+
+
+def test_the_texts_around_step_4_give_t1_to_a_match_at_the_definition():
+    """The tier table, the stack's opening summary, Verify Stack's advice on a tier drop and Setup Forge's banner."""
+    rows = {cells[1].strip(): cells[4].strip() for cells in
+            (line.split("|") for line in _read(TIERS).splitlines() if line.startswith("| T1"))}
+    assert rows == {
+        "T1": "ast-grep match on the export's definition",
+        "T1-low": "Pattern matching, file reading; in a code-mode stack, also a match on the project's import or call"}
+    assert ("Forge = AST-backed structural analysis, T1 for an export matched at its definition;"
+            in _sections(_body(_read(INIT)))["4"])
+    advice = ("For a stack skill that fell from `T1` to `T1-low`, add: \"a stack built from a project's code holds T1 "
+              "only where an ast-grep rule matched a library's own definitions, so [SS] may not bring T1 back\".")
+    assert advice in _read(REPO_ROOT / "skills" / "skf-verify-stack" / "references" / "synthesize.md")
+    # Quick Skill cites no export and a stack cites the project, so the Forge banner names Create Skill.
+    banner = _read(SHARED_REFS / "tier-rules.md")
+    assert "When Create Skill reads source code, almost every export it documents cites its file and line." in banner
+    assert "Every skill instruction" not in banner
 
 
 def _template_values(template: str, key: str) -> set[str]:
@@ -4639,7 +4707,7 @@ def test_step_4_states_its_extraction_once():
                   "Perform all Forge tier extractions", "Additionally:", "**AST Tool Availability Check"):
         assert stale not in one, stale
     (tiers,) = [line for line in one.splitlines() if line.startswith("**Extraction by tier:**")]
-    assert "ast-grep (`ast_bridge`) rules at Forge tier and above" in tiers
+    assert "ast-grep rules at Forge tier and above (`ast_bridge` only for a match at the definition)" in tiers
     assert "file reads at Quick tier or where a rule fails" in tiers
     assert "to the library record's `temporal` (§2)" in one, "a Deep finding goes to the record step 7 reads"
     two = sections["2"]

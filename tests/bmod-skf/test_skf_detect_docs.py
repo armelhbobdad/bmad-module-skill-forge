@@ -1151,18 +1151,16 @@ class TestReadmeProseLinksKept:
         assert time.perf_counter() - started < 3.0
 
     @pytest.mark.parametrize("text", [
-        "> " * 26 + "x",
-        "a|b\n-" + " " * 32_000 + "x|",
-        ("> " * 12 + "x\n") * (1_000_000 // 25),
-        ("a|b\n-" + "\t" * 200 + "x|\n") * (1_000_000 // 209),
+        lambda k: "> " * (26 * k // 8) + "x",
+        lambda k: "a|b\n-" + " " * (4_000 * k) + "x|",
+        lambda k: ("> " * 12 + "x\n") * (125_000 * k // 25),
+        lambda k: ("a|b\n-" + "\t" * 200 + "x|\n") * (125_000 * k // 209),
     ], ids=["deep-quote-line", "row-of-spaces-under-a-pipe-line", "1mb-of-quote-lines", "1mb-of-tab-rows-under-pipe-lines"])
-    def test_a_readme_of_block_syntax_is_read_in_one_pass(self, text):
+    def test_a_readme_of_block_syntax_is_read_in_one_pass(self, cpu_growth, text):
         """A quote line that opens no fence, and a row under a pipe line that is no table's delimiter row:
         the block patterns backtracked on them, 13 s for the first 53 bytes and for the 32 KB second,
         where main took a millisecond."""
-        started = time.perf_counter()
-        _readme_links(text)
-        assert time.perf_counter() - started < 3.0
+        assert cpu_growth(_readme_links, text(1), text(8)) < 24
 
 
 # --------------------------------------------------------------------------
@@ -3131,14 +3129,18 @@ class TestMarkdownLinkScan:
         assert mod._markdown_links("[[a](https://example.com/docs/x) and ![i](https://example.com/i.png)") == [
             ("https://example.com/docs/x", "a")]
 
-    def test_unclosed_brackets_cost_one_pass(self, tmp_path):
-        """Review of #1350 (H1): 1 MB of these blocks took 43 s, 5 MB over 300 s."""
+    def test_unclosed_brackets_cost_one_pass(self, tmp_path, cpu_growth):
+        """Review of #1350 (H1): 1 MB of these blocks took 43 s, 5 MB over 300 s.
+
+        Each `[` read its block's target again: slow without growing faster than the text, so the scan is also held to
+        the time of a text of that length with no `[`. It takes 1.3 times that; then it took about 1,000 times.
+        """
         block = "[" * 500 + "](" + "a" * 2048
-        text = "x\n" + block * (1_000_000 // len(block))
-        started = time.perf_counter()
+        few, text = "x\n" + block * 49, "x\n" + block * 392
+        assert cpu_growth(mod._markdown_links, few.replace("[", "("), few) < 5
+        assert cpu_growth(mod._markdown_links, few, text) < 24
         assert mod._markdown_links(text) == []
         out = _filter(tmp_path, text, "--from", "https://example.com/docs/llms.txt")
-        assert time.perf_counter() - started < 5.0
         assert out["kept"] == []
 
 

@@ -297,16 +297,17 @@ def test_a_change_note_is_no_candidate(tmp_path):
     assert findings_of(root, "history-as-present") == []
 
 
-def test_many_history_notes_stay_fast(tmp_path):
-    import time
+def test_many_history_notes_stay_fast(tmp_path, monkeypatch):
+    """Past MAX_HISTORY_ITEMS claims and as many notes, no further one is read to be compared with the others."""
     claims = [f"- Since 1.{i}.0 `cmd{i}` routes warnings and errors to stderr so stdout stays parseable "
               "[EXT:https://docs.example.dev/changelog.md]" for i in range(1500)]
     notes = [f"- From 2.0.{i} `cmd{i}` failures print a document on stdout instead of stderr "
              "[EXT:https://docs.example.dev/changelog.md]" for i in range(1500)]
     root = history_package(tmp_path, claims, note_lines=notes, version="2.1.0")
-    start = time.perf_counter()
+    compared, words = [], cc._content_words
+    monkeypatch.setattr(cc, "_content_words", lambda text, *rest: compared.append(text) or words(text, *rest))
     result = cc.run_checks(root)
-    assert time.perf_counter() - start < 10
+    assert len(compared) == 2 * cc.MAX_HISTORY_ITEMS == 1000
     assert any("past the 500 it compares" in s for s in result["skipped"])
 
 
