@@ -2609,11 +2609,11 @@ def _sink(run_dir: Path, decisions=(), warnings=(), extra_warning_lines=()) -> N
 
 
 MAP = {"provenance_version": "2.0", "skill_name": "demo-stack", "skill_type": "stack", "entries": [
-    {"export_name": "useState", "source_library": "react", "signature_source": "T1"},
-    {"export_name": "Component", "source_library": "react", "signature_source": "T1"},
-    {"export_name": "Fragment", "source_library": "react", "signature_source": "T1-low"},
-    {"export_name": "z", "source_library": "zod", "signature_source": "T3"},
-]}
+    {"export_name": "useState", "source_library": "react", "signature_source": "T1", "source_line_hash": None},
+    {"export_name": "Component", "source_library": "react", "signature_source": "T1", "source_line_hash": None},
+    {"export_name": "Fragment", "source_library": "react", "signature_source": "T1-low", "source_line_hash": None},
+    {"export_name": "z", "source_library": "zod", "signature_source": "T3", "source_line_hash": None},
+], "cited_files": {}}
 
 
 def _evidence(tmp_path, *extra: str, script: Path = SCRIPT, provenance=MAP, pairs=True, bundle=None):
@@ -2653,6 +2653,24 @@ def test_the_evidence_report_lists_every_section(tmp_path):
     assert report.endswith("Provenance entries by `signature_source` (`metadata.json` counts libraries): "
                            "T1: 2, T1-low: 1, T2: 0, T3: 1\n")
     assert sorted(p.name for p in target.parent.iterdir()) == ["evidence-report.md", "provenance-map.json"]
+
+
+@pytest.mark.parametrize("provenance", [
+    {key: value for key, value in MAP.items() if key != "cited_files"},
+    dict(MAP, entries=[*MAP["entries"], {"export_name": "late", "source_library": "zod"}]),
+], ids=["no-file-hashes", "an-entry-with-no-hash"])
+def test_a_code_mode_map_that_was_not_stamped_is_refused(tmp_path, provenance):
+    """#1496: Audit Skill would take such a stack for one built before the hashes existed, and compare nothing."""
+    result, target = _evidence(tmp_path, provenance=provenance)
+    assert result.returncode == 2 and result.stdout == ""
+    assert "run skf-stack-citations.py stamp on it, then this call again" in result.stderr
+    assert not target.exists()
+
+
+def test_a_compose_mode_map_needs_no_hashes(tmp_path):
+    result, target = _evidence(tmp_path, provenance={**MAP, "entries": [], "cited_files": None}, pairs=False,
+                               bundle=_compose_bundle(tmp_path))
+    assert result.returncode == 0 and target.is_file(), result.stderr
 
 
 def test_the_report_bins_what_the_stats_helper_bins(tmp_path):

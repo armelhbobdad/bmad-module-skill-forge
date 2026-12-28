@@ -11,11 +11,11 @@ Canonical schema templates for the workspace `provenance-map.json` artifact writ
 
 Both variants share the top-level `provenance_version`, `skill_name`, `skill_type`, `generated_at`, `entries[]`, and `integrations[]` shape. They differ in source-anchor fields (`source_repo` / `source_commit` / `source_ref`), in `entries[].extraction_method` values, in `integrations[].detection_method` values, and in compose-mode's additional `constituents[]` array which enables drift detection via metadata-hash comparison.
 
-> **Note:** A per-export entry has the fields the templates below give, with `source_library` naming its library and no `ast_node_type`: the stack methods `ast_bridge` and `source_reading` pair with no node kind.
+> **Note:** A per-export entry has the fields the template of its variant gives, with `source_library` naming its library and no `ast_node_type`: the stack methods `ast_bridge` and `source_reading` pair with no node kind.
 
 ## Code-mode variant
 
-Used when the workflow ran in code-mode against an actual codebase. `source_repo` and `source_commit` capture the upstream anchor(s); `entries[].extraction_method` names the tool that read the export (`ast_bridge` or `source_reading`): step 4 §1 gives the labels each method pairs with, and §3a relabels them with `skf-render-stack-metadata.py relabel`. `entries[].source_file` is relative to `{project_root}`, the project root (`project_root` from step 1), whatever folder `{scan_root}` narrowed the scan to, and `source_line` is the line that defines the export, or, for an export known only from the project's imports and calls, the line that imports or first calls it. `integrations[].co_import_files[]` holds each file that imports both libraries, as `skf-render-stack-metadata.py provenance` copies it from the `skf-pair-intersect.py` result step 5 saved (`path`, relative to `{project_root}` too because step 3 counts imports with `--relative-to {project_root}`, and `line_a` and `line_b`, the first line that imports each library). `integrations[].detection_method` is `"co-import grep"` because integration pairs are confirmed by co-import file evidence.
+Used when the workflow ran in code-mode against an actual codebase. `source_repo` and `source_commit` capture the upstream anchor(s); `entries[].extraction_method` names the tool that read the export (`ast_bridge` or `source_reading`): step 4 §1 gives the labels each method pairs with, and §3a relabels them with `skf-render-stack-metadata.py relabel`. `entries[].source_file` is relative to `{project_root}`, the project root (`project_root` from step 1), whatever folder `{scan_root}` narrowed the scan to, and `source_line` is the line that defines the export, or, for an export known only from the project's imports and calls, the line that imports or first calls it. `integrations[].co_import_files[]` holds each file that imports both libraries, as `skf-render-stack-metadata.py provenance` copies it from the `skf-pair-intersect.py` result step 5 saved (`path`, relative to `{project_root}` too because step 3 counts imports with `--relative-to {project_root}`, and `line_a` and `line_b`, the first line that imports each library). `integrations[].detection_method` is `"co-import grep"` because integration pairs are confirmed by co-import file evidence. `entries[].source_line_hash` and `cited_files` are written last, by `skf-stack-citations.py stamp` (step 7 §7), never by hand: the sha256 of the cited line (the recorded one, or, when that holds no part of the export's name, the nearest line that names the export; each run of spaces as one), null when the file could not be read or no line there names the export, and the sha256 of each cited file's text (line endings as one), null when it could not be read. Audit Skill compares them with the project. They are hashes because a line can hold a key.
 
 ```json
 {
@@ -36,7 +36,8 @@ Used when the workflow ran in code-mode against an actual codebase. `source_repo
       "source_line": 0,
       "confidence": "T1|T1-low",
       "extraction_method": "ast_bridge|source_reading",
-      "signature_source": "T1|T1-low"
+      "signature_source": "T1|T1-low",
+      "source_line_hash": "sha256:{hash of the cited line}"
     }
   ],
   "integrations": [
@@ -47,7 +48,8 @@ Used when the workflow ran in code-mode against an actual codebase. `source_repo
       "co_import_files": [{"path": "{path}", "line_a": 0, "line_b": 0}],
       "confidence": "T1|T1-low"
     }
-  ]
+  ],
+  "cited_files": {"{file}": "sha256:{hash of the file's text}"}
 }
 ```
 

@@ -239,6 +239,7 @@ STATS_HELPER = SCRIPTS / "skf-render-metadata-stats.py"
 VERIFIER = SCRIPTS / "skf-verify-provenance-completeness.py"
 ENUMERATE = SCRIPTS / "skf-enumerate-stack-skills.py"
 HASH_CONTENT = SCRIPTS / "skf-hash-content.py"
+CITATIONS = SCRIPTS / "skf-stack-citations.py"
 NAMES_HELPER = SCRIPTS / "skf-names-present.py"
 STACK_METADATA = SCRIPTS / "skf-render-stack-metadata.py"
 COMENTION = SCRIPTS / "skf-comention-pairs.py"
@@ -1041,6 +1042,37 @@ def test_the_line_check_calls_run_as_written(tmp_path):
     again = run("verify")
     assert again.returncode == 1, again.stderr  # orphaned stays: stack exports are []
     assert json.loads(verify_json.read_text(encoding="utf-8"))["stale"] == []
+    # #1496: the step then records what each of those lines holds, in the same map.
+    _stamp(values)
+    stamped = json.loads(provenance.read_text(encoding="utf-8"))
+    lines = LIBA_API.decode("utf-8").splitlines()
+    assert [e["source_line_hash"] for e in stamped["entries"]] == [
+        _sha256(" ".join(lines[number - 1].split())) for number in (6, 13, 17)]
+    assert stamped["cited_files"] == {"libs/liba/api.py": _sha256(LIBA_API.decode("utf-8"))}
+
+
+def _sha256(text: str) -> str:
+    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _stamp(values: dict[str, str]) -> None:
+    """Run step 7 §7's `stamp` call as written."""
+    call = _call(_sections(_body(_read(GENERATE)))["7"], "stackCitationsHelper", "stamp")
+    stamped = subprocess.run([sys.executable, str(CITATIONS), *_argv(call, "stackCitationsHelper", values)],
+                             capture_output=True, text=True)
+    assert stamped.returncode == 0, stamped.stdout + stamped.stderr
+
+
+def test_step_7_records_the_cited_text_once_the_lines_are_final():
+    """#1496: `fix` can move a line, so the hashes come after the last `verify`, and §8b refuses a map without them."""
+    text = _read(GENERATE)
+    assert _helper_script(text, "stackCitations") == CITATIONS
+    seven = _sections(_body(text))["7"]
+    assert seven.index("run `verify`, `fix`, then `verify` again") < seven.index("**Cited text (code mode only).**")
+    part = _from(seven, "**Cited text (code mode only).**")
+    assert 'with exit 3, `halt_reason: "helper-missing"` and phase `generate-output:cited-text` for its HALT' in part
+    assert "Never write a hash by hand, and run it again after any later change to the map" in part
+    assert "for a code-mode map with no recorded hashes, run §7's `stamp` first" in _sections(_body(text))["8b"]
 
 
 def _provenance_call(mode: str = "code") -> str:
@@ -1318,6 +1350,8 @@ def _evidence_report(run_dir: Path, tmp_path: Path, mode: str, entries: list[dic
         entries = [dict(record, signature_source=record["confidence"]) for record in _liba_records()]
     (forge_version / "provenance-map.json").write_text(
         json.dumps({"skill_name": "demo-stack", "skill_type": "stack", "entries": entries}), encoding="utf-8")
+    if mode == "code":
+        _stamp({"{forge_version}": str(forge_version), "{project_root}": str(tmp_path)})
     call = _mode_calls(_sections(_body(_read(GENERATE)))["8b"], "evidence-report")[mode]
     out = _run_call(call, dict(values, **{"{forge_version}": str(forge_version)}))
     return out, (forge_version / "evidence-report.md").read_text(encoding="utf-8")

@@ -167,6 +167,7 @@ scripts = [
   "scripts/skf-skills-module.py",
   "scripts/skf-source-root.py",
   "scripts/skf-source-tree.py",
+  "scripts/skf-stack-citations.py",
   "scripts/skf-structural-diff.py",
   "scripts/skf-summarize-validation.py",
   "scripts/skf-sync-tier-counts.py",

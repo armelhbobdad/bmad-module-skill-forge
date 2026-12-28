@@ -340,7 +340,9 @@ Subcommands:
               prior_kept included, and the map entries binned by
               signature_source with skf-render-metadata-stats.py --shape stack
               beside this script, or "not computed: {reason}" when that helper
-              is missing or the map cannot be read. It prints
+              is missing or the map cannot be read. In code mode it refuses a
+              map without the hashes skf-stack-citations.py stamp records
+              (exit 2). It prints
                 {"target": "<path>", "library_count": N, "failed_count": F,
                  "integration_count": M, "warning_count": W, "decision_count": D,
                  "confidence_distribution": {"t1": 0, ...} or null}
@@ -2131,6 +2133,15 @@ def _cmd_references(args: argparse.Namespace) -> dict:
     return result
 
 
+def _check_stamped(prov: dict, path: str) -> None:
+    """Refuse a code-mode map without its hashes: Audit Skill would take the stack for one built before they existed."""
+    entries = prov.get("entries") if isinstance(prov.get("entries"), list) else []
+    if not isinstance(prov.get("cited_files"), dict) or not all(
+            "source_line_hash" in entry for entry in entries if isinstance(entry, dict)):
+        raise InputError(f"the provenance map {path} holds no hashes of the lines it cites: run "
+                         "skf-stack-citations.py stamp on it, then this call again")
+
+
 def _cmd_evidence_report(args: argparse.Namespace) -> dict:
     bundle = _read_input(_records_file(args.bundle, "evidence-report", "--bundle"))
     mode = bundle_mode(bundle)
@@ -2151,6 +2162,8 @@ def _cmd_evidence_report(args: argparse.Namespace) -> dict:
         raise InputError(f"--run-dir {args.run_dir} is not a folder")
     sink = read_sink(run_dir)
     prov, reason = _read_map(args.provenance)
+    if mode == "code" and prov is not None:
+        _check_stamped(prov, args.provenance)
     distribution, reason = map_distribution(prov, reason)
     target = Path(args.target)
     _write_text_atomic(target, evidence_report(mode, libraries, pairs_of_order, details, failed, pairs, prov, sink,

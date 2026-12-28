@@ -6,6 +6,7 @@ skillInventoryHelper: '{project-root}/_bmad/skf/scripts/skf-skill-inventory.py'
 verifyProvenanceCompletenessHelper: '{project-root}/_bmad/skf/scripts/skf-verify-provenance-completeness.py'
 namesPresentHelper: '{project-root}/_bmad/skf/scripts/skf-names-present.py'
 renderStackMetadataHelper: '{project-root}/_bmad/skf/scripts/skf-render-stack-metadata.py'
+stackCitationsHelper: '{project-root}/_bmad/skf/scripts/skf-stack-citations.py'
 emitEnvelopeHelper: '{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py'
 bundleFile: '{run_dir}/extraction-bundle.json'
 exportRecordsFile: '{run_dir}/export-records.json'
@@ -173,6 +174,14 @@ uv run {verifyProvenanceCompletenessHelper} fix \
 
 Read the JSON, not the exit code, ignoring `missing` and `orphaned` (a stack's `exports` is `[]`). Record a `workflow_warnings[]` entry (`severity: "info"`, `code: "provenance-lines-fixed"`) naming the lines `fix` moved, and one (`code: "provenance-line-unverified"`, `message`: the item's `export_name`, `source_file`, `source_line`, `reason` and `definition_lines`, and, when it carries `folded_to`, that its line was checked against that base name) per `stale[]` item of the last `verify`. The check is advisory (`provenance-lines-unchecked`) and ends at a `summary.stale_check` of `skipped-no-source-root`. Delete `{forge_version}/provenance-verify.skf-tmp` at the end.
 
+**Cited text (code mode only).** Once the map's lines are final (after the last `verify`, or after the write above when that check did not run), record a hash of each cited line and file in the map, which Audit Skill compares with the project later. `{stackCitationsHelper}` is SKF's `skf-stack-citations.py` helper under the module root. If it is missing, invoke the rollback contract from §1, with exit 3, `halt_reason: "helper-missing"` and phase `generate-output:cited-text` for its HALT. Otherwise run:
+
+```bash
+uv run {stackCitationsHelper} stamp "{forge_version}/provenance-map.json" --project-root "{project_root}"
+```
+
+On exit `1` its `error` names the map it could not read (write the map again with the call above, then run this one again) or the write that failed (invoke the rollback contract from §1). Never write a hash by hand, and run it again after any later change to the map: §8b refuses a code-mode map without these hashes.
+
 ### 8. Pre-Commit Gate
 
 Catch in staging what step 8's SKF Skill Check `--fix` cannot correct, a `description` over 1024 characters or a body over 500 lines: resolve `{frontmatterValidator}` from `{frontmatterValidatorHelper}` and run it on the staged `SKILL.md` under the real skill name:
@@ -205,7 +214,7 @@ uv run {renderStackMetadataHelper} evidence-report --bundle "{bundleFile}" --run
 uv run {renderStackMetadataHelper} evidence-report --bundle "{bundleFile}" --run-dir "{run_dir}" --provenance "{forge_version}/provenance-map.json" --target "{forge_version}/evidence-report.md"
 ```
 
-**evidence-report.md** lists each library's extraction summary and tier from `{bundleFile}` (its `failed[]` included); each pair's integration result; every `workflow_warnings[]` entry, each line of `{run_dir}/warnings.jsonl` decoded as the JSON string it holds; each auto-decision of `{run_dir}/headless-decisions.jsonl` as its `gate`, `taken_action` and `reason` (the scope gate's dropped libraries and `prior_kept` included), or "none"; and the final map's entries binned by `signature_source` with `skf-render-metadata-stats.py`, one count per entry (`metadata.json` counts libraries), or "not computed" with its reason when that helper is missing or the map cannot be read. On exit `2` its stderr names the input it refused (fix it and run the call again) or the write that failed; when the write fails or the call cannot run, invoke the rollback contract from §1.
+**evidence-report.md** lists each library's extraction summary and tier from `{bundleFile}` (its `failed[]` included); each pair's integration result; every `workflow_warnings[]` entry, each line of `{run_dir}/warnings.jsonl` decoded as the JSON string it holds; each auto-decision of `{run_dir}/headless-decisions.jsonl` as its `gate`, `taken_action` and `reason` (the scope gate's dropped libraries and `prior_kept` included), or "none"; and the final map's entries binned by `signature_source` with `skf-render-metadata-stats.py`, one count per entry (`metadata.json` counts libraries), or "not computed" with its reason when that helper is missing or the map cannot be read. On exit `2` its stderr names the input it refused (fix it and run the call again; for a code-mode map with no recorded hashes, run §7's `stamp` first) or the write that failed; when the write fails or the call cannot run, invoke the rollback contract from §1.
 
 ### 9. Commit Staging Directory
 
