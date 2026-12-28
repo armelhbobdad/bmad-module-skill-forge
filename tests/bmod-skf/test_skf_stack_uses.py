@@ -1103,6 +1103,18 @@ def test_only_a_name_a_row_may_declare_is_looked_up(tmp_path, file, text, name, 
     assert bool(snapshots._verifier().baseline_gaps({"entries": [entry]}, tmp_path, set(), {file})[0]) == may
 
 
+@real_run
+def test_a_use_named_like_a_second_name_is_not_announced_as_removed(tmp_path):
+    """`make_def` may be a map's second name of `make`, which the file exports; here it is the library's own name."""
+    root = tmp_path / "proj"
+    text = "import { make_def } from 'lib';\nObject.assign(exports, { make() {} });\nmake_def();\n"
+    _write(root, {**APP, "src/a.js": text})
+    read = [{"name": "make", "file": "src/a.js", "line": 2, "type": "function"}]
+    result = audit(root, stack_map([record("make_def", "lib", "src/a.js", 3)]), details=(["src/a.js"], read))
+    assert verdict(result, "make_def") == "named"
+    assert not any("another name" in warning for warning in result["snapshot"]["warnings"])
+
+
 def test_unclosed_heredocs_take_time_in_step_with_their_number():
     """Looking for the end of each one again took 91 s for 16,000."""
     took = {}
