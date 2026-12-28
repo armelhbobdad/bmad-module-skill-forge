@@ -264,7 +264,7 @@ def test_a_hostile_line_scans_in_linear_time(tmp_path, cpu_growth):
         results.append(mod.run_scan(root, timeout=600)["security_result"])
 
     decodes = package("decodes", "base64 -d " * 20_000)
-    assert cpu_growth(scan, package("harmless", "base65 -d " * 20_000), decodes) < 5
+    assert cpu_growth(scan, package("harmless", "base65 -d " * 20_000), decodes, limit=5) < 5
     assert cpu_growth(scan, package("fewer-decodes", "base64 -d " * 2_500), decodes) < 24
     pipes = [package(f"pipes-{count}", "curl x | tee y " * count) for count in (1_625, 13_000)]
     assert cpu_growth(scan, *pipes) < 24

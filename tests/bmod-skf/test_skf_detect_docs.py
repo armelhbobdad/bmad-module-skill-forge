@@ -3137,7 +3137,7 @@ class TestMarkdownLinkScan:
         """
         block = "[" * 500 + "](" + "a" * 2048
         few, text = "x\n" + block * 49, "x\n" + block * 392
-        assert cpu_growth(mod._markdown_links, few.replace("[", "("), few) < 5
+        assert cpu_growth(mod._markdown_links, few.replace("[", "("), few, limit=5) < 5
         assert cpu_growth(mod._markdown_links, few, text) < 24
         assert mod._markdown_links(text) == []
         out = _filter(tmp_path, text, "--from", "https://example.com/docs/llms.txt")
