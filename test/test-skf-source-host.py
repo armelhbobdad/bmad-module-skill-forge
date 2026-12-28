@@ -719,12 +719,16 @@ def test_quick_skill_searches_the_web_for_package_sites_and_maven_coordinates_al
     assert tries["A Maven coordinate"] == (
         "an `unparsed` input `<group>:<artifact>`, with or without a version after it, such as `com.google.guava:guava`, that holds "
         "no `/`, `\\` or `%`, does not end in `.git`, and whose `<group>` is neither an IP address nor a code host "
-        f"({_listed(CODE_HOSTS)}, `www.` before it or not). Search for `<group>:<artifact>` the same way. When a version follows it, "
+        f"({_listed(CODE_HOSTS)}, `www.` before it or not). Take `<group>:<artifact>` as `package_name` and run the same search. When "
+        "it finds no repository, §3's \"Resolution failed\" message follows in place of a redirect. When a version follows it, "
         'log "the version `{version}` of a Maven coordinate is not used; auto-detecting it".\n')
     assert route.count("web-search step") == 1
-    # The whole step: no other sentence speaks of a search.
-    assert re.findall(r"[\w-]*search[\w-]*(?!\.maven)(?=(.{12}))", _read("skf-quick-skill/references/resolve-target.md"), re.I) == [
-        " step of §3'", " for `<group", " and ask tha", ", and show t", ", and show §", " the web for", " also finds ", " the file fo"]
+    # The whole step: no other sentence speaks of a search, nor of the web in other words.
+    text = _read("skf-quick-skill/references/resolve-target.md")
+    assert re.findall(r"[\w-]*search[\w-]*(?!\.maven)(?=(.{12}))", text, re.I) == [
+        " step of §3'", ". When it fi", " and ask tha", ", and show t", ", and show §", " the web for", " also finds ", " the file fo"]
+    assert re.findall(r"(.{11})\b(?:web(?!.search)|internet|online|google(?!/|\.guava))\b(?=(.{12}))", text, re.I) == [
+        ("search the ", ' for `"{pack')]
     resolver = _load(SCRIPTS / "skf-resolve-package.py")
     assert CODE_HOSTS == ["github.com", *resolver.CODE_HOSTS]
     for page in (*PACKAGE_SITES, *PACKAGE_FOLDERS):
@@ -797,8 +801,8 @@ def test_quick_skill_searches_for_no_package_whose_entry_names_another_host():
         "module name its page shows, matches `{package_name}` (`serde-rs/serde` for `docs.rs/serde`, `google/guava` for "
         "`com.google.guava:guava`). Prefer the project's own repository over a fork, a mirror or a list that links to it, and keep a "
         "`/tree/<ref>/<folder>` URL whole when the package is one folder of a larger repository. If found, take that URL as the target "
-        "and go back to §1b. If web search also finds no such URL in those 15 seconds, an input that §2 sent here gets §2's redirect "
-        "for it, and in headless mode §2's GATE. For any other, HARD HALT below.")
+        "and go back to §1b. If web search also finds no such URL in those 15 seconds, a package page that §2 sent here gets §2's "
+        "redirect for it, and in headless mode §2's GATE. For any other input, a Maven coordinate among them, HARD HALT below.")
 
 
 def test_the_step_shows_the_redirects_as_they_stand():
@@ -818,10 +822,11 @@ def test_quick_skill_takes_the_module_s_own_tag():
     rule = text[text.index("Pass `--want` when"):text.index('- **`status: "ok"` with `match` set**')]
     assert rule == (
         "Pass `--want` when §2's `ask-module-host` gave a `version_tag`: the tag of a Go module that lies in a folder, such as "
-        "`service/s3/v1.50.0`, which comes before the repository's own `v1.50.0`. When `match` is set and is not that tag, go by "
-        "`version_tag_required`:\n\n"
-        "- `true`: the page names the module, so no other tag is its version. Go on as for `match` null below, and leave the tag in "
-        "`match` out of the tags shown.\n"
+        "`service/s3/v1.50.0`, which comes before the repository's own `v1.50.0`. When a `version_tag` was given and `match` is another "
+        "tag, go by `version_tag_required`:\n\n"
+        "- `true`: the page names the module, so no other tag is its version. Go on as for `match` null below, but name `{version_tag}` in "
+        "place of `{target_version}` in the message's first line and in the halt it stages, and leave the tag in `match` out of the tags "
+        "shown. When no other is left, show \"(none but `{match}`, which is not this module's)\".\n"
         "- `false`: log \"`{owner}/{repo}` has no tag `{version_tag}`; reading `{match}`\" and go on with `match`.\n\n")
 
 

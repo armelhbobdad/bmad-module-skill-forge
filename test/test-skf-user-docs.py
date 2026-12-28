@@ -1346,7 +1346,8 @@ def test_quick_skill_walkthrough_names_the_registry_lookup():
             "folder. A path on github.com gives the whole repository: for one folder of it, give its `pkg.go.dev` page or a "
             "`/tree/<ref>/<folder>` URL.") in _read(DOCS / "workflows.md")
     assert ("A `pkg.go.dev` page can show the version of a commit, `v0.0.0-<time>-<commit>`, which has no tag: when a package, a `?` or a "
-            "`#` follows it, QS records a warning and reads the default branch.") in _read(DOCS / "workflows.md")
+            "`#` follows it, QS records a warning and reads the default branch. With nothing after it, QS looks for its tag as for any "
+            "version, finds none, and a headless run stops.") in _read(DOCS / "workflows.md")
     assert ("When no registry gives a GitHub repository and the package's own entry names one on another host, such as gitlab.com, he "
             "stops and shows you that address in place of a search.") in step
     assert ("When none gives a GitHub repository and the package's own entry names one on another host, QS stops, shows that address "

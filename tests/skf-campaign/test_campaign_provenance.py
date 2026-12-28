@@ -261,6 +261,7 @@ class TestRun:
         ("github.com//o/r", "github.com"), ("//github.com/o/r", "github.com"), ("https://github.com//o/r", "github.com"),
         ("o//r", "github.com"), ("me@ghe.example.com/o/r", "ghe.example.com"), ("ghe.example.com//o//r", "ghe.example.com"),
         ("//ghe.example.com/o/r", "ghe.example.com"), ("/github.com/o/r", "github.com"), ("/WWW.GitHub.com/o/r", "github.com"),
+        ("/ssh.github.com/o/r", "github.com"),
     ])
     def test_every_call_asks_the_host_the_address_names(self, tmp_path, url, host):
         """github.com for the shorthand and for the names it also answers to, whatever host gh is set up for."""

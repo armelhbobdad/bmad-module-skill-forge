@@ -348,6 +348,11 @@ def test_a_page_the_parser_gives_up_on_is_no_answer(host, monkeypatch):
     ("a.example/x/kms/apiv1beta", _import("a.example/x", GH + "one"), "kms/apiv1beta", "kms-apiv1beta"),
     ("a.example/x/apps/v1beta1", _import("a.example/x", GH + "one"), "apps/v1beta1", "apps-v1beta1"),
     ("a.example/x/y/apiv1p1beta1", _import("a.example/x", GH + "one"), "y/apiv1p1beta1", "y-apiv1p1beta1"),
+    ("a.example/x/y/v1alpha1", _import("a.example/x", GH + "one"), "y/v1alpha1", "y-v1alpha1"),
+    ("a.example/x/y/v1.4", _import("a.example/x", GH + "one"), "y/v1.4", "y-v1-4"),
+    ("a.example/x/semconv/v1.24.0", _import("a.example/x", GH + "one"), "semconv/v1.24.0", "semconv-v1-24-0"),
+    ("a.example/x/y/v0.beta", _import("a.example/x", GH + "one"), "y/v0.beta", "y-v0-beta"),
+    ("a.example/x/y/v1.go", _import("a.example/x", GH + "one"), "y/v1.go", "v1-go"),
     ("a.example/x/v1", _import("a.example/x", GH + "one"), "v1", "one"),
     ("a.example/x/apiv1", _import("a.example/x", GH + "one"), "apiv1", "one"),
     ("a.example/x/y/v8go", _import("a.example/x", GH + "one"), "y/v8go", "v8go"),
@@ -366,7 +371,9 @@ def test_the_folder_of_the_package(host, target, tag, subdir, skill):
     ("a.example/x/y/v10", "y/v10", "y-v10", "y", "y"),
     ("a.example/x/v2/y", "v2/y", "y", "y", "y"),
     ("a.example/x/v2/y/v1", "v2/y/v1", "y-v1", "y/v1", "y-v1"),
-    ("a.example/x/v2/y/v3", "v2/y/v3", "y-v3", "y/v3", "y-v3"),
+    # Of two such parts, the module's is the last.
+    ("a.example/x/v2/y/v3", "v2/y/v3", "y-v3", "v2/y", "y"),
+    ("a.example/x/v3/y/v2/z", "v3/y/v2/z", "z", "v3/y/z", "z"),
     ("a.example/x/v2", "v2", "one", None, "one"),
     # v0 and v1 are in no module's path.
     ("a.example/x/y/v1", "y/v1", "y-v1", None, None),
@@ -441,6 +448,78 @@ def test_the_tag_of_the_version(host, target, version, tag, required):
     out = mod.ask_module_host(target)
     assert (out["status"], out["target_version"], out["version_tag"]) == ("ok", version, tag)
     assert out["version_tag_required"] is required
+
+
+GITHUB_PROBE = SCRIPT.with_name("skf-github-probe.py")
+
+
+@pytest.fixture(scope="module")
+def probe():
+    spec = importlib.util.spec_from_file_location("skf_github_probe_module_host", GITHUB_PROBE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# A path and a version, the folder with and without the module's major version, the module's own tag, and tags of other
+# modules that the same version, or the skill's name, could be taken for.
+MAJOR_VERSIONS = [
+    # `v3` is no major version of a module at v1: a folder like any other.
+    ("a.example/x/v3/y@v1.2.0", "v3/y", None, "v3/y/v1.2.0", ["v1.2.0", "y/v1.2.0"]),
+    ("a.example/x/client/v3/y@v1.0.0", "client/v3/y", None, "client/v3/y/v1.0.0", ["client/v1.0.0", "y/v1.0.0", "v1.0.0"]),
+    ("a.example/x/y/v5@v4.0.0", "y/v5", None, "y/v5/v4.0.0", ["y/v4.0.0", "v4.0.0"]),
+    ("a.example/x/v12/y@v1.2.0", "v12/y", None, "v12/y/v1.2.0", ["y/v1.2.0", "v1.2.0"]),
+    ("a.example/x/v2/y@v21.0.0", "v2/y", None, "v2/y/v21.0.0", ["y/v21.0.0", "v21.0.0"]),
+    # Of two such parts, the last one of the version's own number.
+    ("a.example/x/v3/y/v2@v2.0.0", "v3/y/v2", "v3/y", "v3/y/v2.0.0", ["v2.0.0", "y/v2.0.0", "v3/y/v2/v2.0.0"]),
+    ("a.example/x/v2/y/v2@v2.0.0", "v2/y/v2", "v2/y", "v2/y/v2.0.0", ["v2.0.0", "y/v2.0.0"]),
+    ("a.example/x/y/v2/z/v3@v2.0.0", "y/v2/z/v3", "y/z/v3", "y/v2.0.0", ["v2.0.0", "y/v2/z/v2.0.0"]),
+    # What follows it is a package.
+    ("a.example/x/v5/pgxpool@v5.5.0", "v5/pgxpool", "pgxpool", None, ["pgxpool/v5.5.0", "v5/pgxpool/v5.5.0"]),
+    ("a.example/x/client/v3/concurrency@v3.5.12", "client/v3/concurrency", "client/concurrency", "client/v3.5.12",
+     ["v3.5.12", "concurrency/v3.5.12"]),
+    ("a.example/x/client/v3@v3.5.12", "client/v3", "client", "client/v3.5.12", ["v3.5.12", "client/v3/v3.5.12"]),
+    # A page that names its module: the last part of that path alone.
+    ("pkg.go.dev/a.example/x/v3/y@v3.1.0/z", "v3/y/z", None, "v3/y/v3.1.0", ["v3.1.0", "z/v3.1.0"]),
+    ("pkg.go.dev/a.example/x/v3/y@v1.2.0/z", "v3/y/z", None, "v3/y/v1.2.0", ["v1.2.0", "z/v1.2.0"]),
+]
+
+
+def _tag_of_the_step(probe, monkeypatch, out, tags):
+    """What §3a of resolve-target.md does with the listing: (the tag it reads, the line it logs), or None for its halt."""
+    monkeypatch.setattr(probe, "_gh", lambda *args: ("ok", json.dumps([{"name": tag, "commit": {"sha": "0" * 40}} for tag in tags]), ""))
+    own = out["version_tag"]
+    match = probe.probe_tags("acme", "one", [own] if own else [], 5, out["target_version"], out["skill_name"])["match"]
+    if match is None or (own and match != own and out["version_tag_required"]):
+        return None
+    return match, f"no tag {own}; reading {match}" if own and match != own else None
+
+
+@pytest.mark.parametrize("target, subdir, fallback, tag, others", MAJOR_VERSIONS)
+def test_the_major_version_of_a_module_is_its_version_s_own(host, probe, monkeypatch, target, subdir, fallback, tag, others):
+    host.answer = _page(_import("a.example/x", GH + "one"))
+    out = mod.ask_module_host(target)
+    named = target.startswith("pkg.go.dev/")
+    assert (out["subdir"], out["fallback_subdir"], out["version_tag"], out["version_tag_required"]) == (subdir, fallback, tag, named)
+    # The repository holds the module's own tag and the others: the module's is read, and nothing is logged.
+    version = out["target_version"]
+    own = tag or version
+    assert _tag_of_the_step(probe, monkeypatch, out, [*others, own]) == (own, None)
+    # Without it, the repository's own is read with a log line, or the run halts where the page names the module.
+    if tag:
+        assert _tag_of_the_step(probe, monkeypatch, out, [version, "v0.1.0"]) == (
+            None if named else (version, f"no tag {tag}; reading {version}"))
+        assert _tag_of_the_step(probe, monkeypatch, out, ["v0.1.0"]) is None
+
+
+@pytest.mark.parametrize("version, tag", [
+    ("2.1.0", "v2.1.0"), ("V2.1.0", "v2.1.0"), ("v2.1.0+incompatible", "v2.1.0"), ("v2.1.0-rc.1", "v2.1.0-rc.1"), ("v2", "v2"),
+    ("2.1.0-beta.3+incompatible", "v2.1.0-beta.3")])
+def test_every_spelling_of_a_version_keeps_its_major_number(host, version, tag):
+    host.answer = _page(_import("a.example/x", GH + "one"))
+    for page in ("", "pkg.go.dev/"):
+        out = mod.ask_module_host(f"{page}a.example/x/v3/y/v2/v4@{version}")
+        assert (out["subdir"], out["fallback_subdir"], out["version_tag"]) == ("v3/y/v2/v4", "v3/y/v4", f"v3/y/{tag}")
 
 
 @pytest.mark.parametrize("target, asked, repository", [

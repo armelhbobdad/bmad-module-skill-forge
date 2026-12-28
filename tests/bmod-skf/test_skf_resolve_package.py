@@ -31,6 +31,7 @@ import re
 import string
 import subprocess
 import sys
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -903,6 +904,19 @@ class TestResolvePackage:
         ({"project_urls": {"Code": "https://git.example.com/acme/widgets"}}, None),
         ({"project_urls": {"Sponsor": "https://gitlab.com/acme"}}, None),
         ({"project_urls": ["https://gitlab.com/acme/widgets"]}, None),
+        # Not when any of them names a GitHub repository, under whatever label and in whatever order.
+        ({"project_urls": {"Code": "https://github.com/acme/widgets", "Mirror": "https://codeberg.org/acme/widgets"}}, None),
+        ({"project_urls": {"Docs": "https://gitlab.com/acme/docs", "Issues": "https://github.com/acme/widgets/issues"}}, None),
+        # The labels of a repository and the homepage count as they did.
+        ({"project_urls": {"Code": "https://github.com/acme/widgets", "Source": "https://gitlab.com/acme/widgets"}},
+         "https://gitlab.com/acme/widgets"),
+        ({"project_urls": {"Code": "https://github.com/acme/widgets"}, "home_page": "https://gitlab.com/acme/widgets"},
+         "https://gitlab.com/acme/widgets"),
+        # A page of GitHub's that is no repository changes nothing.
+        ({"project_urls": {"Code": "https://gitlab.com/acme/widgets", "Funding": "https://github.com/sponsors/acme"}},
+         "https://gitlab.com/acme/widgets"),
+        ({"project_urls": {"Code": "https://gitlab.com/acme/widgets", "Chat": "https://github.com/orgs/acme/discussions",
+                           "Author": "https://github.com/acme", "Extra": None}}, "https://gitlab.com/acme/widgets"),
     ])
     def test_any_project_url_on_a_code_host_names_the_repository(self, monkeypatch, info, url):
         _registries(monkeypatch, {"https://pypi.org/pypi/widgets/json": {"info": info}})
@@ -939,6 +953,15 @@ class TestResolvePackage:
         ("http://192.168.1.5:3000/acme/widgets", "http://192.168.1.5:3000/acme/widgets", "192.168.1.5"),
         ("svn://svn.example.com/widgets", "svn://svn.example.com/widgets", "svn.example.com"),
         ("svn+ssh://svn.example.com/widgets", "svn+ssh://svn.example.com/widgets", "svn.example.com"),
+        ("hg+https://hg.example.com/widgets", "hg+https://hg.example.com/widgets", "hg.example.com"),
+        # A host with a dot at its end, and one with letters outside ASCII, in either form.
+        ("https://gitlab.com./acme/widgets", "https://gitlab.com./acme/widgets", "gitlab.com"),
+        ("https://git.example.xn--p1ai/acme/widgets", "https://git.example.xn--p1ai/acme/widgets", "git.example.xn--p1ai"),
+        ("https://b\u00fccher.example:3000/acme/widgets", "https://b%C3%BCcher.example:3000/acme/widgets", "b\u00fccher.example"),
+        ("b\u00fccher.example:3000/acme/widgets", "b%C3%BCcher.example:3000/acme/widgets", "b\u00fccher.example"),
+        ("https://\u0909\u0926\u093e.\u092d\u093e\u0930\u0924/widgets",
+         "https://%E0%A4%89%E0%A4%A6%E0%A4%BE.%E0%A4%AD%E0%A4%BE%E0%A4%B0%E0%A4%A4/widgets",
+         "\u0909\u0926\u093e.\u092d\u093e\u0930\u0924"),
         # No user, password or token, in any form of address.
         ("https://me:secret@git.example.com/acme/widgets", "https://git.example.com/acme/widgets", "git.example.com"),
         ("https://me:sec@ret@gitlab.com/acme/widgets", "https://gitlab.com/acme/widgets", "gitlab.com"),
@@ -951,7 +974,17 @@ class TestResolvePackage:
         ("https://gitlab.com/acme/widgets?x=1&%74oken=secret#a", "https://gitlab.com/acme/widgets", "gitlab.com"),
         ("https://gitlab.com/acme/widgets#password=secret", "https://gitlab.com/acme/widgets", "gitlab.com"),
         ("https://gitlab.com/acme/widgets?u=https://me:secret@a.example/", "https://gitlab.com/acme/widgets", "gitlab.com"),
-        # Any other query stays whole.
+        ("https://gitlab.com/me:secret@acme/widgets", "https://gitlab.com/acme/widgets", "gitlab.com"),
+        ("https://git.example.com/https://me:sec/ret@gitlab.com/widgets", "https://git.example.com/https://gitlab.com/widgets",
+         "git.example.com"),
+        ("https://me@a.example:sec/ret@gitlab.com/acme/widgets", "https://gitlab.com/acme/widgets", "gitlab.com"),
+        ("git@git.example.com:x/https://me:secret@gitlab.com/widgets", "git@git.example.com:x/https://gitlab.com/widgets",
+         "git.example.com"),
+        # An `@` without a secret before it is part of the path, and so is one after the login.
+        ("https://git.example.com:8443/@acme/widgets@v1", "https://git.example.com:8443/@acme/widgets@v1", "git.example.com"),
+        ("https://me:secret@git.example.com/@acme/widgets", "https://git.example.com/@acme/widgets", "git.example.com"),
+        # A query and a fragment that say which page it is stay whole.
+        ("https://gitlab.com/acme/widgets?ref=main#readme", "https://gitlab.com/acme/widgets?ref=main#readme", "gitlab.com"),
         ("https://git.example.com/cgit?url=widgets&x=1", "https://git.example.com/cgit?url=widgets&x=1", "git.example.com"),
         ("https://git.example.com/web?p=widgets.git;a=summary", "https://git.example.com/web?p=widgets.git;a=summary",
          "git.example.com"),
@@ -962,6 +995,29 @@ class TestResolvePackage:
     ])
     def test_a_repository_on_another_host_is_shown_as_the_entry_gives_it(self, address, url, host):
         assert mod._other_host(address) == mod.OtherHost(url, host)
+
+    @pytest.mark.parametrize("tail", [
+        *(f"?{name}=1" for name in ("p", "a", "url", "h", "id", "ref", "path", "project", "x", "b")), "?a=1;h=2&b", "#readme",
+        "#L1-L20", "?p=widgets.git;a=summary#files"])
+    def test_a_query_that_names_a_page_stays(self, tail):
+        assert mod._other_host(f"https://git.example.com/w{tail}").url == f"https://git.example.com/w{tail}"
+
+    @pytest.mark.parametrize("tail", [
+        *(f"?{name}=secret" for name in ("pass", "pw", "pat", "jwt", "session", "secret", "key", "token", "Private_Token", "P",
+                                         "X-Amz-Signature", "author", "%70")),
+        "?secret", "?", "?a=1&key=secret", "?a=1;key=secret", "?p=1#token=secret", "#token=secret", "#token%3Dsecret", "#me:secret",
+        "#me%3asecret", "?url=//me:secret@a.example/", "?url=me%40a.example", "#me@a.example", "?key=secret#readme"])
+    def test_any_other_query_or_fragment_goes_whole(self, tail):
+        assert mod._other_host(f"https://git.example.com/w{tail}").url == "https://git.example.com/w"
+
+    @pytest.mark.parametrize("address", [
+        "https://gitlab.com/a/b?" + "token" * 20_000, "https://gitlab.com/a/b?" + "p&" * 50_000, "https://" + "a:" * 50_000 + "@b/c",
+        "https://gitlab.com/" + "a@" * 50_000, "https://" + "a." * 50_000 + "/b", "a" * 100_000],
+        ids=["one-word", "parameters", "colons", "ats", "labels", "bare"])
+    def test_a_long_address_is_read_in_linear_time(self, address):
+        started = time.process_time()
+        mod._other_host(address)
+        assert time.process_time() - started < 3  # 100 KB takes some milliseconds; a pattern over the whole took 12 seconds
 
     @pytest.mark.parametrize("address", [
         None, "", "none", "acme/widgets", {"url": "https://gitlab.com/acme/widgets"}, "https://example.com", "https://example.com/",
@@ -975,6 +1031,12 @@ class TestResolvePackage:
         "git+ssh://git@github.com-work/acme/widgets.git", "git@github.com-work:acme/widgets.git", "ssh://git@github-work/acme/widgets",
         "https://https://github.com/acme/widgets", "git+https://https://github.com/acme/widgets.git",
         "https://git+https://github.com/acme/widgets", "https://localhost:3000/acme/widgets", "https://192.168.1/acme/widgets",
+        "https://a..b.example/widgets", "https://-a.example/widgets", "https://a.example../widgets", f"https://{'a.' * 130}example/w",
+        # github.com, as a browser reads it.
+        "https://github.com./acme/widgets", "https://\uff47\uff49\uff54\uff48\uff55\uff42.com/acme/widgets",
+        # What the docstring leaves out: an IPv6 address, an underscore, rare schemes.
+        "https://[2001:db8::1]:3000/acme/widgets", "https://git_server.example.com/widgets", "bzr+ssh://bzr.example.com/widgets",
+        "hg://hg.example.com/widgets", "ssh+git://git@git.example.com/widgets",
         # A scheme no repository uses.
         "file://C:/Users/me/widgets", "file://./widgets", "file://files.example.com/widgets", "ftp://ftp.example.com/widgets",
         "sshfs://files.example.com/widgets",
