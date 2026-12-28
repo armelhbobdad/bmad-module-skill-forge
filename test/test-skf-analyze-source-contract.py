@@ -2242,9 +2242,10 @@ def test_the_contract_and_the_guide_say_which_addresses_are_a_repository():
                  "names; a page whose repository git finds neither way, such as a SourceForge or Launchpad code "
                  "page, a page of a repository one folder below the host or of one git reads only without `.git`, "
                  "is still read as documentation, and so is one whose repository git does not reach within the "
-                 "20 s the address and its shorter parts share, so give its clone URL; a project wiki page "
-                 "(`/wiki/...` or `/wikis/...` after `owner/repo`, or GitLab's `/-/wikis/...`) is read as "
-                 "documentation)",
+                 "20 s the address and its shorter parts share, so give its clone URL; for the repository one folder "
+                 "below the host, clone it and give the folder, because Create Skill needs an address with an owner "
+                 "and a name; a project wiki page (`/wiki/...` or `/wikis/...` after `owner/repo`, or GitLab's "
+                 "`/-/wikis/...`) is read as documentation)",
                  "step 1a §0a (docs-only URL unreachable);",
                  "step 1a §2 (the remote target cannot be fetched, or its files cannot be listed);"):
         assert site in row3, site

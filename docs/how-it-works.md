@@ -47,7 +47,7 @@ Alongside the skill, Ferris leaves a `metadata.json` (the source repository, the
 
 That's the whole pipeline. One trigger in, one reviewed skill out, built from cognee's own source and README. Next, run `@Ferris TS` to score the skill, then `@Ferris EX` to export it.
 
-Quick Skill is the fastest path, not the most thorough one. When you want the documented exports tied to a file and a line, use the brief-driven [`create-skill`](/docs/workflows.md#create-skill-cs) path instead: describe the skill's scope with `@Ferris BS`, which writes a `skill-brief.yaml`, then compile it with `@Ferris CS`. With ast-grep installed (Forge tier and above), that path also reads a remote repository at one commit when it can clone it, and records that commit. Each export an ast-grep rule matches carries a receipt like this one:
+Quick Skill is the fastest path, not the most thorough one. When you want the documented exports tied to a file and a line, use the brief-driven [`create-skill`](/docs/workflows.md#create-skill-cs) path instead: describe the skill's scope with `@Ferris BS`, which writes a `skill-brief.yaml`, then compile it with `@Ferris CS`. That path also reads a remote repository at one commit when it can clone it, and records that commit; at Quick tier it does so only for a repository on another host than GitHub. With ast-grep installed (Forge tier and above), each export a rule matches carries a receipt like this one:
 
 ```python
 await cognee.search(  # [AST:cognee/api/v1/search/search.py:L45]

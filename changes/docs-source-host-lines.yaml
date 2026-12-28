@@ -1,0 +1,4 @@
+type: docs
+summary: |
+  Two pages now say how Create Skill reads a repository on another host than GitHub. It reads such a repository at one commit, and records that commit, at every tier: [How It Works](https://armelhbobdad.github.io/bmad-module-skill-forge/how-it-works/) named only Forge tier and above. When it cannot clone the repository, it stops with `source-not-found`: only for a repository on GitHub does it go on and read the exports by eye, as `T1-low`, and the confidence tiers in [Skill Model](https://armelhbobdad.github.io/bmad-module-skill-forge/skill-model/) did not say so.
+prs: [1502]
