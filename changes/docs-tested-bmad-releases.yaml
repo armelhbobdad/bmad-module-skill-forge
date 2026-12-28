@@ -1,0 +1,4 @@
+type: docs
+summary: |
+  The README and Getting Started now say which BMAD releases Skill Forge is tested with: the core tools 7.2.1, the oldest it accepts, and 7.3.0, each installed at its release tag with `skills@~1.12.2`.
+prs: [1488]

@@ -52,7 +52,7 @@ That install stays on your machine: git ignores `_bmad/`, `_bmad-output/`, `.cla
 
 ```bash
 mkdir -p ~/skf-scratch && cd ~/skf-scratch && git init
-npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1" --skill "*"
+npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.3.0" --skill "*"
 npx skills@~1.12.2 add /path/to/bmad-module-skill-forge --skill "*"
 ```
 
