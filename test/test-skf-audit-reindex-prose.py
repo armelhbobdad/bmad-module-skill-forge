@@ -658,9 +658,9 @@ def test_a_baseline_gap_is_read_with_the_kind_its_declaration_has() -> None:
             "`App.update` included") in leaves
     # an entry no rule can check has no line: the read settles it, and the last build's warnings name it
     assert "- **`to_read`, `extraction_gaps` or `unchecked` is not empty**" in build
-    assert ("An `unchecked` entry that read did not find is gone: step 3 reports it as removed (as unchecked, for an "
-            "entry of a code-mode stack that nothing shows to be a definition), and the `warnings` of the last build "
-            "name it.") in build
+    assert ("An `unchecked` entry that read did not find is gone: step 3 reports it as removed, and the `warnings` of "
+            "the last build name it. In a code-mode stack, one that nothing shows to be a definition is not checked "
+            "instead: step 3 lists it under Records Not Checked.") in build
     assert "without a warning" not in build
     assert ("each name in `unchecked`, in its `file`: a provenance map entry no rule could check, so it has no line. "
             "Record it as a gap whose `entry` is null, at the line that declares it, only when the file still declares "

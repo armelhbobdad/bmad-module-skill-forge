@@ -36,8 +36,10 @@ structural DIFF [--file-drift FILE]
     ### Uses Gone (N)           Use | Cited At | What the File Shows |
                                 Confidence (a code-mode stack: only when
                                 uses_gone[] is non-empty)
-    ### Uses Not Checked (N)    Use | Cited At | Why (only when
-                                uses_unchecked[] is non-empty; not drift)
+    ### Records Not Checked (N) Record | Cited At | Why (only when
+                                uses_unchecked[] is non-empty: a use or a
+                                definition nothing could check; not
+                                drift)
     ### Summary                 Added, Removed, Moved, Changed and
                                 **Total Drift Items**, their sum (Uses gone
                                 too, when the diff holds uses)
@@ -684,8 +686,8 @@ def render_structural(diff, file_drift=None, file_drift_skipped=None) -> str:
             [[export_cell(u), where(u.get("file"), u.get("line")), text(u.get("reason")), text(u.get("confidence"))]
              for u in gone]))
     if unread:
-        parts.append(f"### Uses Not Checked ({_count(summary, 'uses_unchecked')})\n\n" + _table(
-            ("Use", "Cited At", "Why"),
+        parts.append(f"### Records Not Checked ({_count(summary, 'uses_unchecked')})\n\n" + _table(
+            ("Record", "Cited At", "Why"),
             [[export_cell(u), where(u.get("file"), u.get("line")), text(u.get("reason"))] for u in unread]))
 
     counts = [(label, _count(summary, key)) for label, key in
@@ -695,11 +697,12 @@ def render_structural(diff, file_drift=None, file_drift_skipped=None) -> str:
     block = "### Summary\n\n" + _table(("Category", "Count"), rows)
     if held_uses:
         named, lost, unsure = (_count(summary, key) for key in ("uses_named", "uses_gone", "uses_unchecked"))
-        block += (f"\n\n**Uses of the libraries:** the provenance map cites {named + lost + unsure} "
-                  f"{'place' if named + lost + unsure == 1 else 'places'} where the project's own code uses a library: "
-                  f"{named} still named in the cited file, {lost} gone, {unsure} not checked. A use is checked by name "
-                  "in the file the map cites, not by its signature or the library's version"
-                  + (", and one not checked is neither drift nor known to be unchanged." if unsure else "."))
+        block += (f"\n\n**Uses of the libraries:** {named + lost} "
+                  f"{'record of the map is a use' if named + lost == 1 else 'records of the map are uses'} of a library "
+                  f"in the project's own code: {named} still named in the cited file, {lost} gone. A use is checked by "
+                  "name in the file the map cites, not by its signature or the library's version."
+                  + (f" {unsure} more {'record is' if unsure == 1 else 'records are'} not checked (a use or a "
+                     "definition): neither drift nor known to be unchanged." if unsure else ""))
     unverified = _count(summary, "signature_unverified")
     if unverified:
         block += (f"\n\n**Signatures not compared:** {unverified} matched exports hold their signature in "
@@ -767,7 +770,7 @@ def render_structural(diff, file_drift=None, file_drift_skipped=None) -> str:
         columns = [("Added", "added"), ("Removed", "removed"), ("Moved", "moved"), ("Changed", "changed")]
         if held_uses:
             columns += [("Uses Still Named", "uses_named"), ("Uses Gone", "uses_gone"),
-                        ("Uses Not Checked", "uses_unchecked")]
+                        ("Not Checked", "uses_unchecked")]
         rows = [[text(g.get("source_library")) if g.get("source_library") is not None else NONE,
                  *(str(_count(g.get("summary") or {}, k)) for _, k in columns)]
                 for g in groups]
