@@ -22,8 +22,8 @@ With confidence tiers:
 
 | Tier | Label | Source | Extraction Method | Available At |
 | --- | --- | --- | --- | --- |
-| T1 | AST-verified | Source code | ast-grep structural parsing | Forge, Forge+, Deep |
-| T1-low | Source-read | Source code | Pattern matching, file reading | Quick, Forge, Forge+, Deep |
+| T1 | AST-verified | Source code | ast-grep match on the export's definition | Forge, Forge+, Deep |
+| T1-low | Source-read | Source code | Pattern matching, file reading; in a code-mode stack, also a match on the project's import or call | Quick, Forge, Forge+, Deep |
 | T2 | QMD-enriched | Knowledge base | QMD semantic search + synthesis | Deep |
 | T3 | External reference | Docs, URLs | External documentation lookup | All tiers |
 
@@ -95,7 +95,7 @@ Creates and configures an HTTP server instance.
 **Key Points:**
 - Same function, but parameter type is `object` not `ServerOptions`: pattern matching missed the type alias
 - Citation explicitly notes the inference limitation
-- Still useful: location is correct, signature is close
+- Still useful: location is correct, signature is close (in a code-mode stack the location can be the line of the project that imports or calls the export, not its definition)
 
 ### Example 3: T2 (QMD Enrichment)
 
@@ -150,7 +150,7 @@ Every generated skill includes a confidence distribution in `metadata.json`:
 
 The distribution counts each provenance entry once, by its `signature_source`, so it reports how each signature was obtained. It does not feed test-skill scoring: `compute-score.py` does not read these counts, and for library skills coverage-check §4b checks only that the bins sum to the documented-export count.
 
-A stack skill is the exception to that unit: its `confidence_distribution` counts each library once, in the bin of the tier create-stack-skill's extraction step sets for it (`per_library_extractions[].confidence`: in code mode `T1` only when it recorded exports and an ast-grep rule matched each one, in compose mode the constituent's own tier), so the four bins sum to `library_count`. Its evidence report bins the provenance entries.
+A stack skill is the exception to that unit: its `confidence_distribution` counts each library once, in the bin of the tier create-stack-skill's extraction step sets for it (`per_library_extractions[].confidence`: in code mode `T1` only when it recorded exports and an ast-grep rule matched each one at its definition, in compose mode the constituent's own tier), so the four bins sum to `library_count`. Its evidence report bins the provenance entries.
 
 ## Anti-Patterns
 

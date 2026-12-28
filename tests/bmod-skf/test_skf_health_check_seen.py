@@ -613,23 +613,23 @@ class TestFixedForm:
         assert _mod()._NAME_LOCATION_RE.fullmatch(longest)
         assert sum(ch not in "0123456789" for ch in longest) == _mod()._NAME_LOCATION_NON_DIGITS
 
-    @pytest.mark.parametrize("name, key", [
-        ("x" + ":1" * 50_000, "x"),  # one location after another, each dropped in its own round
-        ("x" + ":1`" * 33_334, "x"),  # a location, then an edge, then a location, and so on
-        ("x" + ":`" * 50_000, "x"),
-        ("x" + (":" + "1" * 999) * 100, "x"),  # long numbers, each searched again by the rounds after it
-        ("x:" + "1" * 100_000 + "y", "x" + "1" * 100_000 + "y"),  # no location, however long its number
-        ("a" + " " * 100_000 + "b", "a-b"),  # a run of edges that does not end the name
-        ("(" * 50_000 + "x" + ")" * 50_000, "x"),
+    @pytest.mark.parametrize("named", [
+        lambda n: ("x" + ":1" * (n // 2), "x"),  # one location after another, each dropped in its own round
+        lambda n: ("x" + ":1`" * (n // 3 + 1), "x"),  # a location, then an edge, then a location, and so on
+        lambda n: ("x" + ":`" * (n // 2), "x"),
+        lambda n: ("x" + (":" + "1" * 19) * (n // 20), "x"),  # long numbers, each searched again by the rounds after it
+        lambda n: ("x:" + "1" * n + "y", "x" + "1" * n + "y"),  # no location, however long its number
+        lambda n: ("a" + " " * n + "b", "a-b"),  # a run of edges that does not end the name
+        lambda n: ("(" * (n // 2) + "x" + ")" * (n // 2), "x"),
     ], ids=["locations", "locations-and-edges", "lone-colons-and-edges", "long-numbers", "long-number", "spaces",
             "brackets"])
-    def test_a_long_name_gives_its_key_in_linear_time(self, name, key):
+    def test_a_long_name_gives_its_key_in_linear_time(self, cpu_growth, named):
         """A 100,000-character name: a search for each location from the start, or a backtracking edge pattern,
-        would take minutes."""
+        would take minutes. The growth is measured on shorter names, so either one fails here within seconds."""
+        assert cpu_growth(_mod().defect_key, named(1_000)[0], named(8_000)[0]) < 24
+        name, key = named(100_000)
         assert len(name) >= 100_000
-        started = time.perf_counter()
         assert _mod().defect_key(name) == key
-        assert time.perf_counter() - started < 2
 
     @pytest.mark.parametrize("raw", [b"", b"not json", b"[1]", b'{"section": "x", "defect_name": "y"}',
                                      b'{"section_heading": "x", "defect_name": "y", "short_description": 1}',
@@ -3034,13 +3034,16 @@ class TestCheckDraft:
         pattern = posix._folder_re(unicodedata.normalize(form, project), home=unicodedata.normalize(other, home))
         assert any(map(pattern.search, posix._readings("`~/.skf/e\u0301t\\u00e9/x`")))
 
-    def test_a_long_line_of_escapes_is_read_in_linear_time(self, posix):
+    @pytest.mark.parametrize("piece", ["\\", "\\u", "\\u00e9", "\\\\u00e9", "\x1b", "\x1b[", "\x1b[1", "[1;", "\\x1b[31m",
+                                       "/srv/\\u00e9t", "a\u0301\u0316", "\\/srv"], ids=ascii)
+    def test_a_long_line_of_escapes_is_read_in_linear_time(self, cpu_growth, posix, piece):
         pattern = posix._folder_re("/srv/\u00e9t\u00e9", home="/home/someone")
-        start = time.monotonic()
-        for piece in ("\\", "\\u", "\\u00e9", "\\\\u00e9", "\x1b", "\x1b[", "\x1b[1", "[1;", "\\x1b[31m", "/srv/\\u00e9t",
-                      "a\u0301\u0316", "\\/srv"):
-            assert not any(map(pattern.search, posix._readings(piece * (200_000 // len(piece))))), piece
-        assert time.monotonic() - start < 30
+
+        def found(line):
+            return [bool(pattern.search(reading)) for reading in posix._readings(line)]
+
+        assert cpu_growth(found, piece * (1_000 // len(piece)), piece * (8_000 // len(piece))) < 24
+        assert not any(found(piece * (50_000 // len(piece))))
 
     # ------------------------------------------------ Windows, run on any system
 

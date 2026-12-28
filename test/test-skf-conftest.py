@@ -222,6 +222,12 @@ def test_ceiling_holds_inside_an_enclosing_repository(tmp_path: Path) -> None:
     assert "4 passed" in proc.stdout, proc.stdout
 
 
+def test_cpu_growth_tells_one_pass_from_a_pass_for_each_part(cpu_growth) -> None:
+    """The limit its callers use, 24, lies between the two, also for calls far shorter than a tick of the clock."""
+    assert cpu_growth(lambda n: sum(range(n)), 500, 4_000) < 24
+    assert cpu_growth(lambda n: [sum(range(n)) for _ in range(n // 10)], 500, 4_000) > 24
+
+
 def test_scrub_list_covers_git_local_env_vars(tmp_path: Path) -> None:
     git = shutil.which("git")
     if git is None:
