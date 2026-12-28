@@ -70,7 +70,7 @@ Skill Forge is a [BMAD](https://github.com/bmad-code-org/BMAD-METHOD) v7 module.
 
 ```bash
 npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.3.0" --skill "*"
-npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.4.0" --skill "*"
+npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.5.0" --skill "*"
 ```
 
 Skill Forge needs the `bmad` skill 7.2.1 or later. Tested with BMAD's core tools 7.2.1 and 7.3.0, each installed at its release tag with `skills@~1.12.2`.
@@ -139,7 +139,7 @@ Other kinds of skill record less:
 
 - **Quick Skill output:** it has no provenance map and no citations for its exports, and its `source_commit` holds only the tag or ref it read (empty for the default branch), so this audit does not apply to it.
 - **A stack skill:** its `metadata.json` names no repository and no commit. It cites your project's code and installed libraries, or the skills it was composed from.
-- **A skill built from any other local folder:** `source_repo` is that folder, and `source_commit` is the commit its git repository was on, or `null` outside git. Changes you had not committed are read too, and nothing marks them as uncommitted. A folder that git ignores gets the commit of the project around it, which holds none of its files.
+- **A skill built from any other local folder:** `source_repo` is that folder, and `source_commit` is the commit its git repository was on, or `null` outside git. Changes you had not committed are read too, and nothing marks them as uncommitted. A folder that git ignores, unless it is a git repository of its own, gets the commit of the project around it, which holds none of its files.
 - **A skill built from a repository that Create Skill did not clone:** its files were read from GitHub one by one. At Quick tier, they come from the default branch, and `source_commit` is the commit GitHub gave for that branch, if it gave one. After a failed clone, they come from the ref Create Skill resolved (the `source_ref` in `metadata.json`), or from the default branch when it resolved none, and `source_commit` is `null`.
 
 [Verifying a Skill](https://armelhbobdad.github.io/bmad-module-skill-forge/verifying-a-skill/#what-each-workflow-records) lists what each workflow records. The three steps:
@@ -185,7 +185,7 @@ The docs are organized into three buckets: **Why** (start here), **Try** (do stu
 - **[Architecture](https://armelhbobdad.github.io/bmad-module-skill-forge/architecture/)**: Runtime flow, 7 tools, workspace artifacts, security, and the design decisions behind them
 - **[Skill Model](https://armelhbobdad.github.io/bmad-module-skill-forge/skill-model/)**: Capability tiers, confidence tiers, output format, dual-output strategy, ownership model
 - **[Agents](https://armelhbobdad.github.io/bmad-module-skill-forge/agents/)**: Ferris, the single AI agent that runs every SKF workflow
-- **[BMAD Synergy](https://armelhbobdad.github.io/bmad-module-skill-forge/bmad-synergy/)**: How SKF pairs with BMAD v7: agents, build skills, Core Tools, TEA, Toolsmith, Creative, plugins and knowledge sources
+- **[BMAD Synergy](https://armelhbobdad.github.io/bmad-module-skill-forge/bmad-synergy/)**: How SKF pairs with BMAD v7: agents, Core Tools, TEA, Toolsmith, Creative, plugins and knowledge sources
 - **[Troubleshooting](https://armelhbobdad.github.io/bmad-module-skill-forge/troubleshooting/)**: Common errors (forge setup, skill briefs, tier confidence, run locks, campaigns) and how to resolve them
 
 ## Acknowledgements
