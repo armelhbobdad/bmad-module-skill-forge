@@ -5,10 +5,13 @@ After a clone that failed, Create Skill lists a repository's files at `source_re
 metadata.json, but the step that read each source file named no ref, and skf-github-fetch.py reads the default branch
 when it gets none: the skill cited a version it had not read. These tests hold the ref on every read:
 
-- the scans read each step file under skills/ and fail on a new read that names no ref;
+- the scans read each step file under skills/. One fails on a read that names no ref, in the forms READERS and FORMS list
+  (a helper's call with its flags in any order, a list, a contents or raw URL, and gh_bridge's list_tree and read_file),
+  save the reads DEFAULT_BRANCH allows. The other fails on a fetch at another ref than the list it reads. A read put in
+  words alone, an archive download or a github.com page is not seen;
 - the pins hold the sentence that carries the ref in each step that reads one file at a time;
 - the runs type the documented commands into the shipped helpers, against a fake GitHub that serves another text at each
-  ref. No test reaches GitHub.
+  ref. `gh api` itself is faked, the list it makes included. No test reaches GitHub.
 """
 from __future__ import annotations
 
@@ -48,68 +51,181 @@ def _files() -> dict[str, str]:
 
 
 # --------------------------------------------------------------------------
-# The scans: no read of a repository leaves its ref out
+# The scans: a read of a repository names its ref, and a fetch the ref of its list
 # --------------------------------------------------------------------------
 
-# A helper that reads a repository at --ref, and the default branch without it, as the steps name it: its own file name,
-# or the key they bind it to. skf-github-probe.py's `repo` reads no ref, and its `tags --version` names the version.
+# A helper that reads a repository's files or tags, and the default branch when it gets no ref: how a step names it (its
+# file name or the key it is bound to, less a subcommand that reads neither) and the option that gives it the repository.
 READERS = {
-    "skf-github-fetch.py": r"(?:\{githubFetch(?:Helper)?\}|skf-github-fetch\.py) --repo ",
-    "skf-github-probe.py tree": r"\{githubProbe(?:Helper)?\} tree ",
-    "skf-github-probe.py tags": r"\{githubProbe(?:Helper)?\} tags (?![^`\n]*--version=)",
-    "skf-detect-docs.py": r"\{detectDocsHelper\} --repo-url=",
-    "skf-detect-docs.py record-sources": r"\{detectDocsHelper\} record-sources ",
-    "skf-extract-public-api.py": r"\{(?:extractPublicApiHelper|publicApiExtractor)\} [^`\n]*--repo ",
+    "skf-github-fetch.py": (r"\{githubFetch(?:Helper)?\}|skf-github-fetch\.py", r"--repo[= ]\S"),
+    "skf-github-probe.py": (r"(?:\{githubProbe(?:Helper)?\}|skf-github-probe\.py)(?! repo\b)", r"--repo[= ]\S"),
+    "skf-detect-docs.py": (r"\{detectDocsHelper\}|skf-detect-docs\.py", r"--(?:repo-url|source-repo)[= ]\S"),
+    "skf-extract-public-api.py": (r"\{extractPublicApiHelper\}|\{publicApiExtractor\}|skf-extract-public-api\.py", r"--repo[= ]\S"),
+    "skf-fetch-temporal.py": (r"\{fetchTemporalHelper\} fetch|skf-fetch-temporal\.py fetch", r"--repo[= ]\S"),
 }
-REF_FLAG = re.compile(r"--ref='(\{[^}']+\})'")
+# The other forms of a read: a list or a file asked of GitHub itself, and the two gh_bridge calls. The group is the ref.
+FORMS = {
+    "git/trees": r"/git/trees/([^?'\"`\s]+)",
+    "contents": r"repos/[^/\s]+/[^/\s]+/(?:contents|readme)\b[^?'\"`\s]*(?:\?ref=([^&'\"`\s]+))?",
+    "raw": r"raw\.githubusercontent\.com/[^/\s`]+/[^/\s`]+/([^/\s`]+)/",
+    "list_tree": r"\blist_tree\(owner, repo(?:, (\w+))?\)",
+    "read_file": r"\bread_file\(owner, repo, path(?:, (\w+))?\)",
+}
+REF_FLAG = re.compile(r"--ref[= ](['\"]?)(\{[^}]+\}|[^'\"`\s\]]+)\1")
+# A ref that is written out but names no version: the default branch, under any of its names.
+NO_REF = {None, "HEAD", "main", "master", "{branch}", "branch", "{default_branch}", "default_branch"}
+# The reads that are meant to name no version, by file and reader or form, with the reason. Each has to be there.
+DEFAULT_BRANCH = {
+    (CREATE + "load-brief.md", "list_tree"): "checks that the repository exists; step 3 picks the ref",
+    (CREATE + "load-brief.md", "git/trees"): "the same check, as a command",
+    (CREATE + "fetch-temporal.md", "skf-fetch-temporal.py"):
+        "reads CHANGELOG.md, issues and releases as they are now: what happened since the version (T2)",
+    ("skf-quick-skill/references/resolve-target.md", "skf-github-probe.py"):
+        "`tags --version` looks up the tag of the version it is given, and reads no file",
+}
 
 
-def _reads() -> list[tuple[str, str, str]]:
-    """(reader, file, command) of each command under skills/ that reads a repository through a helper."""
-    return [(reader, rel, command) for rel, text in _files().items() for line in text.splitlines()
-            for reader, pattern in READERS.items() for m in re.finditer(pattern, line)
-            for command in [line[m.start():].split("`")[0]]]
+def _spans(line: str, start: int) -> tuple[str, str]:
+    """The command that starts at `start` (up to the backtick that ends its code span, else to the end of the line), and
+    the rest of its sentence."""
+    command, _, rest = line[start:].partition("`")
+    return command, re.split(r"\.\s", rest, maxsplit=1)[0]
 
 
-def test_every_helper_call_that_reads_a_repository_names_its_ref():
-    reads = _reads()
-    found = {reader: sum(1 for r, _rel, _command in reads if r == reader) for reader in READERS}
-    assert found["skf-github-fetch.py"] >= 14 and found["skf-extract-public-api.py"] == 3, found
-    assert (found["skf-github-probe.py tree"], found["skf-github-probe.py tags"]) == (2, 1), found
-    assert (found["skf-detect-docs.py"], found["skf-detect-docs.py record-sources"]) == (2, 1), found
-    assert [(rel, command) for _reader, rel, command in reads if not REF_FLAG.search(command)] == []
+def _reads(files: dict[str, str]) -> list[dict]:
+    """Each read of a repository in `files`: its file, line, reader or form, command and ref (None when it names none)."""
+    reads = []
+    for rel, text in files.items():
+        for number, line in enumerate(text.splitlines()):
+            for reader, (name, option) in READERS.items():
+                for m in re.finditer(name, line):
+                    command, rest = _spans(line, m.start())
+                    if re.search(option, command):
+                        flag = REF_FLAG.search(command) or (None if re.search(name, rest) else REF_FLAG.search(rest))
+                        reads.append({"rel": rel, "line": number, "at": m.start(), "by": reader, "command": command,
+                                      "ref": flag and flag.group(2)})
+            for form, pattern in FORMS.items():
+                for m in re.finditer(pattern, line):
+                    reads.append({"rel": rel, "line": number, "at": m.start(), "by": form, "command": m.group(0),
+                                  "ref": m.group(1)})
+    return reads
 
 
-def test_a_listing_and_the_files_read_from_it_have_one_ref():
-    """A `gh api` listing piped into a fetch names the ref the fetch reads, and a listing alone the run's own: only the
-    check that the repository exists lists the default branch."""
-    piped, alone = [], []
-    for rel, text in _files().items():
-        for line in text.splitlines():
-            for m in re.finditer(r"git/trees/(\{[^}]+\})\?recursive=1'", line):
-                fetch = re.match(r"[^`]*\| uv run (?:\{githubFetchHelper\}|skf-github-fetch\.py) ([^`]*)", line[m.end():])
-                (piped if fetch else alone).append((rel, m.group(1), REF_FLAG.findall(fetch.group(1)) if fetch else None))
-    assert {rel for rel, _ref, _flag in piped} == {RESOLUTION, SHARED + "source-resolution-protocols.md"}
-    assert all(flag == [ref] for _rel, ref, flag in piped), piped
-    assert {(rel, ref) for rel, ref, _none in alone} == {
-        (RESOLUTION, "{branch}"), (CREATE + "load-brief.md", "{branch}"),
-        (CREATE + "component-extraction.md", "{source_ref}"), (SHARED + "entry-points-by-hand.md", "{source_ref}")}
-    assert "`{branch}` is the default branch, never the brief's `target_ref`" in _read(CREATE + "load-brief.md")
+def _without_ref(files: dict[str, str]) -> dict[tuple[str, str], str]:
+    return {(r["rel"], r["by"]): r["command"] for r in _reads(files) if r["ref"] in NO_REF}
 
 
-def test_every_read_file_names_its_ref():
-    """`read_file` takes the ref in every file that names it with its arguments, and no step types a contents or raw URL
-    of its own, which would need one too."""
-    calls = [(rel, m.group(1).split(", ")) for rel, text in _files().items()
-             for m in re.finditer(r"\bread_file\(([^)]*)\)", text)]
-    assert {rel for rel, _args in calls} == {
-        RESOLUTION, SHARED + "extraction-patterns.md", SHARED + "entry-points-by-hand.md",
-        CREATE + "remote-source-access.md", CREATE + "component-extraction.md"}
-    for rel, args in calls:
-        assert args == ["owner", "repo", "path", "ref" if rel == RESOLUTION else "source_ref"], rel
-    typed = [(rel, line[:120]) for rel, text in _files().items() for line in text.splitlines()
-             if re.search(r"repos/\{owner\}/\{repo\}/(?:contents|readme)|raw\.githubusercontent\.com/", line)]
-    assert typed == []
+def _at_another_ref(files: dict[str, str]) -> list[str]:
+    """Each command that reads files by a list (`--tree-file`) at another ref than the list's, or by a list no step
+    makes. A list in a file is made in the same skill, by the command that writes that file. A list on stdin (`-`) is the
+    one piped in on the same line, else the one its step file makes: when that file makes none, only the fetch's own ref
+    is checked, by the other scan."""
+    reads = _reads(files)
+    trees = [r for r in reads if r["by"] == "git/trees"]
+    written = {}
+    for r in reads:
+        out = re.search(r"(?:--out[= ]|> ?)\"([^\"]+)\"", r["command"])
+        if r["by"] == "skf-github-probe.py" and " tree " in r["command"] and out:
+            written.setdefault((r["rel"].split("/")[0], out.group(1)), set()).add(r["ref"])
+    wrong = []
+    for r in reads:
+        source = re.search(r"--tree-file[= ]\"?([^\"\s]+)", r["command"])
+        if r["by"] not in READERS or not source:
+            continue
+        if source.group(1) == "-":
+            piped = [t for t in trees if (t["rel"], t["line"]) == (r["rel"], r["line"]) and t["at"] < r["at"]]
+            lists = {t["ref"] for t in piped[-1:] or [t for t in trees if t["rel"] == r["rel"]]} or {r["ref"]}
+        else:
+            lists = written.get((r["rel"].split("/")[0], source.group(1)), set())
+        if lists != {r["ref"]}:
+            wrong.append(f"{r['rel']}: {r['command']} reads a list made at {sorted(map(str, lists)) or 'no known ref'}")
+    return wrong
+
+
+def test_every_read_of_a_repository_names_its_ref():
+    found = _without_ref(_files())
+    new = {key: command for key, command in found.items() if key not in DEFAULT_BRANCH}
+    assert new == {}, ("name the ref the step reads at (--ref='{source_ref}', ?ref={source_ref}, or the last argument of "
+                       "list_tree and read_file); for a read meant for the default branch, add it to DEFAULT_BRANCH with the reason")
+    assert set(DEFAULT_BRANCH) - set(found) == set(), "DEFAULT_BRANCH names a read that is gone: remove it there"
+
+
+def test_every_fetch_reads_at_the_ref_of_its_list():
+    files = _files()
+    assert _at_another_ref(files) == [], "give the fetch the ref its list was made at, or make the list in the same skill"
+    # the scan sees each skill that fetches by a list, the pair on two lines of the component library step included
+    seen = {r["rel"].split("/")[0] for r in _reads(files) if r["by"] in READERS and "--tree-file" in r["command"]}
+    assert seen >= {"bmod-skf", "skf-create-skill", "skf-brief-skill", "skf-quick-skill"}
+
+
+FETCH = 'uv run {githubFetchHelper} --repo "{owner}/{repo}" --ref=\'{source_ref}\' --tree-file - --dest "d" a.py'
+LIST = "gh api 'repos/{owner}/{repo}/git/trees/{source_ref}?recursive=1' --jq '.tree[] | .path'"
+NAMELESS = {  # reads that name no ref, in each form the scan knows
+    "equals": 'uv run {githubFetchHelper} --repo="{owner}/{repo}" --tree-file - --dest "d" a.py',
+    "flag-order": 'uv run {githubFetchHelper} --tree-file - --dest "d" --repo "{owner}/{repo}" a.py',
+    "file-name": 'uv run {project-root}/_bmad/skf/scripts/skf-github-fetch.py --repo "{owner}/{repo}" --tree-file - a.py',
+    "at-head": FETCH.replace("'{source_ref}'", "HEAD"),
+    "at-the-branch": FETCH.replace("{source_ref}", "{branch}"),
+    "probe-tree": 'uv run {githubProbeHelper} tree --repo "{owner}/{repo}" --out "t.json"',
+    "probe-tags": 'uv run {githubProbeHelper} tags --repo "{owner}/{repo}" --limit 1',
+    "extractor": 'uv run {extractPublicApiHelper} --mode quick --tree-file t.json --follow --repo "{owner}/{repo}"',
+    "docs": "uv run {detectDocsHelper} --repo-url '{source_repo}' > d.json",
+    "record-sources": "uv run {detectDocsHelper} record-sources m.json --source-repo='{source_repo}'",
+    "list-at-head": LIST.replace("{source_ref}", "HEAD"),
+    "list-unquoted": "gh api repos/{owner}/{repo}/git/trees/{branch}?recursive=1 --jq '.tree[] | .path'",
+    "contents": "gh api 'repos/{owner}/{name}/contents/{path}'",
+    "readme": "gh api repos/{owner}/{repo}/readme",
+    "raw": "curl -sL https://raw.githubusercontent.com/{owner}/{repo}/HEAD/{path}",
+    "list-tree": "gh_bridge.list_tree(owner, repo, branch)",
+    "list-tree-bare": "gh_bridge.list_tree(owner, repo)",
+    "read-file": "gh_bridge.read_file(owner, repo, path)",
+    "read-file-branch": "gh_bridge.read_file(owner, repo, path, branch)",
+}
+NAMED = {  # reads at a ref, and sentences that read nothing
+    "fetch": f"{LIST} | {FETCH}",
+    "double-quotes": f"{LIST} | {FETCH}".replace("--ref='{source_ref}'", '--ref="{source_ref}"'),
+    "a-space": f"{LIST} | {FETCH}".replace("--ref='", "--ref '"),
+    "a-second-probe": "uv run {githubProbeHelper} tree --repo \"{owner}/{repo}\" --ref='{source_ref}' --out \"t2.json\"",
+    "probe-repo": 'uv run {githubProbeHelper} repo --repo "{url}" --timeout 20',
+    "contents": "gh api 'repos/{owner}/{repo}/contents/{path}?ref={source_ref}'",
+    "raw": "curl -sL https://raw.githubusercontent.com/{owner}/{repo}/{source_ref}/{path}",
+    "list-tree": "gh_bridge.list_tree(owner, repo, source_ref)",
+    "read-file": "gh_bridge.read_file(owner, repo, path, source_commit)",
+    "a-name": "gh_bridge.read_file",
+}
+
+
+@pytest.mark.parametrize("form", NAMELESS)
+def test_the_scan_sees_a_read_without_a_ref(form):
+    assert list(_without_ref({"a/b.md": f"Read it with `{NAMELESS[form]}`.\n"}).values()), form
+    assert list(_without_ref({"a/b.md": f"```bash\n{NAMELESS[form]}\n```\n"}).values()), form
+
+
+@pytest.mark.parametrize("form", NAMED)
+def test_the_scan_takes_a_read_at_a_ref_as_it_is_written(form):
+    files = {"a/b.md": f"Read it with `{NAMED[form]}`.\n"}
+    assert (_without_ref(files), _at_another_ref(files)) == ({}, [])
+
+
+def test_the_scan_reads_the_ref_a_sentence_adds_to_its_command():
+    bare = FETCH.replace("--ref='{source_ref}' ", "")
+    assert _without_ref({"a/b.md": f"Run `{bare}` with `--ref='{{source_ref}}'` added.\n"}) == {}
+    assert _without_ref({"a/b.md": f"Run `{bare}`. Then pass `--ref='{{source_ref}}'` to the next one.\n"})
+    assert _without_ref({"a/b.md": f"Run `{bare}`, then `{FETCH}`.\n"})
+
+
+def test_the_scan_pairs_a_fetch_with_a_list_made_on_another_line():
+    other = FETCH.replace("{source_ref}", "{analysis_ref}")
+    probe = "uv run {githubProbeHelper} tree --repo \"{owner}/{repo}\" --ref='{analysis_ref}' --out \"{run_dir}/tree.json\""
+    by_file = other.replace("--tree-file -", '--tree-file "{run_dir}/tree.json"')
+    for files, wrong in (({"a/b.md": f"`{LIST}`\n\nLater: `{FETCH}`\n"}, 0),
+                         ({"a/b.md": f"`{LIST}`\n\nLater: `{other}`\n"}, 1),
+                         ({"a/b.md": f"`{LIST} | {other}`\n"}, 1),
+                         ({"a/b.md": f"Later: `{FETCH}`\n"}, 0),
+                         ({"a/b.md": f"`{probe}`\n", "a/c.md": f"`{by_file}`\n"}, 0),
+                         ({"a/b.md": f"`{probe}`\n", "a/c.md": f"`{by_file}`\n".replace("{analysis_ref}", "{source_ref}")}, 1),
+                         ({"a/b.md": f"`{probe}`\n", "z/c.md": f"`{by_file}`\n"}, 1)):
+        assert len(_at_another_ref(files)) == wrong, files
 
 
 # --------------------------------------------------------------------------
@@ -136,14 +252,21 @@ PINS = {
                           "At Quick tier, and at any tier with no local tree, no recipe runs: read the shapes the steps below name "
                           "from source, as T1-low. With no local tree, read each file at `{source_ref}`, as Phase 1's file list is (" +
                           READ_FILE + "). Otherwise, at Forge, Forge+ and Deep tiers, run"),
+    "component-by-eye": (CREATE + "component-extraction.md", "an entry below for each export read by eye (as Phase 4 says), the list"),
+    "quick-list": (CREATE + "extract.md",
+                   "by step 1 of `{entryPointsByHandData}`. A Quick-tier remote source is listed at `HEAD`, whatever `source_ref` the "
+                   "brief holds."),
+    "bridge-note": (SHARED + "extraction-patterns.md",
+                    "`gh_bridge.*` local file reads or the `read_file` row of `knowledge/tool-resolution.md`, which has the full table."),
     "degradation": (SHARED + "tier-degradation-rules.md",
                     "- Extraction proceeds using Quick tier strategy (source reading via gh_bridge at `source_ref`, the ref the run "
                     "records, or direct file I/O; see `knowledge/tool-resolution.md`)\n"),
     "tool-row": (RESOLUTION,
                  "| `gh_bridge`  | `read_file(owner, repo, path, ref)` | `skf-github-fetch.py --ref='{ref}'` with the paths in a "
                  "`--patterns-file` | the same call  | the same call "),
+    "tool-path": (RESOLUTION, "with `{githubFetchHelper}` ← `{project-root}/_bmad/skf/scripts/skf-github-fetch.py` and the paths written"),
     "tool-note": (RESOLUTION,
-                  "Always pass the ref the run records (`source_ref`): a call without one reads the default branch, which can hold "
+                  "Always pass the ref the step names (`source_ref` in Create Skill): a call without one reads the default branch, which can hold "
                   "another version than the skill names. `HEAD` is the default branch, also for a run that resolved no ref, and a "
                   "full commit works as a tag or a branch does. `local` marks a source read from disk and names nothing on GitHub: "
                   "never pass it.\n"),
@@ -160,7 +283,8 @@ PINS = {
     "test-fallback": (SHARED + "source-access-protocol.md",
                       "When neither names one (null, empty, `HEAD` or `local`), or it cannot be read there, read the default branch "
                       "instead and say so on the **Impact** line of the report's Access Degradation Notice: its exports can be another "
-                      "version's. Set `analysis_confidence: remote-only`."),
+                      "version's. A tool that reads an index of the repository cannot choose a ref, so its read counts as one of the "
+                      "default branch. Set `analysis_confidence: remote-only`."),
     # Brief Skill's auto path: the docs of the version the skill is built from
     "auto-docs-ref": ("skf-brief-skill/references/step-auto-brief.md",
                       "Pass `--ref` when the brief holds a `target_ref` and the run's `tier`, which preflight.md bound with any "
@@ -228,7 +352,7 @@ def fetch(monkeypatch):
 
 def _piped_call(rel: str) -> str:
     """The one `gh api` listing piped into a fetch in the file `rel`."""
-    [call] = re.findall(r"gh api '[^'`]*' --jq '[^'`]*' \| uv run (?:\{githubFetchHelper\}|skf-github-fetch\.py) [^`\n]*", _read(rel))
+    [call] = re.findall(r"gh api '[^'`]*' --jq '[^'`]*' \| uv run \{githubFetchHelper\} [^`\n]*", _read(rel))
     return call
 
 
@@ -244,8 +368,9 @@ def _type(call: str, ref_name: str, ref: str, tmp_path: Path, module, monkeypatc
     words = shlex.split(call)
     pipe = words.index("|", words.index("--jq") + 2)
     listed = re.fullmatch(r"repos/acme/lib/git/trees/(.+)\?recursive=1", words[2]).group(1)
-    # `gh api` prints its error on stderr and nothing on stdout for a ref the repository has not
-    monkeypatch.setattr(sys, "stdin", io.StringIO("".join(f"{path}\n" for path in GITHUB.get(listed, {}))))
+    # for a ref the repository has not, `gh api` prints the answer's body as it is, whatever the --jq
+    listing = "".join(f"{path}\n" for path in GITHUB.get(listed, {})) or '{"message":"Not Found","status":"404"}'
+    monkeypatch.setattr(sys, "stdin", io.StringIO(listing))
     code = module.main(words[pipe + 4:])
     out = capsys.readouterr().out
     return code, json.loads(out) if out else {}, dest
@@ -302,8 +427,8 @@ def test_a_fetch_reads_no_other_ref_than_the_one_it_is_given(fetch, tmp_path, ca
 
 @pytest.mark.parametrize("given", [True, False], ids=["target-ref", "no-target-ref"])
 def test_the_auto_brief_detects_the_docs_of_the_target_ref(given, monkeypatch, capsys):
-    """Brief Skill's auto path, its command typed with and without the optional `--ref`: the README and docs/ are asked for
-    at the brief's target_ref, or on the default branch."""
+    """Brief Skill's auto path, its command typed with and without the optional `--ref`: the README and docs/ are those of
+    the brief's target_ref, or of the default branch, and a ref with a `release` segment keeps its docs/ page."""
     [command] = [line for line in _read("skf-brief-skill/references/step-auto-brief.md").splitlines()
                  if line.startswith("uv run {detectDocsHelper} --repo-url=")]
     flag = "[--ref='{target_ref}'] "
@@ -311,13 +436,18 @@ def test_the_auto_brief_detects_the_docs_of_the_target_ref(given, monkeypatch, c
     command = command.replace(flag, flag.strip("[] ") + " " if given else "").split(" > ")[0]
     command = command.replace("{source_repo}", "https://github.com/acme/lib").replace("{target_ref}", "release/1.2")
     module = _load("skf-detect-docs.py")
+    pages = {f"repos/acme/lib/contents/docs{query}": json.dumps(
+        [{"name": "guide.md", "download_url": f"https://raw.githubusercontent.com/acme/lib/{ref}/docs/guide.md"}])
+        for query, ref in (("", "main"), ("?ref=release%2F1.2", "release/1.2"))}
     asked: list[str] = []
     monkeypatch.setattr(module, "_check_gh_available", lambda: True)
     monkeypatch.setattr(module, "_gh_api_error", lambda _path: None)
-    monkeypatch.setattr(module, "_run_gh", lambda args: asked.append(args[1]))
+    monkeypatch.setattr(module, "_fetch_and_hash", lambda _url: None)
+    monkeypatch.setattr(module, "_run_gh", lambda args: asked.append(args[1]) or pages.get(args[1]))
     monkeypatch.setattr(sys, "argv", ["skf-detect-docs.py", *shlex.split(command)[3:]])
-    assert module.main() == 1
-    assert capsys.readouterr().out == "[]\n"
-    query = "?ref=release%2F1.2" if given else ""
+    assert module.main() == 0
+    ref, query = ("release/1.2", "?ref=release%2F1.2") if given else ("main", "")
+    assert [entry["url"] for entry in json.loads(capsys.readouterr().out)] == [
+        f"https://raw.githubusercontent.com/acme/lib/{ref}/docs/guide.md"]
     assert [path for path in asked if "/readme" in path or "/contents/" in path] == [
         f"repos/acme/lib/readme{query}", f"repos/acme/lib/contents/docs{query}"]

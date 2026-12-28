@@ -181,7 +181,7 @@ Display: "**Variant consolidation: {components_unique} unique components across 
 
 ### Phase 6: Build Component Extraction Results
 
-Step 3 §5 takes the runner's exports from `{extraction_json}` as it wrote them. Prepare what it sends on top: an entry below for each export read by eye (Quick tier, a `file_issues` file, a file an `errors[]` item lists in `unread`, or the runner's fallback), the list Step 4 writes to `{read_by_eye_json}`, and each Props interface's fields as its `params`:
+Step 3 §5 takes the runner's exports from `{extraction_json}` as it wrote them. Prepare what it sends on top: an entry below for each export read by eye (as Phase 4 says), the list Step 4 writes to `{read_by_eye_json}`, and each Props interface's fields as its `params`:
 
 **Per-export entry (for Props interfaces, primary API):**
 

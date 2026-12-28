@@ -3644,7 +3644,8 @@ _STACK_COMMIT_WORDS = (
     "### 9. Commit Staging Directory")
 # What Create Skill's extract step says of one: where the capture is described, the field of the run's record, and the default branch.
 _EXTRACT_COMMIT_WORDS = ("source-commit capture, version reconciliation", "Source Commit Capture and Version Reconciliation",
-                         "`source_ref`, `source_commit`, `tag_resolution` (the object", '"source_commit": "<source_commit>"', "its `source_ref` is `HEAD`")
+                         "`source_ref`, `source_commit`, `tag_resolution` (the object", '"source_commit": "<source_commit>"', "its `source_ref` is `HEAD`",
+                         "A Quick-tier remote source is listed at `HEAD`, whatever `source_ref` the brief holds.")
 _DOCS_FOLLOW = ("a step now speaks of a commit or of uncommitted changes. When it makes a row of the table in Verifying a Skill false, change the docs "
                 "first. When it does not, add its words to the known ones above.")
 

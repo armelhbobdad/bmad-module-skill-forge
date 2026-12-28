@@ -713,7 +713,8 @@ def test_an_incomplete_run_runs_again_and_reads_its_unread_files_by_eye() -> Non
     assert ("(an extraction gap, a `file_issues` file, a file an `errors[]` item lists in `unread`, a language no "
             "recipe reads, or every export when the runner did not run)") in _section(EXTRACT, "5")
     six = _slice(_read(COMPONENT), "### Phase 6:", "## RETURN PROTOCOL")
-    assert f"(Quick tier, a `file_issues` file, {unread}, or the runner's fallback)" in six
+    # Phase 6 names no case of its own: Phase 4 says which exports are read by eye
+    assert "an entry below for each export read by eye (as Phase 4 says)" in six and "`file_issues`" not in six
 
 
 def test_phase_4_sorts_an_export_read_by_eye_by_its_shape() -> None:
