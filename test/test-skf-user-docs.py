@@ -4084,8 +4084,8 @@ def test_each_page_keeps_the_scope_of_its_claims():
             "in a skill that Create Skill compiled from a remote repository doesn't resolve to the claimed line at the claimed commit",
             "first check that the folder held no uncommitted changes, since nothing in the skill says that it did."),
         DOCS / "bmad-synergy.md": ("(a Quick Skill draft names the repository, and a stack composed from skills names those skills)",),
-        DOCS / "how-it-works.md": ("With ast-grep installed (Forge tier and above), and at Quick tier from another host than GitHub, that path also "
-                                   "reads a remote repository at one commit when it can clone it, and records that commit.",),
+        DOCS / "how-it-works.md": ("That path also reads a remote repository at one commit when it can clone it, and records that commit; at Quick "
+                                   "tier it does so only for a repository on another host than GitHub.",),
         SKILL_MODEL: ("when Create Skill cannot clone a repository on GitHub (it stops for one on another host)",),
         DOCS / "why-skf.md": (not_a_bug,),
         DOCS / "index.md": ("It scopes the skill, compiles it with Create Skill, tests it and exports it",
