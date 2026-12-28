@@ -58,7 +58,7 @@ NO_NAME = "the file is there; its name cannot be looked for"
 # Why a record is not compared.
 NOTHING_NAMED, NOT_READ, NO_TEXT_CITED = (f"when the stack was built, {why}" for why in (
     "no line of its file named it", "its file could not be read", "it cited no line that holds text"))
-NO_TEXT_NOW, NOT_INSTALLED = "there is no text to compare with today", "it cites a library's installed copy, which is not installed here"
+NO_TEXT_NOW, NOT_INSTALLED = "there is no text to compare with today", "its file is gone, and it lay in a folder that package managers fill"
 
 
 def call(module, *args) -> tuple[int, str]:
@@ -194,6 +194,12 @@ ROWS = {
                                   NO_TEXT_NOW),
     "a file in UTF-16 now": ({"a.js": JS}, "kleur.cyan", "a.js", 4, {"a.js": JS.encode("utf-16")}, "not_compared",
                              "the file is no text", NO_TEXT_NOW),
+    "a class name in PHP": ({"a.php": "$c = App\\User::class;\nclass Kernel {}\n"}, "App\\User::class", "a.php", 1,
+                            {"a.php": "class Kernel {}\n"}, "changed", NO_NAME),
+    "a definition that lost its return type": (
+        {"a.ts": "export function parse(text: string): Config {\n}\n"}, "parse(text:string):Config", "a.ts", 1,
+        {"a.ts": "export function parse(text: string) {\n}\n"}, "changed", "line 1 names it"),
+    "a name right after an emoji": ({"a.js": "log('\u2764\ufe0fkleur');\n"}, "kleur", "a.js", 1, {}, "same", "line 1 reads the same"),
     "a path out of the project": ({"a.js": JS}, "kleur.cyan", "../proj2/a.js", 4, {}, "not_compared", None,
                                   "the path leads out of the project"),
     "an absolute path": ({"a.js": JS}, "kleur.cyan", "/etc/hosts", 1, {}, "not_compared", None, "the path leads out of the project"),
@@ -201,11 +207,11 @@ ROWS = {
     **{f"an export default cited {where}": ({"a.js": "\nexport default 1;\n"}, "default", "a.js", line, {}, "not_compared", NO_NAME,
                                             NO_TEXT_CITED)
        for where, line in {"on no line": 0, "on a blank line": 1, "past the end": 9}.items()},
-    # A library's installed copy that is not installed here says nothing about the project. `vendor` is committed.
+    # A folder package managers fill is not in a fresh clone, which says nothing about the project. `vendor` is committed.
     **{f"an installed copy that is gone, {file}": ({file: PY}, "yaml.load", file, 4, {file: None}, "not_compared",
                                                                  NOT_THERE, NOT_INSTALLED)
        for file in (".venv/src/yaml/a.py", VENV, "venv/lib/a.py", "env/Lib/site-packages/a.py", "usr/lib/python3/dist-packages/a.py",
-                    "app/node_modules/kleur/index.js")},
+                    "app/node_modules/kleur/index.js", "__pypackages__/3.12/lib/yaml/__init__.py", "bower_components/jquery/jquery.js")},
     "a vendored copy that is gone": ({"vendor/a.py": PY}, "yaml.load", "vendor/a.py", 4, {"vendor/a.py": None}, "missing", NOT_THERE),
     "a file named like such a folder": ({"src/venv": PY}, "yaml.load", "src/venv", 4, {"src/venv": None}, "missing", NOT_THERE),
     "an installed copy that lost the export": ({VENV: PY}, "yaml.load", VENV, 4, {VENV: "import yaml\n"}, "missing", NOT_NAMED),
@@ -336,13 +342,27 @@ def test_two_records_of_one_line_are_two_citations(tmp_path):
 
 
 def test_each_spelling_of_a_path_is_one_file(tmp_path):
-    spellings = ["src/a.js", "./src/a.js", "././src/a.js", "src//a.js", "src/../src/a.js", "src\\a.js"]
+    spellings = ["src/a.js", "./src/a.js", "././src/a.js", "src//a.js", "src/../src/a.js", "src\\a.js", str(tmp_path / "proj/src/a.js"),
+                 f"{tmp_path.as_posix()}/proj/lib/../src/a.js", "../proj/src/a.js"]
     path = stack(tmp_path, {"src/a.js": JS, "b.js": JS}, [record("kleur.cyan", file, 4) for file in (*spellings, "b.js")])
     assert sorted(json.loads(path.read_text(encoding="utf-8"))["cited_files"]) == ["b.js", "src/a.js"]
     write(tmp_path / "proj", {"src/a.js": COMMENTED})
     result = audit(tmp_path)
-    assert result["beside_score"] == "6 of 7 citations read differently, 1 of 2 cited files has changed since the build"
-    assert result["files_changed"] == ["src/a.js"]
+    assert result["beside_score"] == "9 of 10 citations read differently, 1 of 2 cited files has changed since the build"
+    assert result["files_changed"] == ["src/a.js"] and {row["file"] for row in result["records"]} == {"b.js", "src/a.js"}
+
+
+def test_an_unchanged_file_is_never_drift(tmp_path):
+    """A stack may be built by a release that read fewer spellings of a name: its record was hashed as a label, and the
+    file, which nobody touched, does not hold what this release takes for the name."""
+    path = stack(tmp_path, {"a.x": "first\nsecond\n"}, [record("a label", "a.x", 2)])
+    provenance = json.loads(path.read_text(encoding="utf-8"))
+    provenance["entries"][0]["export_name"] = "Client.get"
+    path.write_text(json.dumps(provenance), encoding="utf-8")
+    result = audit(tmp_path)
+    assert (result["score"], result["records"][0]["status"], result["records"][0]["today"]) == ("CLEAN", "same", "line 2 reads the same")
+    write(tmp_path / "proj", {"a.x": "first\nsecond\nthird\n"})
+    assert audit(tmp_path)["records"][0]["status"] == "missing", "a changed file is compared by the rules of this release"
 
 
 def test_the_report_says_what_the_comparison_leaves_out(tmp_path):
@@ -481,6 +501,9 @@ def test_a_byte_order_mark_and_line_endings_are_no_edit(tmp_path, after):
     ("Foo::bar", "bar()", True), ("A#empty?", "a.empty? && b", True), ("A#empty?", "a.empty", False), ("$get", "$get()", True),
     ("my-button", "<my-button/>", True), ("my-button", "<my button/>", False), ("@scope/pkg", "from '@scope/pkg'", True),
     ("@Component", "import { Component }", True),
+    ("kleur", "\u2764\ufe0fkleur", True), ("kleur", "\u2764\ufe0f\u0301kleur", True), ("kleur", "\ufe0fkleur", True),
+    ("kleur", "e\u0301kleur", False), ("kleur", "e\u0301\u0302kleur", False), ("kleur", "kleur\u0301", False),
+    ("kleur", "a\u200dkleur", False), ("kleur", "kleur\u200da", False), ("empty?", "empty?\ufe0f", True),
     ("größe", "größe = 1", True), ("größe", "größen = 1", False), ("a.b", "A.B", False)])
 def test_a_file_names_an_export_by_the_last_part_as_a_whole_word(tmp_path, name, text, named):
     write(tmp_path, {"a.x": "first\n" + text + "\n"})
@@ -496,6 +519,11 @@ SPELLINGS = {
     "kleur.red().bold(x)": ("bold", "kleur.red().bold(x);", "kleur.red(x);"),
     "List<int>": ("List", "List<int> all;", "ListView all;"),
     "Map<string, List<int>>": ("Map", "Map<string, List<int>> all;", "List<int> all;"),
+    "parse(text:string):Config": ("parse", "function parse(text: string): Config {", "function read(text: string): Config {"),
+    "all(): Promise<Map<K, V> | null>": ("all", "all(): Promise<Map<K, V> | null> {", "one(): Promise<Map<K, V> | null> {"),
+    "Pool<T>(size)": ("Pool", "new Pool<T>(4)", "new Bool<T>(4)"),
+    "Foo(a)::bar": ("bar", "Foo(a)::bar", "Foo(a)::baz"),
+    "obj():send()": ("send", "obj():send()", "obj():post()"),
     "Foo::<T>::bar": ("bar", "Foo::<u8>::bar();", "Foo::<u8>::baz();"),
     "Enum.map/2": ("map", "Enum.map(all, f)", "Enum.each(all, f)"),
     "frame(width:height:)": ("frame", ".frame(width: 1, height: 2)", ".padding(width: 1)"),
@@ -511,8 +539,9 @@ SPELLINGS = {
 
 def test_a_line_that_names_the_receiver_is_the_cited_one():
     """A record's own line stands when it holds any part of the name, the type before it included."""
-    assert [citations.parts_of(name) for name in ("(*Engine).GET", "Map<string, List<int>>.get(key)", "Facades\\Route::get", "@a/b-c.d")] \
-        == [["Engine", "GET"], ["Map", "get"], ["Facades", "Route", "get"], ["a", "b-c", "d"]]
+    assert [citations.parts_of(name) for name in ("(*Engine).GET", "Map<string, List<int>>.get(key)", "Facades\\Route::get", "@a/b-c.d",
+                                                  "Client.parse(a):Config")] \
+        == [["Engine", "GET"], ["Map", "get"], ["Facades", "Route", "get"], ["a", "b-c", "d"], ["Client", "parse"]]
 
 
 @pytest.mark.parametrize("name", SPELLINGS)
@@ -530,7 +559,8 @@ def test_each_spelling_of_a_name_is_looked_for(tmp_path, name):
 
 
 @pytest.mark.parametrize("name", ["default", "lib.default", "default()", "color helpers", "helpers (kleur)", "GET /users", "/users", "v1.2",
-                                  "example.com/api/2", "operator<", "[Symbol.iterator]", "(x)", "@", ".", "a.", "", None, 7])
+                                  "example.com/api/2", "size()I", "NewClient(ctx)error", "use<Endpoint>Query", "Nullable<T>?", "f(x) -> T",
+                                  "(a)b", "get(): (a) => b", "App\\Models\\User::class", "Foo<T>::class", "\u2764\ufe0fkleur", "operator<", "[Symbol.iterator]", "(x)", "@", ".", "a.", "", None, 7])
 def test_a_label_names_nothing(tmp_path, name):
     """Its record is compared by its line alone: never graded while the file is there, and the report says why."""
     assert citations.parts_of(name) == []
@@ -543,8 +573,8 @@ def test_a_label_names_nothing(tmp_path, name):
 
 def test_many_names_in_a_long_file_take_no_search_each(tmp_path, monkeypatch):
     """500 names in 20,000 lines took 30 s: only a line that holds a name's text is looked at letter by letter."""
-    looked, letter = [], citations._letter
-    monkeypatch.setattr(citations, "_letter", lambda char: looked.append(char) or letter(char))
+    looked, in_word = [], citations._in_word
+    monkeypatch.setattr(citations, "_in_word", lambda line, at: looked.append(at) or in_word(line, at))
     write(tmp_path, {"a.x": "export const other = 1;\n" * 2000 + "blue, blueish;\n"})
     file = citations.File(tmp_path / "a.x")
     assert [file.naming([f"name{n}"]) for n in range(50)] == [[]] * 50 and not looked
@@ -682,6 +712,18 @@ SAID = {
     "the warning": ("bmod-skf/scripts/schemas/skf-audit-result-envelope.v1.json", "citations_not_compared (with their count of all) when a "
                     "code-mode stack's score leaves out citations that could not be compared"),
     "the helper a build needs": ("skf-create-stack-skill/references/invocation-contract.md", "`skf-stack-citations.py` (step 7 §7, code mode)"),
+    "the file of the comparison": ("bmod-skf/scripts/knowledge/version-paths.md", "or, for a stack built from the project, "
+                                   "`stack-citations.json`,"),
+    "a stack is built again": ("skf-update-skill/references/init.md", "the drift report says what changed: which constituent skills, or, for a "
+                               "stack built from your project's code, which of the lines it cites."),
+    "the map's two fields": ("../docs/architecture.md", "For a stack built from your project's code, each entry has a `source_line_hash` and the "
+                             "map a `cited_files` table: hashes of the lines and files of your project the stack cites"),
+    "when a hash is null": ("skf-create-stack-skill/assets/provenance-map-schema.md", "null when the file could not be read, when no line there "
+                            "names the export, or, for a name that cannot be looked for (`default`, a label, a name with an operator in it), when "
+                            "the recorded line is 0, blank or past the end of the file"),
+    "which files": ("skf-create-stack-skill/assets/provenance-map-schema.md", "the sha256 of the text of each cited file inside the project "
+                    "(line endings as one), by its normalised path relative to `{project_root}`, null when it could not be read. "
+                    "`co_import_files` are not hashed."),
     "a hash, never the text": ("skf-create-stack-skill/assets/provenance-map-schema.md", "the sha256 of the cited line"),
     "the field of an entry": ("skf-create-stack-skill/assets/provenance-map-schema.md", '"source_line_hash": "sha256:{hash of the cited line}"'),
     "what is checked": ("../docs/concepts.md", "A stack built from your project's code is checked by the lines of your project it cites: does each "
@@ -809,7 +851,7 @@ def test_a_stack_of_installed_copies_only_stops_until_they_are_installed(tmp_pat
     assert (result["compared"], result["score"], result["files_changed"]) == (0, None, [])
     assert result["not_compared"] == [f"{VENV}: {NOT_INSTALLED}"]
     rule = step_1d_rules()[0]
-    assert "for a library's installed copy, install the project's dependencies first" in rule
+    assert "when an item names a folder that package managers fill, install the project's dependencies first" in rule
     assert halted(tmp_path, rule, "; ".join(result["not_compared"]))["reason"] == "source-unreadable"
 
 

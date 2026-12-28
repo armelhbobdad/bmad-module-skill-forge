@@ -2167,10 +2167,13 @@ def test_audit_section_documents_upstream_the_baseline_and_label_differences():
     for token in ("records a hash of each cited line, and of each cited file inside the project (never their text)",
                   "is MEDIUM drift", "is listed but not graded",
                   "(`CLEAN, 1 of 10 citations reads differently, 1 of 4 cited files has changed since the build`)",
-                  "is compared by its line alone and is never MEDIUM while its file exists",
-                  "in a folder such as `.venv` or `node_modules`, is listed as not compared when that copy is not installed",
+                  "such as `default`, a label, or a name with an operator in it, is compared by its line alone and is never MEDIUM "
+                  "while its file exists",
+                  "A record whose file is gone is listed as not compared when that file lay in a folder that package managers fill, "
+                  "such as `.venv` or `node_modules`",
                   "A stack built before SKF recorded these hashes stops with `no-baseline` (exit `3`)",
-                  "A stack with a version 1 provenance map is still audited as before",
+                  "A stack with a version 1 provenance map is still audited as before, its exports as one list, since that map names no "
+                  "library: build it again with `@Ferris SS` to have its cited lines compared",
                   "library versions or the files that show how two libraries work together (`co_import_files`)"):
         assert token in stack, token
     report = _read(SRC / "skf-audit-skill" / "references" / "report.md")

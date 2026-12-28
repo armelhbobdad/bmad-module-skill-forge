@@ -23,7 +23,7 @@ the proof into the map, as hashes, since a line can hold a key:
   cited_files                 {source_file: sha256 of its text, line endings
                               as one; null when it could not be read}, each
                               cited file inside the project once, by its
-                              normalised path
+                              normalised path relative to the project root
 
 It prints how many `entries` the map holds and how many were `recorded` (got
 a hash). The evidence of the integrations (`co_import_files`) gets none.
@@ -35,21 +35,23 @@ name (`dim` for `kleur.dim`, `Route` for `Facades\\Route`, `map` for
 `Enum.map/2`, `GET` for `(*Engine).GET(string)`) stands there as a whole word,
 comments and strings included. A hyphen ends a word, so `react-dom` names
 `react` too. In a `.rs` file a macro (`v!`) is also named by the bare word on
-a `macro_rules!` or `use` line. `default`, and a label that is no name, cannot
-be looked for: such a record is hashed and compared by its line alone, and is
-never `missing` while its file exists.
+a `macro_rules!` or `use` line. `default`, a label that is no name, and a name
+with an operator in it cannot be looked for: such a record is hashed and
+compared by its line alone, and is never `missing` while its file exists.
 
 `compare` (audit-skill step 1d, in place of steps 2 to 4) gives each record
 of `entries[]` one `status`, the first that fits:
 
   not_compared  the map holds no hash for the record, its path leads out of
                 the project, the file can no longer be read as text, or it
-                is gone and was a library's installed copy (in a `.venv`,
-                `venv`, `site-packages`, `dist-packages` or `node_modules`
-                folder): `why` says which
-  missing       its file is gone, or names the export nowhere now. The one
-                finding (step 5: MEDIUM)
-  same          the hashed text is still in the file, on any line
+                is gone and lay in a folder that package managers fill
+                (`.venv`, `venv`, `site-packages`, `dist-packages`,
+                `node_modules`, `__pypackages__` or `bower_components`):
+                `why` says which
+  missing       its file is gone, or has changed and names the export
+                nowhere now. The one finding (step 5: MEDIUM)
+  same          the file is unchanged, or still holds the hashed text, on
+                any line
   changed       it is not, and the file still names the export, or the
                 name cannot be looked for
 
@@ -91,11 +93,13 @@ STATUSES = ("missing", "changed", "not_compared", "same")
 NOT_THERE, NOT_NAMED = "there is no file at this path", "the file does not name it"
 UNREADABLE, NO_TEXT = "the file cannot be read", "the file is no text"
 # Folders package managers fill: a fresh clone does not have them. `vendor` is usually committed, so it is not one.
-INSTALLED = frozenset({".venv", "venv", "site-packages", "dist-packages", "node_modules"})
+INSTALLED = frozenset({".venv", "venv", "site-packages", "dist-packages", "node_modules", "__pypackages__", "bower_components"})
 _SEPARATORS = r"[.:#/\\]+"
 _NAME = re.compile(rf"(?:@|[.:#\\]+)?[\w$]+(?:-[\w$]+)*(?:{_SEPARATORS}[\w$]+(?:-[\w$]+)*)*[!?]?")
-_GROUP = re.compile(r"(?<=.)(?:\([^()]*\)|<[^<>]*>|\[[^][]*\])")  # arguments and type parameters, the innermost first
-_RECEIVER = re.compile(r"\(\*?([^()]+)\)(?=\.)")  # Go's `(*Engine).GET`
+_GROUP = re.compile(r"\([^()]*\)|<[^<>]*>|\[[^][]*\]")  # arguments and type parameters, the innermost first
+_GROUPS = re.compile(r"(?<=[^\0])\0+(?=[.:#/\\]|$)")  # where they say nothing about the name: at its end, or before a separator
+_RECEIVER = re.compile(r"^\(\*?([^()]+)\)(?=\.)")  # Go's `(*Engine).GET`
+_RETURNS = re.compile(r"(?<=\))\s*:(?!:)[^()]*$")  # `parse(text: string): Config`
 _ARITY = re.compile(r"([^/]+)/\d+")  # `Enum.map/2`, never the last folder of `example.com/api/2`
 _MACRO_LINE = re.compile(r"(?:pub(?:\([^)]*\))? )?use |.*\bmacro_rules!")
 _HASH = re.compile(r"sha256:[0-9a-f]{64}")
@@ -118,18 +122,39 @@ def line_digest(line: str) -> str:
 
 
 def _letter(char: str) -> bool:
-    """Whether `char` belongs to a word: a letter, a digit, `_`, `$`, or a mark that joins the letter before it (Hindi)."""
-    return char.isalnum() or char in "_$\u200c\u200d" or unicodedata.category(char)[0] == "M"
+    return char.isalnum() or char in "_$"
+
+
+def _joins(char: str) -> bool:
+    """Whether `char` is a mark, or a joiner: part of the word whose letter it follows (Hindi), and of none after an emoji."""
+    return char in "\u200c\u200d" or unicodedata.category(char)[0] == "M"
+
+
+def _in_word(line: str, at: int) -> bool:
+    """Whether the character at `at` belongs to a word."""
+    while at >= 0 and _joins(line[at]):
+        at -= 1
+    return at >= 0 and _letter(line[at])
+
+
+def _letters_as_a(name: str) -> str:
+    """`name` with each character of a word as an `a`, for _NAME."""
+    shape, inside = [], False
+    for char in name:
+        inside = _letter(char) or inside and _joins(char)
+        shape.append("a" if inside else char)
+    return "".join(shape)
 
 
 def parts_of(name) -> list[str]:
     """The parts of an export's name, its own last; [] for one that cannot be looked for."""
-    name, before = name.strip() if isinstance(name, str) else "", None
+    name, before = _RETURNS.sub("", name.strip()) if isinstance(name, str) else "", None
+    name = _RECEIVER.sub(r"\1", name)
     while name != before:
-        name, before = _GROUP.sub("", name), name
-    name = _RECEIVER.sub(r"\1", name, count=1)
+        name, before = _GROUP.sub("\0", name), name
+    name = _GROUPS.sub("", name)
     name = arity[1] if (arity := _ARITY.fullmatch(name)) else name
-    if not _NAME.fullmatch("".join("a" if _letter(char) else char for char in name)):
+    if not _NAME.fullmatch(_letters_as_a(name)) or name.endswith("::class"):
         return []
     parts = [part for part in re.split(_SEPARATORS, name.removeprefix("@")) if part]
     return [] if parts[-1] == "default" or parts[-1].isdigit() else parts
@@ -140,7 +165,7 @@ def _holds(line: str, part: str) -> bool:
     at = line.find(part)
     while at >= 0:
         end = at + len(part)
-        if not (at and _letter(line[at - 1])) and not (end < len(line) and _letter(line[end])):
+        if not _in_word(line, at - 1) and not (end < len(line) and _in_word(line, end)):
             return True
         at = line.find(part, at + 1)
     return False
@@ -206,12 +231,15 @@ def records_of(provenance: dict, root: Path) -> tuple[list[tuple[dict, dict]], d
             continue
         file, line = entry.get("source_file"), entry.get("source_line")
         file = file.strip().replace("\\", "/") if isinstance(file, str) else ""
-        file = posixpath.normpath(file) if file else ""
+        path = Path(os.path.abspath(top / file))
+        if file and path.is_relative_to(top):
+            file = path.relative_to(top).as_posix()
+            if file not in files:
+                files[file] = File(path)
+        elif file:
+            file = posixpath.normpath(file)
         records.append((entry, {"name": entry.get("export_name"), "source_library": entry.get("source_library"),
                                 "file": file or None, "line": line if type(line) is int and line > 0 else None}))
-        path = Path(os.path.abspath(top / file))
-        if file and file not in files and path.is_relative_to(top):
-            files[file] = File(path)
     return records, files
 
 
@@ -235,7 +263,7 @@ def _today(file: File, parts: list[str]) -> str:
 
 
 def _not_installed(path: str, file: File) -> bool:
-    """Whether a cited file is gone because its library is not installed here, which says nothing about the project."""
+    """Whether a cited file is gone from a folder that package managers fill, which says nothing about the project."""
     return file.state == NOT_THERE and not INSTALLED.isdisjoint(path.split("/")[:-1])
 
 
@@ -255,12 +283,15 @@ def compare(record: dict, line_hash, file_hash, file: File | None) -> dict:
     if file.state in (UNREADABLE, NO_TEXT):
         return {**row, "why": "there is no text to compare with today"}
     if _not_installed(record["file"], file):
-        return {**row, "why": "it cites a library's installed copy, which is not installed here"}
-    if file.state or (parts and not file.naming(parts)):
-        return {**row, "status": "missing", "why": f"its file {'named it' if parts else 'was there'} when the stack was built"}
+        return {**row, "why": "its file is gone, and it lay in a folder that package managers fill"}
+    if file.digest != file_hash:  # an unchanged file never lost the name, whatever a later release reads as one
+        if file.state or (parts and not file.naming(parts)):
+            return {**row, "status": "missing", "why": f"its file {'named it' if parts else 'was there'} when the stack was built"}
+        if line_hash not in file.at:
+            return {**row, "status": "changed"}
     if line_hash in file.at:
-        return {**row, "status": "same", "today": f"line {_nearest(file.at[line_hash], record['line'])} reads the same"}
-    return {**row, "status": "changed"}
+        row["today"] = f"line {_nearest(file.at[line_hash], record['line'])} reads the same"
+    return {**row, "status": "same"}
 
 
 def _beside(stats: dict) -> str:

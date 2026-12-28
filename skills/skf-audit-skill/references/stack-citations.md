@@ -31,7 +31,7 @@ Display the line it prints, then stop with the halt's exit code. If the emitter 
 
 ### 1. Compare the Cited Lines
 
-`{stackCitationsHelper}` is SKF's `skf-stack-citations.py` helper under the module root (SKILL.md On Activation checked that one exists). From `{project-root}`, run:
+`{stackCitationsHelper}` is SKF's `skf-stack-citations.py` helper under the module root (step 1 §4 checked that one exists). From `{project-root}`, run:
 
 ```bash
 mkdir -p "{auditDataFolder}"
@@ -49,7 +49,7 @@ When it does not exit 0, act on the JSON it printed:
 
 **Once the comparison is saved,** read `compared` and `warning` from the line the command printed:
 
-- **`compared` is 0:** no cited line could be compared, and a CLEAN score would vouch for lines nobody read. HALT with **exit 3**, `halt_reason: "source-unreadable"`, phase `stack-citations:compare`, `"path": "{provenanceMap}"`: "**No line `{skill_name}` cites could be compared.** {each item of `not_compared`: a file with the reason}. Run the audit again once those files can be read{; for a library's installed copy, install the project's dependencies first, when an item names one}, or build the stack again with `[SS] Create Stack Skill`."
+- **`compared` is 0:** no cited line could be compared, and a CLEAN score would vouch for lines nobody read. HALT with **exit 3**, `halt_reason: "source-unreadable"`, phase `stack-citations:compare`, `"path": "{provenanceMap}"`: "**No line `{skill_name}` cites could be compared.** {each item of `not_compared`: a file with the reason}. Run the audit again once those files can be read{; when an item names a folder that package managers fill, install the project's dependencies first}, or build the stack again with `[SS] Create Stack Skill`."
 - **Otherwise,** when `warning` is not null, record it, so the envelope shows that the score leaves those lines out: `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "{warning}"`.
 
 ### 2. Compile the Structural Drift Section
