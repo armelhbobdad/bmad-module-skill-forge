@@ -1947,18 +1947,20 @@ class TestRef:
             f"no tag of {URL} matches version 5; reading HEAD, the default branch (the tag list could not be read, so the "
             "nearest tags are not known: gh gave no list; git is not installed)"]
 
-    def test_a_scoped_tag_that_could_match_is_not_read_without_the_list(self, github, monkeypatch):
+    @pytest.mark.parametrize("result, says", [("missing", "git is not installed"), ("auth-required", "fatal: could not read Username")])
+    def test_a_scoped_tag_that_could_match_is_not_read_without_the_list(self, github, monkeypatch, result, says):
         """No call by name can ask for `@<any scope>/lib@5`. GitHub answered for the repository through its API, so the
-        message does not call it private: it names what could not be read."""
+        message does not call it private: it names what kept the list from being read, and no other failed call."""
+        github.said["users/acme"] = ("network", "", "HTTP 500 from users/acme")
         there = github.probe._gh
         monkeypatch.setattr(github.probe, "_gh", lambda *args: ("missing", "", "gh is not installed"))
         monkeypatch.setattr(github.probe, "_api", there)
-        monkeypatch.setattr(github.probe, "_git", lambda *args: ("missing", "", "git is not installed"))
+        monkeypatch.setattr(github.probe, "_git", lambda *args: (result, "", says))
         code, found = github.call("--version", "5", "--name", "lib")
         assert (code, found["status"], found["source_ref"], found["tag_resolution"]["reason"]) == (3, "unavailable", "HEAD", "not-read")
         assert found["warnings"] == [f"GitHub did not say whether {URL} has a tag of version 5; reading HEAD, the default branch"]
         assert found["message"] == (f"GitHub answered for {URL}, but its tag list could not be read (gh is not installed; "
-                                    "git is not installed).")
+                                    f"{says}).")
 
     @pytest.mark.parametrize("listed, candidates", [("", ["v2"]), ("[]", ["v2"]),
                                                     ('[{"name": "@acme/lib@2"}, {"name": "v2"}]', ["v2", "@acme/lib@2"])])

@@ -880,20 +880,19 @@ class TestApiCall:
 
     @pytest.mark.parametrize("code, result", [(200, "timeout"), (500, "network")])
     def test_a_body_that_comes_in_drips_keeps_the_time_limit(self, api_server, code, result):
-        """Each drip comes in time, and the whole body never does."""
+        """Each drip comes in time, and the whole body, which takes ten seconds, does not."""
+        whole = []
+
         def drips():
-            while True:
+            for _ in range(200):
                 yield b" "
                 time.sleep(0.05)
+            whole.append(True)
 
         api_server["/repos/acme/lib"] = (code, {}, drips)
-        _mod()._start_clock(1.5)
-        started = time.monotonic()
-        try:
-            got, out, _detail = _mod()._api("repos/acme/lib")
-        finally:
-            _mod()._start_clock(None)
-        assert (got, out) == (result, "") and time.monotonic() - started < 15
+        _mod()._start_clock(3)
+        got, out, _detail = _mod()._api("repos/acme/lib")
+        assert (got, out, whole) == (result, "", [])
 
     def test_a_time_limit_an_earlier_test_left_reaches_no_other(self, api_server, request):
         api_server["/repos/acme/lib"] = (200, {}, "{}")
