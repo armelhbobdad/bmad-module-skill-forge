@@ -3373,7 +3373,7 @@ def test_updating_bmad_leaves_the_override_forms_to_troubleshooting():
     assert _forms_in(section, section) == []
     for form in TYPED_FORMS:
         key = form.split(" = ")[0]
-        assert key == "persistent_facts" or key not in section, key
+        assert not re.search(rf"\b{key}\s*=", section), key
 
 
 def test_synergy_puts_the_content_skill_in_amelias_own_file():
@@ -3397,15 +3397,29 @@ def test_synergy_says_which_bmad_release_it_describes():
     synergy = _read(SYNERGY)
     assert (f"it describes BMAD {CORE_TOOLS_RELEASE}, and says where {REQUIRED_BMAD}, the oldest release Skill Forge accepts, "
             "differs.") in synergy
-    for token in (f"On BMAD {REQUIRED_BMAD}, Amelia hands each build to `bmad-build` or `bmad-build-auto`.",
-                  f"On BMAD {REQUIRED_BMAD} the unattended skill is `bmad-build-auto`",
-                  f"On BMAD {REQUIRED_BMAD} it always stops and says so",
-                  f"On BMAD {REQUIRED_BMAD}, `bmad-project-context` keeps its rules in a block between"):
+    old, new = REQUIRED_BMAD, CORE_TOOLS_RELEASE
+    for token in (f"On BMAD {old}, Amelia hands each build to `bmad-build` or `bmad-build-auto`. BMAD {new} deprecates both: they still "
+                  "run, but only when you call them by name.",
+                  f"on BMAD {new}, its report holds a cited comparison that names no winner, and any advice stays in the chat; on {old} the "
+                  "report itself helps you choose.",
+                  f"On BMAD {old}, the default review of `bmad-build` reads both `AGENTS.md` and `CLAUDE.md`.",
+                  f"The entry works on BMAD {old} too, in a session you start with Amelia.",
+                  f"On BMAD {old}, `bmad-build` copies those paths into its plan,",
+                  f"On BMAD {old} the unattended skill is `bmad-build-auto`:",
+                  f"BMAD {new} still runs it, as a deprecated skill you call by name.",
+                  f"When it finds none, BMAD {new}'s `bmad-eval` writes them with you:",
+                  f"On BMAD {old} it always stops and says so, and you write the cases,",
+                  f"On BMAD {new} it edits the whole file, with no markers of its own,",
+                  f"A {new} retrospective (`bmad-retrospective`) can also propose cutting lines from `AGENTS.md`:",
+                  f"On BMAD {old}, `bmad-project-context` keeps its rules in a block between",
+                  f"BMAD {new} offers to remove those two markers."):
         assert token in synergy, token
     # The skills that 7.3.0 deprecates stand in no diagram and no trigger, where a reader would start one.
-    for line in synergy.splitlines():
-        if "-->" in line or line.startswith("**Trigger"):
-            assert "bmad-build" not in line, line
+    diagrams = re.findall(r"```mermaid\n(.*?)```", synergy, re.S)
+    triggers = [line for line in synergy.splitlines() if line.startswith("**Trigger")]
+    assert diagrams and triggers
+    for line in [*"".join(diagrams).splitlines(), *triggers]:
+        assert "bmad-build" not in line, line
 
 
 # The BMAD modules the docs give a command for.
@@ -3415,13 +3429,13 @@ BMAD_MODULES = "core-tools|method|toolsmith"
 def _module_refs(text: str) -> set[str]:
     """Each ref the text gives one of BMAD_MODULES to add, led by its `#`, in the three forms that can name one: after
     the module's name, as in the skills CLI's source and in the `-m` or `--modules` value of BMAD's own installer, and in the
-    folder's address on GitHub. A skills CLI `add` with the source right after it and no ref gives an empty one. A
+    address on GitHub of the module's own folder, not of a skill or a file in it: that one shows a source. A skills CLI `add` with the source right after it and no ref gives an empty one. A
     command of BMAD's installer that names no release (`npx bmad-method@7 install`) gives none: it takes the default
     branch, and the pages for a project on BMAD v6 give it on purpose."""
     source = rf"bmad-code-org/BMAD-METHOD/skills/(?:{BMAD_MODULES})"
     return {*re.findall(rf"add [\"']?{source}([^\s\"'`]*)", text, re.I),
             *re.findall(rf"(?<![\w-])(?:{BMAD_MODULES})(#[^\s\"'`,)]*)", text, re.I),
-            *(f"#{ref}" for ref in re.findall(rf"BMAD-METHOD/tree/([^\s\"'`)]+?)/skills/(?:{BMAD_MODULES})(?![\w-])", text, re.I))}
+            *(f"#{ref}" for ref in re.findall(rf"BMAD-METHOD/tree/([^\s\"'`)]+?)/skills/(?:{BMAD_MODULES})(?!/?[\w-])", text, re.I))}
 
 
 @pytest.mark.parametrize("text,refs", [
@@ -3435,14 +3449,16 @@ def _module_refs(text: str) -> set[str]:
     ('npx skills add "https://github.com/bmad-code-org/BMAD-METHOD/tree/v1.2.3/skills/core-tools" --skill "*"', {"#v1.2.3"}),
     ("[the core tools](https://github.com/bmad-code-org/bmad-method/tree/main/skills/core-tools)", {"#main"}),
     ("https://github.com/bmad-code-org/BMAD-METHOD/tree/v1.2.3/skills/method", {"#v1.2.3"}),
+    ("(https://github.com/bmad-code-org/BMAD-METHOD/tree/main/skills/toolsmith/)", {"#main"}),
     # No release named, and no release of these modules.
     ("npx bmad-method@7 install", set()),
     ("npx bmad-method@7 install -m core-tools,method", set()),
     ("npx bmad-method@7 install -m creative#v1.2.3", set()),
     ("`github:bmad-code-org/BMAD-METHOD/skills/core-tools`", set()),
     ("https://github.com/bmad-code-org/BMAD-METHOD/tree/v1.2.3/skills/creative", set()),
+    ("[her skill](https://github.com/bmad-code-org/BMAD-METHOD/tree/main/skills/method/bmad-agent-dev)", set()),
 ], ids=["source", "no-ref", "branch", "installer", "installer-list", "installer-continued", "option-alone", "github-folder",
-        "github-link", "github-method", "installer-plain", "installer-no-ref", "installer-other-module", "record-source", "github-other-folder"])
+        "github-link", "github-method", "github-slash", "installer-plain", "installer-no-ref", "installer-other-module", "record-source", "github-other-folder", "github-skill"])
 def test_the_refs_of_bmads_modules_are_read_in_each_form(text, refs):
     assert _module_refs(text) == refs
 
@@ -3984,6 +4000,10 @@ def test_the_docs_say_that_a_version_is_a_label_at_quick_tier():
     for text, token in ((protocols, "A Quick-tier remote source reads `HEAD`."),
                         (protocols, "If `brief.target_version` is present, use it as the authoritative version for the skill. Do not warn about a "
                                     "brief-vs-source version mismatch"),
+                        # A local folder is read as it stands.
+                        (protocols, "When `brief.target_version` is set AND `source_repo` is a local path:"),
+                        (protocols, 'Proceed with local files as-is. Set `source_ref` to `"local"`.'),
+                        (auto_scope, "**For a local path (`{kind}` is `local`) when `--pin` is provided:** Emit a warning:"),
                         (auto_scope, "**For repo URLs when `--pin` is not provided (default):**"),
                         (auto_scope, '| `"tag"` | `{pinned_version}` | `{pinned_ref}` |')):
         assert token in text, token
@@ -4049,7 +4069,7 @@ TAGLINE_ADVICE = (f"A tagline speaks of a commit in these words only: {TAGLINE_C
 _A_COMMIT = re.compile(r"(?<![^\W_])(?:commit(?:s|ted)?|shas?|revisions?|pin(?:s|ned)?|hash(?:es)?|tags?|snapshots?|(?-i:HEAD))(?![^\W_])", re.I)
 _CITES_ITS_SOURCE = re.compile(r"\b(?:cit(?:e|es|ed|ing)|(?<!check a )citations?|receipts?|file:line|files? and lines?"
                                # A line to copy into a terminal is no line of a source.
-                               r"|(?<!copy )(?<!paste )(?<!run )(?<!add )(?:an?|the|its|exact) lines?|(?:link(?:s|ed)?|point(?:s|ed)?|trac(?:e|es|ed|eable)|tied|anchored) (?:back|to))\b", re.I)
+                               r"|(?<!copy )(?<!paste )(?<!run )(?<!add )(?<!type )(?<!enter )(?:an?|the|its|exact) lines?|(?:link(?:s|ed)?|point(?:s|ed)?|trac(?:e|es|ed|eable)|tied|anchored) (?:back|to))\b", re.I)
 _CITES_ELSEWHERE = re.compile(r"\b(?:(?:quick|stack) skills?|QS|SS|forge-quick|capstones?|other workflows?)\b", re.I)
 
 
@@ -4103,6 +4123,7 @@ def test_no_tagline_promises_a_commit_or_a_citation_for_every_skill():
                  "Create Skill cites the file and line, or the documentation URL, for almost every export it documents.",
                  "Almost every documented export cites its source in a skill compiled with Create Skill.", "Install it with one line in a terminal.",
                  "Copy a line into your terminal to install it.", "Paste the line below into your terminal.", "Run the line below to install it.",
+                 "Type the line below into your terminal to install it.", "Enter the line below in a terminal.",
                  "Check a citation yourself, in three steps."):
         assert _tagline_faults(true) == [], true
     front = yaml.safe_load(_read(DOCS / "index.md").split("---\n")[1])
