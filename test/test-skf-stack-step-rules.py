@@ -812,7 +812,11 @@ def test_the_label_check_runs_between_extraction_and_the_summary():
     assert call.strip() == ('uv run {renderStackMetadataHelper} relabel --records "{exportRecordsFile}" '
                             '--imports "{importCountsFile}" --source-root "{project_root}"'), call
     for needle in ("`coherence.violations[]`", "`confidence_distribution`", "`relabeled[]`", "export-labels-relabeled",
-                   "label-check-skipped", "`importer_check`"):
+                   "label-check-skipped",
+                   "or prints an `importer_check` (the check of the files that import each library did not run), append",
+                   "With the import counts, it also sets to `source_reading` an ast-grep match in a project file that "
+                   "imports the library, unless the match is the library's definition in its own package or "
+                   "installed copy."):
         assert needle in check, needle
     # The helper relabels and reruns the check: the step copies no `expected` value, runs no loop
     # and leaves the helper's own steps to its --help.
@@ -936,10 +940,30 @@ def test_only_a_match_at_the_definition_is_labeled_ast_bridge():
     assert matched.startswith("- An export an ast-grep rule matched at its definition: `extraction_method: \"ast_bridge\"`")
     assert "known only from the project's imports and calls, even when a rule matched that import or call" in by_eye
     reads = _from(sections["2"], "Each subprocess reads the files that import its library").split("```")[0]
-    assert "a record that cites one is `source_reading`, unless the library is a package of this project" in reads
+    assert ("a record that cites one is `source_reading`, unless the file is the library's own (in a package of this "
+            "project, or in an installed copy inside it) and the cited line defines the export there.") in reads
+    assert "an export whose definition no tool read is `source_reading`" in _read(EXTRACT).split("## MANDATORY")[0]
     assert "the line that imports or first calls it" in _from(sections["2"], "`source_line` is the export's")
     assert "matched every export at its definition" in _sections(_body(_read(REPORT)))["1"]
     assert "the line that imports or first calls it" in _h2_section(_read(SCHEMA), "## Code-mode variant")
+
+
+def test_the_texts_around_step_4_give_t1_to_a_match_at_the_definition():
+    """The tier table, the stack's opening summary, Verify Stack's advice on a tier drop and Setup Forge's banner."""
+    rows = {cells[1].strip(): cells[4].strip() for cells in
+            (line.split("|") for line in _read(TIERS).splitlines() if line.startswith("| T1"))}
+    assert rows == {
+        "T1": "ast-grep match on the export's definition",
+        "T1-low": "Pattern matching, file reading; in a code-mode stack, also a match on the project's import or call"}
+    assert ("Forge = AST-backed structural analysis, T1 for an export matched at its definition;"
+            in _sections(_body(_read(INIT)))["4"])
+    advice = ("For a stack skill that fell from `T1` to `T1-low`, add: \"a stack built from a project's code holds T1 "
+              "only where an ast-grep rule matched a library's own definitions, so [SS] may not bring T1 back\".")
+    assert advice in _read(REPO_ROOT / "skills" / "skf-verify-stack" / "references" / "synthesize.md")
+    # Quick Skill cites no export and a stack cites the project, so the Forge banner names Create Skill.
+    banner = _read(SHARED_REFS / "tier-rules.md")
+    assert "When Create Skill reads source code, almost every export it documents cites its file and line." in banner
+    assert "Every skill instruction" not in banner
 
 
 def _template_values(template: str, key: str) -> set[str]:
@@ -4682,7 +4706,7 @@ def test_step_4_states_its_extraction_once():
                   "Perform all Forge tier extractions", "Additionally:", "**AST Tool Availability Check"):
         assert stale not in one, stale
     (tiers,) = [line for line in one.splitlines() if line.startswith("**Extraction by tier:**")]
-    assert "ast-grep (`ast_bridge`) rules at Forge tier and above" in tiers
+    assert "ast-grep rules at Forge tier and above (`ast_bridge` only for a match at the definition)" in tiers
     assert "file reads at Quick tier or where a rule fails" in tiers
     assert "to the library record's `temporal` (§2)" in one, "a Deep finding goes to the record step 7 reads"
     two = sections["2"]

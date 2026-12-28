@@ -17,7 +17,7 @@ For each confirmed dependency, extract key exports, usage patterns, and API surf
 
 - Extract per-library using subprocess Pattern 4 (parallel) when available; if unavailable, extract sequentially
 - Each subprocess returns structured extraction, not raw file contents
-- Label each export by the tool that read its definition (§1), never by the forge tier
+- Label each export by how its definition was read (§1), never by the forge tier: an export whose definition no tool read is `source_reading`
 - Do not analyze cross-library integrations (Step 05)
 
 ## MANDATORY SEQUENCE
@@ -70,7 +70,7 @@ Degrade to Quick tier extraction, and append a `workflow_warnings[]` entry (`ste
 
 If ast-grep fails on an individual file (parse error, unsupported syntax), fall back to source reading for that file only, and log a warning noting which file degraded and why.
 
-**Extraction by tier:** read each library's exports with ast-grep (`ast_bridge`) rules at Forge tier and above, and with file reads at Quick tier or where a rule fails.
+**Extraction by tier:** read each library's exports with ast-grep rules at Forge tier and above (`ast_bridge` only for a match at the definition), and with file reads at Quick tier or where a rule fails.
 
 **Deep Tier (adds to Forge):**
 - Query existing QMD temporal collections for each library
@@ -90,7 +90,7 @@ If ast-grep fails on an individual file (parse error, unsupported syntax), fall 
 
 **Launch subprocesses in parallel** (max_parallel_generation: 3 to 5 concurrent Agent tool calls in Claude Code, IDE-dependent in Cursor, CPU core count in CLI), one per confirmed library:
 
-Each subprocess reads the files that import its library (its `files[]` in `{importCountsFile}`, step 3's import counts, whose paths are relative to `{project_root}`, as `source_file` is) and returns the library's usage patterns and one record per export the project uses, labeled by the tool that read it (§1); at Deep tier it also runs §1's QMD queries for its library and returns their findings in `temporal`. Such a file holds the library's imports and calls, not its definitions, so a record that cites one is `source_reading`, unless the library is a package of this project and the cited line defines the export there. Each returns:
+Each subprocess reads the files that import its library (its `files[]` in `{importCountsFile}`, step 3's import counts, whose paths are relative to `{project_root}`, as `source_file` is) and returns the library's usage patterns and one record per export the project uses, labeled by the tool that read it (§1); at Deep tier it also runs §1's QMD queries for its library and returns their findings in `temporal`. Such a file holds the library's imports and calls, not its definitions, so a record that cites one is `source_reading`, unless the file is the library's own (in a package of this project, or in an installed copy inside it) and the cited line defines the export there. Each returns:
 
 ```
 {
@@ -145,7 +145,7 @@ Write every export record, each with `source_library` set to its library, as `{"
 uv run {renderStackMetadataHelper} relabel --records "{exportRecordsFile}" --imports "{importCountsFile}" --source-root "{project_root}"
 ```
 
-Keep its `confidence_distribution` (one count per record, never `metadata.json`'s) as §4's export label counts. When its `relabeled[]` is not empty, append one `workflow_warnings[]` entry (`step: "step-04"`, `severity: "info"`, `code: "export-labels-relabeled"`) naming each relabeled export and its library. When it exits `1` (a violation it could not fix, in its `coherence.violations[]`) or `2` (no JSON: its stderr says why), or prints an `importer_check` (the check of the files that import each library did not run), append a `workflow_warnings[]` entry (`step: "step-04"`, `severity: "warn"`, `code: "label-check-skipped"`, `message`: those violations, its stderr or that value) and go on. With the import counts, it also sets to `source_reading` an ast-grep match in a project file that imports the library, unless the match is the library's definition in its own package.
+Keep its `confidence_distribution` (one count per record, never `metadata.json`'s) as §4's export label counts. When its `relabeled[]` is not empty, append one `workflow_warnings[]` entry (`step: "step-04"`, `severity: "info"`, `code: "export-labels-relabeled"`) naming each relabeled export and its library. When it exits `1` (a violation it could not fix, in its `coherence.violations[]`) or `2` (no JSON: its stderr says why), or prints an `importer_check` (the check of the files that import each library did not run), append a `workflow_warnings[]` entry (`step: "step-04"`, `severity: "warn"`, `code: "label-check-skipped"`, `message`: those violations, its stderr or that value) and go on. With the import counts, it also sets to `source_reading` an ast-grep match in a project file that imports the library, unless the match is the library's definition in its own package or installed copy.
 
 **Library tiers.** Run the same helper on the checked records, with every library of the bundle's `per_library_extractions[]`, comma-separated:
 
