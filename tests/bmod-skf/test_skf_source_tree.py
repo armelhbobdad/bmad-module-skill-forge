@@ -1020,8 +1020,8 @@ def test_a_stopped_git_never_waits_for_its_transport(monkeypatch, tmp_path):
     monkeypatch.setattr(mod.subprocess, "run", real_run)
     try:
         os.kill(int(transport.read_text()), signal.SIGKILL)  # still running, unless the call waited 40 s for it
-    except ProcessLookupError:
-        pass
+    except (ProcessLookupError, FileNotFoundError, ValueError):
+        pass  # a slow machine can stop git before it writes the number: no file, or an empty one, is nothing to stop
     assert res is not None and res[2] == "timeout"
     assert res[0] == mod.KILLED
     assert elapsed < 20, f"the stopped git call took {elapsed:.1f}s"
