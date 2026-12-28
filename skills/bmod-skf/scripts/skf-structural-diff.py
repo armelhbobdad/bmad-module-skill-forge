@@ -291,8 +291,9 @@ Output:
     uses_gone:          with uses only: list of { name, file, line, reason,
                         confidence }: the uses the project's code no longer
                         holds, at the line the baseline gives
-    uses_unchecked:     with uses only: the same fields for the uses nothing
-                        could check. Not drift, never in the exit code
+    uses_unchecked:     with uses only: the same fields for the records
+                        nothing could check, each a use or a definition. Not
+                        drift, never in the exit code
     unchanged_count:    number of entries that matched with no field change
                         (a label change or an unverified signature alone
                         leaves an entry unchanged)
@@ -341,7 +342,7 @@ Exit codes:
   Label differences (label_changes), unverified signatures
   (signature_unverified), exports off the public surface (not_public),
   entries that name no file (no_source_file), folded variants
-  (folded_variants) and unchecked uses (uses_unchecked) do not count toward
+  (folded_variants) and unchecked records (uses_unchecked) do not count toward
   the exit code.
 """
 
@@ -1352,6 +1353,8 @@ def diff_inventories(
     none with a group_by value while the other side has some; the message
     names that side as sources does (the CLI passes the two file paths).
     """
+    # A use is compared by name in the snapshot, never as an export here.
+    baseline_entries, held_uses = _without_uses(baseline_entries, uses) if uses else (baseline_entries, [])
     if group_by:
         sides = (
             (baseline_entries, current_entries, sources[0]),
@@ -1368,8 +1371,6 @@ def diff_inventories(
     files_recorded = any(isinstance(entry, dict) and _file_key(_first(entry, "file", "source_file"))
                          for entry in baseline_entries)
 
-    # A use is compared by name in the snapshot, never as an export here.
-    baseline_entries, held_uses = _without_uses(baseline_entries, uses) if uses else (baseline_entries, [])
     if scope is not None:
         held_uses = [item for item in held_uses if _file_key(item["use"]["file"]) in scope]
     lists = LISTS + USE_LISTS if held_uses else LISTS
