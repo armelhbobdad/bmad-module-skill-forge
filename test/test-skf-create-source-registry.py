@@ -259,11 +259,11 @@ def test_a_head_fallback_adds_to_the_warning_resolve_printed():
     fallbacks = [line for line in protocols.splitlines() if line.startswith("- **`fallback-head`:**")]
     assert len(fallbacks) == 2
     for line in fallbacks:
-        assert "the warning it printed names the nearest tags. ⚠️ Add:" in line
+        assert "the warning it printed names the nearest tags, or says why they are not known. ⚠️ Add:" in line
     assert "No git tag found matching" not in protocols and "Falling back to default branch" not in protocols
     helper = _read(SOURCE_TREE)
     assert "no tag of {source_repo} matches version {version}; reading HEAD" in helper
-    assert "(nearest tags: " in helper
+    assert "nearest tags: {', '.join(nearest) or 'none'}" in helper
 
 
 def test_protocol_lists_no_tag_form():

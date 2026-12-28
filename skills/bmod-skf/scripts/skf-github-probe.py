@@ -135,6 +135,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import http.client
 import importlib.util
 import json
 import os
@@ -209,19 +210,29 @@ def parse_repo(value: str | None) -> tuple[str, str] | None:
 
 
 _deadline: float | None = None
+_probe_limit: float | None = PROBE_TIMEOUT_SEC
 
 
 def _start_clock(seconds: float | None) -> None:
     global _deadline
     _deadline = None if seconds is None else time.monotonic() + max(0.0, seconds)
+    _limit_a_probe(PROBE_TIMEOUT_SEC)
+
+
+def _limit_a_probe(seconds: float | None) -> None:
+    """The seconds one probe may take from now on; None for all that the clock has left."""
+    global _probe_limit
+    _probe_limit = seconds
 
 
 def _budget() -> float | None:
-    """Seconds the next probe may take: PROBE_TIMEOUT_SEC or what is left; None when nothing is."""
+    """Seconds the next probe may take: its limit or what is left; None when nothing is."""
     if _deadline is None:
         return PROBE_TIMEOUT_SEC
     left = _deadline - time.monotonic()
-    return min(PROBE_TIMEOUT_SEC, left) if left > 0.5 else None
+    if left <= 0.5:
+        return None
+    return left if _probe_limit is None else min(_probe_limit, left)
 
 
 def _last_line(text: str) -> str:
@@ -266,20 +277,39 @@ def _gh(*args: str) -> tuple[str, str, str]:
     return "network", "", detail or f"gh exited {rc}"
 
 
+def _read_body(resp, until: float) -> str:
+    """The whole body of an HTTP answer. urlopen's time limit counts for each read, so a server that sends a few bytes
+    at a time is stopped here, at `until`. A body shorter than its Content-Length is no answer."""
+    said = resp.headers.get("Content-Length") or ""
+    size = int(said) if said.isdecimal() and not resp.headers.get("Transfer-Encoding") else None
+    body = bytearray()
+    while size is None or len(body) < size:
+        if time.monotonic() > until:
+            raise TimeoutError
+        part = resp.read1(65536)
+        if not part:
+            break
+        body += part
+    if size is not None and len(body) < size:
+        raise http.client.IncompleteRead(bytes(body), size - len(body))
+    return body.decode("utf-8", errors="replace")
+
+
 def _api(path: str) -> tuple[str, str, str]:
     """GET {API_ROOT}/{path} without credentials: (result, body, detail)."""
     timeout = _budget()
     if timeout is None:
         return "timeout", "", "no time was left to call the GitHub API"
+    until = time.monotonic() + timeout
     req = urllib.request.Request(f"{API_ROOT}/{path}", headers={
         "Accept": "application/vnd.github+json", "User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return "ok", resp.read().decode("utf-8", errors="replace"), ""
+            return "ok", _read_body(resp, until), ""
     except urllib.error.HTTPError as e:
         try:
-            body = e.read().decode("utf-8", errors="replace")
-        except OSError:
+            body = _read_body(e, until)
+        except (OSError, http.client.HTTPException):
             body = ""
         detail = f"HTTP {e.code} from {API_ROOT}/{path}"
         if e.code == 404:
@@ -292,7 +322,7 @@ def _api(path: str) -> tuple[str, str, str]:
         return "network", "", detail
     except (TimeoutError, socket.timeout):
         return "timeout", "", f"{API_ROOT} did not answer within {timeout:g} seconds"
-    except (urllib.error.URLError, OSError, ValueError) as e:
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
         return "network", "", f"{API_ROOT}: {getattr(e, 'reason', e)}"
 
 
@@ -544,11 +574,19 @@ def release_of(ordered: list[str], ref: str | None) -> dict | None:
 
 
 def probe_tags(owner: str, repo: str, wants: list[str], limit: int, version: str | None = None,
-               package: str | None = None, ref: str | None = None) -> dict:
+               package: str | None = None, ref: str | None = None, patient: bool = False, ask_gh: bool = True) -> dict:
+    """The tags of the repository. With `patient`, the listing may take all the time that is left: GitHub gives 100 tags
+    in about 2.5 seconds, and some repositories have thousands. Without `ask_gh`, git alone is asked: the caller's last
+    call to gh got no answer in time."""
+    if patient:
+        _limit_a_probe(None)
     p = Probe(owner, repo)
     tags: dict[str, str | None] | None = None
     via = None
-    result, body = p.gh_call("tags", "--paginate", f"repos/{owner}/{repo}/tags?per_page=100")
+    if ask_gh:
+        result, body = p.gh_call("tags", "--paginate", f"repos/{owner}/{repo}/tags?per_page=100")
+    else:
+        result, body = p.record("gh", "tags", "timeout", "gh did not answer the call before this one"), ""
     if result == "ok":
         try:
             items = _json(body)
@@ -592,6 +630,43 @@ def probe_tags(owner: str, repo: str, wants: list[str], limit: int, version: str
                     release=release_of(ordered, ref))
 
 
+def probe_refs(owner: str, repo: str, wants: list[str], first: bool = False) -> dict:
+    """Which of `wants` (`tags/v1`, `heads/main`) the repository has, as `found`: each is asked for by its own name, one
+    short call however many tags there are. GitHub answers with every ref that starts with the name, so only an equal
+    one counts. With `first`, the first one it has is enough. When a call fails, `found` and `via` still say what the
+    calls before it gave."""
+    p = Probe(owner, repo)
+    found: list[str] = []
+    via, ask_gh = None, True
+
+    def names(result: str, body: str) -> set[str] | None:
+        try:
+            items = json.loads(body) if result == "ok" else None
+        except ValueError:
+            return None
+        return {item.get("ref") for item in items if isinstance(item, dict)} if isinstance(items, list) else None
+
+    for want in wants:
+        path = f"repos/{owner}/{repo}/git/matching-refs/{urllib.parse.quote(want)}"
+        there = None
+        if ask_gh:
+            result, body = p.gh_call("ref", path)
+            there, by = names(result, body), "gh"
+            if there is None and result == "not-found":  # The repository: a name it lacks gives an empty list.
+                return {**p.unavailable(found=found), "via": via}
+            ask_gh = there is not None
+        if there is None:
+            there, by = names(*p.api_call("ref", path)), "api"
+        if there is None:
+            return {**p.unavailable(found=found), "via": via}
+        via = by
+        if f"refs/{want}" in there:
+            found.append(want)
+            if first:
+                break
+    return p.output("ok", via, found=found)
+
+
 def _tree_ref(value: str | None) -> str:
     """The ref tree reads: "HEAD" for an empty, `null`, `none` or `head` value (any letter case)."""
     ref = (value or "").strip()
@@ -608,11 +683,12 @@ def _brief_ref(path: str) -> str | None:
     return ref if isinstance(ref, str) else None
 
 
-def probe_tree(owner: str, repo: str, ref: str | None) -> dict:
+def probe_tree(owner: str, repo: str, ref: str | None, recursive: bool = True) -> dict:
+    """The files at `ref`; without `recursive`, only whether `ref` can be read (the top folder's files)."""
     p = Probe(owner, repo)
     ref = _tree_ref(ref)
     empty = {**_EMPTY["tree"], "ref": ref}
-    path = f"repos/{owner}/{repo}/git/trees/{urllib.parse.quote(ref, safe='')}?recursive=1"
+    path = f"repos/{owner}/{repo}/git/trees/{urllib.parse.quote(ref, safe='')}{'?recursive=1' if recursive else ''}"
 
     def read(body: str, via: str) -> dict | None:
         try:

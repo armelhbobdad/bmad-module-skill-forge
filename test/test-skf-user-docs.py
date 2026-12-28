@@ -3926,7 +3926,9 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
     for text, token in ((access, "`source_commit` ← `source_commit`"), (access, "- **`unavailable`** (exit 3): no commit could be read"),
                         (unavailable, '"source_commit"'),
                         # A failed clone keeps the ref resolve picked, and the steps read the files at it.
-                        (access, "bind `source_ref` ← `source_ref` when it is not null and `HEAD` otherwise, and extract with the Quick tier strategy"),
+                        (access, "bind `source_ref` ← `source_ref` when it is not null and as **The Ref Without Git** below says otherwise, and extract with the Quick tier strategy"),
+                        (access, "uv run {sourceTreeHelper} ref --source-repo='{source_repo}' --brief \"{brief_path}\""),
+                        (access, "Keep `{source_root}` the remote URL and `source_commit` null"),
                         (resolve, "out.update(source_ref=ref, ref_kind=kind)"),
                         *((text, "'repos/{github_repo}/git/trees/{source_ref}?recursive=1'") for text in (
                             texts[f"{shared}entry-points-by-hand.md"], create["skills/skf-create-skill/references/component-extraction.md"], protocols)),
@@ -4079,7 +4081,8 @@ def test_each_page_keeps_the_scope_of_its_claims():
     """The parts of the scope that no wording in DISPROVED_CLAIMS can hold, since a page would lack them: a mismatch is no bug
     when a folder held uncommitted changes, forge-auto runs Create Skill, what the two metadata.json fields hold, which skills
     the README's audit describes, which mismatch CONTRIBUTING asks to report, what a draft and a composed stack name, the
-    site's hero, and that Create Skill clones a remote repository when it can, and records no commit when it cannot."""
+    site's hero, and that Create Skill clones a remote repository when it can, and when it cannot, stops for one on another host
+    than GitHub and records no commit for one on GitHub."""
     not_a_bug = "unless the skill was built from a local folder with changes you had not committed."
     for page, tokens in {
         README: (not_a_bug, "compiles it with Create Skill, then tests and exports it",
@@ -4088,7 +4091,9 @@ def test_each_page_keeps_the_scope_of_its_claims():
             "in a skill that Create Skill compiled from a remote repository doesn't resolve to the claimed line at the claimed commit",
             "first check that the folder held no uncommitted changes, since nothing in the skill says that it did."),
         DOCS / "bmad-synergy.md": ("(a Quick Skill draft names the repository, and a stack composed from skills names those skills)",),
-        DOCS / "how-it-works.md": ("that path also reads a remote repository at one commit when it can clone it, and records that commit.",),
+        DOCS / "how-it-works.md": ("That path also reads a remote repository at one commit when it can clone it, and records that commit; at Quick "
+                                   "tier it does so only for a repository on another host than GitHub.",),
+        SKILL_MODEL: ("when Create Skill cannot clone a repository on GitHub (it stops for one on another host)",),
         DOCS / "why-skf.md": (not_a_bug,),
         DOCS / "index.md": ("It scopes the skill, compiles it with Create Skill, tests it and exports it",
                             "Instructions for your AI, built from real source code and docs you can check them against.",
