@@ -3730,7 +3730,7 @@ _STACK_COMMIT_WORDS = (
 # What Create Skill's extract step says of one: where the capture is described, the field of the run's record, and the default branch.
 _EXTRACT_COMMIT_WORDS = ("source-commit capture, version reconciliation", "Source Commit Capture and Version Reconciliation",
                          "`source_ref`, `source_commit`, `tag_resolution` (the object", '"source_commit": "<source_commit>"', "its `source_ref` is `HEAD`",
-                         "A Quick-tier remote source is listed at `HEAD`, whatever `source_ref` the brief holds.")
+                         "A Quick-tier source on github.com is listed at `HEAD`, whatever `source_ref` the brief holds.")
 _DOCS_FOLLOW = ("a step now speaks of a commit or of uncommitted changes. When it makes a row of the table in Verifying a Skill false, change the docs "
                 "first. When it does not, add its words to the known ones above.")
 
@@ -3794,14 +3794,14 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
                         # A failed clone keeps the ref resolve picked, and the steps read the files at it.
                         (access, "bind `source_ref` ← `source_ref` when it is not null and `HEAD` otherwise, and extract with the Quick tier strategy"),
                         (resolve, "out.update(source_ref=ref, ref_kind=kind)"),
-                        *((text, "'repos/{owner}/{repo}/git/trees/{source_ref}?recursive=1'") for text in (
+                        *((text, "'repos/{github_repo}/git/trees/{source_ref}?recursive=1'") for text in (
                             texts[f"{shared}entry-points-by-hand.md"], create["skills/skf-create-skill/references/component-extraction.md"], protocols)),
                         (protocols, "--ref='{source_ref}'"),
                         (create["skills/skf-create-skill/references/compile.md"], "and `source_ref` (a tag, a branch or `HEAD`) from the inventory's `run`"),
-                        (extract, "A Quick-tier remote source is read through `gh_bridge`"),
-                        (extract, "its `source_ref` is `HEAD`"), (texts[f"{shared}extraction-patterns.md"], "`gh_bridge.read_file(owner, repo, path, source_ref)`"),
+                        (extract, "The Quick-tier source is read through `gh_bridge`"),
+                        (extract, "its `source_ref` is `HEAD`"), (texts[f"{shared}extraction-patterns.md"], "`gh_bridge.read_file(github_repo, path, source_ref)`"),
                         (capture, '- **Local path:** `git -C "{source_root}" rev-parse HEAD`, if the path is a git repo'),
-                        (capture, "- **Quick tier (remote, no clone):** `gh api"),
+                        (capture, "- **Quick tier, source on github.com:** `gh api"),
                         (capture, "(not a git repo, API unavailable), set `source_commit: null`"),
                         *((texts[f"{shared}skill-sections.md"], f"[{tag}:") for tag in ("AST", "SRC", "EXT"))):
         assert token in text, token
@@ -3845,12 +3845,13 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
             "uncommitted changes.") in records
     rows = dict(re.findall(r"^\| ((?:Create|Stack|Quick) Skill[^|]*) \| (.*) \|$", records, re.M))
     for row, tokens in {
-        "Create Skill, from a remote repository it cloned (Forge tier and above)": (
+        "Create Skill, from a remote repository it cloned (Forge tier and above, and at Quick tier when the repository is on another host than "
+        "GitHub)": (
             "A file and a line in the repository | The commit the files were read at",),
-        "Create Skill at Quick tier, from a remote repository (it clones none)": (
+        "Create Skill at Quick tier, from a repository on GitHub (it clones none)": (
             "read from GitHub one by one, from the default branch, whatever version you target | The commit GitHub gave for that branch when the run asked, "
             "or `null` when it gave none",),
-        "Create Skill, from a remote repository it failed to clone (Forge tier and above)": (
+        "Create Skill, from a repository on GitHub it failed to clone (Forge tier and above)": (
             "read from GitHub one by one, at the ref Create Skill resolved (the `source_ref` in `metadata.json`), or from the default branch when it "
             "resolved none | `null`",),
         "Create Skill, from a local folder": (
@@ -3885,19 +3886,20 @@ def test_the_docs_say_that_a_version_is_a_label_at_quick_tier():
     texts = _skill_texts()
     protocols = texts["skills/bmod-skf/scripts/shared/references/source-resolution-protocols.md"]
     auto_scope = texts["skills/skf-analyze-source/references/step-auto-scope.md"]
-    for text, token in ((protocols, "A Quick-tier remote source reads `HEAD`."),
+    for text, token in ((protocols, "A Quick-tier source on github.com reads `HEAD`."),
                         (protocols, "If `brief.target_version` is present, use it as the authoritative version for the skill. Do not warn about a "
                                     "brief-vs-source version mismatch"),
                         (auto_scope, "**For repo URLs when `--pin` is not provided (default):**"),
                         (auto_scope, '| `"tag"` | `{pinned_version}` | `{pinned_ref}` |')):
         assert token in text, token
     for page, tokens in {
-        "concepts.md": ("With Create Skill at Quick tier, a version you target is a label only, as described below.",
-                        "At Quick tier, Create Skill does read the default branch, whatever version you target: the skill still carries that version, and no "
+        "concepts.md": ("With Create Skill at Quick tier, a version you target on GitHub is a label only, as described below.",
+                        "At Quick tier, Create Skill does read the default branch of a GitHub repository, whatever version you target: the skill still carries that version, and no "
                         "warning says that its code came from the default branch."),
-        "forge-auto.md": ("Without `--pin`, SKF targets a GitHub repo's latest release tag, and otherwise uses the latest commit. Both need Forge tier or "
-                          "above: at Quick tier, Create Skill reads the default branch, whatever you pin, while the skill still carries the version of the "
-                          "tag you pinned, or of the latest release SKF found, and no warning says that its code came from the default branch.",),
+        "forge-auto.md": ("Without `--pin`, SKF targets a GitHub repo's latest release tag, and otherwise uses the latest commit. For a repository on "
+                          "GitHub, both need Forge tier or above: at Quick tier, Create Skill reads its default branch, whatever you pin, while the skill "
+                          "still carries the version of the tag you pinned, or of the latest release SKF found, and no warning says that its code came from "
+                          "the default branch. A repository on another host is read through git at every tier, at the version its brief names.",),
     }.items():
         for token in tokens:
             assert token in _read(DOCS / page), (page, token)
@@ -3918,7 +3920,8 @@ def test_each_page_keeps_the_scope_of_its_claims():
         DOCS / "why-skf.md": (not_a_bug,),
         DOCS / "index.md": ("It scopes the skill, compiles it with Create Skill, tests it and exports it",
                             "Instructions for your AI, built from real source code and docs you can check them against.",
-                            f"{TAGLINE_COMMIT} Create Skill clones a remote repository at Forge tier and above.\n"),
+                            f"{TAGLINE_COMMIT} Create Skill clones a remote repository at Forge tier and above, and at Quick tier "
+                            "from another host than GitHub.\n"),
         DOCS / "examples.md": ("its draft has no citations for its exports.",),
         VERIFYING: (not_a_bug, "- `source_commit`: the commit SHA Create Skill recorded for the source ([what it says about each kind of source]"
                     "(#what-each-workflow-records))", "- `source_repo`: the source repository, or the local folder",

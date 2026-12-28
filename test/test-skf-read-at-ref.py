@@ -30,7 +30,7 @@ SCRIPTS = SKILLS / "bmod-skf" / "scripts"
 SHARED = "bmod-skf/scripts/shared/references/"
 CREATE = "skf-create-skill/references/"
 RESOLUTION = "bmod-skf/scripts/knowledge/tool-resolution.md"
-READ_FILE = "`gh_bridge.read_file(owner, repo, path, source_ref)`"
+READ_FILE = "`gh_bridge.read_file(github_repo, path, source_ref)`"
 
 
 def _read(rel: str) -> str:
@@ -66,18 +66,16 @@ READERS = {
 # The other forms of a read: a list or a file asked of GitHub itself, and the two gh_bridge calls. The group is the ref.
 FORMS = {
     "git/trees": r"/git/trees/([^?'\"`\s]+)",
-    "contents": r"repos/[^/\s]+/[^/\s]+/(?:contents|readme)\b[^?'\"`\s]*(?:\?ref=([^&'\"`\s]+))?",
+    "contents": r"repos/(?:\{github_repo\}|[^/\s]+/[^/\s]+)/(?:contents|readme)\b[^?'\"`\s]*(?:\?ref=([^&'\"`\s]+))?",
     "raw": r"raw\.githubusercontent\.com/[^/\s`]+/[^/\s`]+/([^/\s`]+)/",
-    "list_tree": r"\blist_tree\(owner, repo(?:, (\w+))?\)",
-    "read_file": r"\bread_file\(owner, repo, path(?:, (\w+))?\)",
+    "list_tree": r"\blist_tree\((?:github_repo|owner, repo)(?:, (\w+))?\)",
+    "read_file": r"\bread_file\((?:github_repo|owner, repo), path(?:, (\w+))?\)",
 }
 REF_FLAG = re.compile(r"--ref[= ](['\"]?)(\{[^}]+\}|[^'\"`\s\]]+)\1")
 # A ref that is written out but names no version: the default branch, under any of its names.
 NO_REF = {None, "HEAD", "main", "master", "{branch}", "branch", "{default_branch}", "default_branch"}
 # The reads that are meant to name no version, by file and reader or form, with the reason. Each has to be there.
 DEFAULT_BRANCH = {
-    (CREATE + "load-brief.md", "list_tree"): "checks that the repository exists; step 3 picks the ref",
-    (CREATE + "load-brief.md", "git/trees"): "the same check, as a command",
     (CREATE + "fetch-temporal.md", "skf-fetch-temporal.py"):
         "reads CHANGELOG.md, issues and releases as they are now: what happened since the version (T2)",
     ("skf-quick-skill/references/resolve-target.md", "skf-github-probe.py"):
@@ -158,8 +156,8 @@ def test_every_fetch_reads_at_the_ref_of_its_list():
     assert seen >= {"bmod-skf", "skf-create-skill", "skf-brief-skill", "skf-quick-skill"}
 
 
-FETCH = 'uv run {githubFetchHelper} --repo "{owner}/{repo}" --ref=\'{source_ref}\' --tree-file - --dest "d" a.py'
-LIST = "gh api 'repos/{owner}/{repo}/git/trees/{source_ref}?recursive=1' --jq '.tree[] | .path'"
+FETCH = 'uv run {githubFetchHelper} --repo=\'{github_repo}\' --ref=\'{source_ref}\' --tree-file - --dest "d" a.py'
+LIST = "gh api --hostname github.com 'repos/{github_repo}/git/trees/{source_ref}?recursive=1' --jq '.tree[] | .path'"
 NAMELESS = {  # reads that name no ref, in each form the scan knows
     "equals": 'uv run {githubFetchHelper} --repo="{owner}/{repo}" --tree-file - --dest "d" a.py',
     "flag-order": 'uv run {githubFetchHelper} --tree-file - --dest "d" --repo "{owner}/{repo}" a.py',
@@ -174,11 +172,14 @@ NAMELESS = {  # reads that name no ref, in each form the scan knows
     "list-at-head": LIST.replace("{source_ref}", "HEAD"),
     "list-unquoted": "gh api repos/{owner}/{repo}/git/trees/{branch}?recursive=1 --jq '.tree[] | .path'",
     "contents": "gh api 'repos/{owner}/{name}/contents/{path}'",
+    "contents-bound": "gh api --hostname github.com 'repos/{github_repo}/contents/{path}'",
     "readme": "gh api repos/{owner}/{repo}/readme",
     "raw": "curl -sL https://raw.githubusercontent.com/{owner}/{repo}/HEAD/{path}",
     "list-tree": "gh_bridge.list_tree(owner, repo, branch)",
     "list-tree-bare": "gh_bridge.list_tree(owner, repo)",
     "read-file": "gh_bridge.read_file(owner, repo, path)",
+    "read-file-bound": "gh_bridge.read_file(github_repo, path)",
+    "list-tree-bound": "gh_bridge.list_tree(github_repo, branch)",
     "read-file-branch": "gh_bridge.read_file(owner, repo, path, branch)",
 }
 NAMED = {  # reads at a ref, and sentences that read nothing
@@ -190,7 +191,7 @@ NAMED = {  # reads at a ref, and sentences that read nothing
     "contents": "gh api 'repos/{owner}/{repo}/contents/{path}?ref={source_ref}'",
     "raw": "curl -sL https://raw.githubusercontent.com/{owner}/{repo}/{source_ref}/{path}",
     "list-tree": "gh_bridge.list_tree(owner, repo, source_ref)",
-    "read-file": "gh_bridge.read_file(owner, repo, path, source_commit)",
+    "read-file": "gh_bridge.read_file(github_repo, path, source_commit)",
     "a-name": "gh_bridge.read_file",
 }
 
@@ -243,7 +244,7 @@ PINS = {
                      "), the ref metadata.json records."),
     "failed-clone-list": (CREATE + "remote-source-access.md",
                           "When §2 built the filtered file list already (a `component-library` brief), build it again at that ref, since "
-                          "step 1 listed the default branch: §5 records its count as `files_scanned`. When that call fails, warn and keep "
+                          "§2 listed the default branch: §5 records its count as `files_scanned`. When that call fails, warn and keep "
                           "the first list instead of halting."),
     "entry-points": (SHARED + "entry-points-by-hand.md",
                      "a remote source has none: find them with the reads below, each at `{source_ref}` as this list is (" +
@@ -252,18 +253,20 @@ PINS = {
                           "At Quick tier, and at any tier with no local tree, no recipe runs: read the shapes the steps below name "
                           "from source, as T1-low. With no local tree, read each file at `{source_ref}`, as Phase 1's file list is (" +
                           READ_FILE + "). Otherwise, at Forge, Forge+ and Deep tiers, run"),
-    "load-brief": (CREATE + "load-brief.md", "- `{branch}` is the default branch, never the brief's `target_ref`: step 3's helper reads that ref"),
+    "load-brief": (CREATE + "load-brief.md",
+                   "Bind `{branch}` ← its `default_branch` (`HEAD` when null), never the brief's `target_ref`: step 3's helper reads that "
+                   "ref from the brief itself."),
     "component-by-eye": (CREATE + "component-extraction.md", "an entry below for each export read by eye (as Phase 4 says), the list"),
     "quick-list": (CREATE + "extract.md",
-                   "by step 1 of `{entryPointsByHandData}`. A Quick-tier remote source is listed at `HEAD`, whatever `source_ref` the "
-                   "brief holds."),
+                   "by step 1 of `{entryPointsByHandData}`. A Quick-tier source on github.com is listed at `HEAD`, whatever `source_ref` "
+                   "the brief holds."),
     "bridge-note": (SHARED + "extraction-patterns.md",
                     "`gh_bridge.*` local file reads or the `read_file` row of `knowledge/tool-resolution.md`, which has the full table."),
     "degradation": (SHARED + "tier-degradation-rules.md",
                     "- Extraction proceeds using Quick tier strategy (source reading via gh_bridge at `source_ref`, the ref the run "
                     "records, or direct file I/O; see `knowledge/tool-resolution.md`)\n"),
     "tool-row": (RESOLUTION,
-                 "| `gh_bridge`  | `read_file(owner, repo, path, ref)` | `skf-github-fetch.py --ref='{ref}'` with the paths in a "
+                 "| `gh_bridge`  | `read_file(github_repo, path, ref)` | `skf-github-fetch.py --ref='{ref}'` with the paths in a "
                  "`--patterns-file` | the same call  | the same call "),
     "tool-path": (RESOLUTION, "with `{githubFetchHelper}` ← {project-root}/_bmad/skf/scripts/skf-github-fetch.py and the paths written"),
     "tool-note": (RESOLUTION,
@@ -282,8 +285,8 @@ PINS = {
                     "read the entry point remotely, at the ref metadata.json records (its `source_commit`, else its `source_ref`), to "
                     "build the export inventory from scratch."),
     "test-fallback": (SHARED + "source-access-protocol.md",
-                      "When neither names one (null, empty, `HEAD` or `local`), or it cannot be read there, read the default branch "
-                      "instead and say so on the **Impact** line of the report's Access Degradation Notice: its exports can be another "
+                      "When neither `source_commit` nor `source_ref` names a ref (null, empty, `HEAD` or `local`), or it cannot be "
+                      "read there, read the default branch instead and say so on the **Impact** line of the report's Access Degradation Notice: its exports can be another "
                       "version's. A tool that reads an index of the repository cannot choose a ref, so its read counts as one of the "
                       "default branch. Set `analysis_confidence: remote-only`."),
     # Brief Skill's auto path: the docs of the version the skill is built from
@@ -353,7 +356,7 @@ def fetch(monkeypatch):
 
 def _piped_call(rel: str) -> str:
     """The one `gh api` listing piped into a fetch in the file `rel`."""
-    [call] = re.findall(r"gh api '[^'`]*' --jq '[^'`]*' \| uv run \{githubFetchHelper\} [^`\n]*", _read(rel))
+    [call] = re.findall(r"gh api --hostname github\.com '[^'`]*' --jq '[^'`]*' \| uv run \{githubFetchHelper\} [^`\n]*", _read(rel))
     return call
 
 
@@ -363,12 +366,12 @@ def _type(call: str, ref_name: str, ref: str, tmp_path: Path, module, monkeypatc
     paths.write_text(PATHS, encoding="utf-8")
     call = re.sub(r'--dest "[^"]*"', f'--dest "{dest.as_posix()}"', call)
     call = re.sub(r'--patterns-file "[^"]*"', f'--patterns-file "{paths.as_posix()}"', call)
-    call = call.replace("{githubFetchHelper}", "skf-github-fetch.py").replace("{owner}", "acme").replace("{repo}", "lib")
+    call = call.replace("{githubFetchHelper}", "skf-github-fetch.py").replace("{github_repo}", "acme/lib")
     call = call.replace(ref_name, ref)
     assert "{" not in call, call
     words = shlex.split(call)
     pipe = words.index("|", words.index("--jq") + 2)
-    listed = re.fullmatch(r"repos/acme/lib/git/trees/(.+)\?recursive=1", words[2]).group(1)
+    listed = re.fullmatch(r"repos/acme/lib/git/trees/(.+)\?recursive=1", words[4]).group(1)
     # for a ref the repository has not, `gh api` prints the answer's body as it is, whatever the --jq
     listing = "".join(f"{path}\n" for path in GITHUB.get(listed, {})) or '{"message":"Not Found","status":"404"}'
     monkeypatch.setattr(sys, "stdin", io.StringIO(listing))

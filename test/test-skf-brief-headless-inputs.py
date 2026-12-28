@@ -199,7 +199,7 @@ def test_step_zero_routes_every_mode_before_the_interactive_flow():
 def test_the_input_gate_merges_and_validates_before_it_derives():
     text = _read(HEADLESS_ARGS)
     order = ["### 1. Preset Merge", "### 2. Validate the Arguments", "### 3. Ratify Route (`from_brief`)",
-             "### 4. Source Authority", "### 5. Derive the Brief Fields", "### 6. Continue"]
+             "### 4. Target and Source Authority", "### 5. Derive the Brief Fields", "### 6. Continue"]
     positions = [text.index(f"\n{heading}\n") for heading in order]
     assert positions == sorted(positions)
     assert "**GATE [default: use args]**" in text[:positions[0]]
@@ -214,7 +214,7 @@ def test_the_input_gate_merges_and_validates_before_it_derives():
     [fallback] = re.findall(r'with neither, or for a URL, its `description` is `"([^`]*)"`', derive)
     assert "Use when" in fallback and fallback.count(". ") == 1, fallback
     # GitHub owners match case-insensitively while the API keeps the case.
-    assert "both lower-cased" in _section(text, "### 4. Source Authority")
+    assert "both lower-cased" in _section(text, "### 4. Target and Source Authority")
 
 
 def _derive_command(needle: str) -> str:
@@ -239,7 +239,7 @@ def test_a_local_target_without_intent_is_seeded_from_its_manifest_then_checked(
     assert "composeDescriptionHelper: '{project-root}/_bmad/skf/scripts/skf-compose-description.py'" in \
         _frontmatter(HEADLESS_ARGS)
     derive = _section(text, "### 5. Derive the Brief Fields")
-    assert "  1. `intent`.\n  2. The repository's own description, when `target_repo` is a GitHub URL" in derive
+    assert "  1. `intent`.\n  2. The repository's own description, when `target_repo` starts with `https://github.com/`" in derive
     compose = _derive_command("uv run {composeDescriptionHelper} compose")
     helper = str(SCRIPTS / "skf-compose-description.py")
     target = tmp_path / "libs" / "tinylib"
@@ -549,7 +549,7 @@ def test_the_documented_detection_reads_step_twos_github_listing(tmp_path):
     block = (_detection_block().replace("uv run {detectRegistryHelper}", f'"{sys.executable}" "{DETECT_REGISTRY}"')
              .replace("uv run {githubFetchHelper}", f'"{sys.executable}" "{shim.as_posix()}"')
              .replace("<source folder>", "{run_dir}/files").replace("{run_dir}", run_dir.as_posix())
-             .replace("{owner}/{repo}", "o/r").replace("{analysis_ref}", "main"))
+             .replace("{github_repo}", "o/r").replace("{analysis_ref}", "main"))
     assert not re.findall(r"\{[A-Za-z_]+\}", block), "every placeholder of the block is filled"
     proc = subprocess.run([BASH, "-c", block], capture_output=True, text=True, encoding="utf-8",
                           timeout=60, check=False)

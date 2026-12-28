@@ -3,6 +3,7 @@ nextStepFile: 'ccc-discover.md'
 forgeTierFile: '{sidecar_path}/forge-tier.yaml'
 preferencesFile: '{sidecar_path}/preferences.yaml'
 validateBriefSchemaHelper: '{project-root}/_bmad/skf/scripts/skf-validate-brief-schema.py'
+githubProbeHelper: '{project-root}/_bmad/skf/scripts/skf-github-probe.py'
 emitEnvelopeHelper: '{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.py'
 ---
 
@@ -97,17 +98,27 @@ The brief's fields and rules: the module root's `schemas/skill-brief.v1.json` an
 
 ### 4. Resolve Source Code Location
 
+Bind `{github_repo}` ← null first, for every brief, so that in a `--batch` run one brief's repository never carries into the next.
+
 **If `source_type: "docs-only"`:** Skip source resolution. Set `source_root: null` in context. Proceed directly to section 5 (Report Initialization): docs-only skills have no source to resolve.
 
-**If source_repo is a GitHub URL or owner/repo format:**
-- Verify repository exists via `gh_bridge.list_tree(owner, repo, branch)`. **Tool resolution:** `gh api 'repos/{owner}/{repo}/git/trees/{branch}?recursive=1'` or direct file listing if local; see `knowledge/tool-resolution.md`
-- `{branch}` is the default branch, never the brief's `target_ref`: step 3's helper reads that ref from the brief itself
-- Store resolved: owner, repo, branch, file tree. Note: `source_root` for remote repos is initially set to the remote URL (for detection and API access purposes), and step 3 source resolution then sets it to the private tree it reads the source into, at Forge tier and above
-- **Version-to-tag pinning intent:** If `brief.target_version` is absent but `brief.version` is present, record the intent to apply **implicit tag resolution** from `brief.version` when step 3 resolves the source. Do not resolve the tag here: tag resolution runs in step 3 alongside the clone. This step only notes the pinning intent so step 3 knows to attempt it. See `shared/references/source-resolution-protocols.md`, "Implicit Tag Resolution".
-
-**If source_repo is a local path:**
+**If source_repo is a local path** (a folder that exists, a path that starts with `/`, `./`, `../` or `~`, or a `file://` URL):
 - Verify path exists and contains source files
 - Store resolved: local path as `source_root`, file listing
+
+**Otherwise it is the address of a repository.** Use `{githubProbeHelper}` (SKF's `skf-github-probe.py` helper under the module root; if it is missing, **HARD HALT** (exit code 3, `helper-missing`, phase `load-brief`): "Cannot check the source: skf-github-probe.py is missing. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run create-skill.") and give it the address whole, never an owner and a name cut out of it:
+
+```bash
+uv run {githubProbeHelper} repo --repo='{source_repo}'
+```
+
+- **`status` is `ok`:** bind `{github_repo}` ← its `repo`: every later GitHub command takes this value and no other. Bind `{branch}` ← its `default_branch` (`HEAD` when null), never the brief's `target_ref`: step 3's helper reads that ref from the brief itself.
+- **`cause` is `invalid-repo`, and the address names another host than github.com:** leave `{github_repo}` null, so that nothing in this run asks GitHub for the source, and bind `{branch}` ← `HEAD`. Step 3 reads the repository through git, at every tier, and halts when git cannot read it.
+- **Anything else:** the source cannot be resolved. HALT as below, with the helper's `message` (or its first stderr line) after the halt message.
+
+For a repository on either kind of host:
+- `source_root` is initially set to the remote URL (for detection and API access purposes), and step 3 source resolution then sets it to the private tree it reads the source into (at Quick tier, only for another host than github.com)
+- **Version-to-tag pinning intent:** If `brief.target_version` is absent but `brief.version` is present, record the intent to apply **implicit tag resolution** from `brief.version` when step 3 resolves the source. Do not resolve the tag here: tag resolution runs in step 3 alongside the clone. This step only notes the pinning intent so step 3 knows to attempt it. See `shared/references/source-resolution-protocols.md`, "Implicit Tag Resolution".
 
 **If source cannot be resolved:**
 **HARD HALT** (exit code 3, `source-not-found`, phase `load-brief`): "Source not found: `{source_repo}`. Verify the repository exists and is accessible."
