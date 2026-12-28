@@ -1597,21 +1597,21 @@ def _regular_text(path: Path) -> str | None:
 def _declared(keys: set[tuple[str, str, str]], records: dict[tuple[str, str, str], dict], root: Path,
               texts: dict[str, _CitedText | None], unread: set[str],
               ownership: _Ownership) -> set[tuple[str, str, str]]:
-    """The `keys` whose file below `root` declares the name: by the
-    verifier's `baseline_gaps` in a Python or TS/JS file, and by
-    `_CitedText.declares` in any other and in one of `unread`."""
-    keys = {key for key in keys if texts.get(key[2]) is not None}
-    kinds = {key: _first(records[key], "type", "export_type") for key in keys}
-    entries = [{"export_name": name, "source_file": file, "export_type": kinds[name, library, file]}
-               for name, library, file in sorted(keys)
-               # What needs no row of its own: a module, a default export, and a variant's base name.
-               if texts[file].may_declare(name) or kinds[name, library, file] in ("module", "package")
-               or name == "default" or _verifier().fold_base(name)]
+    """The `keys` whose file below `root` declares the name, or the one it
+    is a second name of (`X_def` of `X`): by the verifier's `baseline_gaps`
+    in a Python or TS/JS file, and by `_CitedText.declares` in any other and
+    in one of `unread`."""
+    asked = [(key, name) for key in sorted(keys) if texts.get(key[2]) is not None
+             for name in (key[0], _verifier().fold_base(key[0])) if name]
+    entries = [{"export_name": name, "source_file": key[2], "export_type": kind} for key, name in asked
+               for kind in [_first(records[key], "type", "export_type")]
+               # A module needs no row that names it.
+               if texts[key[2]].may_declare(name) or kind in ("module", "package")]
     gaps, _ = _verifier().baseline_gaps({"entries": entries}, root, set(), {entry["source_file"] for entry in entries})
     held = {(gap["name"], gap["file"]) for gap in gaps}
-    return {(name, library, file) for name, library, file in keys if (name, file) in held or (
-        (file in unread or Path(file).suffix not in PYTHON_FILES + TSJS_SUFFIXES)
-        and texts[file].declares(name, ownership.names(library, file)[0]))}
+    return {key for key, name in asked if (name, key[2]) in held or (
+        (key[2] in unread or Path(key[2]).suffix not in PYTHON_FILES + TSJS_SUFFIXES)
+        and texts[key[2]].declares(name, ownership.names(key[1], key[2])[0]))}
 
 
 def _state_since(name: str, library: str, line: int | None, now: _CitedText, then: _CitedText,
