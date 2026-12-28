@@ -485,7 +485,7 @@ sys.dont_write_bytecode = True
 
 _GITHUB_URL_RE = re.compile(
     r"https?://(?:www\.)?github\.com/([^/\s]+)/([^/\s.]+?)(?:\.git)?/?$",
-    re.IGNORECASE,
+    re.IGNORECASE | re.ASCII,  # Host names are ASCII.
 )
 
 USER_AGENT = "skf-detect-docs/1.0 (+https://github.com/armelhbobdad/bmad-module-skill-forge)"
@@ -1639,7 +1639,7 @@ _GITHUB_REPO_RE = re.compile(
     r"|[^@/\s:]+@github\.com:"
     r"|(?:www\.)?github\.com/)?"
     r"([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9._-]+?)(?:\.git)?/?$",
-    re.IGNORECASE,
+    re.IGNORECASE | re.ASCII,
 )
 
 # The README a folder shows, in the order it is picked: README.md in any

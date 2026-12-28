@@ -308,9 +308,7 @@ class TestParseRemote:
         assert (inventory.target_kind(value), inventory.clone_url(value)) == ("remote", url)
 
     @pytest.mark.parametrize("value, parsed, url", [
-        # One name after the host is the shorthand, and a colon with no port, or no dot before it, an SSH address.
-        ("docs.example.com/guide", ("github.com", ("docs.example.com",), "guide"),
-         "https://github.com/docs.example.com/guide"),
+        # A colon with no port, or no dot before it, is an SSH address.
         ("git.example.com:8443/lib", ("git.example.com", ("8443",), "lib"), "git.example.com:8443/lib"),
         ("git.example.com:acme/lib", ("git.example.com", ("acme",), "lib"), "git.example.com:acme/lib"),
         ("git.example.com:acme/sub/lib", ("git.example.com", ("acme", "sub"), "lib"), "git.example.com:acme/sub/lib"),
@@ -323,7 +321,8 @@ class TestParseRemote:
         assert _mod()._url(value, parsed) == url
 
     @pytest.mark.parametrize("value", [
-        "packages/core/lib", "node_modules/a.b/c", ".github/a/b", "github.com", "github.com/", "a.b/../c", "a.b//c/d",
+        # One name after a host is no `owner/repo`: a GitHub owner has no dot.
+        "docs.example.com/guide", "git.example.com/lib.git", "packages/core/lib", "node_modules/a.b/c", ".github/a/b", "github.com", "github.com/", "a.b/../c", "a.b//c/d",
         "a.b/c d/e", "a.b/acme/..\\..\\x", "a..b/c/d",
     ])
     def test_other_relative_paths_stay_local(self, value, tmp_path, monkeypatch):
@@ -1127,8 +1126,8 @@ def test_a_stopped_git_never_waits_for_its_transport(monkeypatch, tmp_path):
     monkeypatch.setattr(mod.subprocess, "run", real_run)
     try:
         os.kill(int(transport.read_text()), signal.SIGKILL)  # still running, unless the call waited 40 s for it
-    except ProcessLookupError:
-        pass
+    except (ProcessLookupError, FileNotFoundError, ValueError):
+        pass  # a slow machine can stop git before it writes the number: no file, or an empty one, is nothing to stop
     assert res is not None and res[2] == "timeout"
     assert res[0] == mod.KILLED
     assert elapsed < 20, f"the stopped git call took {elapsed:.1f}s"

@@ -91,11 +91,11 @@ the kind has none):
                    `file://`
     package        `<name>==<version>` (PyPI, extras dropped)
     github         an https, http, git, ssh or git+ URL of github.com
-                   (www. included, `:` or a port after the host),
-                   `github.com/<owner>/<repo>`,
+                   (www. included, `:` or a port after the host) or
                    `git@github.com:<owner>/<repo>` (any user, or none),
-                   either of the last two on ssh.github.com, GitHub's SSH
+                   either of them also on ssh.github.com, GitHub's SSH
                    host for port 443,
+                   `github.com/<owner>/<repo>`,
                    `github:<owner>/<repo>` or `<owner>/<repo>`; `.git`, a
                    trailing slash, a query, a fragment and any other path
                    after the repository are dropped
@@ -220,14 +220,18 @@ PYPI_SOURCE_LABELS = ("source", "sourcecode", "repository", "github")
 # (GitHub gives `org-<id>@github.com:` to an organization that signs its
 # members' SSH keys) and a URL without a scheme. ssh.github.com is GitHub's
 # SSH host for a network that closes port 22. Without a scheme, a number
-# after `github.com:` is a port when an owner and a repository follow it, and
-# the owner when only a repository does. The path is split by _github_location.
+# after `github.com:` is a port when exactly an owner and a repository follow
+# it (_PAIR). Otherwise it is the owner: with a path after the repository only
+# behind `git@github.com:`, while the other forms then name no repository.
+# Host names are ASCII. The path is split by _github_location.
+_PAIR = r"[^/?#\s]+/[^/?#\s]+/?$"
 _GITHUB_URL_RE = re.compile(
     r"^(?:(?:https?|git|ssh)://(?:[^@/\s]+@)?(?:(?:www|ssh)\.)?github\.com(?::\d+)?[/:]"
-    r"|(?:[^@/:\s]+@)?(?:(?:www|ssh)\.)?github\.com:(?:\d+/(?=[^/]+/[^/]))?"
+    rf"|git@github\.com:(?:\d+/(?={_PAIR}))?"
+    rf"|(?:[^@/:\s]+@)?(?:(?:www|ssh)\.)?github\.com:(?:\d+/(?={_PAIR})|(?!\d+/+[^/]+/+[^/]))"
     r"|(?:www\.)?github\.com/)"
     r"(?P<path>\S*)$",
-    re.IGNORECASE,
+    re.IGNORECASE | re.ASCII,
 )
 _GITHUB_HOSTS = frozenset({"github.com", "www.github.com", "ssh.github.com"})
 # A GitHub owner or repository name: letters, digits, `-`, `_` and `.`,

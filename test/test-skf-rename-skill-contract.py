@@ -1027,8 +1027,9 @@ def _bound(text: str) -> set[str]:
 
 def test_no_stage_stores_a_source_authority_override():
     """leanness-3: no stage read `source_authority_override`, so §6 proceeds without setting it."""
+    # Not __pycache__: another process that loads a script there writes and renames files while this reads.
     for path in sorted(RENAME.rglob("*")):
-        if path.is_file():
+        if "__pycache__" not in path.parts and path.is_file():
             assert b"source_authority_override" not in path.read_bytes(), path
     gate = _source_authority()
     assert "answers this warning for this run in either mode: proceed without asking." in gate

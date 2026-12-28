@@ -60,7 +60,7 @@ ARGS = r"(?:'[^'`\n]*'|\"[^\"`\n]*\"|[^'\"`|;\n])*"
 # Where a command names a repository: the group is what it takes.
 TAKES = {
     "gh api": r"\bgh api\b" + ARGS + r"?['\"]?/?\brepos/([^\s'\"`]+?)"
-              r"(?=/(?:git|contents|readme|commits|tags|releases|pages|issues|pulls)\b|['\"`\s]|$)",
+              r"(?=(?<=\{github_repo\})/|/(?:git|contents|readme|commits|tags|releases|pages|issues|pulls)\b|['\"`\s]|$)",
     "gh by name": r"\bgh (?!api\b)" + ARGS + r"?(?:--repo|-R)[= ]['\"]?([^\s'\"`]+)",
     "gh repo": r"\bgh repo (?:view|clone|fork|sync) ['\"]?([^\s'\"`-][^\s'\"`]*)",
     "helper": r"(?:skf-github-(?:fetch|probe)\.py|\{github(?:Fetch|Probe)(?:Helper)?\}|skf-extract-public-api\.py"
@@ -76,8 +76,9 @@ COMMAND = r"(?<![\w/.-])(?:gh|git|curl|wget|uv run|python3?) " + ARGS
 SIDE_BY_SIDE = r"(?<!\{host\}/)(\{(?:owner|org)\}/\{(?:repo|name)\})"
 # What a command may take: the value a helper gave for the whole address, the whole address (Analyze Source's
 # `{clone_url}` is the one git reads), or a folder (`{project_path}`).
-BOUND = {"{github_repo}", "github_repo", "https://github.com/{github_repo}", "{source_repo}", "{url}", "{clone_url}",
-         "{project_path}", "{healthCheckOwnerRepo}", "{healthCheckRepo}"}
+# `{described_repo}` is the one seed of a description that a documentation-only brief asks GitHub for.
+BOUND = {"{github_repo}", "github_repo", "github.com/{github_repo}", "https://github.com/{github_repo}", "{source_repo}", "{url}",
+         "{clone_url}", "{project_path}", "{healthCheckOwnerRepo}", "{healthCheckRepo}", "{described_repo}"}
 # The steps that take an owner and a name apart, with the reason.
 APART = {
     "skf-quick-skill/references/resolve-target.md": "parse-target gave the two, and only for a github.com target",
@@ -97,7 +98,7 @@ def _hostless(files: dict[str, str]) -> list[tuple[str, str]]:
     a warning that only names the call has none)."""
     calls = [(rel, m.group(0)) for rel, text in files.items() for m in re.finditer(r"\bgh api " + ARGS, text)]
     loose = [(rel, call) for rel, call in calls if re.search(r"\brepos/|\buser --|\bgraphql\b", call)
-             and "--hostname github.com " not in call and "{healthCheckHostFlag} " not in call]
+             and not re.search(r"--hostname[= ]github\.com\s", call) and "{healthCheckHostFlag} " not in call]
     # `gh search` has no option for a host: it follows the variable. Any other command takes the host before the owner.
     return loose + [(rel, m.group(0)) for rel, text in files.items()
                     for m in re.finditer(r"(?<!GH_HOST=github\.com )\bgh search " + ARGS, text)
@@ -147,10 +148,22 @@ def test_the_scan_sees_a_repository_without_its_host(command):
         assert [value for _rel, _form, value in _taken({"a/b.md": text}) if value not in BOUND], text
 
 
+@pytest.mark.parametrize("command", [
+    "gh release list --repo 'github.com/{github_repo}'", "gh repo view github.com/{github_repo} --json defaultBranchRef",
+    "gh api --hostname github.com 'repos/{github_repo}/branches'", "gh api --hostname=github.com 'repos/{github_repo}/languages'",
+    "gh api --hostname github.com 'repos/{github_repo}/compare/{a}...{b}'", "gh api --hostname github.com repos/{github_repo}",
+])
+def test_the_scan_takes_a_repository_with_its_host(command):
+    files = {"a/b.md": f"Run `{command}`.\n"}
+    taken = [value for _rel, _form, value in _taken(files)]
+    assert taken and set(taken) <= BOUND and _hostless(files) == []
+
+
 @pytest.mark.parametrize("command, named", [
     ("gh api 'repos/{github_repo}/git/trees/{ref}?recursive=1'", False), ("gh api user --jq .login", False),
     ("gh api --hostname github.com 'repos/{github_repo}/commits/{ref}'", True),
-    ("gh api --hostname github.com user --jq .login", True),
+    ("gh api --hostname github.com user --jq .login", True), ("gh api --hostname=github.com user --jq .login", True),
+    ("gh api --hostname=github.com.example.com 'repos/{github_repo}/tags'", False),
     ("gh api {healthCheckHostFlag} -X POST repos/{healthCheckOwnerRepo}/issues/{N}/reactions", True),
     ("gh api --hostname {host} 'repos/{github_repo}/tags'", False), ("gh api user failed", True),
     ("gh search issues --repo {github_repo} parse", False),
@@ -181,7 +194,9 @@ FILLED = {
 # Every sentence that says what the value is, or takes its owner. The rest only ask whether it is set or null.
 SAID = {
     BRIEF + "headless-args.md": ["Compare it with the owner in `{github_repo}`, both lower-cased"],
-    BRIEF + "analyze-target.md": ["`{github_repo}` is the `owner/repo` of a target on github.com, the one value"],
+    BRIEF + "analyze-target.md": ["`{github_repo}` is the `owner/repo` of a target on github.com, the one value",
+                                  "go on under **For local paths** with that folder. `{github_repo}` stays as it is, the folder's "
+                                  "listing replaces `{run_dir}/tree.json`"],
     RESOLUTION: ["`{github_repo}` is the `repo` (`owner/repo`) that `skf-github-probe.py` prints for the source's whole address, or "
                  "`skf-resolve-package.py parse-target` for a Brief Skill target. It is null for a source that is not on github.com, "
                  "and then no `gh_bridge` row runs:"],
@@ -388,17 +403,40 @@ def test_git_is_given_the_repository_the_probe_bound(hosts):
     "notgithub.com:acme/widgets", "git@github.com.example.com:acme/widgets.git", "https://ssh.github.com.example.com/acme/widgets",
     "gist@xgithub.com:acme/widgets", "example.com/x@github.com:acme/widgets", "https://example.com/github.com:acme/widgets",
     "gist.github.com:acme/widgets", "ssh://git@github.example.com:443/acme/widgets.git",
+    # Host names are ASCII.
+    "https://g\u0131thub.com/acme/widgets", "https://G\u0130THUB.COM/acme/widgets", "git@g\u0131thub.com:acme/widgets.git",
+    "g\u0131thub.com:acme/widgets", "g\u0130thub.com/acme/widgets",
 ])
 def test_a_host_that_only_looks_like_github_binds_nothing(address, monkeypatch, capsys):
     result, asked = _probe(address, monkeypatch, capsys)
     assert (result["cause"], result["repo"], asked) == ("invalid-repo", None, [])
     assert _load(SCRIPTS / "skf-resolve-package.py").parse_target(address)["kind"] != "github"
+    docs, pins = _load(SCRIPTS / "skf-detect-docs.py"), _load(SCRIPTS / "skf-validate-pins.py")
+    assert docs.parse_github_repo(address) is None
+    assert docs._GITHUB_URL_RE.match(address) is None and pins._GITHUB_URL_RE.match(address) is None
 
 
 @pytest.mark.parametrize("address, repo", [("git@github.com:22/widgets.git", "22/widgets"), ("github.com:443/widgets/", "443/widgets"),
                                            ("git@github.com:2222/widgets.git", "2222/widgets")])
 def test_a_number_is_the_owner_when_only_a_name_follows(address, repo, monkeypatch, capsys):
     assert _probe(address, monkeypatch, capsys)[0]["repo"] == repo
+
+
+@pytest.mark.parametrize("address, repo, ref", [
+    ("git@github.com:123/widgets/tree/main", "123/widgets", "main"), ("git@github.com:123/widgets/issues/1", "123/widgets", None),
+    ("git@github.com:22/acme/widgets/", "acme/widgets", None), ("git@github.com:22/acme/widgets.git/", "acme/widgets", None),
+    ("git@github.com:22/acme/widgets?tab=readme", "22/acme", None), ("git@github.com:22/acme/widgets/tree/main", "22/acme", None),
+    ("github.com:acme/widgets/tree/main", "acme/widgets", "main"), ("github.com:443/123/widgets", "123/widgets", None),
+    ("github.com:443/acme/widgets/tree/main", None, None), ("github.com:123/widgets/tree/main", None, None),
+    ("org-1@github.com:443/acme/widgets/tree/main", None, None), ("git@ssh.github.com:443/acme/widgets/issues/1", None, None),
+    ("github.com:443/acme/widgets?tab=readme", None, None), ("github.com:443//acme/widgets", None, None),
+])
+def test_a_number_is_a_port_when_exactly_an_owner_and_a_name_follow(address, repo, ref):
+    """With a page of the repository after them, only `git@github.com:` has always taken the number as the owner."""
+    module = _load(SCRIPTS / "skf-resolve-package.py")
+    found = module.github_target(address)
+    assert (found and (f"{found['owner']}/{found['repo']}", found["ref"])) == (repo and (repo, ref))
+    assert module.parse_target(address)["kind"] == ("github" if repo else "unparsed")
 
 
 @pytest.mark.parametrize("address", ["https://github.com/acme", "github.com:acme", "https://www.github.com/", "github.com/acme",
@@ -463,7 +501,7 @@ def test_another_host_git_cannot_read_gives_the_halt_its_message(hosts):
 
 
 @pytest.mark.parametrize("address", ["https://git.example.com/widgets.git", "https://git.example.com/widgets",
-                                     "git@git.example.com:/srv/git/widgets.git"])
+                                     "git.example.com/widgets", "git@git.example.com:/srv/git/widgets.git"])
 def test_an_address_with_no_owner_ends_in_the_same_halt(address, hosts, monkeypatch, capsys):
     """No GitHub repository and none git is asked for: the run stops there, and never reads the address as a folder."""
     brief = hosts / "brief.yaml"
@@ -498,7 +536,7 @@ HALT = ("**HARD HALT** (exit code 3, `source-not-found`, phase `extract`): \"Cou
         "{source_resolve_message}. Skill Forge reads a repository on another host than github.com only through git. Clone it and "
         "set `source_repo` in the brief to that folder. {access} Then re-run create-skill.\" `{host}` is the host the address "
         "names, without a port, and `{access}` goes by the kind of address:\n\n"
-        "- `https://`, or no scheme and a `/` after the host: \"If `gh` is signed in to the host, `gh auth setup-git --hostname "
+        "- `https://`, or no scheme and a `/` after the host or its port: \"If `gh` is signed in to the host, `gh auth setup-git --hostname "
         "{host}` lets git read it too.\"\n"
         "- SSH (`ssh://`, or a `:` after the host as in `git@{host}:owner/name`): \"Or check that your SSH key has access to "
         "{host}. If `gh` is signed in to the host, you can also write the address in its `https://` form and run `gh auth "
@@ -525,6 +563,12 @@ def test_the_step_stops_when_git_cannot_read_another_host():
 def test_create_skill_goes_on_without_github_for_another_host_and_stops_for_no_address():
     """load-brief.md's three answers to the probe, whole and in this order: nothing stands between them or after them."""
     load = _read(CREATE + "load-brief.md")
+    assert load.count("\n**If source_repo is a local path** (a folder that exists, a path that starts with `/`, `./`, `../` or `~`, or a "
+                      "`file://` URL):\n- Verify path exists") == 1
+    assert load.count("and give it the address whole, never an owner and a name cut out of it:\n\n```bash\nuv run {githubProbeHelper} "
+                      "repo --repo='{source_repo}'\n```\n") == 1
+    assert load.count("\n**If source cannot be resolved:**\n**HARD HALT** (exit code 3, `source-not-found`, phase `load-brief`): \"Source "
+                      "not found: `{source_repo}`. Verify the repository exists and is accessible.\"\n") == 1
     assert load.count(
         "\n- **`status` is `ok`:** bind `{github_repo}` ← its `repo`: every later GitHub command takes this value and no other. Bind "
         "`{branch}` ← its `default_branch` (`HEAD` when null), never the brief's `target_ref`: step 3's helper reads that ref from "
@@ -574,12 +618,14 @@ def test_brief_skill_halts_for_another_host():
         [line] = [line for line in text.splitlines() if words in line]
         assert "--halt-reason target-inaccessible`, then HALT (exit code 3): \"**Error:** " + words in line
     # Before anything asks GitHub, and before the first command that takes the repository.
-    assert headless.index(words) < headless.index("gh api --hostname github.com user") < headless.index("'repos/{github_repo}'")
+    assert headless.index(words) < headless.index("gh api --hostname github.com user") < headless.index("'repos/{described_repo}'")
     assert analyze.index(words) < analyze.index("--repo-url='https://github.com/{github_repo}'")
     [row] = [line for line in headless.splitlines() if line.startswith("| `target_repo` |")]
     assert ("HALT (exit 3, `halt_reason: \"target-inaccessible\"`) if §4 reads it as a repository on another host than github.com."
             in row)
     assert "\n- `other-host`: Brief Skill cannot read the repository. Emit the halt envelope first, `uv run " in headless
+    assert ("\n**The target.** When `source_type` is `source` (no `docs-only`), write `target_repo` to `{run_dir}/target.txt` with a file "
+            "write, never `echo`, and read it") in headless
     assert ("\n- Any other `kind`, a missing helper, or no JSON: leave `{github_repo}` null and go on. Step 2 reads the target as a "
             "local path.\n") in headless
 
@@ -608,7 +654,8 @@ def test_an_ssh_alias_is_another_host_to_brief_skill():
     """Only the user's own SSH settings know what an alias points at, so the texts name the form to write instead."""
     parse = _load(SCRIPTS / "skf-resolve-package.py").parse_target
     assert (parse("git@github-work:owner/name.git")["kind"], parse("https://github.com/owner/name")["kind"]) == ("other-host", "github")
-    for path in (REPO / "docs" / "troubleshooting.md", REPO / "changes" / "brief-skill-source-host.yaml"):
+    for path in (REPO / "docs" / "troubleshooting.md", REPO / "changes" / "brief-skill-source-host.yaml",
+                 REPO / "changes" / "create-skill-source-host.yaml"):
         if path.exists():  # A release folds the fragments into the changelog.
             text = path.read_text(encoding="utf-8")
             assert "`git@github-work:owner/name`" in text and "`https://github.com/owner/name`" in text, path.name
@@ -616,12 +663,30 @@ def test_an_ssh_alias_is_another_host_to_brief_skill():
 
 def test_the_login_and_the_description_are_asked_for_the_address_they_always_were():
     """Both probes move what a headless brief says of itself: an `official` skill can no longer be renamed headless."""
-    headless = _read(BRIEF + "headless-args.md")
-    asked = "`{github_repo}` is set and `target_repo` starts with `https://github.com/`"
-    for start in ("When `normalized.source_authority` is absent, `source_type` is `source`, ",
-                  "  2. The repository's own description, when "):
-        [line] = [line for line in headless.splitlines() if line.startswith(start)]
-        assert line.startswith(start + asked), line
+    lines = _read(BRIEF + "headless-args.md").splitlines()
+    [login] = [line for line in lines if line.startswith("When `normalized.source_authority` is absent, ")]
+    assert login == ("When `normalized.source_authority` is absent, `source_type` is `source`, `{github_repo}` is set and `target_repo` "
+                     "starts with `https://github.com/`, probe the operator's login:")
+    [description] = [line for line in lines if line.startswith("  2. ")]
+    assert description == (
+        "  2. The repository's own description, when `target_repo` starts with `https://github.com/`, in a `docs-only` run too. Read the "
+        "target for this seed alone, with the file write and the command of §4's **The target**: when its `kind` is `github`, bind "
+        "`{described_repo}` ← its `owner` and `repo` joined with a `/` and run `gh api --hostname github.com 'repos/{described_repo}' "
+        "--jq .description` (5-second timeout). When it is not empty, log `\"info: description seeded from GitHub repo description\"`. "
+        "For any other `kind`, a missing helper or no JSON, go on to 3: this seed never halts. A `docs-only` run leaves "
+        "`{github_repo}` null, because step 2 goes by it.")
+    assert {rel for rel, text in _files().items() if "{described_repo}" in text} == {BRIEF + "headless-args.md"}
+
+
+def test_a_documentation_only_brief_is_described_by_its_repository(tmp_path):
+    """The arguments take a GitHub target with `docs-only`, and the command of §4 gives its owner and name."""
+    arguments = {"target_repo": GITHUB, "source_type": "docs-only", "skill_name": "widgets", "doc_urls": ["https://widgets.example.com/"]}
+    checked = json.loads(_run("skf-validate-brief-inputs.py", stdin=json.dumps(arguments)).stdout)
+    assert (checked["valid"], checked["warnings"], checked["normalized"]["source_type"]) == (True, [], "docs-only")
+    (tmp_path / "target.txt").write_text(checked["normalized"]["target_repo"], encoding="utf-8")
+    command = _command(BRIEF + "headless-args.md", "uv run {resolvePackageHelper} parse-target").replace("{run_dir}", tmp_path.as_posix())
+    out = json.loads(_run("skf-resolve-package.py", *shlex.split(command)[3:]).stdout)
+    assert (out["kind"], out["owner"], out["repo"]) == ("github", "acme", "widgets")
 
 
 # The hosts a person names for the repositories they hold. Any other host with no scheme can be a package's import path.
@@ -630,6 +695,8 @@ FORGES = ["gitlab.com", "bitbucket.org", "codeberg.org", "git.sr.ht", "gitee.com
 
 def test_quick_skill_searches_no_repository_of_the_same_name():
     route = _read("skf-quick-skill/references/resolve-target.md")
+    assert ("\n**GATE [default: HALT]**: in headless mode, after the web search above when the input qualifies for it, emit the redirect "
+            "for the kind (") in route
     named = ", ".join(f"`{host}`" for host in FORGES[:-1]) + f" or `{FORGES[-1]}`"
     rule = (f"Make no search for an `other-host` input whose `host` is {named} (`www.` before it or not): it names a repository "
             "there, and one of the same name on GitHub is another repository. Show its redirect at once, as for the same address "
@@ -649,7 +716,9 @@ def test_test_skill_asks_another_host_only_when_gh_is_signed_in_there():
     [state] = [line for line in _read(SHARED + "source-access-protocol.md").splitlines() if line.startswith("`access.json` gives `state` null")]
     for sentence in (
         "a repository of the same name on another host never stands in for it.",
-        "On github.com, use `skf-github-fetch.py`, which takes the whole `{source_repo}` as its `--repo` and refuses any other host.",
+        "On github.com, use `skf-github-fetch.py`, which takes the whole `{source_repo}` as its `--repo` and refuses any other host. "
+        "Its `--tree-file` is the listing that `skf-github-probe.py tree --repo='{source_repo}' --ref='<ref>' --out <file>` writes, at "
+        "the same ref.",
         "On another host, use `gh api --hostname <host>`, and only when gh is signed in there: gh sends an enterprise token to "
         "whatever host a call names, so run `gh auth status --json hosts` first, with no `--hostname`, and look for the host in "
         "its `hosts`. When that check fails or does not list the host, this is State 5.",
@@ -658,6 +727,20 @@ def test_test_skill_asks_another_host_only_when_gh_is_signed_in_there():
         "read the default branch instead",
     ):
         assert state.count(sentence) == 1, sentence
+
+
+def test_test_skill_can_make_the_listing_the_fetch_needs(tmp_path, monkeypatch, capsys):
+    """State 4's own words, typed: the probe writes the listing the fetch helper takes."""
+    [command] = re.findall(r"`skf-github-probe\.py (tree [^`]+)`", _read(SHARED + "source-access-protocol.md"))
+    listing = tmp_path / "tree.json"
+    typed = command.replace("{source_repo}", GITHUB).replace("<ref>", "v1.0.0").replace("<file>", listing.as_posix())
+    probe, asked = _load(SCRIPTS / "skf-github-probe.py"), []
+    tree = json.dumps({"tree": [{"path": "widgets.py", "type": "blob"}], "truncated": False})
+    monkeypatch.setattr(probe, "_gh", lambda *args: asked.append(args) or ("ok", tree, ""))
+    assert probe.main(shlex.split(typed)) == 0
+    assert asked[-1][-1] == "repos/acme/widgets/git/trees/v1.0.0?recursive=1"
+    assert _load(SCRIPTS / "skf-detect-language.py").read_tree_file(str(listing)) == (["widgets.py"], False)
+    capsys.readouterr()
 
 
 def test_the_contract_and_the_docs_say_where_another_host_ends():

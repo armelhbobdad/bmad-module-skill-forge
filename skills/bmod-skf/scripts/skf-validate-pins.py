@@ -57,7 +57,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 _GITHUB_URL_RE = re.compile(
     r"https?://(?:www\.)?github\.com/([^/\s]+)/([^/\s]+?)(?:\.git)?/?$",
-    re.IGNORECASE,
+    re.IGNORECASE | re.ASCII,  # Host names are ASCII.
 )
 
 _SEMVER_RE = re.compile(

@@ -823,12 +823,11 @@ class TestApiCall:
 
     def test_closed_port_is_network(self, monkeypatch):
         import socket
-        with socket.socket() as sock:
+        with socket.socket() as sock:  # bound and not listening, so the port refuses and no other process can take it
             sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
-        monkeypatch.setattr(_mod(), "API_ROOT", f"http://127.0.0.1:{port}")
-        _mod()._start_clock(None)
-        assert _mod()._api("repos/acme/lib")[0] == "network"
+            monkeypatch.setattr(_mod(), "API_ROOT", f"http://127.0.0.1:{sock.getsockname()[1]}")
+            _mod()._start_clock(None)
+            assert _mod()._api("repos/acme/lib")[0] == "network"
 
     def test_repo_probe_end_to_end(self, api_server, monkeypatch):
         """gh missing, the API reads a public repository."""

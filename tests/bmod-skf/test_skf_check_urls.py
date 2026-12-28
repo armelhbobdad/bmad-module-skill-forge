@@ -175,10 +175,9 @@ def test_a_line_that_is_no_http_url_is_not_ok_and_not_asked(server):
 
 
 def test_a_refused_connection_names_its_reason():
-    with socket.socket() as sock:
+    with socket.socket() as sock:  # bound and not listening, so the port refuses and no other process can take it
         sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    [entry] = _check([f"http://127.0.0.1:{port}/docs"])
+        [entry] = _check([f"http://127.0.0.1:{sock.getsockname()[1]}/docs"])
     assert entry["ok"] is False and entry["status"] is None
     assert isinstance(entry["error"], str) and entry["error"] and "\n" not in entry["error"]
 
