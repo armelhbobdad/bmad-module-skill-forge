@@ -232,6 +232,13 @@ def test_a_ref_the_remote_lost_fails_the_check(project) -> None:
                                  "has gone")
 
 
+def test_an_address_without_its_scheme_names_an_upstream(tmp_path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    fields = {"source_repo": "github.com/acme/lib", "source_ref": "HEAD", "source_commit": "a" * 40}
+    assert mod.source_of(fields) == ({"repo": "github.com/acme/lib", "ref": "HEAD", "commit": "a" * 40}, None)
+    assert mod.source_of({**fields, "source_ref": "local"}) == (None, "the source is a local folder")
+
+
 @pytest.mark.parametrize(("fields", "why"), [
     ({"skill_type": "stack"}, "a stack has no single source"),
     ({"scope_type": "docs-only", "source_repo": "https://docs.example.com"}, "the source is documentation only"),
