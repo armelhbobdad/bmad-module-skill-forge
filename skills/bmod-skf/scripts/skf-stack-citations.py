@@ -136,15 +136,6 @@ def _in_word(line: str, at: int) -> bool:
     return at >= 0 and _letter(line[at])
 
 
-def _letters_as_a(name: str) -> str:
-    """`name` with each character of a word as an `a`, for _NAME."""
-    shape, inside = [], False
-    for char in name:
-        inside = _letter(char) or inside and _joins(char)
-        shape.append("a" if inside else char)
-    return "".join(shape)
-
-
 def parts_of(name) -> list[str]:
     """The parts of an export's name, its own last; [] for one that cannot be looked for."""
     name, before = _RETURNS.sub("", name.strip()) if isinstance(name, str) else "", None
@@ -153,7 +144,8 @@ def parts_of(name) -> list[str]:
         name, before = _GROUP.sub("\0", name), name
     name = _GROUPS.sub("", name)
     name = arity[1] if (arity := _ARITY.fullmatch(name)) else name
-    if not _NAME.fullmatch(_letters_as_a(name)) or name.endswith("::class"):
+    shape = "".join("a" if _letter(char) or _joins(char) else char for char in name)
+    if not _NAME.fullmatch(shape) or name.endswith("::class"):
         return []
     parts = [part for part in re.split(_SEPARATORS, name.removeprefix("@")) if part]
     return [] if parts[-1] == "default" or parts[-1].isdigit() else parts
