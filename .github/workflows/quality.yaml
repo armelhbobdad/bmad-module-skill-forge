@@ -438,8 +438,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # -n auto runs the tests in as many processes as the machine has cores:
+      # 4 on GitHub's Linux and Windows runners and 3 on its macOS runner, for
+      # a public repository. Most tests wait for a script they started, so a
+      # test keeps about one core busy, and more processes than cores would
+      # only slow the tests that have a time limit. The number is not written
+      # here, so it follows the runner; pytest prints it ("4 workers"). A
+      # worker that crashes fails the test it ran, and workers that do not
+      # find the same tests fail the run. test:python itself runs in one
+      # process, for its other callers: the release workflow and the hook.
       - name: Run Python tests
-        run: npm run test:python
+        run: npm run test:python -- -n auto
 
       # test:python pins a newer ast-grep-cli than ast-grep's minimum in
       # skills/bmod-skf/scripts/shared/tool-requirements.yaml, so this runs
@@ -459,7 +468,7 @@ jobs:
         env:
           SKF_AST_GREP_AT_MINIMUM: "1"
         run: >-
-          uv run --with pytest --with pyyaml --with jsonschema --with ast-grep-cli==0.45.3
+          uv run --with pytest --with pytest-xdist --with pyyaml --with jsonschema --with ast-grep-cli==0.45.3
           pytest
           test/test-skf-analyze-source-contract.py
           test/test-skf-audit-reindex-prose.py
@@ -480,6 +489,7 @@ jobs:
           tests/skf-test-skill/test_load_coverage_inputs.py
           tests/skf-test-skill/test_score_signatures.py
           --import-mode=importlib -o "python_files=test-*.py test_*.py *_test.py" -v
+          -n auto
 
       # The Toolsmith gate (tools/toolsmith-gate.js) runs BMAD-METHOD's own
       # validators over skills/ (validate_manifests, then check_skill on every
@@ -605,4 +615,4 @@ jobs:
 
       - name: Run Python tests on Python 3.15
         if: ${{ !cancelled() }}
-        run: npm run test:python
+        run: npm run test:python -- -n auto

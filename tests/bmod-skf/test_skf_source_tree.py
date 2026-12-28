@@ -283,10 +283,86 @@ class TestParseRemote:
     def test_local_values(self, value):
         assert _mod().parse_remote(value) is None
 
-    def test_existing_relative_folder_is_local(self, tmp_path, monkeypatch):
-        (tmp_path / "acme" / "lib").mkdir(parents=True)
+    @pytest.mark.parametrize("value, parsed, url", [
+        ("github.com/acme/lib", ("github.com", ("acme",), "lib"), "https://github.com/acme/lib"),
+        ("GitHub.com/acme/lib/", ("github.com", ("acme",), "lib"), "https://GitHub.com/acme/lib"),
+        ("gitlab.com/group/sub/repo", ("gitlab.com", ("group", "sub"), "repo"), "https://gitlab.com/group/sub/repo"),
+        ("git.example.com/o/r.git", ("git.example.com", ("o",), "r"), "https://git.example.com/o/r.git"),
+        ("git.example.com:8443/o/r", ("git.example.com", ("o",), "r"), "https://git.example.com:8443/o/r"),
+        ("192.168.1.5/o/r", ("192.168.1.5", ("o",), "r"), "https://192.168.1.5/o/r"),
+        ("git.sr.ht/~jane/lib", ("git.sr.ht", ("~jane",), "lib"), "https://git.sr.ht/~jane/lib"),
+        ("docs.example.com/guide/intro", ("docs.example.com", ("guide",), "intro"),
+         "https://docs.example.com/guide/intro"),
+    ])
+    def test_an_address_without_its_scheme(self, value, parsed, url, tmp_path, monkeypatch):
+        """What `https://` in front of it gives, and the URL Analyze Source clones for the same words: it keeps an
+        address as it was typed in the briefs Create Skill reads."""
         monkeypatch.chdir(tmp_path)
-        assert _mod().parse_remote("acme/lib") is None
+        mod = _mod()
+        assert mod.parse_remote(value) == parsed == mod.parse_remote(url)
+        assert mod._url(value, parsed) == url == mod._url(url, parsed)
+        spec = importlib.util.spec_from_file_location("skf_skill_inventory", SCRIPTS / "skf-skill-inventory.py")
+        inventory = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(inventory)
+        assert (inventory.target_kind(value), inventory.clone_url(value)) == ("remote", url)
+
+    @pytest.mark.parametrize("value, parsed, url", [
+        # One name after the host is the shorthand, and a colon with no port, or no dot before it, an SSH address.
+        ("docs.example.com/guide", ("github.com", ("docs.example.com",), "guide"),
+         "https://github.com/docs.example.com/guide"),
+        ("git.example.com:8443/lib", ("git.example.com", ("8443",), "lib"), "git.example.com:8443/lib"),
+        ("git.example.com:acme/lib", ("git.example.com", ("acme",), "lib"), "git.example.com:acme/lib"),
+        ("git.example.com:acme/sub/lib", ("git.example.com", ("acme", "sub"), "lib"), "git.example.com:acme/sub/lib"),
+        ("github-work:22/acme/lib", ("github-work", ("22", "acme"), "lib"), "github-work:22/acme/lib"),
+        ("git@git.example.com:8443/o/r", ("git.example.com", ("8443", "o"), "r"), "git@git.example.com:8443/o/r"),
+    ])
+    def test_forms_that_are_no_address_without_its_scheme(self, value, parsed, url, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        assert _mod().parse_remote(value) == parsed
+        assert _mod()._url(value, parsed) == url
+
+    @pytest.mark.parametrize("value", [
+        "packages/core/lib", "node_modules/a.b/c", ".github/a/b", "github.com", "github.com/", "a.b/../c", "a.b//c/d",
+        "a.b/c d/e", "a.b/acme/..\\..\\x", "a..b/c/d",
+    ])
+    def test_other_relative_paths_stay_local(self, value, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        assert _mod().parse_remote(value) is None
+
+    @pytest.mark.parametrize("value", ["acme/lib", "github.com/acme/lib", "gitlab.com/group/sub/repo"])
+    def test_existing_relative_folder_is_local(self, value, tmp_path, monkeypatch):
+        """A Go workspace holds folders named `github.com/acme/lib`. The folder is looked up from the current folder,
+        which is the project root in every step, so the same words are a repository from anywhere else."""
+        project = tmp_path / "project"
+        (project / value).mkdir(parents=True)
+        monkeypatch.chdir(project)
+        assert _mod().parse_remote(value) is None
+        monkeypatch.chdir(tmp_path)
+        assert _mod().parse_remote(value) is not None
+
+    def test_a_file_of_that_name_is_local_too(self, tmp_path, monkeypatch):
+        (tmp_path / "github.com" / "acme").mkdir(parents=True)
+        (tmp_path / "github.com" / "acme" / "lib").write_text("", encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+        assert _mod().parse_remote("github.com/acme/lib") is None
+
+    @pytest.mark.skipif(os.name == "nt", reason="Windows allows no `:` in a name")
+    def test_a_folder_named_with_a_port_leaves_the_ssh_address(self, tmp_path, monkeypatch):
+        value = "git.example.com:8443/o/r"
+        (tmp_path / value).mkdir(parents=True)
+        monkeypatch.chdir(tmp_path)
+        parsed = _mod().parse_remote(value)
+        assert parsed == ("git.example.com", ("8443", "o"), "r") and _mod()._url(value, parsed) == value
+
+    def test_the_steps_name_the_form(self):
+        """An agent picks the remote branch of a step by these words before any helper runs."""
+        skills = REPO_ROOT / "skills"
+        form = "an address without `https://` such as `github.com/owner/repo`, or another git URL)"
+        for step in ("bmod-skf/scripts/shared/references/source-resolution-protocols.md",
+                     "skf-create-skill/references/generate-artifacts.md"):
+            assert (skills / step).read_text(encoding="utf-8").count(form) == 1, step
+        assert ("(an address without `https://`, such as `github.com/owner/repo`, counts as one only when "
+                "`{source_root}` is SKF's clone of it)") in INIT.read_text(encoding="utf-8")
 
 
 # --------------------------------------------------------------------------
@@ -740,6 +816,36 @@ def test_classify_tells_a_remote_skill_with_no_network(env):
     assert _trees(env) == []
 
 
+@pytest.mark.parametrize("root", ["github.com/acme/lib", "checkout/lib", "repos/acme/lib", ""])
+def test_an_older_skill_of_an_address_without_its_scheme_stays_local(env, root):
+    """Through 14.4.0 SKF read this form as a local folder, so a skill from then records no clone, and `--source-root`
+    is how its update finds the source. It still is: only a skill that records SKF's clone of the repository, on this
+    machine or another, is read from the repository."""
+    bare = "github.com/acme/lib"
+    root = str(env.tmp_path / root) if root else ""
+    env.clone_at("v2")
+    env.unreachable()
+    r = env.run("classify", "--source-repo", bare, "--source-root", root)
+    assert (r.json["remote"], r.json["skip_reason"], r.json["clone"]) == (False, "not-remote", None)
+    r = env.run("open", "--source-repo", bare, "--source-root", root, "--source-ref", "HEAD")
+    assert (r.rc, r.json["status"], r.json["skip_reason"]) == (0, "skipped", "not-remote"), r.stdout
+    elsewhere = env.tmp_path / "elsewhere" / "Repos" / "GitHub.com" / "acme" / "lib"
+    for clone, usable in ((env.clone, True), (elsewhere, False)):
+        r = env.run("classify", "--source-repo", bare, "--source-root", str(clone))
+        assert (r.json["remote"], r.json["usable"]) == (True, usable), r.stdout
+        assert r.json == env.run("classify", "--source-repo", URL, "--source-root", str(clone)).json
+    r = env.run("classify", "--source-repo", "GitHub.com/Acme/Lib", "--source-root", str(env.clone))
+    assert (r.json["remote"], r.json["usable"]) == (True, True), "the letter case of the address never matters"
+
+
+def test_the_users_own_clone_is_not_skfs(env):
+    """The origin alone does not make a folder SKF's: only one named `repos/<host>/<owner>/<repo>` is, so a clone the
+    user works in is never moved."""
+    mine = env.clone_at("v2", dest=env.tmp_path / "work" / "lib")
+    r = env.run("classify", "--source-repo", URL, "--source-root", str(mine))
+    assert (r.json["remote"], r.json["skip_reason"], r.json["usable"]) == (True, "not-workspace-clone", False)
+
+
 def test_tree_unaffected_by_later_clone_checkout(env):
     env.clone_at("v2")
     r = env.open(pin=env.sha("v2"))
@@ -1020,8 +1126,8 @@ def test_a_stopped_git_never_waits_for_its_transport(monkeypatch, tmp_path):
     monkeypatch.setattr(mod.subprocess, "run", real_run)
     try:
         os.kill(int(transport.read_text()), signal.SIGKILL)  # still running, unless the call waited 40 s for it
-    except ProcessLookupError:
-        pass
+    except (ProcessLookupError, FileNotFoundError, ValueError):
+        pass  # a slow machine can stop git before it writes the number: no file, or an empty one, is nothing to stop
     assert res is not None and res[2] == "timeout"
     assert res[0] == mod.KILLED
     assert elapsed < 20, f"the stopped git call took {elapsed:.1f}s"
@@ -1959,6 +2065,26 @@ class TestResolve:
         r = env.run("resolve", "--source-repo", "./lib")
         assert r.rc == 0
         assert (r.json["status"], r.json["skip_reason"], r.json["workspace_path"]) == ("skipped", "not-remote", None)
+
+    def test_an_address_without_its_scheme_is_read_as_its_url_is(self, env):
+        """The tag, the commit, the tree and SKF's clone are the ones the URL gives, unless the project holds a folder
+        of that name, as a Go workspace does: then the source is that folder."""
+        bare = "github.com/acme/lib"
+        first = env.run("resolve", "--source-repo", bare, "--target-ref", "v2", "--update-clone")
+        assert first.rc == 0, first.stdout + first.stderr
+        assert (first.json["status"], first.json["source_commit"]) == ("ready", env.sha("v2"))
+        assert first.json["workspace_path"] == str(env.clone)
+        assert _g(env.clone, "config", "--get", "remote.origin.url").strip() == URL
+        second = _resolve(env, "--target-ref", "v2", "--update-clone")
+        assert (second.json["status"], second.json["clone"]) == ("ready", str(env.clone)), second.stdout
+        r = env.run("classify", "--source-repo", bare, "--source-root", str(env.clone))
+        assert (r.json["remote"], r.json["skip_reason"], r.json["usable"]) == (True, None, True)
+        r = env.run("open", "--source-repo", bare, "--source-root", str(env.clone), "--source-ref", "v2",
+                    "--pinned-commit", env.sha("v2"))
+        assert (r.json["status"], r.json["target_commit"]) == ("ready", env.sha("v2")), r.stdout
+        (env.tmp_path / bare).mkdir(parents=True)  # the helper runs from here
+        r = env.run("resolve", "--source-repo", bare, "--target-ref", "v2")
+        assert (r.rc, r.json["status"], r.json["skip_reason"]) == (0, "skipped", "not-remote")
 
     def test_git_missing_is_unavailable(self, env, monkeypatch):
         monkeypatch.setattr(_mod(), "_resolve_outside_cwd", lambda _name: None)

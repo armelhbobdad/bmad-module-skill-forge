@@ -20,9 +20,10 @@ CLI:
 repo
 ----
 Which GitHub repository a brief's source_repo names: an https, ssh or git
-URL, `git@github.com:owner/repo` or the `owner/repo` shorthand, read by
-skf-source-tree.py's parse_remote (the sibling in this folder), or a local
-path whose git repository has a GitHub `origin` remote. When it names one,
+URL, `git@github.com:owner/repo`, `github.com/owner/repo` or the
+`owner/repo` shorthand, read by skf-source-tree.py's parse_remote (the
+sibling in this folder), or a local path whose git repository has a GitHub
+`origin` remote. When it names one,
 the helper also asks whether gh is installed and logged in (`gh auth
 status`, 10 seconds at most).
 
