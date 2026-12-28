@@ -12,6 +12,7 @@ from __future__ import annotations
 import http.client
 import importlib.util
 import json
+import re
 import ssl
 import subprocess
 import sys
@@ -121,35 +122,37 @@ GH = "https://github.com/acme/"
 # --------------------------------------------------------------------------
 
 
-NONE = dict.fromkeys(("module_path", "resolved_url", "repo_owner", "repo_name", "subdir", "skill_name", "target_version",
-                      "version_tag", "version_query", "reason"))
+NONE = {**dict.fromkeys(("module_path", "resolved_url", "repo_owner", "repo_name", "subdir", "skill_name", "fallback_subdir",
+                         "fallback_skill_name", "target_version", "version_tag", "version_query", "warning", "reason")),
+        "version_tag_required": False}
 
 
-@pytest.mark.parametrize("path, repository, subdir, skill", [
-    ("go.uber.org/zap/zapcore", "uber-go/zap", "zapcore", "zapcore"),
-    ("k8s.io/client-go", "kubernetes/client-go", None, "client-go"),
-    ("golang.org/x/net", "golang/net", None, "net"),
-    ("golang.org/x/tools/gopls", "golang/tools", "gopls", "gopls"),
-    ("gopkg.in/yaml.v3", "go-yaml/yaml", None, "yaml"),
-    ("google.golang.org/protobuf", "protocolbuffers/protobuf-go", None, "protobuf-go"),
-    ("cloud.google.com/go/storage", "googleapis/google-cloud-go", "storage", "storage"),
-    ("go.etcd.io/etcd/client/v3", "etcd-io/etcd", "client", "client"),
-    ("go.mongodb.org/mongo-driver/v2", "mongodb/mongo-go-driver", None, "mongo-go-driver"),
-    ("helm.sh/helm/v3", "helm/helm", None, "helm"),
-    ("gonum.org/v1/gonum", "gonum/gonum", None, "gonum"),
-    ("mvdan.cc/sh/v3", "mvdan/sh", None, "sh"),
-    ("filippo.io/age", "FiloSottile/age", None, "age"),
-    ("modernc.org/sqlite", None, None, None),
-    ("gitlab.gnome.org/GNOME/glib", None, None, None),
+@pytest.mark.parametrize("path, repository, subdir, skill, fallback", [
+    ("go.uber.org/zap/zapcore", "uber-go/zap", "zapcore", "zapcore", (None, None)),
+    ("k8s.io/client-go", "kubernetes/client-go", None, "client-go", (None, None)),
+    ("golang.org/x/net", "golang/net", None, "net", (None, None)),
+    ("golang.org/x/tools/gopls", "golang/tools", "gopls", "gopls", (None, None)),
+    ("gopkg.in/yaml.v3", "go-yaml/yaml", None, "yaml", (None, None)),
+    ("google.golang.org/protobuf", "protocolbuffers/protobuf-go", None, "protobuf-go", (None, None)),
+    ("cloud.google.com/go/storage", "googleapis/google-cloud-go", "storage", "storage", (None, None)),
+    ("go.etcd.io/etcd/client/v3", "etcd-io/etcd", "client/v3", "client-v3", ("client", "client")),
+    ("go.mongodb.org/mongo-driver/v2", "mongodb/mongo-go-driver", "v2", "mongo-go-driver", (None, "mongo-go-driver")),
+    ("helm.sh/helm/v3", "helm/helm", None, "helm", (None, None)),
+    ("gonum.org/v1/gonum", "gonum/gonum", None, "gonum", (None, None)),
+    ("mvdan.cc/sh/v3", "mvdan/sh", None, "sh", (None, None)),
+    ("filippo.io/age", "FiloSottile/age", None, "age", (None, None)),
+    ("modernc.org/sqlite", None, None, None, (None, None)),
+    ("gitlab.gnome.org/GNOME/glib", None, None, None, (None, None)),
 ])
-def test_what_a_real_host_names(host, path, repository, subdir, skill):
+def test_what_a_real_host_names(host, path, repository, subdir, skill, fallback):
     saved = PAGES[path]
     host.answer = _page(saved["page"], saved["status"])
     owner, _, repo = (repository or "/").partition("/")
     assert mod.ask_module_host(path) == {
         **NONE, "status": "ok" if repository else "none", "module_path": path,
         "resolved_url": f"https://github.com/{repository}" if repository else None, "repo_owner": owner or None,
-        "repo_name": repo or None, "subdir": subdir, "skill_name": skill,
+        "repo_name": repo or None, "subdir": subdir, "skill_name": skill, "fallback_subdir": fallback[0],
+        "fallback_skill_name": fallback[1],
         "reason": None if repository else "no-github-repository"}
     name, _, rest = path.partition("/")
     [(asked, line, _headers)] = host.asked
@@ -339,12 +342,15 @@ def test_a_page_the_parser_gives_up_on_is_no_answer(host, monkeypatch):
     ("a.example/x/y", _import("a.example/x", GH + "one", more=" sub"), "sub/y", "y"),
     ("a.example/x", _import("a.example/x", GH + "one", more=" ../sub"), None, "one"),
     ("a.example/x", _import("a.example/x", GH + "one", more=" sub/$(id)"), None, "one"),
-    # A major version suffix at the end is no folder. Inside the path, and for v0 and v1, it may be one.
-    ("a.example/x/v2", _import("a.example/x", GH + "one"), None, "one"),
-    ("a.example/x/v12", _import("a.example/x/v12", GH + "one"), None, "one"),
-    ("a.example/x/y/v10", _import("a.example/x", GH + "one"), "y", "y"),
-    ("a.example/x/v2/y", _import("a.example/x", GH + "one"), "v2/y", "y"),
+    # Two folders named for an API's version keep two names, and a version alone names nothing.
     ("a.example/x/core/v1", _import("a.example/x", GH + "one"), "core/v1", "core-v1"),
+    ("a.example/x/kms/apiv1", _import("a.example/x", GH + "one"), "kms/apiv1", "kms-apiv1"),
+    ("a.example/x/kms/apiv1beta", _import("a.example/x", GH + "one"), "kms/apiv1beta", "kms-apiv1beta"),
+    ("a.example/x/apps/v1beta1", _import("a.example/x", GH + "one"), "apps/v1beta1", "apps-v1beta1"),
+    ("a.example/x/y/apiv1p1beta1", _import("a.example/x", GH + "one"), "y/apiv1p1beta1", "y-apiv1p1beta1"),
+    ("a.example/x/v1", _import("a.example/x", GH + "one"), "v1", "one"),
+    ("a.example/x/apiv1", _import("a.example/x", GH + "one"), "apiv1", "one"),
+    ("a.example/x/y/v8go", _import("a.example/x", GH + "one"), "y/v8go", "v8go"),
     ("a.example/x/yv2", _import("a.example/x", GH + "one"), "yv2", "yv2"),
     ("a.example/x/v2x", _import("a.example/x", GH + "one"), "v2x", "v2x"),
 ])
@@ -355,6 +361,46 @@ def test_the_folder_of_the_package(host, target, tag, subdir, skill):
     assert (out["subdir"], out["skill_name"]) == (subdir, skill)
 
 
+@pytest.mark.parametrize("target, subdir, skill, fallback, fallback_skill", [
+    # The whole path, and the same without the major version, for which a repository need not hold a folder.
+    ("a.example/x/y/v10", "y/v10", "y-v10", "y", "y"),
+    ("a.example/x/v2/y", "v2/y", "y", "y", "y"),
+    ("a.example/x/v2/y/v1", "v2/y/v1", "y-v1", "y/v1", "y-v1"),
+    ("a.example/x/v2/y/v3", "v2/y/v3", "y-v3", "y/v3", "y-v3"),
+    ("a.example/x/v2", "v2", "one", None, "one"),
+    # v0 and v1 are in no module's path.
+    ("a.example/x/y/v1", "y/v1", "y-v1", None, None),
+    ("a.example/x/y/v0", "y/v0", "y-v0", None, None),
+    ("a.example/x/v02/y", "v02/y", "y", None, None),
+    ("a.example/x/y", "y", "y", None, None),
+    # A page that names its module: only that path's last part is its major version, and a package's `v3` is a folder.
+    ("pkg.go.dev/a.example/x@v0.150.0/y/v3", "y/v3", "y-v3", None, None),
+    ("pkg.go.dev/a.example/x@v0.150.0/v3", "v3", "one", None, None),
+    ("pkg.go.dev/a.example/x/v2/y@v1.0.0/z", "v2/y/z", "z", None, None),
+    ("pkg.go.dev/a.example/x/v2@v2.1.0/api/v1", "v2/api/v1", "api-v1", "api/v1", "api-v1"),
+    ("pkg.go.dev/a.example/x/y/v2@v2.1.0/api/v3", "y/v2/api/v3", "api-v3", "y/api/v3", "api-v3"),
+    # A version at the end can follow a package, so the page names no module.
+    ("pkg.go.dev/a.example/x/v2/y@v2.1.0", "v2/y", "y", "y", "y"),
+])
+def test_the_folder_with_and_without_the_major_version(host, target, subdir, skill, fallback, fallback_skill):
+    host.answer = _page(_import("a.example/x", GH + "one"))
+    out = mod.ask_module_host(target)
+    assert (out["subdir"], out["skill_name"]) == (subdir, skill)
+    assert (out["fallback_subdir"], out["fallback_skill_name"]) == (fallback, fallback_skill)
+
+
+def test_the_folder_a_tag_names_stays_in_both(host):
+    host.answer = _page(_import("a.example/x", GH + "one", more=" sdk/v4"))
+    out = mod.ask_module_host("a.example/x/v2/y@v2.0.0")
+    assert (out["subdir"], out["fallback_subdir"], out["version_tag"]) == ("sdk/v4/v2/y", "sdk/v4/y", "sdk/v4/v2.0.0")
+    # A mirror's too, and one that leaves the repository gives neither.
+    host.answer = _page(_import("golang.org/x/net", GO + "net", more=" sub"))
+    assert mod.ask_module_host("golang.org/x/net/html")["subdir"] == "sub/html"
+    host.answer = _page(_import("a.example/x", GH + "one", more=" ../sub"))
+    out = mod.ask_module_host("a.example/x/y/v2@v2.0.0")
+    assert (out["subdir"], out["fallback_subdir"], out["fallback_skill_name"], out["version_tag"]) == (None, None, None, None)
+
+
 def test_the_skill_of_a_folder_has_the_name_its_tree_url_gives(host):
     host.answer = _page(_import("a.example/x", GH + "one"))
     for folder in ("y", "y/Z_z", "deep/er/folder.go"):
@@ -363,24 +409,58 @@ def test_the_skill_of_a_folder_has_the_name_its_tree_url_gives(host):
         assert (out["subdir"], out["skill_name"]) == (parsed["subdir"], parsed["skill_name"])
 
 
-@pytest.mark.parametrize("target, version, tag", [
+@pytest.mark.parametrize("target, version, tag, required", [
     # A module at the root of its repository has the version for its tag.
-    ("a.example/x@v1.2.3", "v1.2.3", None),
-    ("pkg.go.dev/a.example/x@v1.2.3/y", "v1.2.3", None),
-    # One in a folder has the folder before it, whatever package of the module the page shows.
-    ("a.example/x/y@v1.2.3", "v1.2.3", "y/v1.2.3"),
-    ("pkg.go.dev/a.example/x/y@v1.2.3/z", "v1.2.3", "y/v1.2.3"),
-    ("pkg.go.dev/a.example/x/y/v3@v3.0.1/z", "v3.0.1", "y/v3.0.1"),
+    ("a.example/x@v1.2.3", "v1.2.3", None, False),
+    ("pkg.go.dev/a.example/x@v1.2.3/y", "v1.2.3", None, False),
+    ("a.example/x/v2@v2.0.0", "v2.0.0", None, False),
+    ("pkg.go.dev/a.example/x/v2@v2.0.0/y", "v2.0.0", None, False),
+    # One in a folder has the folder before it, whatever package of the module the page shows. The page names the module
+    # when a package follows the version, so no other tag will do.
+    ("a.example/x/y@v1.2.3", "v1.2.3", "y/v1.2.3", False),
+    ("pkg.go.dev/a.example/x/y@v1.2.3", "v1.2.3", "y/v1.2.3", False),
+    ("pkg.go.dev/a.example/x/y@v1.2.3/", "v1.2.3", "y/v1.2.3", False),
+    ("pkg.go.dev/a.example/x/y@v1.2.3?tab=doc", "v1.2.3", "y/v1.2.3", False),
+    ("pkg.go.dev/a.example/x/y@v1.2.3/z", "v1.2.3", "y/v1.2.3", True),
+    ("pkg.go.dev/a.example/x/y/v3@v3.0.1/z", "v3.0.1", "y/v3.0.1", True),
+    ("a.example/x/y/v3@v3.0.1", "v3.0.1", "y/v3.0.1", False),
+    # A module's path ends in its major version: what follows is a package.
+    ("a.example/x/v5/y@v5.5.0", "v5.5.0", None, False),
+    ("a.example/x/z/v5/y@v5.5.0", "v5.5.0", "z/v5.5.0", False),
+    # A tag of Go has a `v`, typed or not.
+    ("a.example/x/y@0.15.0", "0.15.0", "y/v0.15.0", False),
+    ("a.example/x/y@V0.15.0", "V0.15.0", "y/v0.15.0", False),
     # `+incompatible` is Go's mark, and no part of the tag.
-    ("pkg.go.dev/a.example/x@v2.0.0+incompatible/y", "v2.0.0", None),
-    ("a.example/x@v2.0.0+incompatible", "v2.0.0", None),
-    ("a.example/x", None, None),
-    ("a.example/x/y", None, None),
+    ("pkg.go.dev/a.example/x@v2.0.0+incompatible/y", "v2.0.0", None, False),
+    ("a.example/x@v2.0.0+incompatible", "v2.0.0", None, False),
+    ("a.example/x", None, None, False),
+    ("a.example/x/y", None, None, False),
 ])
-def test_the_tag_of_the_version(host, target, version, tag):
+def test_the_tag_of_the_version(host, target, version, tag, required):
     host.answer = _page(_import("a.example/x", GH + "one"))
     out = mod.ask_module_host(target)
     assert (out["status"], out["target_version"], out["version_tag"]) == ("ok", version, tag)
+    assert out["version_tag_required"] is required
+
+
+@pytest.mark.parametrize("target, asked, repository", [
+    # A page that names its module: the module, whatever the host says for the package's own path.
+    ("pkg.go.dev/a.example/x@v1.2.3/y", "/x", "one"),
+    ("pkg.go.dev/a.example/x@latest/y/z", "/x", "one"),
+    ("godoc.org/a.example/x@v1.2.3/y?tab=doc", "/x", "one"),
+    # Any other path: that path alone.
+    ("a.example/x/y", "/x/y", "two"),
+    ("a.example/x/y@v1.2.3", "/x/y", "two"),
+    ("pkg.go.dev/a.example/x/y@v1.2.3", "/x/y", "two"),
+    ("a.example/x/y/z", "/x/y/z", None),
+])
+def test_the_host_is_asked_for_the_module_a_page_names(host, target, asked, repository):
+    pages = {"/x": _import("a.example/x", GH + "one"), "/x/y": _import("a.example/x/y", GH + "two")}
+    host.answer = lambda handler: _page(pages.get(handler.path.partition("?")[0], ""))(handler)
+    out = mod.ask_module_host(target)
+    assert [line for _, line, _ in host.asked] == [f"{asked}?go-get=1"]
+    assert out["resolved_url"] == (GH + repository if repository else None)
+    assert out["module_path"] == "a.example" + {"/x": "/x/y/z" if "/z" in target else "/x/y"}.get(asked, asked)
 
 
 def test_the_module_s_own_tag_comes_before_the_repository_s():
@@ -395,6 +475,9 @@ def test_the_module_s_own_tag_comes_before_the_repository_s():
     try:
         for wants, match in (([out["version_tag"]], "service/s3/v1.50.0"), ([], "v1.50.0")):
             assert probe.probe_tags("aws", "aws-sdk-go-v2", wants, 5, "v1.50.0", "types")["match"] == match
+        # Without the module's own tag the probe gives the repository's: version_tag_required tells the step not to take it.
+        assert out["version_tag_required"] is True
+        assert probe.probe_tags("aws", "aws-sdk-go-v2", ["service/s4/v1.50.0"], 5, "v1.50.0", "types")["match"] == "v1.50.0"
     finally:
         probe.Probe.gh_call = original
 
@@ -669,7 +752,8 @@ def test_a_module_path_is_asked_for(asks, target, path, query):
     out = mod.ask_module_host(target)
     assert (out["module_path"], out["version_query"], out["reason"]) == (path, query, "no-github-repository")
     assert out["target_version"] == ("v1.27.0" if "@v1.27.0" in target else None)
-    assert asks == [path]
+    # A page with a package after its version names the module, which is what the host is asked for.
+    assert asks == ["go.uber.org/zap" if re.search("@[^/?#]+/", target) else path]
 
 
 @pytest.mark.parametrize("version", ["v0.0.0-20240119083558-1b970713d09a", "v1.2.4-0.20240119083558-1b970713d09a",
@@ -680,8 +764,22 @@ def test_the_version_of_a_commit_has_no_tag_to_look_for(asks, version):
         assert mod.parse_target(target)["target_version"] is None
         out = mod.ask_module_host(target)
         assert (out["target_version"], out["version_query"]) == (None, version)
+        # `+incompatible` is Go's mark on such a version too.
+        assert mod.ask_module_host(target.replace(version, f"{version}+incompatible")) == out
     out = mod.ask_module_host(f"golang.org/x/exp@{version}")
     assert (out["target_version"], out["version_query"]) == (version, None)
+
+
+def test_a_page_that_shows_a_commit_s_version_gives_the_warning_to_record(host):
+    host.answer = _page(_import("a.example/x", GH + "one"))
+    version = "v0.0.0-20240119083558-1b970713d09a"
+    for target, warning in (
+        (f"pkg.go.dev/a.example/x@{version}/y",
+         f"version_not_used: {version} is the version of a commit and has no tag; read the default branch"),
+        ("pkg.go.dev/a.example/x@latest/y", None), ("a.example/x@master", None), ("pkg.go.dev/a.example/x@v1.2.3/y", None),
+        (f"a.example/x@{version}", None),
+    ):
+        assert mod.ask_module_host(target)["warning"] == warning, target
 
 
 @pytest.mark.parametrize("target", [
@@ -715,7 +813,7 @@ def test_no_host_is_asked_for_anything_else(asks, target):
     ("pkg.go.dev/github.com/spf13/cobra@v1.8.0", "spf13/cobra", None, "v1.8.0"),
     ("pkg.go.dev/github.com/spf13/cobra@v1.8.0/doc", "spf13/cobra", "doc", "v1.8.0"),
     ("pkg.go.dev/github.com/jackc/pgx/v5@v5.5.0/pgxpool", "jackc/pgx", "v5/pgxpool", "v5.5.0"),
-    ("pkg.go.dev/github.com/jackc/pgx/v5", "jackc/pgx", None, None),
+    ("pkg.go.dev/github.com/jackc/pgx/v5", "jackc/pgx", "v5", None),
     ("pkg.go.dev/github.com/spf13", None, None, None),
 ])
 def test_go_s_page_of_a_github_path_names_the_repository_itself(asks, target, repository, subdir, version):
@@ -739,7 +837,8 @@ def test_the_command(host, tmp_path, capsys, page, code, status):
     out = json.loads(capsys.readouterr().out)
     assert (out["status"], out["module_path"]) == (status, "go.uber.org/zap")
     assert list(out) == ["status", "module_path", "resolved_url", "repo_owner", "repo_name", "subdir", "skill_name",
-                         "target_version", "version_tag", "version_query", "reason"]
+                         "fallback_subdir", "fallback_skill_name", "target_version", "version_tag", "version_tag_required",
+                         "version_query", "warning", "reason"]
 
 
 def test_the_command_reads_the_target_from_a_file_alone(tmp_path, monkeypatch, capsys):

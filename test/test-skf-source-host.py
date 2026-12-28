@@ -722,6 +722,9 @@ def test_quick_skill_searches_the_web_for_package_sites_and_maven_coordinates_al
         f"({_listed(CODE_HOSTS)}, `www.` before it or not). Search for `<group>:<artifact>` the same way. When a version follows it, "
         'log "the version `{version}` of a Maven coordinate is not used; auto-detecting it".\n')
     assert route.count("web-search step") == 1
+    # The whole step: no other sentence speaks of a search.
+    assert re.findall(r"[\w-]*search[\w-]*(?!\.maven)(?=(.{12}))", _read("skf-quick-skill/references/resolve-target.md"), re.I) == [
+        " step of §3'", " for `<group", " and ask tha", ", and show t", ", and show §", " the web for", " also finds ", " the file fo"]
     resolver = _load(SCRIPTS / "skf-resolve-package.py")
     assert CODE_HOSTS == ["github.com", *resolver.CODE_HOSTS]
     for page in (*PACKAGE_SITES, *PACKAGE_FOLDERS):
@@ -742,7 +745,8 @@ def test_quick_skill_asks_the_host_of_any_other_path_and_searches_for_none():
         '    On `status: "ok"` (exit 0), set, from the JSON, `resolved_url`, `owner` ← `repo_owner`, `repo` ← `repo_name` and '
         "`repo_name` ← `skill_name`; when its `target_version` is set, `target_version` ← it; and when `subdir`, the package's "
         "folder, is set and no scope hint was given, `scope_hint` ← `subdir`, which §4 looks up in the repository's files. When "
-        '`version_query` is set, log "`{version_query}` names no release tag; auto-detecting the version". Skip to §3a, then §4, as '
+        '`version_query` is set, log "`{version_query}` names no release tag; auto-detecting the version". When `warning` is set, '
+        "record it with `uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning '{warning}'`. Skip to §3a, then §4, as "
         'for `github`. On `status: "none"` (exit 1), show the `other-host` redirect. When its `reason` is `no-answer`, add to it: '
         '"The host of `{module_path}` gave no answer, so Quick Skill could not ask it for the repository. Try again later, or paste '
         'the GitHub URL."\n\n')
@@ -771,8 +775,9 @@ def test_the_headless_halt_says_which_redirect_and_why():
             "`targets` selects, or the `other-host` one for an address `<host>:<path>`)") in gate
     assert gate.endswith(
         '"details": {"kind": "<the kind whose redirect was shown>", "cause": "<cause>"}}` as `{run_dir}/halt.json`. `<cause>` is the '
-        "`reason` `ask-module-host` gave (`no-answer` is worth a second run, `no-github-repository` and `not-a-module-path` are not), "
-        "or `registry-entry` for §3's redirect; leave `cause` out for any other input.")
+        "`reason` `ask-module-host` gave, or for §3's `other_host` redirect `registry-entry`, and `registry-not-read` when a registry "
+        "could not be read. `no-answer` and `registry-not-read` are worth a second run; `no-github-repository`, `not-a-module-path` and "
+        "`registry-entry` are not. Leave `cause` out for any other input.")
     doc = _load(SCRIPTS / "skf-resolve-package.py").__doc__
     for reason in ("no-answer", "no-github-repository", "not-a-module-path"):
         assert f'"{reason}"' in doc, reason
@@ -781,11 +786,43 @@ def test_the_headless_halt_says_which_redirect_and_why():
 def test_quick_skill_searches_for_no_package_whose_entry_names_another_host():
     [branch] = [line for line in _read("skf-quick-skill/references/resolve-target.md").splitlines()
                 if line.startswith('- **On `status: "fallthrough"`**')]
-    assert branch.startswith(
+    assert branch == (
         '- **On `status: "fallthrough"`**: no registry gave a GitHub URL. When `other_host` is set, the package\'s own entry on '
         "`other_host.registry` names its repository, and it is on another host: make no web search, and show §2's `other-host` "
-        "redirect with `other_host.url` as `{url}` and `other_host.host` as `{host}`. Then, as in §2, wait for new input and go back "
-        "to §1b, or in headless mode run §2's GATE. Otherwise search the web for ")
+        "redirect with `other_host.url` as `{url}` and `other_host.host` as `{host}`. When `registry_outcomes` holds a `timeout` or an "
+        '`error`, add to it: "{each such registry} could not be read, and may hold a package of this name too. Try again later, or '
+        "paste the GitHub URL.\" Then, as in §2, wait for new input and go back to §1b, or in headless mode run §2's GATE. Otherwise "
+        'search the web for `"{package_name} github repository"`, spending at most 15 seconds, and read the top results for a '
+        "`github.com/<owner>/<repo>` URL. Take a URL only when that repository is the package's source: its name, or the package or "
+        "module name its page shows, matches `{package_name}` (`serde-rs/serde` for `docs.rs/serde`, `google/guava` for "
+        "`com.google.guava:guava`). Prefer the project's own repository over a fork, a mirror or a list that links to it, and keep a "
+        "`/tree/<ref>/<folder>` URL whole when the package is one folder of a larger repository. If found, take that URL as the target "
+        "and go back to §1b. If web search also finds no such URL in those 15 seconds, an input that §2 sent here gets §2's redirect "
+        "for it, and in headless mode §2's GATE. For any other, HARD HALT below.")
+
+
+def test_the_step_shows_the_redirects_as_they_stand():
+    """Whole: a sentence added after one, or after §1b's last, has to be added here too."""
+    text = _read("skf-quick-skill/references/resolve-target.md")
+    redirects = text[text.index("  The redirects:"):text.index("  - **`local-path`**:")]
+    assert redirects == (
+        "  The redirects:\n\n"
+        "  - **`other-host`**: \"**Quick Skill reads GitHub repositories only.** `{url}` is on `{host}`. Paste the project's GitHub URL if it "
+        "has one, or clone it and run `/skf-brief-skill` on the local clone, then `/skf-create-skill`.\"\n")
+    before = text[:text.index("### 2. Route by Kind")].rstrip()
+    assert before.endswith("Without a `target_version`, the version is auto-detected.")
+
+
+def test_quick_skill_takes_the_module_s_own_tag():
+    text = _read("skf-quick-skill/references/resolve-target.md")
+    rule = text[text.index("Pass `--want` when"):text.index('- **`status: "ok"` with `match` set**')]
+    assert rule == (
+        "Pass `--want` when §2's `ask-module-host` gave a `version_tag`: the tag of a Go module that lies in a folder, such as "
+        "`service/s3/v1.50.0`, which comes before the repository's own `v1.50.0`. When `match` is set and is not that tag, go by "
+        "`version_tag_required`:\n\n"
+        "- `true`: the page names the module, so no other tag is its version. Go on as for `match` null below, and leave the tag in "
+        "`match` out of the tags shown.\n"
+        "- `false`: log \"`{owner}/{repo}` has no tag `{version_tag}`; reading `{match}`\" and go on with `match`.\n\n")
 
 
 def test_quick_skill_looks_the_folder_of_a_module_path_up():
@@ -794,10 +831,14 @@ def test_quick_skill_looks_the_folder_of_a_module_path_up():
     rule = text[text.index("**The folder of a module path:**"):text.index("Determine primary language:")]
     assert text.index('--ref=\'{source_ref or HEAD}\' > "{run_dir}/tree.json"') < text.index(rule)
     assert rule == (
-        "**The folder of a module path:** when `scope_hint` is §2's `subdir`, look in `{run_dir}/tree.json` whether a file lies below "
-        "that folder. Search the file for it, and do not print the listing. When none does and the listing is not `truncated`:\n\n"
-        "- When the folder has a part `v<N>`, look for it without that part (`pgxpool` for `v5/pgxpool`), and when a file lies there, "
-        "set `scope_hint` to it.\n"
+        "**The folder of a module path:** when `scope_hint` came from the `subdir` of `ask-module-host` (§2), look in "
+        "`{run_dir}/tree.json` whether a file lies below that folder. Search the file for it, and do not print the listing. When none "
+        "does, take the first of these that applies:\n\n"
+        "- `fallback_subdir` is set and a file lies below it: set `scope_hint` ← `fallback_subdir` and `repo_name` ← "
+        "`fallback_skill_name`.\n"
+        "- `fallback_skill_name` is set and `fallback_subdir` is null, as for a path that ends in `/v2`: the module is the repository's "
+        "root. Clear `scope_hint`.\n"
+        "- The listing is `truncated`: keep `scope_hint`.\n"
         "- Otherwise clear `scope_hint`, set `repo_name` ← `{repo}` in kebab-case, so the skill covers the whole repository under the "
         "repository's name, and record it with `uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning "
         "'folder_not_found: {owner}/{repo} has no folder {subdir}; read the whole repository'`.\n\n")
@@ -816,7 +857,10 @@ def test_the_command_quick_skill_types_reads_the_target_file(tmp_path):
         out = json.loads(done.stdout)
         assert (done.returncode, out["resolved_url"], out["reason"]) == (code, url, reason)
         assert out["version_query"] == ("latest" if code == 0 else None)
-        assert {"repo_owner", "repo_name", "skill_name", "target_version", "subdir", "version_tag", "module_path"} <= set(out)
+        read = set(re.findall(r"`\{?(version_tag(?:_required)?|version_query|warning|(?:fallback_)?(?:subdir|skill_name)|module_path"
+                              r"|target_version|repo_owner|repo_name|resolved_url|reason)\}?`",
+                              _read("skf-quick-skill/references/resolve-target.md")))
+        assert len(read) == 14 and read <= set(out)
 
 
 def test_test_skill_asks_another_host_only_when_gh_is_signed_in_there():

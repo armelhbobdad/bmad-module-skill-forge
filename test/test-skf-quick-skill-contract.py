@@ -1223,7 +1223,8 @@ def test_the_fallthrough_branch_holds_only_the_web_search():
                    "Take a URL only when that repository is the package's source",
                    "(`serde-rs/serde` for `docs.rs/serde`, `google/guava` for `com.google.guava:guava`)",
                    "keep a `/tree/<ref>/<folder>` URL whole when the package is one folder of a larger repository.",
-                   "If web search also finds no such URL in those 15 seconds, HARD HALT below."):
+                   "If web search also finds no such URL in those 15 seconds, an input that §2 sent here gets §2's redirect for it, "
+                   "and in headless mode §2's GATE. For any other, HARD HALT below."):
         assert needle in fallthrough, needle
     for stale in ("registry.npmjs.org", "pypi.org/pypi", "crates.io/api", "by hand", "{registryResolutionData}"):
         assert stale not in fallthrough, stale
@@ -1553,7 +1554,8 @@ def test_the_tag_check_reads_the_github_probe_listing():
     assert block == ("uv run {githubProbe} tags --repo {owner}/{repo} --version='{target_version}' "
                      "--name='{package_name or repo_name}' --limit 5 [--want='{version_tag}']\n")
     assert ("\nPass `--want` when §2's `ask-module-host` gave a `version_tag`: the tag of a Go module that lies in a folder, such "
-            "as `service/s3/v1.50.0`, which comes before the repository's own `v1.50.0`.\n") in check
+            "as `service/s3/v1.50.0`, which comes before the repository's own `v1.50.0`. When `match` is set and is not that tag, go "
+            "by `version_tag_required`:\n") in check
     probe = _load(GITHUB_PROBE, "skf_github_probe_for_quick_contract")
     args = probe._build_parser().parse_args(["tags", "--repo", "o/r", "--version=v1.50.0", "--name=s3", "--limit", "5",
                                              "--want=service/s3/v1.50.0"])

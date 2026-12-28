@@ -878,11 +878,43 @@ class TestResolvePackage:
                           "registries_tried": ["npm", "pypi", "crates"],
                           "registry_outcomes": dict(zip(("npm", "pypi", "crates"), outcomes))}
 
-    def test_an_entry_that_names_no_repository_leaves_the_search(self, monkeypatch):
-        _registries(monkeypatch, {"https://registry.npmjs.org/widgets": {"homepage": "https://widgets.example/docs"}})
+    @pytest.mark.parametrize("url, answer, outcomes", [
+        ("https://registry.npmjs.org/widgets", {"homepage": "https://widgets.example/docs"}, ("no-github-link", "404", "404")),
+        ("https://pypi.org/pypi/widgets/json", {"info": {"home_page": "https://widgets.example/docs", "project_urls": {
+            "Docs": "https://widgets.example/docs", "Code": None}}}, ("404", "no-github-link", "404")),
+        ("https://crates.io/api/v1/crates/widgets", {"crate": {"homepage": "https://widgets.example/docs"}},
+         ("404", "404", "no-github-link")),
+    ])
+    def test_an_entry_that_names_no_repository_leaves_the_search(self, monkeypatch, url, answer, outcomes):
+        _registries(monkeypatch, {url: answer})
         result = mod.resolve_package("widgets")
         assert (result["status"], result["other_host"]) == ("fallthrough", None)
-        assert result["registry_outcomes"] == {"npm": "no-github-link", "pypi": "404", "crates": "404"}
+        assert result["registry_outcomes"] == dict(zip(("npm", "pypi", "crates"), outcomes))
+
+    @pytest.mark.parametrize("info, url", [
+        # Any label of PyPI's counts on a code host, after the labels of a repository and the homepage.
+        ({"project_urls": {"Code": "https://gitlab.com/acme/widgets"}}, "https://gitlab.com/acme/widgets"),
+        ({"project_urls": {"Docs": "https://widgets.example/docs", "Issues": "https://gitlab.com/acme/widgets/-/issues"}},
+         "https://gitlab.com/acme/widgets/-/issues"),
+        ({"project_urls": {"Code": "https://gitlab.com/acme/one", "Source": "https://gitlab.com/acme/two"}},
+         "https://gitlab.com/acme/two"),
+        ({"project_urls": {"Code": "https://gitlab.com/acme/one"}, "home_page": "https://gitlab.com/acme/two"},
+         "https://gitlab.com/acme/two"),
+        ({"project_urls": {"Code": "https://git.example.com/acme/widgets"}}, None),
+        ({"project_urls": {"Sponsor": "https://gitlab.com/acme"}}, None),
+        ({"project_urls": ["https://gitlab.com/acme/widgets"]}, None),
+    ])
+    def test_any_project_url_on_a_code_host_names_the_repository(self, monkeypatch, info, url):
+        _registries(monkeypatch, {"https://pypi.org/pypi/widgets/json": {"info": info}})
+        other = mod.resolve_package("widgets")["other_host"]
+        assert (other and other["url"]) == url
+
+    def test_a_project_url_on_github_under_another_label_changes_nothing(self, monkeypatch):
+        """Only the labels of a repository give a GitHub repository, as before."""
+        _registries(monkeypatch, {"https://pypi.org/pypi/widgets/json": {"info": {"project_urls": {
+            "Issues": "https://github.com/acme/widgets/issues"}}}})
+        result = mod.resolve_package("widgets")
+        assert (result["status"], result["other_host"]) == ("fallthrough", None)
 
     def test_another_registry_s_github_repository_leaves_the_result_as_it_was(self, monkeypatch):
         """The ambiguous gate reads what it always read."""
@@ -897,13 +929,33 @@ class TestResolvePackage:
 
     @pytest.mark.parametrize("address, url, host", [
         ("https://gitlab.com/acme/widgets.git", "https://gitlab.com/acme/widgets.git", "gitlab.com"),
-        ("git+ssh://git@gitlab.com/acme/widgets.git", "ssh://git@gitlab.com/acme/widgets.git", "gitlab.com"),
+        ("git+ssh://git@gitlab.com/acme/widgets.git", "ssh://gitlab.com/acme/widgets.git", "gitlab.com"),
+        ("git+ssh://git@gitlab.com:acme/widgets.git", "ssh://gitlab.com:acme/widgets.git", "gitlab.com"),
         ("git@gitlab.com:acme/widgets.git", "git@gitlab.com:acme/widgets.git", "gitlab.com"),
         ("gitlab:acme/widgets", "https://gitlab.com/acme/widgets", "gitlab.com"),
         ("bitbucket:acme/widgets", "https://bitbucket.org/acme/widgets", "bitbucket.org"),
         ("codeberg.org/acme/widgets", "codeberg.org/acme/widgets", "codeberg.org"),
         (" https://Git.Example.com:8443/widgets ", "https://Git.Example.com:8443/widgets", "git.example.com"),
+        ("http://192.168.1.5:3000/acme/widgets", "http://192.168.1.5:3000/acme/widgets", "192.168.1.5"),
+        ("svn://svn.example.com/widgets", "svn://svn.example.com/widgets", "svn.example.com"),
+        ("svn+ssh://svn.example.com/widgets", "svn+ssh://svn.example.com/widgets", "svn.example.com"),
+        # No user, password or token, in any form of address.
         ("https://me:secret@git.example.com/acme/widgets", "https://git.example.com/acme/widgets", "git.example.com"),
+        ("https://me:sec@ret@gitlab.com/acme/widgets", "https://gitlab.com/acme/widgets", "gitlab.com"),
+        ("ssh://me:secret@gitlab.com/acme/widgets", "ssh://gitlab.com/acme/widgets", "gitlab.com"),
+        ("git://me:secret@gitlab.com/acme/widgets", "git://gitlab.com/acme/widgets", "gitlab.com"),
+        ("svn+https://secret@svn.example.com/widgets", "svn+https://svn.example.com/widgets", "svn.example.com"),
+        ("gitlab:me:secret@acme/widgets", "https://gitlab.com/acme/widgets", "gitlab.com"),
+        ("secret@gitlab.com:acme/widgets.git", "gitlab.com:acme/widgets.git", "gitlab.com"),
+        ("https://gitlab.com/acme/widgets.git?private_token=secret", "https://gitlab.com/acme/widgets.git", "gitlab.com"),
+        ("https://gitlab.com/acme/widgets?x=1&%61ccess_token=secret#a", "https://gitlab.com/acme/widgets", "gitlab.com"),
+        ("https://gitlab.com/acme/widgets#password=secret", "https://gitlab.com/acme/widgets", "gitlab.com"),
+        ("https://gitlab.com/acme/widgets?u=https://me:secret@a.example/", "https://gitlab.com/acme/widgets", "gitlab.com"),
+        # Any other query stays whole.
+        ("https://git.example.com/cgit?url=widgets&x=1", "https://git.example.com/cgit?url=widgets&x=1", "git.example.com"),
+        ("https://git.example.com/web?p=widgets.git;a=summary", "https://git.example.com/web?p=widgets.git;a=summary",
+         "git.example.com"),
+        ("https://gitlab.com/acme/\ud800", "https://gitlab.com/acme/?", "gitlab.com"),
         ("https://notgithub.com/acme/widgets", "https://notgithub.com/acme/widgets", "notgithub.com"),
         # Only characters of a URL reach the page that shows it.
         ("https://gitlab.com/acme/wid gets`$(id)`'\n", "https://gitlab.com/acme/wid%20gets%60%24%28id%29%60%27", "gitlab.com"),
@@ -916,6 +968,17 @@ class TestResolvePackage:
         "https://example.com?x=/a/b", "https://github.com/acme", "https://www.github.com/acme", "https://gist.github.com/acme/1",
         "gist:11081aaa281", "https://acme.github.io/widgets", "https://raw.githubusercontent.com/acme/widgets/main/x",
         "https://www.npmjs.com/package/widgets", "https://pypi.org/project/widgets", "https://crates.io/crates/widgets",
+        "https://registry.npmjs.org/widgets", "https://test.pypi.org/project/widgets", "https://pypi.python.org/pypi/widgets",
+        "https://files.pythonhosted.org/packages/w/widgets-1.0.tar.gz", "https://static.crates.io/crates/widgets",
+        "https://docs.rs/widgets", "https://git.io/widgets",
+        # No whole host name: an SSH alias, a second scheme, a machine's own name.
+        "git+ssh://git@github.com-work/acme/widgets.git", "git@github.com-work:acme/widgets.git", "ssh://git@github-work/acme/widgets",
+        "https://https://github.com/acme/widgets", "git+https://https://github.com/acme/widgets.git",
+        "https://git+https://github.com/acme/widgets", "https://localhost:3000/acme/widgets", "https://192.168.1/acme/widgets",
+        # A scheme no repository uses.
+        "file://C:/Users/me/widgets", "file://./widgets", "file://files.example.com/widgets", "ftp://ftp.example.com/widgets",
+        # A code host without an owner and a name.
+        "https://gitlab.com/acme", "https://www.gitlab.com/acme/", "https://gitlab.com:8443/acme", "gitlab:acme",
     ])
     def test_these_name_no_repository_on_another_host(self, address):
         assert mod._other_host(address) is None

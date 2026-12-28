@@ -260,6 +260,7 @@ class TestRun:
         ("ssh://git@ssh.github.com:443/o/r.git", "github.com"), ("git@github.com/o/r", "github.com"),
         ("github.com//o/r", "github.com"), ("//github.com/o/r", "github.com"), ("https://github.com//o/r", "github.com"),
         ("o//r", "github.com"), ("me@ghe.example.com/o/r", "ghe.example.com"), ("ghe.example.com//o//r", "ghe.example.com"),
+        ("//ghe.example.com/o/r", "ghe.example.com"), ("/github.com/o/r", "github.com"), ("/WWW.GitHub.com/o/r", "github.com"),
     ])
     def test_every_call_asks_the_host_the_address_names(self, tmp_path, url, host):
         """github.com for the shorthand and for the names it also answers to, whatever host gh is set up for."""
@@ -281,7 +282,8 @@ class TestRun:
         "gitserver/acme/widgets", "gitserver:3000/acme/widgets", "gitserver:acme/widgets", "localhost/acme/widgets",
         "../acme/widgets", "./acme/widgets", "~/src/widgets", "/srv/acme/widgets", "/acme/widgets",
         "owner/repo/tree/main", "../widgets", "./widgets", "~/widgets", ".../acme/widgets", "git.example.com/widgets",
-        "github.com/widgets", "192.168.1.5/widgets", "-o/r",
+        "github.com/widgets", "192.168.1.5/widgets", "-o/r", "/srv.d/acme/widgets", "/github.com.d/acme/widgets",
+        "///srv.d/acme/widgets",
     ])
     def test_an_address_whose_host_cannot_be_told_is_refused_without_a_call(self, tmp_path, capsys, url):
         assert mod.parse_host(url) is None

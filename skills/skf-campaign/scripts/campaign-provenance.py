@@ -139,7 +139,9 @@ def parse_host(repo_url: str) -> Optional[str]:
     url = repo_url.strip()
     match = (re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^@/]+@)?(?P<host>[^/]+)/", url)
              or re.match(r"^(?:[^@/:]+@)(?P<host>[^/:]+):", url)
-             or re.match(r"^/*(?:[^@/:]+@)?(?P<host>[A-Za-z0-9][^/@]*\.[^/@]+)/+[^/]+/+[^/]", url))
+             # `//<host>/...` is an address, and `/srv.d/...` a path, unless it holds a name of github.com.
+             or re.match(r"^(?://|/+(?=(?i:(?:www\.|ssh\.)?github\.com)/))?(?:[^@/:]+@)?"
+                         r"(?P<host>[A-Za-z0-9][^/@]*\.[^/@]+)/+[^/]+/+[^/]", url))
     if match:
         host = match.group("host").lower().partition(":")[0]
     elif re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*/+[^/:@]+/*", url):
