@@ -1353,16 +1353,18 @@ def diff_inventories(
     none with a group_by value while the other side has some; the message
     names that side as sources does (the CLI passes the two file paths).
     """
-    # A use is compared by name in the snapshot, never as an export here.
-    baseline_entries, held_uses = _without_uses(baseline_entries, uses) if uses else (baseline_entries, [])
     if group_by:
+        # What the current inventory says of the uses counts too: it may hold no other entry with a library.
+        listed = [*current_entries, *(uses or {}).values()]
         sides = (
-            (baseline_entries, current_entries, sources[0]),
-            (current_entries, baseline_entries, sources[1]),
+            (baseline_entries, listed, sources[0]),
+            (listed, baseline_entries, sources[1]),
         )
         for entries, other, source in sides:
             if entries and not _grouped(entries, group_by) and _grouped(other, group_by):
                 raise ValueError(f"--group-by {group_by}: {source} has no entry with {group_by}")
+    # A use is compared by name in the snapshot, never as an export here.
+    baseline_entries, held_uses = _without_uses(baseline_entries, uses) if uses else (baseline_entries, [])
 
     reexport_map = reexport_map or {}
     transform_counts: collections.Counter = collections.Counter()
