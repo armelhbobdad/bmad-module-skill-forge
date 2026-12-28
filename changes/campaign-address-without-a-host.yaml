@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-campaign
+summary: |
+  A campaign reads a `repo_url` without a host as a github.com repository only when it is an owner and a name, `owner/repo`. What moves: for an address such as `gitserver/acme/widgets`, or a path such as `../acme/widgets`, the access check asked github.com for `acme/widgets`. It now reports that it cannot tell the host, asks for nothing, and exits 1 as for any repository it cannot read. Setup already turns such addresses away, and no longer offers a github.com address for `gitserver/acme/widgets`. So the access check's change shows only for a campaign brief written or changed by hand. Give the address with its `https://`, or `owner/repo` for a repository on github.com.
+prs: [1504]

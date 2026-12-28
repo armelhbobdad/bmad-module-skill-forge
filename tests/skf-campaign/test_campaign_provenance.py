@@ -257,7 +257,11 @@ class TestRun:
         ("ssh://git@ghe.example.com/o/r", "ghe.example.com"), ("ghe.example.com/o/r", "ghe.example.com"),
         ("https://me@ghe.example.com:8443/o/r", "ghe.example.com"), ("https://gitlab.com/group/sub/r", "gitlab.com"),
         ("ghe.example.com:8443/o/r", "ghe.example.com"), ("https://github.com:443/o/r", "github.com"),
-        ("ssh://git@ssh.github.com:443/o/r.git", "github.com"),
+        ("ssh://git@ssh.github.com:443/o/r.git", "github.com"), ("git@github.com/o/r", "github.com"),
+        ("github.com//o/r", "github.com"), ("//github.com/o/r", "github.com"), ("https://github.com//o/r", "github.com"),
+        ("o//r", "github.com"), ("me@ghe.example.com/o/r", "ghe.example.com"), ("ghe.example.com//o//r", "ghe.example.com"),
+        ("//ghe.example.com/o/r", "ghe.example.com"), ("/github.com/o/r", "github.com"), ("/WWW.GitHub.com/o/r", "github.com"),
+        ("/ssh.github.com/o/r", "github.com"),
     ])
     def test_every_call_asks_the_host_the_address_names(self, tmp_path, url, host):
         """github.com for the shorthand and for the names it also answers to, whatever host gh is set up for."""
@@ -274,6 +278,31 @@ class TestRun:
                         targets=[{"name": "a", "repo_url": url}])
         assert mod.run(str(sf), str(bf), runner=runner) == 0
         assert [args[:4] for args in calls] == [["gh", "api", "--hostname", host]] * 2
+
+    @pytest.mark.parametrize("url", [
+        "gitserver/acme/widgets", "gitserver:3000/acme/widgets", "gitserver:acme/widgets", "localhost/acme/widgets",
+        "../acme/widgets", "./acme/widgets", "~/src/widgets", "/srv/acme/widgets", "/acme/widgets",
+        "owner/repo/tree/main", "../widgets", "./widgets", "~/widgets", ".../acme/widgets", "git.example.com/widgets",
+        "github.com/widgets", "192.168.1.5/widgets", "-o/r", "/srv.d/acme/widgets", "/github.com.d/acme/widgets",
+        "///srv.d/acme/widgets",
+    ])
+    def test_an_address_whose_host_cannot_be_told_is_refused_without_a_call(self, tmp_path, capsys, url):
+        assert mod.parse_host(url) is None
+
+        def runner(args):
+            raise AssertionError(args)
+
+        sf, bf = _write(tmp_path, skills=[{"name": "a", "status": "pending", "tier": "A", "pin": None}],
+                        targets=[{"name": "a", "repo_url": url}])
+        assert mod.run(str(sf), str(bf), runner=runner) == 1
+        [record] = json.loads(capsys.readouterr().out)["results"]
+        assert (record["status"], record["error_class"], record["owner"], record["repo"]) == ("inaccessible", "other", None, None)
+        assert record["error"] == (f"Cannot tell which host '{url}' is on: give it as `owner/repo` for github.com, "
+                                   "or with its `https://` address")
+
+    @pytest.mark.parametrize("url", ["owner/repo", "owner/repo/", " owner/repo.git ", "o-1/r_2.js"])
+    def test_an_owner_and_a_name_alone_are_on_github(self, url):
+        assert mod.parse_host(url) == "github.com"
 
     def test_a_host_gh_cannot_read_is_named_in_the_error(self, tmp_path, capsys):
         sf, bf = _write(tmp_path, skills=[{"name": "a", "status": "pending", "tier": "A", "pin": None}],
