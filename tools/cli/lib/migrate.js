@@ -39,6 +39,7 @@
  * with, so it never reports success while SKF 13 cannot start.
  */
 
+const os = require('node:os');
 const path = require('node:path');
 const fs = require('fs-extra');
 const yaml = require('js-yaml');
@@ -65,8 +66,9 @@ const {
   unreadableModuleText,
 } = require('./project-state');
 const { findPython, preflightConfig, readTomlFiles, resolveConfig } = require('./python');
+const { UNIVERSAL_FOLDER, usesUniversalFolder } = require('./skills-cli');
 const { v6UpgradeText } = require('./steps');
-const { CONFIG_QUESTIONS, FOLDER_KEYS, LIST_KEYS, MODULE_CODE, MODULE_DEFAULTS } = require('./v13-defaults');
+const { CONFIG_QUESTIONS, FOLDER_KEYS, LIST_KEYS, MODULE_CODE, MODULE_DEFAULTS, RECORD_FOLDER } = require('./v13-defaults');
 
 const BACKUP_PREFIX = '.skf-v12-backup-';
 const CUSTOM_CONFIG = path.join('_bmad', 'custom', 'config.toml');
@@ -585,11 +587,26 @@ function listRestore(key, v12Value, layered, own = null) {
   return { value: own ? [...own, ...missing] : missing, expect, note };
 }
 
+/** The scopes whose .agents/skills holds the bmod-skf record: `project`, and `global` for the home folder (-g). */
+async function universalScopes(projectDir) {
+  const scopes = [];
+  for (const [scope, dir] of [
+    ['project', projectDir],
+    ['global', os.homedir()],
+  ]) {
+    if (await isFile(path.join(dir, UNIVERSAL_FOLDER, RECORD_FOLDER, 'bmod.toml'))) scopes.push(scope);
+  }
+  return scopes;
+}
+
 /**
  * For each IDE the SKF 12 install named, its skills folder when no SKF 13
  * skill will be left there: no bmod-skf record and no skf-* folder that stays.
+ * An IDE the skills CLI installs into .agents/skills instead is served by the
+ * bmod-skf record there, in one of the scopes `universal` (universalScopes),
+ * and is not left.
  */
-async function agentsLeftWithoutSkf(projectDir, ideCodes, moves) {
+async function agentsLeftWithoutSkf(projectDir, ideCodes, moves, universal) {
   const platforms = platformsByCode();
   const moving = new Set(moves.map((move) => move.path));
   const left = [];
@@ -598,10 +615,11 @@ async function agentsLeftWithoutSkf(projectDir, ideCodes, moves) {
     const platform = platforms.get(code);
     if (!platform?.folder || seen.has(platform.folder)) continue;
     seen.add(platform.folder);
+    if (universal.some((scope) => usesUniversalFolder(code, scope))) continue;
     const dir = path.join(projectDir, platform.folder);
     const names = await fs.readdir(dir).catch(() => []);
     const stays = names.some(
-      (name) => (name === `bmod-${MODULE_CODE}` || name.startsWith('skf-')) && !moving.has(posix(path.join(platform.folder, name))),
+      (name) => (name === RECORD_FOLDER || name.startsWith('skf-')) && !moving.has(posix(path.join(platform.folder, name))),
     );
     if (!stays) left.push({ ide: code, name: platform.name, folder: posix(platform.folder) });
   }
@@ -691,8 +709,9 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
   const ideCodes = [
     ...new Set([...(Array.isArray(manifest?.ides) ? manifest.ides : []), ...(Array.isArray(v12?.ides) ? v12.ides : [])]),
   ].filter((code) => typeof code === 'string');
+  const universal = await universalScopes(root);
   const agentsLeft = planned.moves.some((move) => move.kind.startsWith('ide-'))
-    ? await agentsLeftWithoutSkf(root, ideCodes, planned.moves)
+    ? await agentsLeftWithoutSkf(root, ideCodes, planned.moves, universal)
     : [];
   const sidecar = await fs.pathExists(path.join(root, SIDECAR_DIR));
   const gitignore = sidecar && !(await gitignoreCovers(root));
@@ -726,6 +745,9 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
     notes,
     warnings,
     agentsLeft,
+    // The scopes whose .agents/skills holds Skill Forge, so the text names them for Kiro, and gives it no command: one could only
+    // put Skill Forge into the project's .agents/skills, again or as a second copy.
+    universalScopes: universal,
     // A version only, so nothing else reaches a command the user runs (skf-preflight.py's VERSION_RE); null for none.
     installedVersion: /^[\dA-Za-z][\dA-Za-z.+-]*$/.test(recorded) ? recorded : null,
     sidecar: sidecar ? posix(SIDECAR_DIR) : null,
