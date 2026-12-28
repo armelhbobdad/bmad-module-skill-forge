@@ -122,37 +122,41 @@ GH = "https://github.com/acme/"
 # --------------------------------------------------------------------------
 
 
-NONE = {**dict.fromkeys(("module_path", "resolved_url", "repo_owner", "repo_name", "subdir", "skill_name", "fallback_subdir",
-                         "fallback_skill_name", "target_version", "version_tag", "version_query", "warning", "reason")),
-        "version_tag_required": False}
+NONE = {**dict.fromkeys(("module_path", "resolved_url", "repo_owner", "repo_name", "subdir", "skill_name",
+                         "target_version", "version_tag", "version_query", "warning", "reason")),
+        "fallbacks": [], "version_tag_required": False}
 
 
-@pytest.mark.parametrize("path, repository, subdir, skill, fallback", [
-    ("go.uber.org/zap/zapcore", "uber-go/zap", "zapcore", "zapcore", (None, None)),
-    ("k8s.io/client-go", "kubernetes/client-go", None, "client-go", (None, None)),
-    ("golang.org/x/net", "golang/net", None, "net", (None, None)),
-    ("golang.org/x/tools/gopls", "golang/tools", "gopls", "gopls", (None, None)),
-    ("gopkg.in/yaml.v3", "go-yaml/yaml", None, "yaml", (None, None)),
-    ("google.golang.org/protobuf", "protocolbuffers/protobuf-go", None, "protobuf-go", (None, None)),
-    ("cloud.google.com/go/storage", "googleapis/google-cloud-go", "storage", "storage", (None, None)),
-    ("go.etcd.io/etcd/client/v3", "etcd-io/etcd", "client/v3", "client-v3", ("client", "client")),
-    ("go.mongodb.org/mongo-driver/v2", "mongodb/mongo-go-driver", "v2", "mongo-go-driver", (None, "mongo-go-driver")),
-    ("helm.sh/helm/v3", "helm/helm", None, "helm", (None, None)),
-    ("gonum.org/v1/gonum", "gonum/gonum", None, "gonum", (None, None)),
-    ("mvdan.cc/sh/v3", "mvdan/sh", None, "sh", (None, None)),
-    ("filippo.io/age", "FiloSottile/age", None, "age", (None, None)),
-    ("modernc.org/sqlite", None, None, None, (None, None)),
-    ("gitlab.gnome.org/GNOME/glib", None, None, None, (None, None)),
+def _others(*folders) -> list[dict]:
+    """`fallbacks` as the script gives it, of (folder, skill name)."""
+    return [{"subdir": subdir, "skill_name": skill} for subdir, skill in folders]
+
+
+@pytest.mark.parametrize("path, repository, subdir, skill, others", [
+    ("go.uber.org/zap/zapcore", "uber-go/zap", "zapcore", "zapcore", []),
+    ("k8s.io/client-go", "kubernetes/client-go", None, "client-go", []),
+    ("golang.org/x/net", "golang/net", None, "net", []),
+    ("golang.org/x/tools/gopls", "golang/tools", "gopls", "gopls", []),
+    ("gopkg.in/yaml.v3", "go-yaml/yaml", None, "yaml", []),
+    ("google.golang.org/protobuf", "protocolbuffers/protobuf-go", None, "protobuf-go", []),
+    ("cloud.google.com/go/storage", "googleapis/google-cloud-go", "storage", "storage", []),
+    ("go.etcd.io/etcd/client/v3", "etcd-io/etcd", "client/v3", "client-v3", [("client", "client")]),
+    ("go.mongodb.org/mongo-driver/v2", "mongodb/mongo-go-driver", "v2", "mongo-go-driver", [(None, "mongo-go-driver")]),
+    ("helm.sh/helm/v3", "helm/helm", None, "helm", []),
+    ("gonum.org/v1/gonum", "gonum/gonum", None, "gonum", []),
+    ("mvdan.cc/sh/v3", "mvdan/sh", None, "sh", []),
+    ("filippo.io/age", "FiloSottile/age", None, "age", []),
+    ("modernc.org/sqlite", None, None, None, []),
+    ("gitlab.gnome.org/GNOME/glib", None, None, None, []),
 ])
-def test_what_a_real_host_names(host, path, repository, subdir, skill, fallback):
+def test_what_a_real_host_names(host, path, repository, subdir, skill, others):
     saved = PAGES[path]
     host.answer = _page(saved["page"], saved["status"])
     owner, _, repo = (repository or "/").partition("/")
     assert mod.ask_module_host(path) == {
         **NONE, "status": "ok" if repository else "none", "module_path": path,
         "resolved_url": f"https://github.com/{repository}" if repository else None, "repo_owner": owner or None,
-        "repo_name": repo or None, "subdir": subdir, "skill_name": skill, "fallback_subdir": fallback[0],
-        "fallback_skill_name": fallback[1],
+        "repo_name": repo or None, "subdir": subdir, "skill_name": skill, "fallbacks": _others(*others),
         "reason": None if repository else "no-github-repository"}
     name, _, rest = path.partition("/")
     [(asked, line, _headers)] = host.asked
@@ -352,6 +356,7 @@ def test_a_page_the_parser_gives_up_on_is_no_answer(host, monkeypatch):
     ("a.example/x/y/v1.4", _import("a.example/x", GH + "one"), "y/v1.4", "y-v1-4"),
     ("a.example/x/semconv/v1.24.0", _import("a.example/x", GH + "one"), "semconv/v1.24.0", "semconv-v1-24-0"),
     ("a.example/x/y/v0.beta", _import("a.example/x", GH + "one"), "y/v0.beta", "y-v0-beta"),
+    ("a.example/x/y/v0.alpha", _import("a.example/x", GH + "one"), "y/v0.alpha", "y-v0-alpha"),
     ("a.example/x/y/v1.go", _import("a.example/x", GH + "one"), "y/v1.go", "v1-go"),
     ("a.example/x/v1", _import("a.example/x", GH + "one"), "v1", "one"),
     ("a.example/x/apiv1", _import("a.example/x", GH + "one"), "apiv1", "one"),
@@ -366,46 +371,88 @@ def test_the_folder_of_the_package(host, target, tag, subdir, skill):
     assert (out["subdir"], out["skill_name"]) == (subdir, skill)
 
 
-@pytest.mark.parametrize("target, subdir, skill, fallback, fallback_skill", [
-    # The whole path, and the same without the major version, for which a repository need not hold a folder.
-    ("a.example/x/y/v10", "y/v10", "y-v10", "y", "y"),
-    ("a.example/x/v2/y", "v2/y", "y", "y", "y"),
-    ("a.example/x/v2/y/v1", "v2/y/v1", "y-v1", "y/v1", "y-v1"),
-    # Of two such parts, the module's is the last.
-    ("a.example/x/v2/y/v3", "v2/y/v3", "y-v3", "v2/y", "y"),
-    ("a.example/x/v3/y/v2/z", "v3/y/v2/z", "z", "v3/y/z", "z"),
-    ("a.example/x/v2", "v2", "one", None, "one"),
+@pytest.mark.parametrize("target, subdir, skill, others", [
+    # The whole path, and the same without a major version, for which a repository need not hold a folder.
+    ("a.example/x/y/v10", "y/v10", "y-v10", [("y", "y")]),
+    ("a.example/x/v2/y", "v2/y", "y", [("y", "y")]),
+    ("a.example/x/v2/y/v1", "v2/y/v1", "y-v1", [("y/v1", "y-v1")]),
+    ("a.example/x/v2", "v2", "one", [(None, "one")]),
+    # The path does not say which of two such parts is the module's: one folder for each, the first part first.
+    ("a.example/x/v2/y/v3", "v2/y/v3", "y-v3", [("y/v3", "y-v3"), ("v2/y", "y")]),
+    ("a.example/x/v3/y/v2/z", "v3/y/v2/z", "z", [("y/v2/z", "z"), ("v3/y/z", "z")]),
+    ("a.example/x/v2/v2", "v2/v2", "v2-v2", [("v2", "one")]),
+    # With a version, those of its own number.
+    ("a.example/x/v3/y/v2/z@v2.1.0", "v3/y/v2/z", "z", [("v3/y/z", "z")]),
+    ("a.example/x/v3/y/v2/z@v4.1.0", "v3/y/v2/z", "z", []),
+    ("a.example/x/v2/y/v2@latest", "v2/y/v2", "y-v2", [("y/v2", "y-v2"), ("v2/y", "y")]),
     # v0 and v1 are in no module's path.
-    ("a.example/x/y/v1", "y/v1", "y-v1", None, None),
-    ("a.example/x/y/v0", "y/v0", "y-v0", None, None),
-    ("a.example/x/v02/y", "v02/y", "y", None, None),
-    ("a.example/x/y", "y", "y", None, None),
+    ("a.example/x/y/v1", "y/v1", "y-v1", []),
+    ("a.example/x/y/v0", "y/v0", "y-v0", []),
+    ("a.example/x/v02/y", "v02/y", "y", []),
+    ("a.example/x/y", "y", "y", []),
     # A page that names its module: only that path's last part is its major version, and a package's `v3` is a folder.
-    ("pkg.go.dev/a.example/x@v0.150.0/y/v3", "y/v3", "y-v3", None, None),
-    ("pkg.go.dev/a.example/x@v0.150.0/v3", "v3", "one", None, None),
-    ("pkg.go.dev/a.example/x/v2/y@v1.0.0/z", "v2/y/z", "z", None, None),
-    ("pkg.go.dev/a.example/x/v2@v2.1.0/api/v1", "v2/api/v1", "api-v1", "api/v1", "api-v1"),
-    ("pkg.go.dev/a.example/x/y/v2@v2.1.0/api/v3", "y/v2/api/v3", "api-v3", "y/api/v3", "api-v3"),
+    ("pkg.go.dev/a.example/x@v0.150.0/y/v3", "y/v3", "y-v3", []),
+    ("pkg.go.dev/a.example/x@v0.150.0/v3", "v3", "one", []),
+    ("pkg.go.dev/a.example/x/v2/y@v1.0.0/z", "v2/y/z", "z", []),
+    ("pkg.go.dev/a.example/x/v2@v2.1.0/api/v1", "v2/api/v1", "api-v1", [("api/v1", "api-v1")]),
+    ("pkg.go.dev/a.example/x/y/v2@v2.1.0/api/v3", "y/v2/api/v3", "api-v3", [("y/api/v3", "api-v3")]),
     # A version at the end can follow a package, so the page names no module.
-    ("pkg.go.dev/a.example/x/v2/y@v2.1.0", "v2/y", "y", "y", "y"),
+    ("pkg.go.dev/a.example/x/v2/y@v2.1.0", "v2/y", "y", [("y", "y")]),
+    # A version with `+incompatible` is one of a module at the root, whose path has no major version.
+    ("a.example/x/v2/y@v2.1.0+incompatible", "v2/y", "y", []),
+    ("pkg.go.dev/a.example/x@v2.1.0+incompatible/v2/y", "v2/y", "y", []),
 ])
-def test_the_folder_with_and_without_the_major_version(host, target, subdir, skill, fallback, fallback_skill):
+def test_the_folder_with_and_without_the_major_version(host, target, subdir, skill, others):
     host.answer = _page(_import("a.example/x", GH + "one"))
     out = mod.ask_module_host(target)
     assert (out["subdir"], out["skill_name"]) == (subdir, skill)
-    assert (out["fallback_subdir"], out["fallback_skill_name"]) == (fallback, fallback_skill)
+    assert out["fallbacks"] == _others(*others)
+
+
+def _folder_of_the_step(out, files):
+    """What §4 of resolve-target.md does with a listing: (the folder it reads, the skill's name)."""
+    def holds(folder):
+        return folder is None or any(name.startswith(f"{folder}/") for name in files)
+    for option in (out, *out["fallbacks"]):
+        if holds(option["subdir"]):
+            return option["subdir"], option["skill_name"]
+    return "no folder", out["repo_name"]
+
+
+@pytest.mark.parametrize("target, files, folder, skill", [
+    # A module with its files at the root, or in a folder, and packages below it, some in folders named for an API.
+    ("a.example/x/v4/pkg/plugins/golang/v4", ["pkg/plugins/golang/v4/a.go", "go.mod"], "pkg/plugins/golang/v4", "golang-v4"),
+    ("a.example/x/v4/pkg/plugins/golang/v4@v4.1.0", ["pkg/plugins/golang/v4/a.go", "go.mod"], "pkg/plugins/golang/v4", "golang-v4"),
+    ("pkg.go.dev/a.example/x/v4@v4.1.0/pkg/plugins/golang/v4", ["pkg/plugins/golang/v4/a.go"], "pkg/plugins/golang/v4", "golang-v4"),
+    ("a.example/x/v4/pkg/kustomize/v2@v4.1.0", ["pkg/kustomize/v2/a.go"], "pkg/kustomize/v2", "kustomize-v2"),
+    ("a.example/x/v10/modules/core/04-channel/v2", ["modules/core/04-channel/v2/a.go", "modules/core/04-channel/b.go"],
+     "modules/core/04-channel/v2", "04-channel-v2"),
+    ("a.example/x/sdk/v4/go/autoscaling/v2", ["sdk/go/autoscaling/v2/a.go", "sdk/go.mod"], "sdk/go/autoscaling/v2", "autoscaling-v2"),
+    ("a.example/x/v5/pgxpool", ["pgxpool/a.go", "a.go"], "pgxpool", "pgxpool"),
+    ("a.example/x/v2", ["a.go", "go.mod"], None, "one"),
+    # A module at v2 in a folder of its own, below one named for a version.
+    ("a.example/x/v3/foo/v2", ["v3/foo/a.go", "v3/foo/go.mod"], "v3/foo", "foo"),
+    ("a.example/x/v3/websocket@v1.2.0", ["v3/websocket/a.go", "websocket/a.go"], "v3/websocket", "websocket"),
+    # The whole path comes first, then the first of the others that holds a file.
+    ("a.example/x/v2/y/v3", ["v2/y/v3/a.go", "y/v3/a.go", "v2/y/a.go"], "v2/y/v3", "y-v3"),
+    ("a.example/x/v2/y/v3", ["y/v3/a.go", "v2/y/a.go"], "y/v3", "y-v3"),
+    ("a.example/x/v2/y/v3", ["v2/yy/v3.go", "y/a.go"], "no folder", "one"),
+])
+def test_the_step_reads_the_folder_the_repository_holds(host, target, files, folder, skill):
+    host.answer = _page(_import("a.example/x", GH + "one"))
+    assert _folder_of_the_step(mod.ask_module_host(target), files) == (folder, skill)
 
 
 def test_the_folder_a_tag_names_stays_in_both(host):
     host.answer = _page(_import("a.example/x", GH + "one", more=" sdk/v4"))
     out = mod.ask_module_host("a.example/x/v2/y@v2.0.0")
-    assert (out["subdir"], out["fallback_subdir"], out["version_tag"]) == ("sdk/v4/v2/y", "sdk/v4/y", "sdk/v4/v2.0.0")
+    assert (out["subdir"], out["fallbacks"], out["version_tag"]) == ("sdk/v4/v2/y", _others(("sdk/v4/y", "y")), "sdk/v4/v2.0.0")
     # A mirror's too, and one that leaves the repository gives neither.
     host.answer = _page(_import("golang.org/x/net", GO + "net", more=" sub"))
     assert mod.ask_module_host("golang.org/x/net/html")["subdir"] == "sub/html"
     host.answer = _page(_import("a.example/x", GH + "one", more=" ../sub"))
     out = mod.ask_module_host("a.example/x/y/v2@v2.0.0")
-    assert (out["subdir"], out["fallback_subdir"], out["fallback_skill_name"], out["version_tag"]) == (None, None, None, None)
+    assert (out["subdir"], out["fallbacks"], out["version_tag"]) == (None, [], None)
 
 
 def test_the_skill_of_a_folder_has_the_name_its_tree_url_gives(host):
@@ -440,6 +487,11 @@ def test_the_skill_of_a_folder_has_the_name_its_tree_url_gives(host):
     # `+incompatible` is Go's mark, and no part of the tag.
     ("pkg.go.dev/a.example/x@v2.0.0+incompatible/y", "v2.0.0", None, False),
     ("a.example/x@v2.0.0+incompatible", "v2.0.0", None, False),
+    # Only a module at the root of its repository has it, so its tag is the version, whatever package the path shows.
+    ("a.example/x/y@v2.0.0+incompatible", "v2.0.0", None, False),
+    ("a.example/x/y/v2/z@v2.0.0+incompatible", "v2.0.0", None, False),
+    ("pkg.go.dev/a.example/x/y@v2.0.0+incompatible", "v2.0.0", None, False),
+    ("pkg.go.dev/a.example/x/y@v2.0.0+incompatible/z", "v2.0.0", None, False),
     ("a.example/x", None, None, False),
     ("a.example/x/y", None, None, False),
 ])
@@ -461,28 +513,31 @@ def probe():
     return module
 
 
-# A path and a version, the folder with and without the module's major version, the module's own tag, and tags of other
-# modules that the same version, or the skill's name, could be taken for.
+# A path and a version, the folder of the whole path, the other folders, the module's own tag, and tags of other modules in
+# the same listing.
 MAJOR_VERSIONS = [
     # `v3` is no major version of a module at v1: a folder like any other.
-    ("a.example/x/v3/y@v1.2.0", "v3/y", None, "v3/y/v1.2.0", ["v1.2.0", "y/v1.2.0"]),
-    ("a.example/x/client/v3/y@v1.0.0", "client/v3/y", None, "client/v3/y/v1.0.0", ["client/v1.0.0", "y/v1.0.0", "v1.0.0"]),
-    ("a.example/x/y/v5@v4.0.0", "y/v5", None, "y/v5/v4.0.0", ["y/v4.0.0", "v4.0.0"]),
-    ("a.example/x/v12/y@v1.2.0", "v12/y", None, "v12/y/v1.2.0", ["y/v1.2.0", "v1.2.0"]),
-    ("a.example/x/v2/y@v21.0.0", "v2/y", None, "v2/y/v21.0.0", ["y/v21.0.0", "v21.0.0"]),
+    ("a.example/x/v3/y@v1.2.0", "v3/y", [], "v3/y/v1.2.0", ["v1.2.0", "y/v1.2.0"]),
+    ("a.example/x/client/v3/y@v1.0.0", "client/v3/y", [], "client/v3/y/v1.0.0", ["client/v1.0.0", "y/v1.0.0", "v1.0.0"]),
+    ("a.example/x/y/v5@v4.0.0", "y/v5", [], "y/v5/v4.0.0", ["y/v4.0.0", "v4.0.0"]),
+    ("a.example/x/v12/y@v1.2.0", "v12/y", [], "v12/y/v1.2.0", ["y/v1.2.0", "v1.2.0"]),
+    ("a.example/x/v2/y@v21.0.0", "v2/y", [], "v2/y/v21.0.0", ["y/v21.0.0", "v21.0.0"]),
     # Of two such parts, the last one of the version's own number.
-    ("a.example/x/v3/y/v2@v2.0.0", "v3/y/v2", "v3/y", "v3/y/v2.0.0", ["v2.0.0", "y/v2.0.0", "v3/y/v2/v2.0.0"]),
-    ("a.example/x/v2/y/v2@v2.0.0", "v2/y/v2", "v2/y", "v2/y/v2.0.0", ["v2.0.0", "y/v2.0.0"]),
-    ("a.example/x/y/v2/z/v3@v2.0.0", "y/v2/z/v3", "y/z/v3", "y/v2.0.0", ["v2.0.0", "y/v2/z/v2.0.0"]),
+    ("a.example/x/v3/y/v2@v2.0.0", "v3/y/v2", ["v3/y"], "v3/y/v2.0.0", ["v2.0.0", "y/v2.0.0", "v3/y/v2/v2.0.0"]),
+    ("a.example/x/v2/y/v2@v2.0.0", "v2/y/v2", ["y/v2", "v2/y"], "v2/y/v2.0.0", ["v2.0.0", "y/v2.0.0"]),
+    ("a.example/x/y/v2/z/v3@v2.0.0", "y/v2/z/v3", ["y/z/v3"], "y/v2.0.0", ["v2.0.0", "y/v2/z/v2.0.0"]),
+    ("a.example/x/v4/pkg/plugins/golang/v4@v4.1.0", "v4/pkg/plugins/golang/v4", ["pkg/plugins/golang/v4", "v4/pkg/plugins/golang"],
+     "v4/pkg/plugins/golang/v4.1.0", ["v4.1.0", "golang/v4.1.0"]),
     # What follows it is a package.
-    ("a.example/x/v5/pgxpool@v5.5.0", "v5/pgxpool", "pgxpool", None, ["pgxpool/v5.5.0", "v5/pgxpool/v5.5.0"]),
-    ("a.example/x/client/v3/concurrency@v3.5.12", "client/v3/concurrency", "client/concurrency", "client/v3.5.12",
+    ("a.example/x/v4/pkg/kustomize/v2@v4.1.0", "v4/pkg/kustomize/v2", ["pkg/kustomize/v2"], None, ["kustomize/v4.1.0"]),
+    ("a.example/x/v5/pgxpool@v5.5.0", "v5/pgxpool", ["pgxpool"], None, ["pgxpool/v5.5.0", "v5/pgxpool/v5.5.0"]),
+    ("a.example/x/client/v3/concurrency@v3.5.12", "client/v3/concurrency", ["client/concurrency"], "client/v3.5.12",
      ["v3.5.12", "concurrency/v3.5.12"]),
-    ("a.example/x/client/v3@v3.5.12", "client/v3", "client", "client/v3.5.12", ["v3.5.12", "client/v3/v3.5.12"]),
+    ("a.example/x/client/v3@v3.5.12", "client/v3", ["client"], "client/v3.5.12", ["v3.5.12", "client/v3/v3.5.12"]),
     # A page that names its module: the last part of that path alone.
-    ("pkg.go.dev/a.example/x/v3/y@v3.1.0/z", "v3/y/z", None, "v3/y/v3.1.0", ["v3.1.0", "z/v3.1.0"]),
-    ("pkg.go.dev/a.example/x/v3/y@v1.2.0/z", "v3/y/z", None, "v3/y/v1.2.0", ["v1.2.0", "z/v1.2.0"]),
-    ("pkg.go.dev/a.example/x/y/v5@v4.0.0/z", "y/v5/z", "y/z", "y/v4.0.0", ["v4.0.0", "z/v4.0.0"]),
+    ("pkg.go.dev/a.example/x/v3/y@v3.1.0/z", "v3/y/z", [], "v3/y/v3.1.0", ["v3.1.0", "z/v3.1.0"]),
+    ("pkg.go.dev/a.example/x/v3/y@v1.2.0/z", "v3/y/z", [], "v3/y/v1.2.0", ["v1.2.0", "z/v1.2.0"]),
+    ("pkg.go.dev/a.example/x/y/v5@v4.0.0/z", "y/v5/z", ["y/z"], "y/v4.0.0", ["v4.0.0", "z/v4.0.0"]),
 ]
 
 
@@ -496,12 +551,13 @@ def _tag_of_the_step(probe, monkeypatch, out, tags):
     return match, f"no tag {own}; reading {match}" if own and match != own else None
 
 
-@pytest.mark.parametrize("target, subdir, fallback, tag, others", MAJOR_VERSIONS)
-def test_the_major_version_of_a_module_is_its_version_s_own(host, probe, monkeypatch, target, subdir, fallback, tag, others):
+@pytest.mark.parametrize("target, subdir, folders, tag, others", MAJOR_VERSIONS)
+def test_the_major_version_of_a_module_is_its_version_s_own(host, probe, monkeypatch, target, subdir, folders, tag, others):
     host.answer = _page(_import("a.example/x", GH + "one"))
     out = mod.ask_module_host(target)
     named = target.startswith("pkg.go.dev/")
-    assert (out["subdir"], out["fallback_subdir"], out["version_tag"], out["version_tag_required"]) == (subdir, fallback, tag, named)
+    assert (out["subdir"], out["version_tag"], out["version_tag_required"]) == (subdir, tag, named)
+    assert [other["subdir"] for other in out["fallbacks"]] == folders
     # The repository holds the module's own tag and the others: the module's is read, and nothing is logged.
     version = out["target_version"]
     own = tag or version
@@ -514,13 +570,12 @@ def test_the_major_version_of_a_module_is_its_version_s_own(host, probe, monkeyp
 
 
 @pytest.mark.parametrize("version, tag", [
-    ("2.1.0", "v2.1.0"), ("V2.1.0", "v2.1.0"), ("v2.1.0+incompatible", "v2.1.0"), ("v2.1.0-rc.1", "v2.1.0-rc.1"), ("v2", "v2"),
-    ("2.1.0-beta.3+incompatible", "v2.1.0-beta.3")])
+    ("2.1.0", "v2.1.0"), ("V2.1.0", "v2.1.0"), ("v2.1.0-rc.1", "v2.1.0-rc.1"), ("v2", "v2"), ("2.1.0-beta.3", "v2.1.0-beta.3")])
 def test_every_spelling_of_a_version_keeps_its_major_number(host, version, tag):
     host.answer = _page(_import("a.example/x", GH + "one"))
     for page in ("", "pkg.go.dev/"):
         out = mod.ask_module_host(f"{page}a.example/x/v3/y/v2/v4@{version}")
-        assert (out["subdir"], out["fallback_subdir"], out["version_tag"]) == ("v3/y/v2/v4", "v3/y/v4", f"v3/y/{tag}")
+        assert (out["subdir"], out["fallbacks"], out["version_tag"]) == ("v3/y/v2/v4", _others(("v3/y/v4", "y-v4")), f"v3/y/{tag}")
 
 
 @pytest.mark.parametrize("target, asked, repository", [
@@ -923,8 +978,7 @@ def test_the_command(host, tmp_path, capsys, page, code, status):
     out = json.loads(capsys.readouterr().out)
     assert (out["status"], out["module_path"]) == (status, "go.uber.org/zap")
     assert list(out) == ["status", "module_path", "resolved_url", "repo_owner", "repo_name", "subdir", "skill_name",
-                         "fallback_subdir", "fallback_skill_name", "target_version", "version_tag", "version_tag_required",
-                         "version_query", "warning", "reason"]
+                         "fallbacks", "target_version", "version_tag", "version_tag_required", "version_query", "warning", "reason"]
 
 
 def test_the_command_reads_the_target_from_a_file_alone(tmp_path, monkeypatch, capsys):

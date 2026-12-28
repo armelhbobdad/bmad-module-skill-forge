@@ -167,18 +167,21 @@ resolve output (stdout JSON):
 
   An entry names a repository on another host in its repository field (npm's
   and crates.io's repository, PyPI's source labels), else in its homepage, else
-  in any other of PyPI's project_urls, unless one of them names a GitHub
-  repository (a sponsors or organization page is none). The last two count only
-  on one of CODE_HOSTS. An address counts when its scheme is one a repository
-  uses (or it has none), its host is a whole host name or an IPv4 address, and
-  it has a path: on CODE_HOSTS an owner and a name. A host name may end in a dot and hold letters outside ASCII. An
+  in any other of PyPI's project_urls. These others do not count when one of
+  them names a GitHub repository (a page such as github.com/sponsors/<name> is
+  none); the homepage does. The homepage and the others count only on one of
+  CODE_HOSTS. An address counts when its scheme is one a repository uses (or it
+  has none), its host is a whole host name or an IPv4 address, and it has a
+  path: on CODE_HOSTS an owner and a name. A host name may end in a dot and hold letters outside ASCII. An
   IPv6 address, a name with an underscore and rare schemes (`bzr+ssh`, `hg`,
   `ssh+git`) do not count. One on a host of GitHub's own, on a package registry
   or on docs.rs names none. `url` is the address as the entry gives it, less
-  `git+` and any user, or `<user>:<secret>`, before an `@` (the `git@` of
-  `git@<host>:<path>` stays). Its query and fragment stay only when every
-  parameter is one of PAGE_PARAMETERS, the fragment is a bare word such as
-  `#readme`, and neither holds an `@`; else both go. Every character but ASCII
+  `git+` and any login before its own host (the `git@` of `git@<host>:<path>`
+  stays). Where no login stands there, a `<user>:<secret>@` in its path goes
+  too; a user without a secret stays in a path. Its query and fragment stay only
+  when every parameter is one of PAGE_PARAMETERS, no value holds a `?`, `&` or
+  `=`, the fragment is a bare word such as `#readme`, and neither holds an `@`;
+  else both go. Every character but ASCII
   letters, digits and `%/:?#@+=,~&;-._` is percent-encoded.
 
   An error (a registry that could not be read: an HTTP error other than
@@ -212,22 +215,27 @@ it. The output (stdout JSON; every key is always present):
                   before it when the last one is an API's version
                   (`client-v3`, `kms-apiv1`); the repository's name for its
                   root and for a folder that is a version alone
-  fallback_subdir, fallback_skill_name:  ok: the same two without the
-                  module's major version, for which a repository need not hold
-                  a folder: `client`, `pgxpool`, and for `v2` the root (null)
-                  under the repository's name. Both null when the path has no
-                  such part. In Go a module's path ends in `/v<N>` from its
-                  version 2 on, so that part is the last `v<N>` of the path,
-                  N being 2 or higher; with a target_version, the last one of
-                  that version's own number (`v3/y` at v1.2.0 has none); and
-                  where a page names its module, only that path's last part
+  fallbacks:      the other folders the package can lie in, a list of
+                  {"subdir", "skill_name"}. From its version 2 on a module's
+                  path ends in `/v<N>`, for which a repository need not hold a
+                  folder, and a path alone does not say which `v<N>` part that
+                  is. So each entry leaves one such part out, N being 2 or
+                  higher, the first part of the path first: `v4/plugins/v4`
+                  gives `plugins/v4` and `v4/plugins`, `v5/pgxpool` gives
+                  `pgxpool`, and `v2` the root (null) under the repository's
+                  name. Where a page names its module, only the last part of
+                  that module's path counts; else, with a target_version, only
+                  the parts of its own number (`v3/y` at v1.2.0 has none).
+                  Empty when there is none, and for a version with
+                  `+incompatible`
   target_version: the version after an `@`, `+incompatible` dropped
   version_tag:    ok: the tag Go gives that version when the module lies in a
                   folder, `service/s3/v1.50.0`, with no major version in the
                   folder; null for a module at the root, whose tag is the
-                  version. Where the target does not name its module, the
-                  path up to its major version stands for it, and without one
-                  the whole path
+                  version, as is that of any version with `+incompatible`.
+                  Where the target does not name its module, the path up to
+                  the last part `fallbacks` leaves out stands for it, and
+                  without one the whole path
   version_tag_required:  ok: true when the target is a page that names its
                   module, `<module>@<version>/<package>`, and version_tag is
                   set: no other tag is that version. Else false
@@ -391,8 +399,13 @@ _REPOSITORY_SCHEME_RE = re.compile(r"(?:(?:hg|svn)\+)?(?:https?|ssh)|git|svn", r
 _IPV4_RE = re.compile(r"(?:[0-9]{1,3}\.){3}[0-9]{1,3}")
 # A host name as a browser asks for it: the last label holds letters alone, or stands for letters outside ASCII.
 _ASKED_HOST_RE = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:[a-z]{2,}|xn--[a-z0-9-]*[a-z0-9])")
-# What the pages of a repository name in a query: cgit, gitweb and their like.
-PAGE_PARAMETERS = frozenset({"p", "a", "url", "h", "id", "ref", "path", "project", "x", "b"})
+# What the pages of a repository name in a query: cgit, gitweb, ViewVC, Gitblit and their like.
+PAGE_PARAMETERS = frozenset({"p", "a", "url", "h", "id", "ref", "path", "project", "x", "b", "hb", "f", "r", "root",
+                             "repo"})
+# The first part of a github.com page that is no owner's.
+_GITHUB_PAGES = frozenset({"sponsors", "orgs", "users", "apps", "marketplace", "topics", "features", "settings"})
+# A login before the host of an address, with a port or none after it.
+_LOGIN_RE = re.compile(r"((?:[a-z][a-z0-9+.-]*://)?)[^/]*@([^/@:]*)(?=(?::[0-9]*)?(?:/|$))", re.IGNORECASE)
 
 _GO_PAGES_HOSTS = frozenset({"pkg.go.dev", "godoc.org"})
 # One part of a Go module path after its host: what `go` allows there, and never dots alone.
@@ -716,10 +729,13 @@ def _asked_host(host: str) -> str:
 
 
 def _without_secret(address: str) -> str:
-    """An address less `<user>:<secret>@`, wherever it stands.
+    """An address less the login before its own host, else less `<user>:<secret>@`, wherever it stands.
 
-    A secret can hold a `/` and an `@`, so it ends at the last `@` before a host, else at the last `@`.
+    A secret can hold a `/` and an `@`, so the latter ends at the last `@` before a host, else at the last `@`.
     """
+    login = _LOGIN_RE.match(address)
+    if login and _asked_host(login.group(2)):
+        return login.group(1) + address[login.start(2):]
     ends = [match.start() for match in re.finditer(r"@([^/:@]*)", address) if _asked_host(match.group(1))]
     end = ends[-1] if ends else address.rfind("@")
     colon = re.search(r":(?!//|[0-9]+/)", address[:max(end, 0)])  # not a scheme's, nor a port's
@@ -731,9 +747,11 @@ def _without_secret(address: str) -> str:
 def _page_part(tail: str) -> str:
     """The query and fragment of an address when they only say which page it is, else "" (see the module docstring)."""
     query, _, fragment = tail.partition("#")
-    names = {part.partition("=")[0] for part in re.split("[&;]", query[1:])} if query else set()
-    plain = not any(mark in urllib.parse.unquote(fragment) for mark in "=:")
-    return tail if names <= PAGE_PARAMETERS and plain and "@" not in urllib.parse.unquote(tail) else ""
+    parameters = [part.partition("=") for part in re.split("[&;]", query[1:])] if query else []
+    plain = (all(name in PAGE_PARAMETERS and not re.search("[?&=]", urllib.parse.unquote(value))
+                 for name, _, value in parameters)
+             and not re.search("[=:]", urllib.parse.unquote(fragment)))
+    return tail if plain and "@" not in urllib.parse.unquote(tail) else ""
 
 
 def _other_host(address, homepage: bool = False) -> Optional[OtherHost]:
@@ -749,8 +767,7 @@ def _other_host(address, homepage: bool = False) -> Optional[OtherHost]:
     bare = re.split(r"[?#]", text, maxsplit=1)[0]
     page = _page_part(text[len(bare):])
     scp = _SCP_RE.match(bare)
-    start = scp.end() if scp else 0  # `git@<host>:` names no secret
-    bare = bare[:start] + _without_secret(bare[start:])
+    bare = scp.group() + _without_secret(f"/{bare[scp.end():]}")[1:] if scp else _without_secret(bare)
     scheme = _SCHEME_RE.match(bare)
     host = (_url_host(f"https://{bare}" if re.match(r"[^/:@]+(?::[0-9]+)?/", bare) else bare) or ("",))[0]
     bare = re.sub(r"^([a-z][a-z0-9+.-]*://)[^/]*@|^(?!git@)[^@/\s:]+@(?=[^:/\s]+:)", r"\1", bare, flags=re.IGNORECASE)
@@ -826,7 +843,7 @@ def try_pypi(package_name: str, timeout: float) -> tuple[Found, str]:
         if found:
             return (found if is_repository else (*found[:3], None)), "ok"
     others = project_urls.values() if isinstance(project_urls, dict) else ()
-    if any((found := _github_found(v)) and found[1].lower() not in ("sponsors", "orgs") for v in others):
+    if any((found := _github_found(v)) and found[1].lower() not in _GITHUB_PAGES for v in others):
         others = ()
     return _first_other_host([*candidates, *((v, False) for v in others)]), "no-github-link"
 
@@ -1085,6 +1102,7 @@ class ModulePath(NamedTuple):
     module: Optional[str]
     version: Optional[str]
     query: Optional[str]
+    incompatible: bool  # the version had `+incompatible`, which only a module at the root of its repository can have
 
 
 def _module_path(parsed: dict) -> Optional[ModulePath]:
@@ -1092,9 +1110,11 @@ def _module_path(parsed: dict) -> Optional[ModulePath]:
     if parsed["kind"] != "other-host":
         return None
     text, version, query, package = parsed["url"], parsed["target_version"], None, ""
+    incompatible = (version or "").endswith("+incompatible")
     if parsed["host"].removeprefix("www.") in _GO_PAGES_HOSTS:
         text, at, shown = re.split(r"[?#]", _url_host(text)[1], maxsplit=1)[0].partition("@")
         word, _, package = shown.partition("/")
+        incompatible = incompatible or word.endswith("+incompatible")
         word = word.removesuffix("+incompatible")
         if at:
             pins = bool(_VERSION_RE.fullmatch(word))
@@ -1111,16 +1131,16 @@ def _module_path(parsed: dict) -> Optional[ModulePath]:
         return None
     path = f"{host.lower()}/{rest}".rstrip("/")
     module = path[:len(text.rstrip("/"))] if package.strip("/") else None
-    return ModulePath(path, module, version and version.removesuffix("+incompatible"), query)
+    return ModulePath(path, module, version and version.removesuffix("+incompatible"), query, incompatible)
 
 
 def ask_module_host(text: str) -> dict:
     """Take a target's GitHub repository from the host of its module path (see the module docstring)."""
     asked = _module_path(parse_target(text))
     out = dict.fromkeys(("status", "module_path", "resolved_url", "repo_owner", "repo_name", "subdir", "skill_name",
-                         "fallback_subdir", "fallback_skill_name", "target_version", "version_tag",
-                         "version_tag_required", "version_query", "warning", "reason"))
-    out.update(status="none", version_tag_required=False)
+                         "fallbacks", "target_version", "version_tag", "version_tag_required", "version_query",
+                         "warning", "reason"))
+    out.update(status="none", fallbacks=[], version_tag_required=False)
     if asked is None:
         out["reason"] = "not-a-module-path"
         return out
@@ -1142,20 +1162,19 @@ def ask_module_host(text: str) -> dict:
     url, prefix, folder = found
     owner, repo = url.split("/")[-2:]
     below, of_module = (path[len(prefix):].strip("/").split("/") for path in (asked.path, module))
-    # A module's path ends in `/v<N>` from its version 2 on. Where the module is not known, the last such part of the
-    # path can be its end, and with a version only one of the version's own number.
+    # A module's path ends in `/v<N>` from its version 2 on. Where the module is not known, any such part of the path
+    # can be its end, and with a version only one of the version's own number.
     number = "v" + re.match(r"[vV]?([0-9]+)", asked.version).group(1) if asked.version else None
-    majors = [n for n, part in enumerate(of_module) if _GO_MAJOR_RE.fullmatch(part)
+    majors = [n for n, part in enumerate(of_module) if _GO_MAJOR_RE.fullmatch(part) and not asked.incompatible
               and (n == len(of_module) - 1 if asked.module else number in (None, part))]
-    major = majors[-1] if majors else None
     subdir = _clean_subdir("/".join((folder, *below)))
     out.update(status="ok", resolved_url=url, repo_owner=owner, repo_name=repo, subdir=subdir,
                skill_name=_folder_skill_name(subdir, repo))
-    if major is not None and subdir:
-        out["fallback_subdir"] = _clean_subdir("/".join((folder, *below[:major], *below[major + 1:])))
-        out["fallback_skill_name"] = _folder_skill_name(out["fallback_subdir"], repo)
-    module_folder = _clean_subdir("/".join((folder, *(of_module if major is None else below[:major]))))
-    if module_folder and asked.version:
+    if subdir:
+        others = dict.fromkeys(_clean_subdir("/".join((folder, *below[:n], *below[n + 1:]))) for n in majors)
+        out["fallbacks"] = [{"subdir": other, "skill_name": _folder_skill_name(other, repo)} for other in others]
+    module_folder = _clean_subdir("/".join((folder, *(below[:majors[-1]] if majors else of_module))))
+    if module_folder and asked.version and not asked.incompatible:
         out.update(version_tag=f"{module_folder}/v{asked.version.lstrip('vV')}",
                    version_tag_required=asked.module is not None)
     if asked.query and _GO_COMMIT_RE.fullmatch(asked.query):

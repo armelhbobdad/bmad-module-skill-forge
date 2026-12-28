@@ -94,7 +94,7 @@ When the parser's `target_version` is not `null`, store it as `target_version` i
 
     Otherwise, paste the package name or GitHub URL of the library you want to wrap, and quick-skill will resolve it."
 
-**GATE [default: HALT]**: in headless mode, after the one try above when the input gets it, emit the redirect for the kind (for `unparsed`, the one `refused_ref` or `targets` selects, or the `other-host` one for an address `<host>:<path>`) and HARD HALT with **exit code 3 (resolution-failure)**: stage `{"phase": "resolve-target", "halt_reason": "resolution-failure", "reason": "<the redirect's first sentence>", "skill_package": null, "details": {"kind": "<the kind whose redirect was shown>", "cause": "<cause>"}}` as `{run_dir}/halt.json`. `<cause>` is the `reason` `ask-module-host` gave, or for §3's `other_host` redirect `registry-entry`, and `registry-not-read` when a registry could not be read. `no-answer` and `registry-not-read` are worth a second run; `no-github-repository`, `not-a-module-path` and `registry-entry` are not. Leave `cause` out for any other input.
+**GATE [default: HALT]**: in headless mode, after the one try above when the input gets it (a Maven coordinate then gets §3's "Resolution failed" halt, not this one), emit the redirect for the kind (for `unparsed`, the one `refused_ref` or `targets` selects, or the `other-host` one for an address `<host>:<path>`) and HARD HALT with **exit code 3 (resolution-failure)**: stage `{"phase": "resolve-target", "halt_reason": "resolution-failure", "reason": "<the redirect's first sentence>", "skill_package": null, "details": {"kind": "<the kind whose redirect was shown>", "cause": "<cause>"}}` as `{run_dir}/halt.json`. `<cause>` is the `reason` `ask-module-host` gave, or for §3's `other_host` redirect `registry-entry`, and `registry-not-read` when a registry could not be read. `no-answer` and `registry-not-read` are worth a second run; `no-github-repository`, `not-a-module-path` and `registry-entry` are not. Leave `cause` out for any other input.
 
 ### 3. Registry Resolution
 
@@ -156,7 +156,7 @@ uv run {githubProbe} tags --repo {owner}/{repo} --version='{target_version}' --n
 
 Pass `--want` when §2's `ask-module-host` gave a `version_tag`: the tag of a Go module that lies in a folder, such as `service/s3/v1.50.0`, which comes before the repository's own `v1.50.0`. When a `version_tag` was given and `match` is another tag, go by `version_tag_required`:
 
-- `true`: the page names the module, so no other tag is its version. Go on as for `match` null below, but name `{version_tag}` in place of `{target_version}` in the message's first line and in the halt it stages, and leave the tag in `match` out of the tags shown. When no other is left, show "(none but `{match}`, which is not this module's)".
+- `true`: the page names the module, so no other tag is its version. Go on as for `match` null below, but name `{version_tag}` in place of `{target_version}` in the message's first line and in the halt it stages, write "the repository has no tag `{version_tag}`" in place of "no tag of the resolved repository names it", and leave the tag in `match` out of the tags shown. When no other is left, show "(none but `{match}`, which is not this module's)".
 - `false`: log "`{owner}/{repo}` has no tag `{version_tag}`; reading `{match}`" and go on with `match`.
 
 - **`status: "ok"` with `match` set**: set `source_ref` ← `match`, which replaces a `/tree/` URL's ref. Step 3's ref-aware source reading uses this value to fetch from the tagged commit. Proceed to §4.
@@ -195,8 +195,7 @@ The probe reads the tree through gh, and through GitHub's unauthenticated API wh
 
 **The folder of a module path:** when `scope_hint` came from the `subdir` of `ask-module-host` (§2), look in `{run_dir}/tree.json` whether a file lies below that folder. Search the file for it, and do not print the listing. When none does, take the first of these that applies:
 
-- `fallback_subdir` is set and a file lies below it: set `scope_hint` ← `fallback_subdir` and `repo_name` ← `fallback_skill_name`.
-- `fallback_skill_name` is set and `fallback_subdir` is null, as for a path that ends in `/v2`: the module is the repository's root. Clear `scope_hint`.
+- One of `fallbacks` holds. Try them in their order: one holds when a file lies below its `subdir`, or when its `subdir` is null, which is the repository's root. For the first that holds, set `scope_hint` ← its `subdir` (clear `scope_hint` when that is null) and `repo_name` ← its `skill_name`.
 - The listing is `truncated`: keep `scope_hint`.
 - Otherwise clear `scope_hint`, set `repo_name` ← `{repo}` in kebab-case, so the skill covers the whole repository under the repository's name, and record it with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning 'folder_not_found: {owner}/{repo} has no folder {subdir}; read the whole repository'`.
 

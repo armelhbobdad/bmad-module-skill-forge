@@ -913,8 +913,9 @@ class TestResolvePackage:
         ({"project_urls": {"Code": "https://github.com/acme/widgets"}, "home_page": "https://gitlab.com/acme/widgets"},
          "https://gitlab.com/acme/widgets"),
         # A page of GitHub's that is no repository changes nothing.
-        ({"project_urls": {"Code": "https://gitlab.com/acme/widgets", "Funding": "https://github.com/sponsors/acme"}},
-         "https://gitlab.com/acme/widgets"),
+        *(({"project_urls": {"Code": "https://gitlab.com/acme/widgets", "Other": f"https://github.com/{page}/acme/1"}},
+           "https://gitlab.com/acme/widgets")
+          for page in ("sponsors", "Sponsors", "orgs", "users", "apps", "marketplace", "topics", "features", "settings")),
         ({"project_urls": {"Code": "https://gitlab.com/acme/widgets", "Chat": "https://github.com/orgs/acme/discussions",
                            "Author": "https://github.com/acme", "Extra": None}}, "https://gitlab.com/acme/widgets"),
     ])
@@ -982,6 +983,12 @@ class TestResolvePackage:
          "git.example.com"),
         ("git@git.example.com:x/https://me:secret@gitlab.com/widgets", "git@git.example.com:x/https://gitlab.com/widgets",
          "git.example.com"),
+        ("https://git.example.com/me@acme/widgets", "https://git.example.com/me@acme/widgets", "git.example.com"),
+        # After a login before the host, the path stays as it is.
+        ("https://me:secret@git.example.com:8443/@acme.io/widgets", "https://git.example.com:8443/@acme.io/widgets", "git.example.com"),
+        ("git+https://me:secret@gitlab.com/acme/widgets.git@release.one", "https://gitlab.com/acme/widgets.git@release.one",
+         "gitlab.com"),
+        ("git@gitlab.com:acme/widgets.git@release.one", "git@gitlab.com:acme/widgets.git@release.one", "gitlab.com"),
         # An `@` without a secret before it is part of the path, and so is one after the login.
         ("https://git.example.com:8443/@acme/widgets@v1", "https://git.example.com:8443/@acme/widgets@v1", "git.example.com"),
         ("https://me:secret@git.example.com/@acme/widgets", "https://git.example.com/@acme/widgets", "git.example.com"),
@@ -999,8 +1006,9 @@ class TestResolvePackage:
         assert mod._other_host(address) == mod.OtherHost(url, host)
 
     @pytest.mark.parametrize("tail", [
-        *(f"?{name}=1" for name in ("p", "a", "url", "h", "id", "ref", "path", "project", "x", "b")), "?a=1;h=2&b", "#readme",
-        "#L1-L20", "?p=widgets.git;a=summary#files"])
+        *(f"?{name}=1" for name in ("p", "a", "url", "h", "id", "ref", "path", "project", "x", "b", "hb", "f", "r", "root", "repo")),
+        "?a=1;h=2&b", "#readme", "#L1-L20", "?p=widgets.git;a=summary#files", "?p=widgets.git;a=tree;hb=HEAD",
+        "?url=https://a.example/widgets"])
     def test_a_query_that_names_a_page_stays(self, tail):
         assert mod._other_host(f"https://git.example.com/w{tail}").url == f"https://git.example.com/w{tail}"
 
@@ -1008,18 +1016,24 @@ class TestResolvePackage:
         *(f"?{name}=secret" for name in ("pass", "pw", "pat", "jwt", "session", "secret", "key", "token", "Private_Token", "P",
                                          "X-Amz-Signature", "author", "%70")),
         "?secret", "?", "?a=1&key=secret", "?a=1;key=secret", "?p=1#token=secret", "#token=secret", "#token%3Dsecret", "#me:secret",
-        "#me%3asecret", "?url=//me:secret@a.example/", "?url=me%40a.example", "#me@a.example", "?key=secret#readme"])
+        "#me%3asecret", "?url=//me:secret@a.example/", "?url=me%40a.example", "#me@a.example", "?key=secret#readme",
+        # A value that holds a query of its own.
+        "?url=https://a.example/w?private_token=secret", "?url=https%3A//a.example/w%3Fkey", "?p=a%26key", "?p=key=secret",
+        "?p=key%3Dsecret", "?a=1&p=w?x"])
     def test_any_other_query_or_fragment_goes_whole(self, tail):
         assert mod._other_host(f"https://git.example.com/w{tail}").url == "https://git.example.com/w"
 
+    def test_the_names_a_page_s_query_can_have(self):
+        assert mod.PAGE_PARAMETERS == {"p", "a", "url", "h", "id", "ref", "path", "project", "x", "b", "hb", "f", "r", "root", "repo"}
+
     @pytest.mark.parametrize("address", [
         "https://gitlab.com/a/b?" + "token" * 20_000, "https://gitlab.com/a/b?" + "p&" * 50_000, "https://" + "a:" * 50_000 + "@b/c",
-        "https://gitlab.com/" + "a@" * 50_000, "https://" + "a." * 50_000 + "/b", "a" * 100_000],
-        ids=["one-word", "parameters", "colons", "ats", "labels", "bare"])
+        "https://gitlab.com/" + "a@" * 50_000, "https://" + "a." * 50_000 + "/b", "a" * 100_000, "https://" + "a.io:x@" * 14_000 + "/b"],
+        ids=["one-word", "parameters", "colons", "ats", "labels", "bare", "logins"])
     def test_a_long_address_is_read_in_linear_time(self, address):
         started = time.process_time()
         mod._other_host(address)
-        assert time.process_time() - started < 3  # 100 KB takes some milliseconds; a pattern over the whole took 12 seconds
+        assert time.process_time() - started < 3  # at most some tenths for 100 KB; a pattern over the whole took 12 seconds
 
     @pytest.mark.parametrize("address", [
         None, "", "none", "acme/widgets", {"url": "https://gitlab.com/acme/widgets"}, "https://example.com", "https://example.com/",
@@ -1043,7 +1057,8 @@ class TestResolvePackage:
         "file://C:/Users/me/widgets", "file://./widgets", "file://files.example.com/widgets", "ftp://ftp.example.com/widgets",
         "sshfs://files.example.com/widgets",
         # A code host without an owner and a name.
-        "https://\uff47\uff49\uff54\uff4c\uff41\uff42.com/acme", "https://gitlab.com/acme", "https://www.gitlab.com/acme/", "https://gitlab.com:8443/acme", "gitlab:acme",
+        "https://\uff47\uff49\uff54\uff4c\uff41\uff42.com/acme",
+        "https://gitlab.com/acme", "https://www.gitlab.com/acme/", "https://gitlab.com:8443/acme", "gitlab:acme",
     ])
     def test_these_name_no_repository_on_another_host(self, address):
         assert mod._other_host(address) is None

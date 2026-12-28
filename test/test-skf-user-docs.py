@@ -1343,7 +1343,8 @@ def test_quick_skill_walkthrough_names_the_registry_lookup():
         assert token in step, token
     assert ("GitHub URLs, or a Go module path (`go.uber.org/zap`, or its `pkg.go.dev` page) whose own host names a GitHub "
             "repository. A path or page of one package, such as `cloud.google.com/go/storage`, gives a skill of that package's "
-            "folder. A path on github.com gives the whole repository: for one folder of it, give its `pkg.go.dev` page or a "
+            "folder. When the repository has no folder of the whole path, QS leaves out a major version in it (such as `v5`); when it "
+            "has none of these folders, QS reads the whole repository and records a warning. A path on github.com gives the whole repository: for one folder of it, give its `pkg.go.dev` page or a "
             "`/tree/<ref>/<folder>` URL.") in _read(DOCS / "workflows.md")
     assert ("A `pkg.go.dev` page can show the version of a commit, `v0.0.0-<time>-<commit>`, which has no tag: when a package, a `?` or a "
             "`#` follows it, QS records a warning and reads the default branch. With nothing after it, QS looks for its tag as for any "

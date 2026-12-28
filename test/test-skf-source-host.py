@@ -723,7 +723,7 @@ def test_quick_skill_searches_the_web_for_package_sites_and_maven_coordinates_al
         "it finds no repository, §3's \"Resolution failed\" message follows in place of a redirect. When a version follows it, "
         'log "the version `{version}` of a Maven coordinate is not used; auto-detecting it".\n')
     assert route.count("web-search step") == 1
-    # The whole step: no other sentence speaks of a search, nor of the web in other words.
+    # The whole step: no other sentence speaks of a search, nor of the web by these words.
     text = _read("skf-quick-skill/references/resolve-target.md")
     assert re.findall(r"[\w-]*search[\w-]*(?!\.maven)(?=(.{0,12}))", text, re.I) == [
         " step of §3'", ". When it fi", " and ask tha", ", and show t", ", and show §", " the web for", " also finds ", " the file fo"]
@@ -775,7 +775,8 @@ def test_quick_skill_asks_the_host_of_any_other_path_and_searches_for_none():
 def test_the_headless_halt_says_which_redirect_and_why():
     route, _ = _quick_tries()
     [gate] = [line for line in route.splitlines() if line.startswith("**GATE [default: HALT]**")]
-    assert ("after the one try above when the input gets it, emit the redirect for the kind (for `unparsed`, the one `refused_ref` or "
+    assert ("after the one try above when the input gets it (a Maven coordinate then gets §3's \"Resolution failed\" halt, not this "
+            "one), emit the redirect for the kind (for `unparsed`, the one `refused_ref` or "
             "`targets` selects, or the `other-host` one for an address `<host>:<path>`)") in gate
     assert gate.endswith(
         '"details": {"kind": "<the kind whose redirect was shown>", "cause": "<cause>"}}` as `{run_dir}/halt.json`. `<cause>` is the '
@@ -825,7 +826,8 @@ def test_quick_skill_takes_the_module_s_own_tag():
         "`service/s3/v1.50.0`, which comes before the repository's own `v1.50.0`. When a `version_tag` was given and `match` is another "
         "tag, go by `version_tag_required`:\n\n"
         "- `true`: the page names the module, so no other tag is its version. Go on as for `match` null below, but name `{version_tag}` in "
-        "place of `{target_version}` in the message's first line and in the halt it stages, and leave the tag in `match` out of the tags "
+        "place of `{target_version}` in the message's first line and in the halt it stages, write \"the repository has no tag "
+        "`{version_tag}`\" in place of \"no tag of the resolved repository names it\", and leave the tag in `match` out of the tags "
         "shown. When no other is left, show \"(none but `{match}`, which is not this module's)\".\n"
         "- `false`: log \"`{owner}/{repo}` has no tag `{version_tag}`; reading `{match}`\" and go on with `match`.\n\n")
 
@@ -839,10 +841,9 @@ def test_quick_skill_looks_the_folder_of_a_module_path_up():
         "**The folder of a module path:** when `scope_hint` came from the `subdir` of `ask-module-host` (§2), look in "
         "`{run_dir}/tree.json` whether a file lies below that folder. Search the file for it, and do not print the listing. When none "
         "does, take the first of these that applies:\n\n"
-        "- `fallback_subdir` is set and a file lies below it: set `scope_hint` ← `fallback_subdir` and `repo_name` ← "
-        "`fallback_skill_name`.\n"
-        "- `fallback_skill_name` is set and `fallback_subdir` is null, as for a path that ends in `/v2`: the module is the repository's "
-        "root. Clear `scope_hint`.\n"
+        "- One of `fallbacks` holds. Try them in their order: one holds when a file lies below its `subdir`, or when its `subdir` is "
+        "null, which is the repository's root. For the first that holds, set `scope_hint` ← its `subdir` (clear `scope_hint` when that is "
+        "null) and `repo_name` ← its `skill_name`.\n"
         "- The listing is `truncated`: keep `scope_hint`.\n"
         "- Otherwise clear `scope_hint`, set `repo_name` ← `{repo}` in kebab-case, so the skill covers the whole repository under the "
         "repository's name, and record it with `uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning "
@@ -862,10 +863,10 @@ def test_the_command_quick_skill_types_reads_the_target_file(tmp_path):
         out = json.loads(done.stdout)
         assert (done.returncode, out["resolved_url"], out["reason"]) == (code, url, reason)
         assert out["version_query"] == ("latest" if code == 0 else None)
-        read = set(re.findall(r"`\{?(version_tag(?:_required)?|version_query|warning|(?:fallback_)?(?:subdir|skill_name)|module_path"
+        read = set(re.findall(r"`\{?(version_tag(?:_required)?|version_query|warning|subdir|skill_name|fallbacks|module_path"
                               r"|target_version|repo_owner|repo_name|resolved_url|reason)\}?`",
                               _read("skf-quick-skill/references/resolve-target.md")))
-        assert len(read) == 14 and read <= set(out)
+        assert len(read) == 13 and read <= set(out)
 
 
 def test_test_skill_asks_another_host_only_when_gh_is_signed_in_there():
