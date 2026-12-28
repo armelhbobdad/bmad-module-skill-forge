@@ -578,6 +578,7 @@ def test_brief_skill_halts_for_another_host():
     [row] = [line for line in headless.splitlines() if line.startswith("| `target_repo` |")]
     assert ("HALT (exit 3, `halt_reason: \"target-inaccessible\"`) if §4 reads it as a repository on another host than github.com."
             in row)
+    assert "\n- `other-host`: Brief Skill cannot read the repository. Emit the halt envelope first, `uv run " in headless
     assert ("\n- Any other `kind`, a missing helper, or no JSON: leave `{github_repo}` null and go on. Step 2 reads the target as a "
             "local path.\n") in headless
 
