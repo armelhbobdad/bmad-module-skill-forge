@@ -532,6 +532,7 @@ SPELLINGS = {
     "foo::<T>()": ("foo", "foo::<u8>();", "food::<u8>();"),
     "foo(Bar).baz": ("baz", "foo(Bar).baz", "foo(Bar).bat"),
     "dataclass": ("dataclass", "@dataclass", "class A:"),
+    "operator.itemgetter": ("itemgetter", "operator.itemgetter(1)", "operator.attrgetter(1)"),
     "Foo.class": ("class", "load(Foo.class)", "load(Foo)"),
     "Enum.map/2": ("map", "Enum.map(all, f)", "Enum.each(all, f)"),
     "frame(width:height:)": ("frame", ".frame(width: 1, height: 2)", ".padding(width: 1)"),
