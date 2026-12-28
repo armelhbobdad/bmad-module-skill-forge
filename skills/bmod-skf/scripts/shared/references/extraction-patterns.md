@@ -2,11 +2,11 @@
 
 ## Quick Tier (No AST)
 
-Source reading via gh_bridge: infer exports from file structure and content.
+Source reading: infer exports from file structure and content.
 
 ### Strategy
 1. Files, entry points: step 3 §2's `files_in_scope_list`, `files_without_recipes_list`, `entry_points.files`
-2. Read each file that defines public API, locally or, with no local tree, with `gh_bridge.read_file(owner, repo, path, source_ref)`: the ref the file list was read at
+2. Read each file that defines public API, locally or, with no local tree, with `gh_bridge.read_file(github_repo, path, source_ref)`: the ref the file list was read at
 3. Extract: exported function names, parameter lists, return types (from signatures)
 4. Infer types from JSDoc, docstrings, type annotations in source
 

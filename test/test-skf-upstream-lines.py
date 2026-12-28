@@ -696,9 +696,10 @@ def test_test_skill_shows_the_line_in_its_message_alone():
         assert report.count(word) == final.count(word) + (word == "driftSentinelHelper"), word
     # Nor in other words: 4c writes the report and the result files.
     assert not re.search(r"(?i)upstream|sentinel", contract), re.search(r"(?i)[^\n]*(upstream|sentinel)[^\n]*", contract)
+    # Not __pycache__: another process that loads a script there writes and renames files while this reads.
     others = [path.relative_to(SRC).as_posix() for path in (SRC / "skf-test-skill").rglob("*")
-              if path.is_file() and path != REPORT and "upstream_line" in path.read_text(encoding="utf-8",
-                                                                                          errors="replace")]
+              if "__pycache__" not in path.parts and path.is_file() and path != REPORT
+              and "upstream_line" in path.read_text(encoding="utf-8", errors="replace")]
     assert others == []
 
 

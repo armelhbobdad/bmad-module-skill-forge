@@ -190,7 +190,7 @@ def test_dispatch_covers_every_status_and_reason():
 def test_ready_reads_the_tree_and_records_the_clone():
     ready = _slice(_dispatch(), "- **`ready`**", "\n")
     assert "bind `{source_root}` ← `{source_tree}`" in ready
-    assert "Build the §2 filtered file list again from `{source_root}`" in ready
+    assert "Build the §2 filtered file list from `{source_root}`" in ready
     # A folder at the workspace path that is not SKF's clone (resolve's `clone` is null) is never recorded.
     assert ("Bind `{resolved-source-path}` ← `{workspace_clone}`, or ← `{source_repo}` when "
             "`{workspace_clone}` is null") in ready
@@ -224,8 +224,8 @@ def test_unavailable_degrades_to_source_reading():
     assert "run the command once more" not in unavailable and "without the retry" not in _dispatch()
     remote = _slice(_remote_block(), "`{sourceTreeHelper}` reads the source into a private tree", "\n")
     assert "a little under the longest timeout your shell tool can be given" in remote
-    # §2a loads the block only for a remote source at Forge tier and above
-    load = _slice(_section_2a(), "**Remote source at Forge, Forge+ or Deep tier:**", "\n")
+    # §2a loads the block for every remote source but a Quick-tier one on github.com
+    load = _slice(_section_2a(), "**Every other remote source**", "\n")
     assert "load `{remoteSourceAccessData}` and follow its **Read the Source Into a Private Tree** section" in load
     assert "Give the command that longest shell timeout" in remote
     assert "Degrading to source reading (T1-low) for this run." in unavailable

@@ -94,17 +94,21 @@ def test_each_branch_file_is_registered_and_bound_by_its_stage(name):
             assert f"references/{name}" not in _split(other)[0], (other.name, name)
 
 
-def test_the_remote_block_loads_only_for_a_remote_source_at_forge_tier():
+def test_the_remote_block_loads_only_for_a_remote_source_git_reads():
     _, body = _split(REFS / "extract.md")
     two_a = _section(body, "### 2a. Resolve Source Access", "### 2b.")
     loads = _paragraphs_naming(two_a, "{remoteSourceAccessData}")
-    assert len(loads) == 2 and len(_paragraphs_naming(body, "{remoteSourceAccessData}")) == 2
-    assert loads[0].startswith("**Remote source at Forge, Forge+ or Deep tier:** load `{remoteSourceAccessData}` "
+    assert len(loads) == 3 and len(_paragraphs_naming(body, "{remoteSourceAccessData}")) == 3
+    assert loads[0].startswith("**Every other remote source** (at Forge, Forge+ or Deep tier; at Quick tier, a repository on "
+                               "another host than github.com)**:** load `{remoteSourceAccessData}` "
                                "and follow its **Read the Source Into a Private Tree** section")
-    assert loads[1].startswith("**Deferred CCC Discovery:** for a remote source at Forge+ or Deep tier, follow the "
+    # the halt the block sends the run back to, since a branch file states none
+    assert loads[1].startswith("**A repository on another host than github.com that git could not read** "
+                               "(`{remoteSourceAccessData}` sends the run here)**:**") and "**HARD HALT**" in loads[1]
+    assert loads[2].startswith("**Deferred CCC Discovery:** for a remote source at Forge+ or Deep tier, follow the "
                                "**Deferred CCC Discovery** section of `{remoteSourceAccessData}`")
-    # a local source, a Quick-tier remote one and a docs-only brief never read it
-    local = next(p for p in two_a.split("\n\n") if p.startswith("**Local source, or a Quick-tier remote source:**"))
+    # a local source, a Quick-tier one on github.com and a docs-only brief never read it
+    local = next(p for p in two_a.split("\n\n") if p.startswith("**Local source, or a Quick-tier source on github.com**"))
     assert "{remoteSourceAccessData}" not in local
     # the discovery still runs after the run is recorded
     assert two_a.index("**Record the run**") < two_a.index("**Deferred CCC Discovery:**")

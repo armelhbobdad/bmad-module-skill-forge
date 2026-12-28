@@ -911,7 +911,7 @@ def _run_documented_block(tmp_path: Path, listing: str) -> subprocess.CompletedP
     block = block.replace("uv run {recommendScopeTypeHelper}", f'"{sys.executable}" "{SCRIPT_PATH}"')
     block = block.replace("uv run {githubFetchHelper}", _fetch_shim(tmp_path, served))
     block = block.replace("{run_dir}", run_dir.as_posix())
-    block = block.replace("{owner}/{repo}", "o/r").replace("{analysis_ref}", "main")
+    block = block.replace("{github_repo}", "o/r").replace("{analysis_ref}", "main")
     assert "{recommendScopeTypeHelper}" not in block and "{githubProbeHelper}" not in block
     assert not re.findall(r"\{[A-Za-z_]+\}", block), "every placeholder of the block is filled"
     return subprocess.run([BASH, "-c", block], capture_output=True, text=True, encoding="utf-8",

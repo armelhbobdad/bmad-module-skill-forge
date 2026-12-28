@@ -523,8 +523,8 @@ def test_filtered_list_is_built_by_the_runner_where_a_step_reads_it() -> None:
     assert "Sections 2b and 2a" not in two
     # #1147: §2a's remote block, with its dispatch, lives in the file §2a loads for a remote source
     ready = _slice(_read(REFS / "remote-source-access.md"), "- **`ready`**", "\n")
-    assert ("Build the §2 filtered file list again from `{source_root}` when §2 builds one (a `component-library` "
-            "brief)") in ready
+    assert ("Build the §2 filtered file list from `{source_root}` when §2 builds one (a `component-library` brief, or a "
+            "Quick-tier run), again when §2 listed the remote's default branch") in ready
 
 
 def test_entry_point_check_reads_the_runner_diff() -> None:

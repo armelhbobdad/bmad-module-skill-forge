@@ -31,6 +31,7 @@ its input: a limit on the clock fails on a busy machine.
 
 from __future__ import annotations
 
+import math
 import os
 import time
 
@@ -123,16 +124,23 @@ def _hermetic_git_config(tmp_path_factory):
 
 @pytest.fixture
 def cpu_growth():
-    """growth(call, small, large): the CPU time call(large) takes, over that of call(small).
+    """growth(call, small, large, limit=24): the CPU time call(large) takes, over that of call(small).
 
     Give two inputs of one shape, the large one 8 times as long as the small one. Work that reads its input once then
     grows about 8 times and work that reads it again for each of its parts about 64 times, so a test asserts a growth
     under 24. A fault that reads a bounded stretch again is slow without growing faster than its input: compare that
-    one with a harmless input of the same length, given as `small`.
+    one with a harmless input of the same length, given as `small`. A test that asserts another limit gives it here too.
 
-    Both are CPU time of this process and are taken one after the other, so other load on the machine moves the result
-    little, where it makes a time on the clock several times as long. Each call is repeated until 0.1 s has been used,
-    so one short run, or a coarse clock (15 ms on Windows), does not decide the result.
+    Both are CPU time of this process, which other load moves far less than a time on the clock. It still moves it: on a
+    slower core, on a core another program shares or while Python collects its garbage, the same work can take several
+    times as much. So the two are measured in turn, in three rounds or more, and the least of each is compared, the one
+    nearest to the work itself. The least ratio would not do: a slow window for `small` would hide a real fault.
+
+    A growth at or over the limit is measured again, up to nine rounds, so a slow window has to hit every one to fail a
+    test. No round starts once that has used 30 s of CPU time: a fault that takes minutes fails after its first round.
+
+    In a round, each call is repeated until 0.1 s has been used, so one short run, or a coarse clock (15 ms on Windows),
+    does not decide the result.
     """
     def cost(call, given) -> float:
         runs, spent, began = 0, 0.0, time.process_time()
@@ -141,7 +149,15 @@ def cpu_growth():
             runs, spent = runs + 1, time.process_time() - began
         return spent / runs
 
-    def growth(call, small, large) -> float:
-        return cost(call, large) / cost(call, small)
+    def growth(call, small, large, limit=24) -> float:
+        began, least_small, least_large = time.process_time(), math.inf, math.inf
+        for done in range(1, 10):
+            least_small = min(least_small, cost(call, small))
+            least_large = min(least_large, cost(call, large))
+            grown = least_large / least_small
+            enough = done >= 3 if grown < limit else time.process_time() - began > 30
+            if enough:
+                break
+        return grown
 
     return growth
