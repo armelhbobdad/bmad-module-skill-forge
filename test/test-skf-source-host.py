@@ -771,7 +771,8 @@ def test_the_contract_and_the_docs_say_where_another_host_ends():
             "| Create Skill at Quick tier, from a repository on GitHub (it clones none) |",
             "| Create Skill, from a repository on GitHub it failed to clone (Forge tier and above) |",
             "at Forge tier and above, and at Quick tier from another host than GitHub, reads a remote source in a private checkout"),
-        "index.md": ("Create Skill clones a remote repository at Forge tier and above, and at Quick tier from another host than GitHub.\n",),
+        "index.md": ("At Forge tier and above, and at Quick tier from another host than GitHub, Create Skill clones a remote repository when "
+                     "it can.\n",),
         "concepts.md": ("Create Skill does so at Forge tier and above, and at Quick tier from another host than GitHub.",),
     }.items():
         text = (REPO / "docs" / page).read_text(encoding="utf-8")

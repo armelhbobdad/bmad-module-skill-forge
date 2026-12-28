@@ -1,0 +1,4 @@
+type: docs
+summary: |
+  BMAD Synergy now follows BMAD 7.3.0 and says where 7.2.1 differs. Amelia (`bmad-agent-dev`) builds stories herself, and `bmad-build` and `bmad-build-auto` run only when you call them by name, so to keep a content skill in front of her, add it to `persistent_facts` under `[agent]` in `_bmad/custom/bmad-agent-dev.toml`: she does not read the entry the page gave before, in `_bmad/custom/bmad-build.toml`. On 7.2.1, her unattended runs read it in `_bmad/custom/bmad-build-auto.toml`. The page also says what `bmad-agent-dev auto` needs before an unattended build, that `bmad-project-context` now edits the whole of `AGENTS.md`, so keep SKF's section when it proposes to move or delete it, and what `bmad-eval` does when a skill has no eval cases.
+prs: [1491]
