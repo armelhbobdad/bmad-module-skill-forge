@@ -78,7 +78,6 @@ import argparse
 import hashlib
 import json
 import os
-import posixpath
 import re
 import stat
 import subprocess
@@ -236,8 +235,6 @@ def records_of(provenance: dict, root: Path) -> tuple[list[tuple[dict, dict]], d
             file = path.relative_to(top).as_posix()
             if file not in files:
                 files[file] = File(path)
-        elif file:
-            file = posixpath.normpath(file)
         records.append((entry, {"name": entry.get("export_name"), "source_library": entry.get("source_library"),
                                 "file": file or None, "line": line if type(line) is int and line > 0 else None}))
     return records, files

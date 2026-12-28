@@ -363,6 +363,10 @@ def test_an_unchanged_file_is_never_drift(tmp_path):
     assert (result["score"], result["records"][0]["status"], result["records"][0]["today"]) == ("CLEAN", "same", "line 2 reads the same")
     write(tmp_path / "proj", {"a.x": "first\nsecond\nthird\n"})
     assert audit(tmp_path)["records"][0]["status"] == "missing", "a changed file is compared by the rules of this release"
+    write(tmp_path / "proj", {"a.x": "first\nsecond\n"})
+    provenance["entries"][0]["source_line_hash"] = citations.digest(b"text no line of the file holds")
+    path.write_text(json.dumps(provenance), encoding="utf-8")
+    assert audit(tmp_path)["records"][0]["status"] == "same"
 
 
 def test_the_report_says_what_the_comparison_leaves_out(tmp_path):
@@ -540,8 +544,9 @@ SPELLINGS = {
 def test_a_line_that_names_the_receiver_is_the_cited_one():
     """A record's own line stands when it holds any part of the name, the type before it included."""
     assert [citations.parts_of(name) for name in ("(*Engine).GET", "Map<string, List<int>>.get(key)", "Facades\\Route::get", "@a/b-c.d",
-                                                  "Client.parse(a):Config")] \
-        == [["Engine", "GET"], ["Map", "get"], ["Facades", "Route", "get"], ["a", "b-c", "d"], ["Client", "parse"]]
+                                                  "Client.parse(a):Config", "app.use(json).listen(80)", "User.class")] \
+        == [["Engine", "GET"], ["Map", "get"], ["Facades", "Route", "get"], ["a", "b-c", "d"], ["Client", "parse"],
+            ["app", "use", "listen"], ["User", "class"]]
 
 
 @pytest.mark.parametrize("name", SPELLINGS)
@@ -560,7 +565,7 @@ def test_each_spelling_of_a_name_is_looked_for(tmp_path, name):
 
 @pytest.mark.parametrize("name", ["default", "lib.default", "default()", "color helpers", "helpers (kleur)", "GET /users", "/users", "v1.2",
                                   "example.com/api/2", "size()I", "NewClient(ctx)error", "use<Endpoint>Query", "Nullable<T>?", "f(x) -> T",
-                                  "(a)b", "get(): (a) => b", "App\\Models\\User::class", "Foo<T>::class", "\u2764\ufe0fkleur", "operator<", "[Symbol.iterator]", "(x)", "@", ".", "a.", "", None, 7])
+                                  "(a)b", "<T as Into<U>>::into", "get(): (a) => b", "App\\Models\\User::class", "Foo<T>::class", "\u2764\ufe0fkleur", "operator<", "[Symbol.iterator]", "(x)", "@", ".", "a.", "", None, 7])
 def test_a_label_names_nothing(tmp_path, name):
     """Its record is compared by its line alone: never graded while the file is there, and the report says why."""
     assert citations.parts_of(name) == []
