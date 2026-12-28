@@ -115,6 +115,12 @@ Create Skill (`CS`) always needs a skill brief. Given a skill name, it loads `<f
 
 **Fix:** run `@Ferris BS` to write a brief (or `@Ferris AN` to get recommended briefs for a large repo), then run `@Ferris CS <skill-name>`. To make a skill without a brief, use `@Ferris QS` instead.
 
+### "Could not read `<address>`" for a repository outside GitHub
+
+Skill Forge reads a repository on another host than github.com (GitLab, Bitbucket, Codeberg, GitHub Enterprise or a server of your own) only through git, at every tier. When git cannot read it, Create Skill stops with exit code 3 (`source-not-found`) and shows git's message: the address is wrong, the host cannot be reached, or git has no access to a private repository.
+
+**Fix:** check that `git ls-remote <address>` works in your terminal, then run Create Skill again. If you use the GitHub CLI with a GitHub Enterprise host, `gh auth setup-git --hostname <host>` lets git use that login. Otherwise clone the repository yourself and set `source_repo` in the brief to the folder. Brief Skill reads GitHub repositories and local folders only, so give it the folder too; its headless run stops with exit code 3 (`target-inaccessible`) for a repository on another host.
+
 ### "Ecosystem match found"
 
 No run stops here today. Quick Skill has a step that checks for an official skill that already covers your source, but agentskills.io offers no registry API to ask, so the step skips the check and Quick Skill goes straight on to extraction. Create Skill has no such check since 3.0.0. Once a registry API lists an official skill for your source, Quick Skill will show it with three choices: **[P] Proceed** compiles your own skill anyway, for a different scope or custom content; **[I] Install** stops so you can install the official skill instead; **[A] Abort** cancels. A headless run will pick **[P]**. When you already know of an official skill that fits your needs, installing it with `npx skills@~1.12.2 add <skill-name>` is usually the better choice, because the library's maintainers test it and keep it current.
@@ -233,7 +239,7 @@ Surfaced by `@Ferris US` for a skill built at Forge tier or above from a remote 
 - `timed-out`: reading the commit did not finish within the time limit Update Skill gives it; a first fetch of a large repository is slow.
 - `tree-folder-failed`: no folder for the checkout could be created, neither in SKF's own cache folder nor in the system temp folder.
 - `git-unavailable`: `git` is not installed. `helper-failed`: `skf-source-tree.py` is missing, or it was stopped before it printed a result.
-- `target-ref-needs-remote-source`: `--target-ref` was passed for a skill built from a local folder, from documentation only, or at Quick tier.
+- `target-ref-needs-remote-source`: `--target-ref` was passed for a skill built from a local folder, from documentation only, or at Quick tier from a repository on GitHub.
 - `source-root-needs-local-source`: `--source-root` was passed for a skill built from a remote repository, at any tier, or from documentation only. Such a skill is read from its repository: drop the flag.
 - `target-version-needs-docs-only`: `--target-version` was passed for a skill built from source code. Such a skill takes the next patch version, or its source's version when that is higher and the skill was built at Forge tier or above from a remote repository: drop the flag, or, for such a remote skill, pass `--target-ref <tag>` to move it to another release.
 

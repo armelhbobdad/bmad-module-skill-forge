@@ -1,6 +1,7 @@
 ---
 nextStepFile: 'analyze-target.md'
 ratifyFile: 'references/gather-intent-ratify.md'
+resolvePackageHelper: '{project-root}/_bmad/skf/scripts/skf-resolve-package.py'
 validateBriefInputsHelper: '{project-root}/_bmad/skf/scripts/skf-validate-brief-inputs.py'
 checkUrlsHelper: '{project-root}/_bmad/skf/scripts/skf-check-urls.py'
 composeDescriptionHelper: '{project-root}/_bmad/skf/scripts/skf-compose-description.py'
@@ -72,15 +73,25 @@ SKF_JSON
 
 When `normalized.from_brief` is set, this run ratifies a pre-authored brief instead of deriving one: load, read entirely, and execute `{ratifyFile}` with that path. It validates the brief and hands the run to step 4, so nothing below runs.
 
-### 4. Source Authority
+### 4. Target and Source Authority
 
-When `normalized.source_authority` is absent, `source_type` is `source` and `target_repo` is a GitHub URL (`https://github.com/<owner>/<repo>`), probe the operator's login:
+**The target.** When `source_type` is `source` (no `docs-only`), write `target_repo` to `{run_dir}/target.txt` with a file write, never `echo`, and read it by the rules of the interactive prompt, with `{resolvePackageHelper}` (SKF's `skf-resolve-package.py` helper under the module root):
 
 ```bash
-gh api user --jq .login
+uv run {resolvePackageHelper} parse-target --local-first --target-file "{run_dir}/target.txt"
 ```
 
-Compare it with `<owner>`, both lower-cased (GitHub owners match case-insensitively, but the API keeps the case): a match sets `source_authority: "official"`, another login `community`. When the call fails (`gh` missing or not logged in, no network), set `community`, log `"warn: source-authority detection skipped: gh api user failed"` and record it: `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "warn: source-authority detection skipped: gh api user failed"`. In every other case `source_authority` is the value given, else `community`.
+- `github`: bind `{github_repo}` ← its `owner` and `repo` joined with a `/`, the one value every GitHub command of this run takes.
+- `other-host`: Brief Skill cannot read the repository. Emit the halt envelope first, `uv run {emitEnvelopeHelper} emit-halt --workflow skf-brief-skill --run-dir "{run_dir}" --target stderr --halt-reason target-inaccessible`, then HALT (exit code 3): "**Error:** Brief Skill reads GitHub repositories and local folders. `{url}` is on `{host}`: clone it and pass the folder as `target_repo`, or pass its GitHub URL if it has one."
+- Any other `kind`, a missing helper, or no JSON: leave `{github_repo}` null and go on. Step 2 reads the target as a local path.
+
+When `normalized.source_authority` is absent, `source_type` is `source` and `{github_repo}` is set, probe the operator's login:
+
+```bash
+gh api --hostname github.com user --jq .login
+```
+
+Compare it with the owner in `{github_repo}`, both lower-cased (GitHub owners match case-insensitively, but the API keeps the case): a match sets `source_authority: "official"`, another login `community`. When the call fails (`gh` missing or not logged in, no network), set `community`, log `"warn: source-authority detection skipped: gh api user failed"` and record it: `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "warn: source-authority detection skipped: gh api user failed"`. In every other case `source_authority` is the value given, else `community`.
 
 ### 5. Derive the Brief Fields
 
@@ -91,7 +102,7 @@ From `normalized`, before step 2 runs:
 - **Name collision:** when `{forge_data_folder}/{skill_name}/skill-brief.yaml` exists, log `"warn: skill name '{skill_name}' collides with existing brief at {path}"`, write it to `{run_dir}/warning.txt` with a file write, never `echo`, then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`, and proceed: step 5 §2b halts with `overwrite-cancelled` unless `force` was supplied.
 - **Description:** compose 1-3 sentences that say what the skill is and contain a literal `Use when` clause, in the spirit of `{descriptionVoiceExamplesPath}` (load it), from the first seed available, then check it (**Check the description** below):
   1. `intent`.
-  2. The repository's own description, when `target_repo` is a GitHub URL: `gh api repos/{owner}/{repo} --jq .description` (5-second timeout). When it is not empty, log `"info: description seeded from GitHub repo description"`.
+  2. The repository's own description, when `{github_repo}` is set: `gh api --hostname github.com 'repos/{github_repo}' --jq .description` (5-second timeout). When it is not empty, log `"info: description seeded from GitHub repo description"`.
   3. None (a local path, an empty description, a failed call): the description is the one `{composeDescriptionHelper}` (SKF's `skf-compose-description.py` helper under the module root) prints, used as written. Pass `--root` only when `target_repo` is a local path, and `--language` only when `language_hint` was given:
 
      ```bash

@@ -642,6 +642,10 @@ def _ref_query(ref: Optional[str]) -> str:
     return "?ref=" + urllib.parse.quote(ref, safe="")
 
 
+# The one host this helper reads, whatever host gh is set up for (its GH_HOST
+# variable, or a login to another host alone).
+GH_HOST = "github.com"
+
 # What gh prints when the API answers that a ref is no commit of the
 # repository: `gh: Not Found (HTTP 404)`, `gh: No commit found for SHA: x (HTTP 422)`.
 _REF_NOT_FOUND = re.compile(r"\(HTTP (?:404|422)\)")
@@ -651,7 +655,7 @@ def _gh_api_error(path: str) -> Optional[str]:
     """None when `gh api <path>` succeeds, else what gh printed on stderr
     ("" when gh is not installed)."""
     try:
-        result = subprocess.run(["gh", "api", path, "--silent"], capture_output=True, text=True)
+        result = subprocess.run(["gh", "api", "--hostname", GH_HOST, path, "--silent"], capture_output=True, text=True)
     except FileNotFoundError:
         return ""
     return None if result.returncode == 0 else (result.stderr or "")
@@ -678,9 +682,10 @@ def _ref_resolves(owner: str, repo: str, ref: Optional[str]) -> bool:
 
 
 def _run_gh(args: List[str]) -> Optional[str]:
+    """What `gh <args>` prints, else None. `args` is an `api` call: every one asks GH_HOST."""
     try:
         result = subprocess.run(
-            ["gh"] + args,
+            ["gh", args[0], "--hostname", GH_HOST, *args[1:]],
             capture_output=True,
             text=True,
         )

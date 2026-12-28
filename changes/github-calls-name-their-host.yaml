@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-create-skill, skf-brief-skill, skf-analyze-source, skf-campaign
+summary: |
+  When the GitHub CLI is set up for a GitHub Enterprise host (`GH_HOST`, or a login to that host alone), the version check of a pin, doc detection and the steps that ask GitHub about a github.com repository now ask github.com, not the enterprise host. A campaign asks the host each repository's address names, so it reads an enterprise repository even when the GitHub CLI is set up for github.com.
+prs: []

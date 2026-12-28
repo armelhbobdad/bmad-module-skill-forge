@@ -81,9 +81,12 @@ def can_be_typed(ref: str) -> bool:
 # ---------------------------------------------------------------------------
 
 def _run_gh(args: List[str]) -> Optional[str]:
+    """What `gh <args>` prints, else None. `args` is an `api` call: every one
+    asks github.com, whatever host gh is set up for (GH_HOST, or a login to
+    another host alone)."""
     try:
         result = subprocess.run(
-            ["gh"] + args,
+            ["gh", args[0], "--hostname", "github.com", *args[1:]],
             capture_output=True,
             text=True,
         )

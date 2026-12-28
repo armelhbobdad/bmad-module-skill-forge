@@ -59,6 +59,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess  # noqa: S404 (invoking the user's authenticated `gh` CLI is the point)
@@ -125,8 +126,37 @@ def parse_owner_repo(repo_url: str) -> Optional[Tuple[str, str]]:
     return None
 
 
+def parse_host(repo_url: str) -> str:
+    """The host a repository address names, as `gh api --hostname` takes it.
+
+    github.com for the bare `owner/repo` shorthand, as everywhere in SKF. gh
+    otherwise asks the host it is set up for, which need not be this one.
+    """
+    url = repo_url.strip()
+    match = (re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^@/]+@)?(?P<host>[^/]+)/", url)
+             or re.match(r"^(?:[^@/:]+@)(?P<host>[^/:]+):", url)
+             or re.match(r"^(?P<host>[^/@]+\.[^/@]+)/[^/]+/[^/]", url))
+    host = match.group("host").lower() if match else "github.com"
+    return "github.com" if host == "www.github.com" else host
+
+
+def _gh_env(host: str) -> Dict[str, str]:
+    """The environment for a `gh` call to `host`.
+
+    gh gives its enterprise token variables to any host but github.com. They
+    are meant for the host GH_HOST names, so a call to another one goes without
+    them, on the login gh has stored for that host.
+    """
+    env = dict(os.environ)
+    if host != "github.com" and env.get("GH_HOST", "").strip().lower() != host:
+        for name in ("GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"):
+            env.pop(name, None)
+    return env
+
+
 def _default_runner(args: List[str]) -> Tuple[int, str, str]:
-    proc = subprocess.run(args, capture_output=True, text=True)  # noqa: S603
+    env = _gh_env(args[args.index("--hostname") + 1])
+    proc = subprocess.run(args, capture_output=True, text=True, env=env)  # noqa: S603
     return proc.returncode, proc.stdout, proc.stderr
 
 
@@ -238,17 +268,23 @@ def run(state_file: str, brief_file: str, runner: Runner = _default_runner) -> i
             continue
         owner, repo = parsed
         record["owner"], record["repo"] = owner, repo
+        host = parse_host(repo_url)
+        api = ["gh", "api", "--hostname", host]
 
         # One REST call proves access and names the default branch.
-        rc, out, err = runner(["gh", "api", f"repos/{owner}/{repo}", "--jq", ".default_branch"])
+        rc, out, err = runner([*api, f"repos/{owner}/{repo}", "--jq", ".default_branch"])
         if rc != 0:
-            fail(err.strip() or f"gh api repos/{owner}/{repo} failed", _classify_error(rc, err))
+            error = err.strip() or f"gh api repos/{owner}/{repo} failed"
+            if host != "github.com":
+                error = (f"{host}: a campaign reads repositories on github.com, or on a GitHub Enterprise host "
+                         f"gh is signed in to: {error}")
+            fail(error, _classify_error(rc, err))
             continue
 
         ref = skill.get("resolved_ref") or skill.get("pin") or out.strip()
         record["ref"] = ref
 
-        rc, out, err = runner(["gh", "api", f"repos/{owner}/{repo}/commits/{ref}", "--jq", ".sha"])
+        rc, out, err = runner([*api, f"repos/{owner}/{repo}/commits/{ref}", "--jq", ".sha"])
         if rc != 0:
             fail(err.strip() or f"could not resolve commit for ref '{ref}'", _classify_error(rc, err))
             continue

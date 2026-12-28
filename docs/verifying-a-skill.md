@@ -15,9 +15,9 @@ The audit below fits a skill that Create Skill compiled from a remote repository
 
 | Skill | What a citation names | `source_commit` |
 |---|---|---|
-| Create Skill, from a remote repository it cloned (Forge tier and above) | A file and a line in the repository | The commit the files were read at |
-| Create Skill at Quick tier, from a remote repository (it clones none) | A file and a line in the repository. The files are read from GitHub one by one, from the default branch, whatever version you target | The commit GitHub gave for that branch when the run asked, or `null` when it gave none |
-| Create Skill, from a remote repository it failed to clone (Forge tier and above) | A file and a line in the repository. The files are read from GitHub one by one, at the ref Create Skill resolved (the `source_ref` in `metadata.json`), or from the default branch when it resolved none | `null` |
+| Create Skill, from a remote repository it cloned (Forge tier and above, and at Quick tier when the repository is on another host than GitHub) | A file and a line in the repository | The commit the files were read at |
+| Create Skill at Quick tier, from a repository on GitHub (it clones none) | A file and a line in the repository. The files are read from GitHub one by one, from the default branch, whatever version you target | The commit GitHub gave for that branch when the run asked, or `null` when it gave none |
+| Create Skill, from a repository on GitHub it failed to clone (Forge tier and above) | A file and a line in the repository. The files are read from GitHub one by one, at the ref Create Skill resolved (the `source_ref` in `metadata.json`), or from the default branch when it resolved none | `null` |
 | Create Skill, from a local folder | A file and a line in that folder, which `source_repo` names | The commit the folder's git repository was on, or `null` outside git. Create Skill reads the folder as it stands and does not check for uncommitted changes, so a cited line can come from an edit or a file that no commit holds. A folder that git ignores inside your project gets your project's commit, which holds none of its files |
 | Create Skill, docs only | A documentation URL (`[EXT:...]`) | `null`: open the page instead |
 | Stack Skill, from your project's code | A file and a line, such as `(src/app.js:12)`, in your own code or in a library's installed copy | Not in `metadata.json`. The provenance map has a field for commits, but no step of the workflow says which commit goes there, so do not rely on it |
