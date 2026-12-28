@@ -262,7 +262,7 @@ GITHUB_FORMS = [
     GITHUB, GITHUB + ".git", GITHUB + "/", "acme/widgets", "acme/widgets/", "acme/widgets.git", "github.com/acme/widgets",
     "https://www.github.com/acme/widgets", "https://github.com:443/acme/widgets", "github.com:443/acme/widgets",
     "git@github.com:acme/widgets.git", "org-14957082@github.com:acme/widgets.git", "github.com:acme/widgets.git",
-    "ssh://git@github.com/acme/widgets.git", "ssh://git@github.com:22/acme/widgets.git", "git@github.com:22/acme/widgets.git",
+    "github.com:8080/acme/widgets", "ssh://git@github.com/acme/widgets.git", "ssh://git@github.com:22/acme/widgets.git", "git@github.com:22/acme/widgets.git",
     "ssh://org-14957082@github.com/acme/widgets.git", "ssh://git@ssh.github.com:443/acme/widgets.git",
     "git@ssh.github.com:acme/widgets.git",
 ]
@@ -295,6 +295,14 @@ def test_a_host_that_only_looks_like_github_binds_nothing(address, monkeypatch, 
                                            ("git@github.com:2222/widgets.git", "2222/widgets")])
 def test_a_number_is_the_owner_when_only_a_name_follows(address, repo, monkeypatch, capsys):
     assert _probe(address, monkeypatch, capsys)[0]["repo"] == repo
+
+
+@pytest.mark.parametrize("address", ["https://github.com/acme", "github.com:acme", "https://www.github.com/", "github.com/acme",
+                                     "ssh://git@ssh.github.com:443/acme", "git@ssh.github.com:acme"])
+def test_a_github_address_with_no_repository_is_no_other_host(address, monkeypatch, capsys):
+    """Brief Skill and Quick Skill ask for a repository then, and never say that the address is on another host."""
+    assert _probe(address, monkeypatch, capsys)[0]["repo"] is None
+    assert _load(SCRIPTS / "skf-resolve-package.py").parse_target(address)["kind"] == "unparsed"
 
 
 @pytest.mark.parametrize("address", [GITLAB, GITLAB + ".git", "https://gitlab.com/group/sub/widgets", "gitlab.com/acme/widgets",

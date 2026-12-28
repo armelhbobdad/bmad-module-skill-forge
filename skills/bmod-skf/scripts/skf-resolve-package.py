@@ -219,12 +219,12 @@ PYPI_SOURCE_LABELS = ("source", "sourcecode", "repository", "github")
 # after the host, allowed), the scp-like ssh form with any user or none
 # (GitHub gives `org-<id>@github.com:` to an organization that signs its
 # members' SSH keys) and a URL without a scheme. ssh.github.com is GitHub's
-# SSH host for a network that closes port 22. Without a scheme `22/` and
-# `443/` after the host are its port only when an owner and a repository
-# follow. The path is split by _github_location.
+# SSH host for a network that closes port 22. Without a scheme, a number
+# after `github.com:` is a port when an owner and a repository follow it, and
+# the owner when only a repository does. The path is split by _github_location.
 _GITHUB_URL_RE = re.compile(
     r"^(?:(?:https?|git|ssh)://(?:[^@/\s]+@)?(?:(?:www|ssh)\.)?github\.com(?::\d+)?[/:]"
-    r"|(?:[^@/:\s]+@)?(?:(?:www|ssh)\.)?github\.com:(?:(?:22|443)/(?=[^/]+/[^/]))?"
+    r"|(?:[^@/:\s]+@)?(?:(?:www|ssh)\.)?github\.com:(?:\d+/(?=[^/]+/[^/]))?"
     r"|(?:www\.)?github\.com/)"
     r"(?P<path>\S*)$",
     re.IGNORECASE,
