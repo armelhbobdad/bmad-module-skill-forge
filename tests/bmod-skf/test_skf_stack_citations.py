@@ -66,6 +66,8 @@ def write(root: Path, files: dict, end: str = "\n") -> None:
         if text is None:
             path.unlink()
             continue
+        if path.is_dir():
+            path.rmdir()
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(text if isinstance(text, bytes) else text.replace("\n", end).encode("utf-8"))
 
@@ -156,6 +158,9 @@ ROWS = {
                             "not_compared", "the file does not name it"),
     "a file that was not there": ({"a.js": JS}, "kleur.cyan", "b.js", 1, {"b.js": JS}, "not_compared", "line 4 names it"),
     "a binary file": ({"a.js": b"kleur.cyan\0"}, "kleur.cyan", "a.js", 1, {"a.js": b"cyan\0\0"}, "not_compared", "the file is no text"),
+    "a file that is binary now": ({"a.js": JS}, "kleur.cyan", "a.js", 4, {"a.js": b"cyan\0"}, "not_compared", "the file is no text"),
+    "a file in UTF-16 now": ({"a.js": JS}, "kleur.cyan", "a.js", 4, {"a.js": JS.encode("utf-16")}, "not_compared",
+                             "the file is no text"),
     "a path out of the project": ({"a.js": JS}, "kleur.cyan", "../proj2/a.js", 4, {}, "not_compared", None),
     "an absolute path": ({"a.js": JS}, "kleur.cyan", "/etc/hosts", 1, {}, "not_compared", None),
     "no file": ({"a.js": JS}, "kleur.cyan", None, 4, {}, "not_compared", None),
@@ -172,6 +177,8 @@ ROWS = {
                                          "there is no file at this path"),
     "a folder in its place": ({"a.js": JS}, "kleur.cyan", "a.js", 4, {"a.js": None, "a.js/b.js": JS}, "missing",
                               "there is no file at this path"),
+    "a file in place of its folder": ({"src/a.js": JS}, "kleur.cyan", "src/a.js", 4, {"src/a.js": None, "src": JS}, "missing",
+                                      "there is no file at this path"),
     # The one result that can rise (it was CLEAN, or LOW): the export is still there, but no text names it any more.
     "an inherited member, its only call gone": (
         {"a.js": "class Client extends Base {}\nclient.send(1);\n"}, "Client.send", "a.js", 1,
@@ -190,6 +197,7 @@ ROWS = {
     # Another line reads as the cited one did: the record reads the same, and the file is counted.
     "a twin line": ({"a.py": TWIN}, "A.run", "a.py", 2, {"a.py": TWIN.replace("    def run(self):\n        return 1", "    pass")},
                     "same", "line 6 reads the same"),
+    "the nearest of two twins": ({"a.py": TWIN}, "B.run", "a.py", 7, {"a.py": "\n" + TWIN}, "same", "line 8 reads the same"),
     "a copy in a comment": ({"a.js": DOC}, "parse", "a.js", 4, {"a.js": "/*\nexport function parse(a) {\n*/\n"}, "same",
                             "line 2 reads the same"),
     "an import whose calls are gone": ({"a.js": JS}, "kleur", "a.js", 1, {"a.js": "import kleur from 'kleur';\n"}, "same",
@@ -210,6 +218,12 @@ def test_what_an_audit_says(tmp_path, row, ends):
     assert [(f["type"], f["category"], f["severity"]) for f in result["findings"]] == (
         [("changed", "citation", "MEDIUM")] if status == "missing" else [])
     assert in_tables(result["tables"]) == {**dict.fromkeys(HEADINGS, 0), status: 1}
+    unseen = status == "not_compared" and today in ("the file does not name it", "there is no file at this path")
+    assert result["stats"]["not_found_today"] == unseen
+    if status == "not_compared":
+        assert got["why"] == ("there is no text to compare with today" if row.endswith(" now") else
+                              "when the stack was built, its file could not be read or had no line that names it" if today else
+                              "the path leads out of the project" if file else "the record names no file")
     # An edit of the cited file is counted, whatever the record's own status is.
     touched = file in edit and file in files
     assert result["files_changed"] == ([file] if touched else [])
@@ -253,8 +267,8 @@ def test_the_stack_of_a_real_run(tmp_path):
 
 def test_the_text_beside_the_score_counts_what_the_score_leaves_out(tmp_path):
     files = {"a.js": JS, "b.js": WRAP, "c.js": JS}
-    stack(tmp_path, files, [record("kleur.cyan", "a.js", 4), record("get", "b.js", 3), record("kleur.cyan", "c.js", 4),
-                            record("absent", "c.js", 1), record("blue", "gone.js", 1), record("kleur.blue", "a.js", 9)])
+    stack(tmp_path, files, [record("kleur.blue", "a.js", 9), record("kleur.cyan", "a.js", 4), record("get", "b.js", 3),
+                            record("kleur.cyan", "c.js", 4), record("absent", "c.js", 1), record("blue", "gone.js", 1)])
     write(tmp_path / "proj", {"a.js": COMMENTED + "blue\n", "b.js": WRAP.replace("get(url)", "get(url, more)")})
     result = audit(tmp_path)
     assert result["beside_score"] == ("2 of 6 cited lines read differently, 3 of 6 cited lines not compared (2 not found today), "
@@ -262,7 +276,7 @@ def test_the_text_beside_the_score_counts_what_the_score_leaves_out(tmp_path):
     assert result["stats"] == {"total": 6, "missing": 0, "changed": 2, "not_compared": 3, "same": 1, "not_found_today": 2,
                                "files_compared": 3, "files_changed": 2}
     skipped = result["tables"].split("### Not Compared (not graded) (3)")[1].split("###")[0]
-    assert skipped.index("absent") < skipped.index("kleur.blue") > skipped.index("lib: `blue`"), "not found today come first"
+    assert max(map(skipped.index, ("absent", "gone.js"))) < skipped.index("kleur.blue"), "not found today come first"
     assert "| Export | Cited At | Why | Today |" in skipped
 
 
@@ -292,7 +306,7 @@ def test_the_map_holds_hashes_and_never_the_text(tmp_path):
 
 
 @pytest.mark.parametrize("change", [
-    {"source_line_hash": 7}, {"source_line_hash": "sha256:"}, {"source_line_hash": ...}, {"cited_files": {}},
+    {"source_line_hash": 7}, {"source_line_hash": "sha256:"}, {"source_line_hash": ...}, {"cited_files": ...}, {"cited_files": {}},
     {"cited_files": []}, {"cited_files": {"a.js": "x"}}], ids=str)
 def test_a_record_whose_hashes_cannot_be_read_is_not_compared(tmp_path, change):
     path = stack(tmp_path, {"a.js": JS}, [record("kleur.cyan", "a.js", 4), record("kleur", "a.js", 1)])
@@ -368,6 +382,7 @@ def test_a_byte_order_mark_and_line_endings_are_no_edit(tmp_path, after):
     ("kleur.dim", "x.dim(1)", True), ("kleur.dim", "kleur.dimmer(1)", False), ("kleur.dim", "$dim", False),
     ("Foo::bar", "bar()", True), ("A#empty?", "a.empty? && b", True), ("A#empty?", "a.empty", False), ("$get", "$get()", True),
     ("my-button", "<my-button/>", True), ("my-button", "<my button/>", False), ("@scope/pkg", "from '@scope/pkg'", True),
+    ("@Component", "import { Component }", True),
     ("größe", "größe = 1", True), ("größe", "größen = 1", False), ("a.b", "A.B", False)])
 def test_a_file_names_an_export_by_the_last_part_as_a_whole_word(tmp_path, name, text, named):
     write(tmp_path, {"a.x": "first\n" + text + "\n"})
