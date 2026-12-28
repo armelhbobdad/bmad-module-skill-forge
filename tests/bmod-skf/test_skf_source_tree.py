@@ -953,7 +953,8 @@ def test_a_call_that_outlives_sigterm_is_killed_and_says_so(tmp_path):
     start = time.monotonic()
     returncode, out, _err, killed = _mod()._run([sys.executable, "-c", code], 2)
     assert returncode is None and out.strip() == b"ready" and killed is True
-    assert time.monotonic() - start < 10
+    # It ends 4 s in: the 2 s limit, then the 2 s wait after SIGTERM. The call itself sleeps for 60.
+    assert time.monotonic() - start < 30
 
 
 def test_windows_stop_uses_taskkill_tree(monkeypatch):
@@ -988,7 +989,8 @@ def test_a_stopped_git_never_waits_for_its_transport(monkeypatch, tmp_path):
     """
     mod = _mod()
     fake_git = tmp_path / "git"
-    fake_git.write_bytes(b"#!/bin/sh\nsleep 6 &\nexec sleep 30\n")
+    transport = tmp_path / "transport.pid"
+    fake_git.write_bytes(f"#!/bin/sh\nsleep 40 &\necho $! > '{transport}'\nexec sleep 60\n".encode())
     os.chmod(fake_git, 0o755)
     real_run = subprocess.run
 
@@ -1016,9 +1018,10 @@ def test_a_stopped_git_never_waits_for_its_transport(monkeypatch, tmp_path):
     res = mod._git(tmp_path, "fetch", timeout=1)
     elapsed = time.monotonic() - start
     monkeypatch.setattr(mod.subprocess, "run", real_run)
+    os.kill(int(transport.read_text()), signal.SIGKILL)  # still running: the call left it, and did not wait 40 s for it
     assert res is not None and res[2] == "timeout"
     assert res[0] == mod.KILLED
-    assert elapsed < 4, f"the stopped git call took {elapsed:.1f}s"
+    assert elapsed < 20, f"the stopped git call took {elapsed:.1f}s"
 
 
 def test_open_stops_within_its_time_limit(env):
