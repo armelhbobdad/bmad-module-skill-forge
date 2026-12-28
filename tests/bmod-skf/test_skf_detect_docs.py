@@ -3065,11 +3065,16 @@ class TestMarkdownLinkScan:
             ("https://example.com/docs/x", "a")]
 
     def test_unclosed_brackets_cost_one_pass(self, tmp_path, cpu_growth):
-        """Review of #1350 (H1): 1 MB of these blocks took 43 s, 5 MB over 300 s."""
+        """Review of #1350 (H1): 1 MB of these blocks took 43 s, 5 MB over 300 s.
+
+        Each `[` read its block's target again: slow without growing faster than the text, so the scan is also held to
+        the time of a text of that length with no `[`. It takes 1.3 times that; then it took about 1,000 times.
+        """
         block = "[" * 500 + "](" + "a" * 2048
-        text = "x\n" + block * 392
+        few, text = "x\n" + block * 49, "x\n" + block * 392
+        assert cpu_growth(mod._markdown_links, few.replace("[", "("), few) < 5
+        assert cpu_growth(mod._markdown_links, few, text) < 24
         assert mod._markdown_links(text) == []
-        assert cpu_growth(mod._markdown_links, "x\n" + block * 49, text) < 24
         out = _filter(tmp_path, text, "--from", "https://example.com/docs/llms.txt")
         assert out["kept"] == []
 

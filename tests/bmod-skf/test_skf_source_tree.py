@@ -1018,7 +1018,10 @@ def test_a_stopped_git_never_waits_for_its_transport(monkeypatch, tmp_path):
     res = mod._git(tmp_path, "fetch", timeout=1)
     elapsed = time.monotonic() - start
     monkeypatch.setattr(mod.subprocess, "run", real_run)
-    os.kill(int(transport.read_text()), signal.SIGKILL)  # still running: the call left it, and did not wait 40 s for it
+    try:
+        os.kill(int(transport.read_text()), signal.SIGKILL)  # still running, unless the call waited 40 s for it
+    except ProcessLookupError:
+        pass
     assert res is not None and res[2] == "timeout"
     assert res[0] == mod.KILLED
     assert elapsed < 20, f"the stopped git call took {elapsed:.1f}s"
