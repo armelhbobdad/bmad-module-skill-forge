@@ -986,6 +986,48 @@ def render_constituents(data) -> str:
 
 
 # --------------------------------------------------------------------------
+# citations
+# --------------------------------------------------------------------------
+
+
+CITATION_TABLES = (("missing", "No Longer Named"), ("changed", "Lines That Read Differently (not graded)"),
+                   ("not_compared", "Not Compared (not graded)"), ("same", "Lines That Read The Same"))
+
+
+def render_citations(data) -> str:
+    """The Structural Drift section of a code-mode stack, from a skf-stack-citations.py result: what was
+    compared, the count of each status, a table for each that has records, and what the comparison leaves out."""
+    if not isinstance(data, dict) or not isinstance(data.get("stats"), dict) or not isinstance(data.get("records"), list):
+        raise RenderError("not a stack citations result: expected an object with stats and records (the output of "
+                          "skf-stack-citations.py compare)")
+    stats, records = data["stats"], _records(data, "records")
+    if data.get("recorded"):
+        changed = ", ".join(code(file) for file in data.get("files_changed") or [])
+        out = [f"**Compared with:** the text each cited line had when the stack was built ({text(data.get('built'))}). The "
+               "stack holds it as a hash, so the old text is not shown.", "",
+               f"**Cited files changed since the build:** {_count(stats, 'files_changed')} of "
+               f"{_count(stats, 'files_compared')}{': ' + changed if changed else ''}."]
+    else:
+        out = ["**Nothing was compared:** this stack does not hold the text of its cited lines, so no record below is "
+               "graded. Build it again with `[SS] Create Stack Skill`, which records that text for the next audit. The "
+               "table shows what the project holds today."]
+    out += ["", _table(("Cited Lines", "Count"), [[title, str(_count(stats, status))] for status, title in CITATION_TABLES]
+                       + [["**Total**", f"**{_count(stats, 'total')}**"]])]
+    for status, title in CITATION_TABLES:
+        why = status == "not_compared"
+        rows = [[export_cell(r), where(r.get("file"), r.get("line")), *([text(r.get("why"))] if why else []),
+                 text(r.get("today"))] for r in records if r.get("status") == status]
+        if rows:
+            header = ("Export", "Cited At", *(["Why"] if why else []), "Today")
+            out += ["", f"### {title} ({len(rows)})", "", _table(header, rows)]
+    out += ["", "**What this does not say:** the stack cites lines of this project, and only their text was compared; for a "
+                "cited line that did not name its export, the nearest line that did. A name counts wherever it stands in "
+                "its file, comments included. Whether a line still defines or calls the export, its signature, new "
+                "exports and the versions of the libraries were not checked."]
+    return "\n".join(out) + "\n"
+
+
+# --------------------------------------------------------------------------
 # provenance
 # --------------------------------------------------------------------------
 
@@ -1170,6 +1212,11 @@ def _constituents(args) -> str:
     return _named(path, render_constituents, load_json(path, "the constituent freshness result"))
 
 
+def _citations(args) -> str:
+    path = Path(args.citations)
+    return _named(path, render_citations, load_json(path, "the stack citations result"))
+
+
 def _provenance(args) -> str:
     path = Path(args.report)
     front = _named(path, read_frontmatter, load_text(path, "the drift report"))
@@ -1210,6 +1257,9 @@ def _build_parser() -> argparse.ArgumentParser:
     constituents.add_argument("freshness", help="constituent-freshness.json, the skf-hash-content.py "
                                                 "compare-constituent-hashes result step 1c saved")
     constituents.set_defaults(func=_constituents)
+    citations = sub.add_parser("citations", help="Print step 1d's Structural Drift tables from stack-citations.json")
+    citations.add_argument("citations", help="stack-citations.json, the skf-stack-citations.py result step 1d saved")
+    citations.set_defaults(func=_citations)
     provenance = sub.add_parser("provenance", help="Print step 6's Provenance table from the drift report's "
                                                    "frontmatter")
     provenance.add_argument("report", help="the drift report, whose frontmatter holds the run context")

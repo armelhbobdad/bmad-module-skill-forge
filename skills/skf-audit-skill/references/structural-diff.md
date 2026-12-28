@@ -109,11 +109,11 @@ The saved JSON, which step 5 builds its Script/Asset findings from:
 
 If `{is_stack_skill}` is true:
 
-**A code-mode stack (v2 provenance, per-export entries with `source_library`):** step 2 re-indexed it from the project root step 1 §5 bound.
+**A stack with v2 provenance that reaches this step (its map holds no `constituents[]`, but entries composed from skills):** step 2 re-indexed it from the project root step 1 §5 bound.
 - §1 runs with `--group-by source_library`: the helper diffs each library on its own and tags every listed item with its `source_library`
 - §5's renderer adds a By Library table, each library's counts from `groups[]` (the top-level `summary` sums them)
 
-A compose-mode stack never reaches this step: step 1 sends it to step 1c (`constituent-freshness.md`), which checks its constituents' freshness instead.
+A compose-mode stack never reaches this step: step 1 sends it to step 1c (`constituent-freshness.md`), which checks its constituents' freshness instead. Nor does a stack built from this project: step 1 sends it to step 1d (`stack-citations.md`).
 
 ### 5. Compile Structural Drift Section
 

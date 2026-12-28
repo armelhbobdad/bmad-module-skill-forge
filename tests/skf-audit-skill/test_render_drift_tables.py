@@ -855,7 +855,8 @@ def test_the_report_renders_the_out_of_scope_table_with_one_call():
     for needle in ("lists in `outside_scope`", "nothing here is judged by eye", "never by hand",
                    "`{renderDriftTablesScript}` resolves relative to the skill root",
                    "Paste its output unchanged under Remediation Suggestions",
-                   "A compose-mode stack and a docs-only skill have no snapshot: skip the command.",
+                   "A compose-mode stack, a code-mode stack (`{auditDataFolder}/stack-citations.json` exists) and a "
+                   "docs-only skill have no snapshot: skip the command.",
                    "When the command exits non-zero, its JSON `error`, else its first stderr line, says what it "
                    "could not read"):
         assert needle in flow, needle

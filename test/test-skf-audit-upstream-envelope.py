@@ -470,11 +470,11 @@ def test_skill_md_points_at_the_carved_contract():
 def test_the_overview_claims_only_what_the_stages_do():
     """A code-mode stack's map records no single source root (create-stack's
     provenance-map-schema.md), so step 1 §5 binds the project root it was
-    scanned from, and step 3 diffs it library by library (BMad Builder
-    architecture-2, Part of #589). A docs-only skill and a skill with no map
-    take the routes step 1 gives them."""
+    scanned from (BMad Builder architecture-2, Part of #589), and step 1d
+    compares the lines it cites (#1496). A docs-only skill and a skill with
+    no map take the routes step 1 gives them."""
     overview = _flow(_slice(_read(SKILL), "## Overview", "## Conventions"))
-    assert "a code-mode stack is diffed library by library" in overview
+    assert "a code-mode stack is checked by the project lines it cites" in overview
     assert ("A docs-only skill is audited by its documents' hashes; a skill with no provenance map has no "
             "baseline, so step 1 stops it.") in overview
     stack = _flow(_slice(_read(STRUCTURAL), "### Stack-Specific Structural Diff", "### 5."))

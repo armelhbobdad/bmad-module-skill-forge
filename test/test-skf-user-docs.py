@@ -2158,7 +2158,10 @@ def test_audit_section_documents_upstream_the_baseline_and_label_differences():
     for token in ("follow the tool that read it", "T1 to T1-low", "**Provenance label differences (not drift)**",
                   "not counted in Total Drift Items"):
         assert token in labels, token
-    assert "Code-mode stacks are audited library by library" in section
+    stack = _paragraph(section, "**Stack skill support:**")
+    for token in ("records a hash of each cited line and file (never their text)", "is MEDIUM drift",
+                  "is listed but not graded", "A stack built before SKF recorded these hashes is not compared at all"):
+        assert token in stack, token
     report = _read(SRC / "skf-audit-skill" / "references" / "report.md")
     assert "The skill matches the source at `{audit_ref}`" in report
     context = " ".join(_read(SRC / "skf-audit-skill" / "scripts" / "build-result-context.py").split())

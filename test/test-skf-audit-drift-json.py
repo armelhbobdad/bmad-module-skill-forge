@@ -403,7 +403,7 @@ def test_a_diff_that_saved_nothing_halts_inside_the_contract():
     assert ('An `error` that starts `Cannot write output` (here or in §1) is a failed write: HALT with '
             '**exit 4**, `halt_reason: "write-failed"`') in severity
     rows = [line for line in _read(HEADLESS).splitlines() if re.match(r"\| 4 +\| write-failure ", line)]
-    assert len(rows) == 1 and "step 1c, step 2 §2 and §3, step 3 §1 and step 5 §2" in rows[0], rows
+    assert len(rows) == 1 and "step 1c, step 1d, step 2 §2 and §3, step 3 §1 and step 5 §2" in rows[0], rows
 
 
 def test_the_helpers_report_what_the_branches_read(tmp_path):
@@ -1088,7 +1088,7 @@ def test_init_sends_a_compose_stack_around_the_source_tree():
     assert _frontmatter(INIT)["composeStepFile"] == COMPOSE.name
     assert _frontmatter(COMPOSE)["nextStepFile"] == "severity-classify.md"
     assert NORMALIZE_CMD in _slice(init, "### 4. Load Provenance Map", "### Stack Skill Detection")
-    assert "`{compose_mode_stack}`: stack-skill flags" in init
+    assert "`{compose_mode_stack}` and `{code_mode_stack}`: stack-skill flags" in init
     detection = _flow(_slice(init, "### Stack Skill Detection", "### 5."))
     assert "If `{compose_mode_stack}` is true" in detection
     assert "so §5 and §5b skip, and §7 then loads `{composeStepFile}` (step 1c)" in detection
@@ -1339,8 +1339,8 @@ def test_the_baseline_stops_only_on_doubt():
             "entire file, and execute") in confirm
     assert "Either of these doubts stops the run here:" in confirm
     # #1132: skf-load-provenance.py baseline works each doubt out; §7 keeps what it means.
-    assert ("**The tier dropped:** `{tier_dropped}` (§3) is true: the run takes steps 2 to 4 (neither a "
-            "compose-mode stack nor a docs-only skill), and `{current_tier}` (§2) comes before `{original_tier}` "
+    assert ("**The tier dropped:** `{tier_dropped}` (§3) is true: the run takes steps 2 to 4 (no "
+            "compose-mode stack, no code-mode stack and no docs-only skill), and `{current_tier}` (§2) comes before `{original_tier}` "
             "in the order Quick, Forge, Forge+, Deep.") in confirm
     assert ("**The baseline is old:** `{baseline_old}` (§3) is true: the provenance map is more than 90 days "
             "old.") in confirm
@@ -1670,7 +1670,7 @@ def test_the_report_states_each_rule_once():
             "chose: each block it wrote, read from `{outputFile}`.") in summary
     for gone in ("→", "CRITICAL or HIGH findings", "MEDIUM or LOW only", "--target-ref", "Export Skill"):
         assert gone not in summary, gone
-    clean = _slice(report, "{IF CLEAN:}", "```")
+    clean = _slice(report, "{IF CLEAN, with no `stack-citations.json`:}", "```")
     assert clean.rstrip().endswith(
         "applies}.{ The skill is ready for `[EX] Export Skill`, when `upstream_moved` is not true.}"), clean
     # when upstream moved, the recommendation §5 closes with is §2's Upstream moved line, whatever the score

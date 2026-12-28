@@ -1,6 +1,7 @@
 ---
 nextStepFile: 're-index.md'
 composeStepFile: 'constituent-freshness.md'
+codeStackStepFile: 'stack-citations.md'
 docsOnlyStepFile: 'doc-drift.md'
 upstreamCheckoutFile: 'upstream-checkout.md'
 outputFile: '{forge_version}/drift-report-{timestamp}.md'
@@ -163,7 +164,7 @@ Load the provenance map at `{provenanceMap}`, the path §1 bound: the audited ve
 
   Parse the emitted JSON and stash these fields in workflow context (downstream steps read them directly, no re-walk):
   - `{bounded_scan_files}`: sorted POSIX list, union of `entries[].source_file` and `file_entries[].source_file`. Step 2 `re-index.md` consumes this as the bounded scan list.
-  - `{is_stack_skill}`, `{legacy_stack_provenance}` and `{compose_mode_stack}`: stack-skill flags (see Stack Skill Detection below for downstream branching). §6 records them in the drift report's frontmatter, and the later steps read them there.
+  - `{is_stack_skill}`, `{legacy_stack_provenance}`, `{compose_mode_stack}` and `{code_mode_stack}`: stack-skill flags (see Stack Skill Detection below for downstream branching). §6 records the first three in the drift report's frontmatter, and the later steps read them there.
   - `{source_root}`, `{baseline_commit}`, `{baseline_ref}`: used by §5 Resolve Source Path and §5b Detect Upstream Drift.
   - `{export_count}` ← `export_count`, `{provenance_generated_at}` ← `generated_at`, `{provenance_age_days}` ← `age_days`, `{provenance_age_source}` ← `age_source` and `{provenance_age_from}` ← `age_from`: the baseline facts §7 shows and §6 records. `age_days` counts from the map's `last_update`, which each Update Skill run writes, else from its `generated_at`, which Create Skill writes, else from the file's modification time: the age §3's `baseline_old` reads and Update Skill's baseline shows. `age_source` says which of the three, and `age_from` is its date.
 
@@ -176,6 +177,8 @@ Load the provenance map at `{provenanceMap}`, the path §1 bound: the audited ve
 `{is_stack_skill}`, `{legacy_stack_provenance}` and `{compose_mode_stack}` are already resolved by the normalize call in §4: no additional walk needed. Apply the post-detection logic:
 
 If `{compose_mode_stack}` is true (a stack whose map holds `constituents[]`: a compose-mode stack), the audit takes the compose route. Its provenance entries record the constituent skills it was composed from, not a source tree, so §5 and §5b skip, and §7 then loads `{composeStepFile}` (step 1c), which checks each constituent's freshness in place of steps 2 to 4. Comparing hashes is analysis, which this step does not do.
+
+If `{code_mode_stack}` is true (a v2 stack built from this project), its provenance entries mostly cite the lines of the project that use each library, not the library's definitions, so §7 loads `{codeStackStepFile}` (step 1d), which compares the text of those lines with the hashes the map recorded of them, in place of steps 2 to 4.
 
 If `{legacy_stack_provenance}` is true: log a note that this stack uses the v1 provenance format, whose entries name no library, so step 3 diffs its exports as one list; re-compose it with `[SS]` for per-library results.
 
@@ -241,11 +244,12 @@ Show `n/a` for a value the run does not have (a docs-only skill reads no provena
 - {Forge+: AST structural comparison + CCC-assisted rename detection → the same labels as Forge}
 - {Deep: AST structural + a semantic comparison → the same labels as Forge, plus `T2` from QMD or `T1-low-fallback` from the skill's files}
 - {Compose-mode stack, at any tier: constituent freshness by metadata hash (step 1c), with no source re-index}
+- {Code-mode stack, at any tier: the project lines the stack cites, compared as text with what they held when the stack was built (step 1d), with no source re-index}
 - {Docs-only skill, at any tier: each tracked document's content hash against the one recorded at compile time (step 5a), each changed document graded by step 5, with no source re-index}"
 
-Display the summary and the plan. When neither doubt below holds, go straight on: load, read the entire file, and execute `{nextStepFile}`, or `{composeStepFile}` when `{compose_mode_stack}` is true, or `{docsOnlyStepFile}` when `{docs_only_skill}` is true (§6 already wrote the baseline and `stepsCompleted`). Either of these doubts stops the run here:
+Display the summary and the plan. When neither doubt below holds, go straight on: load, read the entire file, and execute `{nextStepFile}`, or `{composeStepFile}` when `{compose_mode_stack}` is true, or `{codeStackStepFile}` when `{code_mode_stack}` is true, or `{docsOnlyStepFile}` when `{docs_only_skill}` is true (§6 already wrote the baseline and `stepsCompleted`). Either of these doubts stops the run here:
 
-- **The tier dropped:** `{tier_dropped}` (§3) is true: the run takes steps 2 to 4 (neither a compose-mode stack nor a docs-only skill), and `{current_tier}` (§2) comes before `{original_tier}` in the order Quick, Forge, Forge+, Deep.
+- **The tier dropped:** `{tier_dropped}` (§3) is true: the run takes steps 2 to 4 (no compose-mode stack, no code-mode stack and no docs-only skill), and `{current_tier}` (§2) comes before `{original_tier}` in the order Quick, Forge, Forge+, Deep.
 - **The baseline is old:** `{baseline_old}` (§3) is true: the provenance map is more than 90 days old.
 
 On a doubt, ask, keeping the line of each that holds:
