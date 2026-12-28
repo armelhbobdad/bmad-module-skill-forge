@@ -26,14 +26,19 @@ package.json test:python collects the folder or one file is named on the
 command line; only --noconftest skips it.
 
 It also holds `cpu_growth`, for a test that some work grows no faster than
-its input: a limit on the clock fails on a busy machine.
+its input: a limit on the clock fails on a busy machine. `limit_from`,
+`grandchild` and `stepped_clock` keep a test of a wait or a time limit from
+failing because the machine was slow for a few seconds.
 """
 
 from __future__ import annotations
 
 import math
 import os
+import subprocess
 import time
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -120,6 +125,81 @@ def _hermetic_git_config(tmp_path_factory):
         mp.setenv("GIT_CONFIG_NOSYSTEM", "1")
         mp.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path_factory.getbasetemp()))
         yield
+
+
+def _written(path: Path) -> bool:
+    try:
+        return path.stat().st_size > 0
+    except OSError:
+        return False
+
+
+@pytest.fixture
+def limit_from(monkeypatch):
+    """limit_from(path): a time limit on a child starts once `path` holds something, or once the child has ended.
+
+    A test of a time limit gives a short one to a child that never ends by itself. A slow machine can use that limit up
+    before the child has done what the test looks at, so the child writes `path` when it has.
+    """
+    def start(path: Path) -> None:
+        class Popen(subprocess.Popen):
+            def wait(self, timeout=None):
+                while timeout is not None and not _written(path) and self.poll() is None:
+                    time.sleep(0.01)
+                return super().wait(timeout)
+
+        monkeypatch.setattr(subprocess, "Popen", Popen)
+
+    return start
+
+
+# Says it runs, then writes the last path once the test lets it go. It ends by itself after about a minute.
+GRANDCHILD = """
+import pathlib, sys, time
+started, go, survived = map(pathlib.Path, sys.argv[1:])
+started.write_text("x")
+for _ in range(6000):
+    if go.exists():
+        survived.write_text("x")
+        break
+    time.sleep(0.01)
+"""
+
+
+@pytest.fixture
+def grandchild(tmp_path_factory):
+    """A process a stopped child must take with it. The child runs `argv` (sys.executable comes first); `started` holds
+    something once it runs. After the stop, survived() lets it go and says whether it was still there: it writes nothing
+    before that, however late the stop comes. The paths are arguments, not code, so a Windows path cannot break it."""
+    folder = tmp_path_factory.mktemp("grandchild")
+    started, go, marker = (folder / name for name in ("started", "go", "survived"))
+
+    def survived() -> bool:
+        go.write_text("x")
+        end = time.monotonic() + 2
+        while not marker.exists() and time.monotonic() < end:
+            time.sleep(0.02)
+        return marker.exists()
+
+    return SimpleNamespace(argv=["-c", GRANDCHILD, str(started), str(go), str(marker)], started=started,
+                           survived=survived)
+
+
+@pytest.fixture
+def stepped_clock(monkeypatch):
+    """stepped_clock(mod): mod gets a clock that only its own sleeps move, returned as [seconds].
+
+    A short wait then ends after the same tries on every machine, where a pause could use it up before the second."""
+    def give(mod) -> list[float]:
+        now = [0.0]
+
+        def sleep(seconds: float) -> None:
+            now[0] += seconds
+
+        monkeypatch.setattr(mod, "time", SimpleNamespace(monotonic=lambda: now[0], sleep=sleep))
+        return now
+
+    return give
 
 
 @pytest.fixture
