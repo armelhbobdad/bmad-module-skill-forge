@@ -125,6 +125,10 @@ PINS = {
                      "bind `source_ref` ← `source_ref` when it is not null and `HEAD` otherwise, and extract with the Quick tier "
                      "strategy in §4. Every later read of the source lists and reads its files at that `source_ref` (" + READ_FILE +
                      "), the ref metadata.json records."),
+    "failed-clone-list": (CREATE + "remote-source-access.md",
+                          "When §2 built the filtered file list already (a `component-library` brief), build it again at that ref, since "
+                          "step 1 listed the default branch: §5 records its count as `files_scanned`. When that call fails, warn and keep "
+                          "the first list instead of halting."),
     "entry-points": (SHARED + "entry-points-by-hand.md",
                      "a remote source has none: find them with the reads below, each at `{source_ref}` as this list is (" +
                      READ_FILE + ").\n"),
