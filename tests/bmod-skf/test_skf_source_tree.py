@@ -1870,6 +1870,14 @@ class TestRef:
             code, found = github.call(*flags)
             assert (code, found["source_ref"], found["via"], github.asked) == (0, "HEAD", None, [])
 
+    @pytest.mark.parametrize("ref", ["@", "v1..v2", "a/../../../../acme/other", "v1.", "x.lock", "no such ref"])
+    def test_a_name_no_ref_can_have_is_not_asked_for(self, github, ref):
+        """Nor a version that would give one: the tag list alone answers for it."""
+        assert github.call("--target-ref", ref)[1]["tag_resolution"]["reason"] == "target-ref-not-found"
+        assert github.asked == []
+        github.call("--version", f"{ref}..")
+        assert github.asked == ["/tags?per_page=100"]
+
     @pytest.mark.parametrize("flags, path, wanted, requested", [
         (("--target-ref", "v1", "--version", "2"), "git/matching-refs/tags/v1", "the ref v1", "v1"),
         (("--target-ref", "main"), "git/matching-refs/heads/main", "the ref main", "main"),
