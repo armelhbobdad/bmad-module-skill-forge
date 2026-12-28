@@ -18,6 +18,7 @@ No test reaches GitHub or runs the gh a developer has installed:
 
 from __future__ import annotations
 
+import contextlib
 import http.server
 import importlib.util
 import json
@@ -52,6 +53,28 @@ def _mod():
         spec.loader.exec_module(module)
         _MODULE = module
     return _MODULE
+
+
+@contextlib.contextmanager
+def _own_clock():
+    """No time limit from before, and none left behind. A command starts one in the probe, and every test here
+    shares the module, where a run of the script has its own: on a slow machine an old limit has passed, and each call
+    then gets no time."""
+    def reset():
+        if _MODULE is not None:
+            _MODULE._start_clock(None)
+
+    reset()
+    try:
+        yield
+    finally:
+        reset()
+
+
+@pytest.fixture(autouse=True)
+def own_clock():
+    with _own_clock():
+        yield
 
 
 # --------------------------------------------------------------------------
@@ -871,6 +894,16 @@ class TestApiCall:
         finally:
             _mod()._start_clock(None)
         assert (got, out) == (result, "") and time.monotonic() - started < 15
+
+    def test_a_time_limit_an_earlier_test_left_reaches_no_other(self, api_server, request):
+        api_server["/repos/acme/lib"] = (200, {}, "{}")
+        _mod()._start_clock(0)
+        assert _mod()._api("repos/acme/lib")[0] == "timeout"
+        with _own_clock():
+            assert _mod()._api("repos/acme/lib")[0] == "ok"
+            _mod()._start_clock(0)
+        assert _mod()._api("repos/acme/lib")[0] == "ok"
+        assert "own_clock" in request.fixturenames
 
     def test_closed_port_is_network(self, monkeypatch):
         import socket

@@ -21,6 +21,7 @@ workspace clone, the run folders and the seven-day sweep never leave it.
 from __future__ import annotations
 
 import ast
+import contextlib
 import copy
 import importlib.util
 import json
@@ -74,6 +75,28 @@ def _mod():
         spec.loader.exec_module(module)
         _MODULE = module
     return _MODULE
+
+
+@contextlib.contextmanager
+def _own_clock():
+    """No time limit from before, and none left behind. A command starts one in the helper, and every test here
+    shares the module, where a run of the script has its own: on a slow machine an old limit has passed, and each git call
+    then gets no time."""
+    def reset():
+        if _MODULE is not None:
+            _MODULE._start_clock(None)
+
+    reset()
+    try:
+        yield
+    finally:
+        reset()
+
+
+@pytest.fixture(autouse=True)
+def own_clock():
+    with _own_clock():
+        yield
 
 
 def _args(*argv: str):
@@ -2008,6 +2031,17 @@ class TestRef:
         github.call("--version", "5", *flags)
         assert limit - 10 < github.seconds["/tags?per_page=100"] <= limit
         assert github.seconds["/git/matching-refs/tags/5"] == github.seconds["/git/matching-refs/tags/v5"] == 20
+
+    def test_a_time_limit_an_earlier_test_left_reaches_no_other(self, request):
+        """The check of a name below asks git, which an old limit gives no time: every name was wrong then."""
+        mod = _mod()
+        mod._start_clock(0)
+        assert not mod._ref_ok("v1")
+        with _own_clock():
+            assert mod._ref_ok("v1")
+            mod._start_clock(0)
+        assert mod._ref_ok("v1")
+        assert "own_clock" in request.fixturenames
 
     @pytest.mark.parametrize("ref", ["v1", "a/b", "a.b", "a@b", "@a/b@1", "a-", "a/-b", "@", "a..b", "a//b", "a/", "a.", "a/.b", "a.lock",
                                      "a.lock/b", "a.b/c.d", ".a", "-a", "a b", "a~1", "a^", "a:b", "", "a./b", "a/b.lock"])
