@@ -35,8 +35,6 @@ spec.loader.exec_module(mod)
 # How long the stand-in sleeps for a query that times out: past `--timeout 5`, and short, so a stand-in a kill
 # missed ends soon.
 SLEEP = 15
-# A child the stand-in starts, as qmd's launcher starts its CLI, writes its marker this long after it starts.
-GRANDCHILD = ("import pathlib, sys, time; time.sleep(3); pathlib.Path(sys.argv[1]).write_text('x')")
 
 STUB = '''\
 import json
@@ -58,7 +56,7 @@ elif args[:2] == ["collection", "show"] and len(args) == 3:
 else:
     reply = {"stderr": "unexpected call\\n", "exit": 9}
 if reply.get("grandchild"):
-    subprocess.Popen([sys.executable, "-c", fixture["grandchild"], reply["grandchild"]])
+    subprocess.Popen([sys.executable, *reply["grandchild"]])
 time.sleep(reply.get("sleep", 0))
 sys.stdout.buffer.write(reply.get("stdout", "").encode("utf-8"))
 sys.stdout.flush()
@@ -112,7 +110,6 @@ class Qmd:
             "list": {"stdout": listing, "exit": list_exit, "stderr": "database is locked\n" if list_exit else ""},
             "query": queries or {},
             "show": shows or {},
-            "grandchild": GRANDCHILD,
         }), encoding="utf-8")
         stub = root / "qmd_stub.py"
         stub.write_text(STUB, encoding="utf-8")
@@ -285,17 +282,15 @@ def test_a_qmd_shim_in_the_current_folder_is_never_run(tmp_path):
     assert qmd.calls() == []
 
 
-def test_a_timed_out_query_stops_what_it_started(tmp_path):
+def test_a_timed_out_query_stops_what_it_started(tmp_path, grandchild):
     """qmd's launcher runs the CLI that loads the models as a child: the time limit kills the whole tree, so no
-    model load outlives its query. The marker path is an argument, so a Windows path cannot break the code."""
-    marker = tmp_path / "grandchild-survived"
-    qmd = Qmd(tmp_path, _listing(("b01-brief", 1)), queries={"b01-brief": {"sleep": 60, "grandchild": str(marker)}})
+    model load outlives its query."""
+    qmd = Qmd(tmp_path, _listing(("b01-brief", 1)), queries={"b01-brief": {"sleep": 60, "grandchild": grandchild.argv}})
     started = time.monotonic()
     result = _json(qmd.run(*_similar_within(1), stdin="markdown"))
     assert result == {"hits": [], "skipped": [{"collection": "b01-brief", "reason": "timed out after 1s"}]}
     assert time.monotonic() - started < 30
-    time.sleep(4)
-    assert not marker.exists()
+    assert not grandchild.survived()
 
 
 def test_windows_kill_uses_taskkill_tree(monkeypatch):

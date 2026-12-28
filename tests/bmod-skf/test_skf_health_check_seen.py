@@ -1054,9 +1054,10 @@ class TestGhEndToEnd:
     def test_the_limit_is_ten_seconds(self):
         assert _mod().GH_TIMEOUT_SEC == 10.0
 
-    def test_lookup_hands_gh_the_ten_second_limit(self, tmp_path, fake_gh, monkeypatch):
-        """The limit lookup passes reaches skf-source-tree.py's _run, which stops a hanging gh there.
-        The wrapper runs the real _run with a 1-second cap, so the test does not wait the 10."""
+    def test_lookup_hands_gh_the_ten_second_limit(self, tmp_path, fake_gh, monkeypatch, limit_from):
+        """The limit lookup passes reaches skf-source-tree.py's _run, which stops a hanging gh there. The wrapper runs
+        the real _run with a cap of 1 second from gh's own log line on, so the test does not wait the 10."""
+        limit_from(fake_gh)
         monkeypatch.setenv("FAKE_GH_MODE", "hang")
         tree = _mod()._load(_mod().SOURCE_TREE_HELPER)
         real_run = tree._run
@@ -1443,17 +1444,15 @@ class TestAtomicWriteWindowsRename:
         assert target.read_bytes() == b'{"new": true}\n'
         assert sorted(p.name for p in tmp_path.iterdir()) == ["seen.json"]
 
-    def test_a_rename_refused_past_the_wait_fails_and_keeps_the_file(self, tmp_path, monkeypatch):
+    def test_a_rename_refused_past_the_wait_fails_and_keeps_the_file(self, tmp_path, monkeypatch, stepped_clock):
         target = _bytes(tmp_path / "seen.json", b"{}\n")
         calls: list = []
+        now = stepped_clock(_mod())
         monkeypatch.setattr(_mod(), "_IS_WINDOWS", True)
-        monkeypatch.setattr(_mod(), "_REPLACE_WAIT_SECONDS", 0.05)
         monkeypatch.setattr(_mod().os, "replace", self._refuse(None, calls))
-        started = time.monotonic()
         with pytest.raises(PermissionError):
             _mod()._atomic_write(target, '{"new": true}\n')
-        elapsed = time.monotonic() - started
-        assert len(calls) > 1 and 0.05 <= elapsed < 2.0
+        assert len(calls) > 1 and _mod()._REPLACE_WAIT_SECONDS <= now[0] < _mod()._REPLACE_WAIT_SECONDS + 1
         assert target.read_bytes() == b"{}\n"
         assert sorted(p.name for p in tmp_path.iterdir()) == ["seen.json"]
 

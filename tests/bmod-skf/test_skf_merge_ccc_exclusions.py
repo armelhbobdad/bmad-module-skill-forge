@@ -4216,13 +4216,13 @@ def test_a_nested_escaped_bang_reads_as_ccc_reads_it(tmp_project):
     assert mod.estimate_index_files(tmp_project, {"include_patterns": ["**/*.py"]}) == (1, False)
 
 
-@pytest.mark.parametrize("stub,expected_problem", [
-    ("echo 'fatal: detected dubious ownership in repository' >&2; exit 128", "git ls-files failed"),
-    (f"exec {shutil.which('sleep')} 5", "git ls-files timed out"),
+@pytest.mark.parametrize("stub,limit,expected_problem", [
+    ("echo 'fatal: detected dubious ownership in repository' >&2; exit 128", 60, "git ls-files failed"),
+    (f"exec {shutil.which('sleep')} 60", 1, "git ls-files timed out"),
 ], ids=["git-fails", "git-times-out"])
 @pytest.mark.skipif(os.name == "nt", reason="a POSIX shell stub stands in for git")
 def test_a_git_repository_git_cannot_list_is_counted_the_same(tmp_project, tmp_path, monkeypatch, stub,
-                                                              expected_problem):
+                                                              limit, expected_problem):
     """A repository git refuses as unsafe, or a listing past its timeout, changes nothing: the estimate walks."""
     _tree(tmp_project, GITIGNORED_TREE)
     (tmp_project / ".git").mkdir()
@@ -4231,7 +4231,7 @@ def test_a_git_repository_git_cannot_list_is_counted_the_same(tmp_project, tmp_p
     (bin_dir / "git").write_text(f"#!/bin/sh\n{stub}\n", encoding="utf-8")
     (bin_dir / "git").chmod(0o755)
     monkeypatch.setenv("PATH", str(bin_dir))
-    monkeypatch.setattr(mod, "GIT_TIMEOUT_SEC", 1)
+    monkeypatch.setattr(mod, "GIT_TIMEOUT_SEC", limit)
     assert mod._ls_files(tmp_project)[1].startswith(expected_problem)
     assert mod.estimate_index_files(tmp_project, GITIGNORED_DATA) == (6, False)
 
