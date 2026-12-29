@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-quick-skill
+summary: |
+  Quick Skill no longer stops for a Go package when it has passed over a tag that holds it. For `<module>/y/z/w@v1.2.0`, in a repository with the tags `y/z/v1.2.0` and `y/v1.2.0`, it passes over the first when that tag has no `y/z/go.mod`. When the last tag it can read does not hold the package, it now goes back to the first one that does and logs it. Until now a headless run stopped there with `resolution-failure` (exit code 3). A run that did not stop reads the same tag as before.
