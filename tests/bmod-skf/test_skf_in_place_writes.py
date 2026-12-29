@@ -9,6 +9,7 @@ run root, which every later run would keep, and `campaign-state.py log` with a c
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import importlib.util
 import inspect
@@ -350,7 +351,7 @@ def test_a_file_this_user_may_only_write_is_written_or_stays(case, room):
     assert case.file.read_bytes() == expected
 
 
-@pytest.mark.parametrize("mode", ["moves with=EIO", "moves with=EDQUOT", "moves late with=EIO"])
+@pytest.mark.parametrize("mode", ["moves with=EIO", "moves with=EDQUOT", "moves late with=EIO", "moves late with=EDQUOT"])
 def test_any_error_over_the_earlier_bytes_puts_them_back(case, mode):
     code, said = case.run(mode)
     assert code == case.code and mode.split("=")[1] in said
@@ -388,6 +389,22 @@ def test_a_report_can_go_to_a_device(tmp_path):
     proc = subprocess.run([sys.executable, str(case.script), *map(str, case.argv)], capture_output=True, timeout=120)
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.startswith("# autumn\n".encode()) and b'"status":"success"' in proc.stdout
+
+
+@POSIX
+def test_a_report_can_go_to_a_named_pipe(tmp_path):
+    """It is written once, and never read: a read would wait for a writer."""
+    case = _campaign(tmp_path)
+    case.file.unlink(missing_ok=True)
+    os.mkfifo(case.file)
+    copy = "import sys; sys.stdout.buffer.write(open(sys.argv[1], 'rb').read())"
+    with subprocess.Popen([sys.executable, "-c", copy, str(case.file)], stdout=subprocess.PIPE) as reader:
+        try:
+            proc = subprocess.run([sys.executable, str(case.script), *map(str, case.argv)], capture_output=True, timeout=60)
+            assert proc.returncode == 0, proc.stderr
+            assert reader.communicate(timeout=60)[0] == _written(case)
+        finally:
+            reader.kill()
 
 
 @POSIX
@@ -554,6 +571,85 @@ def test_a_disk_that_takes_no_cut_and_says_nothing_does_not_hold_the_run(writer,
     monkeypatch.setattr(os, "ftruncate", ftruncate)
     writer.write(writer.file, b"new\n")
     assert writer.file.read_bytes() == b"new\nrs\n"
+
+
+def test_the_earlier_bytes_are_put_back_when_the_rest_cannot_be_cut_off(writer, monkeypatch):
+    real, over = os.write, []
+
+    def write(fd, data):
+        if os.lseek(fd, 0, os.SEEK_CUR) == 0:
+            over.append(fd)
+            if len(over) == 1:
+                return real(fd, bytes(data[:3]))
+        elif len(over) == 1:
+            over.append(fd)
+            raise OSError(errno.ENOSPC, NO_SPACE)
+        return real(fd, data)
+
+    def ftruncate(fd, size):
+        raise OSError(errno.EIO, "no cut")
+
+    monkeypatch.setattr(os, "write", write)
+    monkeypatch.setattr(os, "ftruncate", ftruncate)
+    with pytest.raises(OSError, match=NO_SPACE):
+        writer.write(writer.file, b"a longer text of this run\n")
+    assert writer.file.read_bytes().startswith(b"theirs\n")
+
+
+def test_a_shorter_text_that_another_run_wrote_last_is_not_made_longer(writer, monkeypatch):
+    real = os.write
+
+    def write(fd, data):
+        first = os.lseek(fd, 0, os.SEEK_CUR) == 0
+        count = real(fd, data)
+        if first:
+            writer.file.write_bytes(b"th")
+        return count
+
+    monkeypatch.setattr(os, "write", write)
+    writer.write(writer.file, b"a longer text of this run\n")
+    assert writer.file.read_bytes() == b"th"
+
+
+@pytest.mark.parametrize("full", [False, True])
+def test_the_file_is_closed_and_a_closed_stream_is_no_error(writer, monkeypatch, full):
+    """Windows does not let a file go that is still open."""
+    fstat, close, closed = os.fstat, os.close, []
+
+    def no_stream(fd):
+        if fd in (1, 2):
+            raise OSError(errno.EBADF, "Bad file descriptor")
+        return fstat(fd)
+
+    if full:
+        writer.full()
+    with monkeypatch.context() as patch, pytest.raises(OSError, match=NO_SPACE) if full else contextlib.nullcontext():
+        patch.setattr(os, "fstat", no_stream)
+        patch.setattr(os, "close", lambda fd: closed.append(fd) or close(fd))
+        writer.write(writer.file, b"a text\n")
+    assert len(closed) == 1
+    assert writer.file.read_bytes() == (b"theirs\n" if full else b"a text\n")
+
+
+def test_a_file_that_could_not_be_read_is_not_emptied_in_place_of_put_back(writer, monkeypatch):
+    real, calls = os.write, []
+
+    def write(fd, data):
+        if os.lseek(fd, 0, os.SEEK_CUR) < 7:
+            calls.append(fd)
+            if len(calls) > 1:
+                raise OSError(errno.ENOSPC, NO_SPACE)
+            return real(fd, bytes(data[:3]))
+        return real(fd, data)
+
+    def read_bytes(path):
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    with monkeypatch.context() as patch, pytest.raises(OSError, match=NO_SPACE):
+        patch.setattr(os, "write", write)
+        patch.setattr(Path, "read_bytes", read_bytes)
+        writer.write(writer.file, b"a longer text of this run\n")
+    assert writer.file.read_bytes() == b"a lirs\n"
 
 
 def test_a_cut_back_does_not_make_the_file_longer(writer, monkeypatch):
