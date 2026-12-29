@@ -1217,6 +1217,30 @@ def test_a_full_disk_leaves_the_published_map_as_it_was(tmp_path):
         assert (folder / STAGED_MAP).exists() == (code == 0)
 
 
+@POSIX_SHELL
+def test_a_full_disk_never_leaves_a_map_cut_by_the_stamp(tmp_path):
+    """#1496: `stamp` rewrites the staged map, which §9 publishes. When the disk holds only a part of it, the call fails
+    and the staged map stays whole; it once said that every line was recorded, over a map cut in the middle."""
+    project, folder = tmp_path / "project", tmp_path / "forge" / "1.0.0"
+    for path in (project, folder):
+        path.mkdir(parents=True)
+    (project / "api.py").write_text("def make_widget():\n    pass\n", encoding="utf-8")
+    entries = [{"export_name": "make_widget", "source_library": "liba", "source_file": "api.py", "source_line": 1}] * 200
+    staged = json.dumps({"provenance_version": "2.0", "skill_type": "stack", "entries": entries})
+    (folder / STAGED_MAP).write_text(staged, encoding="utf-8")
+    call = _call(_sections(_body(_read(GENERATE)))["7"], "stackCitationsHelper", "stamp")
+    argv = _argv(call, "stackCitationsHelper", {"{forge_version}": str(folder), "{project_root}": str(project)})
+    for limit, code in (("ulimit -f 4 && ", 1), ("", 0)):  # 4 blocks of the map, then all of it
+        done = subprocess.run(["bash", "-c", limit + shlex.join([sys.executable, str(CITATIONS), *argv])],
+                              capture_output=True, text=True, timeout=60)
+        assert done.returncode == code, done.stdout + done.stderr
+        if code:
+            assert json.loads(done.stdout)["error"].startswith("Cannot write output")
+            assert (folder / STAGED_MAP).read_text(encoding="utf-8") == staged
+        assert [path.name for path in folder.iterdir()] == [STAGED_MAP]
+    assert all(entry["source_line_hash"] for entry in json.loads((folder / STAGED_MAP).read_text(encoding="utf-8"))["entries"])
+
+
 def _provenance_call(mode: str = "code") -> str:
     """Step 7 §7's provenance call under the bullet of `mode`."""
     code, compose = _sections(_body(_read(GENERATE)))["7"].split("- **In compose-mode:**", 1)
