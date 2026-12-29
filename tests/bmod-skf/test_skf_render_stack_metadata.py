@@ -1363,7 +1363,7 @@ def test_no_warning_holds_the_project_root_the_home_folder_or_a_login(tmp_path, 
              "https://jane:s3cret@github.com/acme/app", "ssh://jane:s3cret@h.io/a", REPO]
     _fields, stderr = _write_map(tmp_path, given, dict.fromkeys(given, "abc123"), "--project-root", "{project}", **{how: (helper,)})
     assert "warning: " in stderr and "Traceback" not in stderr
-    for held in ("{home}", str(tmp_path), json.dumps(str(tmp_path))[1:-1], tmp_path.as_posix(), "s3cret"):
+    for held in ("{home}", str(tmp_path), json.dumps(str(tmp_path))[1:-1], tmp_path.as_posix(), "_bmad", "s3cret"):
         assert held not in stderr
 
 
