@@ -753,8 +753,8 @@ SAID = {
         "project root itself, with `null` for the hash outside git."),
     "the form of a folder in the map": (
         "skf-create-stack-skill/assets/provenance-map-schema.md", "writes the path of a folder in the form `skf-source-root.py` gives: `.` for "
-        "the project root, `./<path>` inside it, `~/<path>` under the home folder, and an absolute path for any other folder. It cuts the login of "
-        "an `https://` URL, leaves out any other address that holds one, and warns when the absolute path of the project or the home folder is left in the map."),
+        "the project root, `./<path>` inside it, `~/<path>` under the home folder, and an absolute path for any other folder. It cuts the login and "
+        "the `?...` query of an address, leaves out an address whose login it cannot cut, and warns when the absolute path of the project or the home folder is left in the map."),
     "a repository with no remote": (
         "skf-create-stack-skill/references/generate-output.md", "a repository with no remote by its path: the call writes the form the schema gives. "
         "On exit `0`, append a `workflow_warnings[]` entry (`severity: \"warn\"`, `code: \"provenance-map-repository\"`, `message`: the line) for "
