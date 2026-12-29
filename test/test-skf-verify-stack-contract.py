@@ -1633,7 +1633,7 @@ def test_init_checks_the_template_and_the_report_it_creates():
     assert "`report_template_path` names `{reportTemplatePath}`, which is not a readable file." in check
     assert ("Point it at your copy in `{project-root}/_bmad/custom/skf-verify-stack.toml` or `.user.toml`, or, "
             "when it is the bundled `assets/feasibility-report-template.md`, "
-            "add Skill Forge again with the skills CLI at the installed version (`npx skills@~1.12.2 add "
+            "add Skill Forge again with the skills CLI at the installed version (`npx skills@~1.13.1 add "
             "\"armelhbobdad/bmad-module-skill-forge#v<version>\" --skill \"*\"`, with -g for a global install; "
             "a person runs it and reads the security findings before answering, in their own terminal, not one a coding "
             "agent opened, where the skills CLI asks nothing, and an agent "

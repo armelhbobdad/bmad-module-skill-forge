@@ -17,7 +17,7 @@ const fs = require('node:fs');
  * prompts, and test an install in a terminal (the comments that name 1.12.2
  * say what depends on them).
  */
-const SKILLS_CLI = 'skills@~1.12.2';
+const SKILLS_CLI = 'skills@~1.13.1';
 
 /** The oldest Node that skills 1.12.2 runs on (its package.json's engines). */
 const SKILLS_CLI_NODE = '22.20.0';

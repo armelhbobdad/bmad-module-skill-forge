@@ -866,7 +866,7 @@ def test_activation_checks_the_templates_before_mode_routing() -> None:
     assert "are readable files (`test -f`, `test -r`)" in flat[check:halt]
     assert ("\"`<key>` names `<path>`, which is not a readable file. Point it at your copy in "
             "`{project-root}/_bmad/custom/skf-campaign.toml` or `.user.toml`, or, when it is a bundled template, "
-            "add Skill Forge again with the skills CLI at the installed version (`npx skills@~1.12.2 add "
+            "add Skill Forge again with the skills CLI at the installed version (`npx skills@~1.13.1 add "
             "\"armelhbobdad/bmad-module-skill-forge#v<version>\" --skill \"*\"`, with -g for a global install; "
             "a person runs it and reads the security findings before answering, in their own terminal, not one a coding "
             "agent opened, where the skills CLI asks nothing, and an agent "

@@ -3557,8 +3557,8 @@ def _module_refs(text: str) -> set[str]:
 
 
 @pytest.mark.parametrize("text,refs", [
-    ('npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v1.2.3" --skill "*"', {"#v1.2.3"}),
-    ("npx skills@~1.12.2 add bmad-code-org/BMAD-METHOD/skills/core-tools --skill bmad", {""}),
+    ('npx skills@~1.13.1 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v1.2.3" --skill "*"', {"#v1.2.3"}),
+    ("npx skills@~1.13.1 add bmad-code-org/BMAD-METHOD/skills/core-tools --skill bmad", {""}),
     ('npx skills add "bmad-code-org/BMAD-METHOD/skills/core-tools#main"', {"#main"}),
     ("npx bmad-method@7.2.1 install -m 'core-tools#v1.2.3' -t claude-code", {"#v1.2.3"}),
     ("npx bmad-method install --modules=method#v7.3.0,core-tools#v1.2.3,toolsmith#dev -y", {"#v7.3.0", "#v1.2.3", "#dev"}),
@@ -4601,8 +4601,8 @@ def test_every_page_and_step_names_a_real_skill_lock_file_and_removes_a_global_c
                   "It is in `~/.agents/skills-lock.json`.", "It is in `~/skills-lock.json`.", "It is in `$HOME/skills-lock.json`.",
                   "It is in `.claude/skills-lock.json`.", "It is in `~/.my-cli/skills-lock.json`.", "It is in `$XDG_STATE_HOME/skills/skills-lock.json`.",
                   "It is in `${XDG_STATE_HOME}/skills-lock.json`.", "It is in `~/.agent/.skill-lock.json`.",
-                  "People who installed it globally run `npx skills@~1.12.2 remove x`.", "Global installs: `skills remove x-g`.",
-                  "Run `skills remove x` (`-p` for a global install).", 'For a global install, run `npx "skills@~1.12.2" remove x`.',
+                  "People who installed it globally run `npx skills@~1.13.1 remove x`.", "Global installs: `skills remove x-g`.",
+                  "Run `skills remove x` (`-p` for a global install).", 'For a global install, run `npx "skills@~1.13.1" remove x`.',
                   *(f"For {a} global install, {run} `npx skills remove x`." for a, run in (
                       ("a", "try"), ("the", "use"), ("your", "Run"), ("each", "run"), ("any", "run"))),
                   *(f"People who installed it globally run `{command} {{old_name}}`." for command in (
@@ -4622,7 +4622,7 @@ def test_every_page_and_step_names_a_real_skill_lock_file_and_removes_a_global_c
                   "Run `npx skills remove x` in the project; global installs are unaffected.",
                   "Run `npx skills remove x`, but not for a global install.", "`skills remove x` does nothing for a global install.",
                   *(f"If you installed it globally, {do_not} run `skills remove x` alone." for do_not in ("do not", "don't", "never")),
-                  "For a global install, run `npx skills@~1.12.2 remove x -g`.", "Run `skills remove x` (with `-g` for a global install).",
+                  "For a global install, run `npx skills@~1.13.1 remove x -g`.", "Run `skills remove x` (with `-g` for a global install).",
                   "For a global install: `skills remove --global x`.", "Run `skills remove x`. For a global install, ask first.",
                   "Run `skills remove x`\n\nFor a global install, ask first."):
         assert _install_faults(right) == [], right
@@ -4646,7 +4646,7 @@ PUBLISH_COMMAND = re.compile(
 # The true sentences that name the command to say there is none, each with the one file it stands in. A new one is added
 # here on purpose.
 PUBLISH_DENIALS = (
-    ("docs/examples.md", "To share it, push it to a public repository: people add it with `npx skills@~1.12.2 add <owner>/<repo>`, "
+    ("docs/examples.md", "To share it, push it to a public repository: people add it with `npx skills@~1.13.1 add <owner>/<repo>`, "
                          "the skills CLI has no publish command, and [skills.sh](https://skills.sh) lists a skill once people "
                          "install it that way."),
 )
@@ -4669,19 +4669,19 @@ def test_the_publish_check_refuses_each_mention_but_a_listed_sentence_in_its_fil
                "yarn exec", "npm x", "pnpm x", "yarn", "pnpm", "npm")
     verbs = ("Run", "use", "call", "type", "try", "with", "via", "through")
     for command in (*(f"{runner} skills publish x" for runner in runners), *(f"{verb} skills publish to share it." for verb in verbs),
-                    "npx skills@~1.12.2 publish x", 'npx "skills@~1.12.2" publish', "npx skills -y publish", 'npx "skills" publish',
+                    "npx skills@~1.13.1 publish x", 'npx "skills@~1.13.1" publish', "npx skills -y publish", 'npx "skills" publish',
                     "npx 'skills' publish", "npx skills@1.12.2 --yes publish", "run skills --yes publish", "`skills publish`",
                     "`skills@1.12.2 publish`", "```bash\nskills publish my-skill\n```", "  $ skills publish", "\tskills publish",
                     "> skills publish", "## skills publish", "- skills publish my-skill", "* skills publish x", "+ skills publish x",
                     "1. skills publish x", "2) skills publish x", "> - skills publish x", "  - $ skills@1.12.2 publish x", "-\tskills publish x", "\t- skills publish x",
                     "| Share | skills publish x |", "cd x && skills publish", "- skills --yes publish x", "`npx skills add/publish`",
-                    "Then run npx skills@~1.12.2\npublish my-skill.", "npx skills@~1.12.2 \\\n  publish my-skill",
+                    "Then run npx skills@~1.13.1\npublish my-skill.", "npx skills@~1.13.1 \\\n  publish my-skill",
                     *(f"The skills CLI {has} publish command." for has in ("has a", "has no", "never had a", "(1.12.2) never had a")),
                     "Use the skills CLI's publish command.", "The `skills` CLI has no `publish` subcommand.",
                     "The skills CLI has no\npublish command.", *(f"There is no publish command {of} the skills CLI." for of in ("in", "of", "for", "from")),
                     "There is no `publish` subcommand in the `skills` CLI.",
                     # What the reviews of this check found: an instruction next to a denial of something else.
-                    *(f"{text.format(command)}" for command in ("npx skills publish", "npx skills@~1.12.2 publish") for text in (
+                    *(f"{text.format(command)}" for command in ("npx skills publish", "npx skills@~1.13.1 publish") for text in (
                         "Run `{} my-skill` to create the page if it does not exist.",
                         "- `{} my-skill`\n- Create the folder first if it does not exist.",
                         "```bash\n{} my-skill   # creates the entry if it does not exist\n```",
@@ -4735,11 +4735,11 @@ def test_no_page_or_skill_names_a_publish_command_the_skills_cli_lacks():
     registry: people add a skill from the repository that holds it. Of several versions, the short `<owner>/<repo>`
     address and `--skill <name>` install the one whose folder name sorts first, so Export Skill prints the address of
     the version's folder, Examples and Skill Model give that address too, and Troubleshooting says to keep it."""
-    for command in ("npx skills publish x", "npx skills@~1.12.2 publish x", 'npx "skills@~1.12.2" publish', "npx -y skills@1.12.2 publish",
+    for command in ("npx skills publish x", "npx skills@~1.13.1 publish x", 'npx "skills@~1.13.1" publish', "npx -y skills@1.12.2 publish",
                     "bunx skills publish", "bun x skills publish x", "pnpm dlx skills publish", "pnpx skills publish x",
                     "npm exec skills publish x", "npm exec -- skills@1.12.2 publish x", "npm x skills publish", "`skills publish`",
                     "```bash\nskills publish my-skill\n```", "  $ skills publish", "Run skills publish to share it.",
-                    "`npx skills add/publish`", "Then run npx skills@~1.12.2\npublish my-skill."):
+                    "`npx skills add/publish`", "Then run npx skills@~1.13.1\npublish my-skill."):
         assert _publish_commands(command, "README.md"), command
     for other in ("npx skills add x", "oh-my-skills publishes its reports", "These skills publish their evidence.",
                   "npx skills add x, then publish the notes"):
@@ -4818,7 +4818,7 @@ def test_no_page_suggests_turning_off_the_permission_prompts():
                  "Skip Permissions for Faster Forging", "Codex users can dangerously bypass approvals.", "Use the dangerously skip option.",
                  *(name.replace("-", joint) for joint in ("-", "_", " ", "")
                    for name in ("dangerously-bypass", "skip-permissions", "bypass-permissions", "approval-mode: yolo")),
-                 "Install with npx skills@~1.12.2 add ./x, then start gemini -y.", "npx skills add ./x -a codex then gemini -y",
+                 "Install with npx skills@~1.13.1 add ./x, then start gemini -y.", "npx skills add ./x -a codex then gemini -y",
                  "npx skills add ./x -a codex and start gemini -y", "gemini -p 'run npx skills add ./x' -y", "gemini \\\n  -y",
                  "With Gemini CLI: npx -y skills add ./x, then gemini -y", "Ask gemini to run npx skills add ./x, then gemini-cli@1.2 -y",
                  "gemini 'run npx skills add ./x' -y", 'gemini "run npm install x" -y', "gemini 'they don't run npx skills add x' -y",
@@ -4830,7 +4830,7 @@ def test_no_page_suggests_turning_off_the_permission_prompts():
                  "npx -y @google/gemini-cli -y", "npx skills add ./x gemini -y"):
         assert _no_prompt_flags(flag), flag
     verbs = ("add", "install", "remove", "update", "upgrade", "use", "sync")
-    calls = ("npx skills add", "bunx skills@1.12.2 install", 'npx "skills@~1.12.2" remove', "skills update", "skills upgrade",
+    calls = ("npx skills add", "bunx skills@1.12.2 install", 'npx "skills@~1.13.1" remove', "skills update", "skills upgrade",
              "npx skills use", "skills sync", "skills@1.12.2 add", "skills rm", "skills experimental_install")
     for other in (*(f"{call} ./x -a claude-code gemini-cli -y" for call in calls), *(f"Gemini CLI users run {call} -y" for call in calls),
                   *(f"Gemini CLI users run skills {verb} ./x -y" for verb in verbs),
@@ -4838,7 +4838,7 @@ def test_no_page_suggests_turning_off_the_permission_prompts():
                   "Ask gemini for an x-y chart.",
                   *(f"With Gemini CLI: {runner} -y skills add ./x" for runner in ("npx", "pnpx", "bunx", "bun x", "npm exec", "pnpm dlx",
                                                                                   "yarn dlx")),
-                  "npx skills@~1.12.2 add ./x \\\n  -a gemini-cli -y", "npx skills add ./x -a claude-code \\\n  gemini-cli -y",
+                  "npx skills@~1.13.1 add ./x \\\n  -a gemini-cli -y", "npx skills add ./x -a claude-code \\\n  gemini-cli -y",
                   "npx skills add ./x --agent gemini-cli -y", "npx skills add ./x --agent=gemini-cli -y",
                   "npx skills add ./x -a * gemini-cli -y", "oh-my-codex -a never", "oh-my-gemini -y",
                   *(f"Gemini CLI users {start} npx some-tool -y" for start in ("run", "use", "call", "type", "try", "with", "via", "then", "and", "or",
@@ -4847,7 +4847,7 @@ def test_no_page_suggests_turning_off_the_permission_prompts():
                   *(f"Gemini CLI users run {runner} init -y" for runner in ("npm", "pnpm", "yarn", "bun")),
                   "Gemini CLI needs npx skills add ./x -y", "Gemini CLI needs npx --yes skills add ./x -y", "Gemini CLI: npx skills add 'a b' -y",
                   "Gemini CLI's users run npx skills add 'a b' -y",
-                  'Gemini CLI needs npx "skills@~1.12.2" add ./x -y', "Start gemini --version, then run npx skills add ./x -y",
+                  'Gemini CLI needs npx "skills@~1.13.1" add ./x -y', "Start gemini --version, then run npx skills add ./x -y",
                   "npx bmad-method install --tools gemini -y", "npx bmad-method install --tools claude-code,gemini-cli -y",
                   *(f"npx skills {verb} gemini-cli -y" for verb in ("add", "install", "remove", "rm", "update", "use")),
                   'npx "skills" add google-gemini/gemini-cli -y', "npx 'skills' add google-gemini/gemini-cli -y", "npx skills@1.12.2 add ./gemini-cli -y",

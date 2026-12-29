@@ -1012,7 +1012,7 @@ class TestPreflightHelpers:
             (skill.parent / "bmod-skf").mkdir()
             (skill.parent / "bmod-skf" / "bmod.toml").write_text(record, encoding="utf-8")
         error = run_preflight(str(root), helpers_root=skill)["error"]
-        command = f'npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#{tag}" --skill "*"'
+        command = f'npx skills@~1.13.1 add "armelhbobdad/bmad-module-skill-forge#{tag}" --skill "*"'
         assert f"Add Skill Forge again with the skills CLI at the installed version: {command}" in error
         assert ("X.Y.Z is the version under [bmod]" in error) is (tag == "vX.Y.Z")
         assert error.endswith(f"with -g for a global install ({mod.REVIEW}). Then ask the bmad skill to run bmad "
@@ -1055,7 +1055,7 @@ class TestPreflightHelpers:
         assert out["status"] == "hard-halt" and out["code"] == "HELPERS_MALFORMED"
         # the skill's own files: the skills CLI installs them, at the version its record names
         assert out["error"].startswith("Cannot initialize. ") and out["error"].endswith(
-            ". Add Skill Forge again with the skills CLI at the installed version: npx skills@~1.12.2 add "
+            ". Add Skill Forge again with the skills CLI at the installed version: npx skills@~1.13.1 add "
             '"armelhbobdad/bmad-module-skill-forge#vX.Y.Z" --skill "*" (X.Y.Z is the version under [bmod] in '
             "bmod-skf/bmod.toml in your skills folder), with -g for a global install (a person runs it and reads the "
             "security findings before answering, in their own terminal, not one a coding agent opened, where the skills "
@@ -1498,7 +1498,7 @@ def test_a_skill_scripts_remedy_names_the_records_version(tmp_path, script, reco
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     remedy = module.readd_remedy()
-    command = f'npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#{tag}" --skill "*"'
+    command = f'npx skills@~1.13.1 add "armelhbobdad/bmad-module-skill-forge#{tag}" --skill "*"'
     assert remedy.startswith("add Skill Forge again with the skills CLI at the installed version "
                              f"({command}, -g for a global install; {mod.REVIEW}"), remedy
     where = "; X.Y.Z is the version under [bmod] in bmod-skf/bmod.toml in your skills folder)"
