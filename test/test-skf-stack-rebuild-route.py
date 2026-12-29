@@ -136,8 +136,7 @@ TEST_SKILL = "Update Skill refuses every stack"
                   "A chain that names the stack in SS's bracket takes neither `mode` nor these inputs, so run SS on its "
                   "own, then `TS[<name>] EX`.",
                   "a name that ends in `-stack` typed alone, as in `@Ferris SS acme-web-stack`, is this input; so is, "
-                  "typed alone, the name of a stack SKF made that lacks the ending, and only then is nothing appended; "
-                  "with any other name typed alone, SS takes the default name and warns of it)",
+                  "typed alone, the name of a stack SKF made that lacks the ending, and only then is nothing appended)",
                   "fail routes to Update Skill (Create Stack Skill for a stack) with a gap report",
                   "then run `@Ferris US <name>` yourself (for a stack skill, `@Ferris SS <name>`, with "
                   "`mode=compose` for a composed one)",
