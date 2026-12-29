@@ -530,6 +530,32 @@ def test_another_run_that_writes_meanwhile_leaves_no_hole_and_no_rest(writer, mo
     assert writer.file.read_bytes() == (left or b"a longer text of this run\n")
 
 
+def test_a_cut_that_meets_the_text_of_another_run_leaves_no_mix_of_the_two(writer, monkeypatch):
+    real, calls = os.ftruncate, []
+
+    def ftruncate(fd, size):
+        calls.append(size)
+        if len(calls) == 1:
+            writer.file.write_bytes(b"the text of another run\n")
+        real(fd, size)
+
+    monkeypatch.setattr(os, "ftruncate", ftruncate)
+    writer.write(writer.file, b"new\n")
+    assert writer.file.read_bytes() == b"new\n"
+
+
+def test_a_disk_that_takes_no_cut_and_says_nothing_does_not_hold_the_run(writer, monkeypatch):
+    calls = []
+
+    def ftruncate(fd, size):
+        calls.append(size)
+        assert len(calls) < 50, "the write goes round for ever"
+
+    monkeypatch.setattr(os, "ftruncate", ftruncate)
+    writer.write(writer.file, b"new\n")
+    assert writer.file.read_bytes() == b"new\nrs\n"
+
+
 def test_a_cut_back_does_not_make_the_file_longer(writer, monkeypatch):
     def fsync(fd):
         os.truncate(writer.file, 2)

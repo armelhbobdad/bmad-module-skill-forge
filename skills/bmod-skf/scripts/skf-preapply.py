@@ -90,20 +90,22 @@ def _write_whole(path: Path, data: bytes) -> None:
 
     The file is written in place, so it keeps its owner, mode and links. It is not emptied first: the part beyond its
     earlier end goes first, since only that part needs room, and is cut off again when it does not fit. Then the whole
-    text is written from the start, which also mends an end that another run cut meanwhile. When that fails, on a disk
-    that never writes in place, the earlier bytes are put back. What takes no such write gets the plain one, which
-    empties the file first. A run killed in between can leave a mixed file.
+    text is written from the start, so that of two runs at once one text is left whole. When that fails, on a disk that
+    never writes in place, the earlier bytes are put back. What takes no such write gets the plain one, which empties
+    the file first. A run killed in between can leave a mixed file.
     """
     begun = over = made = False
 
     def put(content: bytes, start: int = 0) -> None:
         nonlocal begun
-        os.lseek(fd, start, os.SEEK_SET)
-        rest = memoryview(content)[start:]
-        while rest:
-            rest = rest[os.write(fd, rest):]  # os.write may write fewer bytes than asked
-            begun = True
-        if os.fstat(fd).st_size > len(content):  # asked now, so that a cut never makes the file longer
+        for _ in range(5):  # again after a cut, which may have met the text of another run
+            os.lseek(fd, start, os.SEEK_SET)
+            rest = memoryview(content)[start:]
+            while rest:
+                rest = rest[os.write(fd, rest):]  # os.write may write fewer bytes than asked
+                begun = True
+            if os.fstat(fd).st_size <= len(content):  # asked now, so that a cut never makes the file longer
+                break
             os.ftruncate(fd, len(content))
             begun = True
         try:
