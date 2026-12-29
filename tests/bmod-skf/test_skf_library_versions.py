@@ -1025,6 +1025,13 @@ def test_what_an_audit_says(tmp_path, row):
     assert "s3cr3t" not in json.dumps([provenance, result])
 
 
+@pytest.mark.parametrize(("then", "now"), [("github:jane:s3cr3t@x/lib#v4.1.0",) * 2, ("github:jane:s3cr3t@x/lib#v4.1.0", "^4"), ("^4", "github:jane:s3cr3t@x/lib#v4.1.0")])
+def test_the_reason_for_a_text_that_is_not_read_says_so(tmp_path, then, now):
+    build(tmp_path, {PJ: package(then)})
+    (library,) = audit(tmp_path, {PJ: package(now)})["libraries"]
+    assert (library["status"], library["why"]) == (UNSURE, "package.json: Skill Forge cannot read its declaration")
+
+
 @pytest.mark.parametrize("record", [None, [], {}, {"reader": 0}, {"reader": 1, "libraries": {"lib": {}}}, {"reader": reader.READER}])
 def test_a_record_this_release_cannot_compare_is_a_warning_only(tmp_path, record):
     provenance = {**build(tmp_path, {PJ: package("^4")}), "library_versions": record}

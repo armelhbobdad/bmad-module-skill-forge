@@ -412,7 +412,7 @@ def _hashable(text, library: str, kind: str):
         return text
     if address := ADDRESS.fullmatch(text):
         return rebuilt(address, "&".join(filter(names, (address["query"] or "").split("&"))))
-    if re.search(r"(?s:.)@|[%?]|(?i:(?<!file)://)", text):
+    if re.search(r"(?s:.)@|[%?]|(?<!file)://", text):
         raise ValueError("a text that can hold a login")
     return text
 

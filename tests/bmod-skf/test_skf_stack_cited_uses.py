@@ -157,7 +157,7 @@ def test_the_line_of_a_record(tmp_path, case):
 BOUND = [("a.ts", ZOD, "zod", "z.string", line) for line in (
     "import { string } from './types';", "import string from './types';", "import * as string from './types';",
     "import a, { string } from './types';", "import type { string } from './types';", "import type string from './types';", "export { string } from './types';",
-    "export type { string } from './types';", "const a = require('./types')?.string;", "const { string } = require(`./types`);",
+    "export type { string } from './types';", "const a = require('./types')?.string;", "const { string } = require(`./types`);", "const { string } = await import(`./${kind}`);",
     "export * as string from './types';", "const { string } = require('./types');", "const string = require('./types');",
     "exports.string = require('./types');", "const { a: string } = await import('./types');", "import string = require('./types');",
     "module.exports = { string: require('./types') };", "const a = require('./types').string;", "import x from 'pg'; import { string } from 'x';",

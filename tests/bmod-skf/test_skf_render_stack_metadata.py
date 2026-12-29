@@ -1299,7 +1299,7 @@ def test_an_address_needs_no_helper_for_folders(tmp_path, given, helper):
 
 
 @pytest.mark.parametrize("given", [
-    "x-access-token:s3cret@github.com/acme/app", "https://jane:s3cret@h.io", "github:jane:s3cret@acme/app", "jane:s3cret@github.com:acme/app.git", "https:/jane:s3cret@h.io/a",
+    "jane:s3cret", "jane%3As3cret", "x-access-token:s3cret@github.com/acme/app", "https://jane:s3cret@h.io", "github:jane:s3cret@acme/app", "jane:s3cret@github.com:acme/app.git", "https:/jane:s3cret@h.io/a",
     "patch:lib@https%3A//jane%3As3cret@h.io/lib-1.0.0.tgz#~/a.patch", "patch:lib@https%3A//h.io/lib-1.0.0.tgz?token=s3cret#~/a.patch", "patch:lib@file%3A{home}/lib#~/a.patch",
     "path={home}/lib", "acme/app#{home}/lib", "acme/app {home}/lib", "../lib?token=s3cret", "git+file://{home}/lib", "file://{home}/lib?token=s3cret", "file://jane:s3cret@h.io/lib", f"{REPO} https://jane:s3cret@h.io/a", "https://h.io/a%2Fjane%3As3cret%40h.io"])
 def test_a_repository_that_does_not_read_whole_is_left_out(tmp_path, given):
@@ -1638,6 +1638,7 @@ VERSION_FORMS = [
     ("lib@/home/jane/lib", None), ('{ path = "/home/jane/lib" }', None), ("v1.0.0 => /home/jane/lib", None),
     ("https://jane:s3cret@h.io/a.tgz /home/jane/lib", None),
     ("//registry.npmjs.org/:_authToken=s3cret", None), ("path=/home/jane/lib", None), ("x/lib#/home/jane/lib", None), ("file:%2Fhome%2Fjane%2Flib", None), ("file:%5C%5Cnas%5CUsers%5Cjane", None), ("git+file://nas/Users/jane/lib", None),
+    ("jane:s3cr3t", None), ("s3cr3t@h", None), ("s3cr3t%40h", None), ("lib?s3cr3t", None), ("\\\\nas\\Users\\jane", None), (f"4.1.0 sha256:{'0' * 64}", f"4.1.0 sha256:{'0' * 64}"),
     ("lib[x,y] @ https://jane:s3cr3t@h.io/lib-4.1.0.tgz", "lib[x,y] @ https://h.io/lib-4.1.0.tgz"),
     ("patch:lib@npm%3A1.0.0#/home/jane/app/a.patch", None), ("patch:lib@/home/jane/lib#~/a.patch", None), ("https://h.io/a.tgz,/home/jane/lib", None),
     # Everything else stays byte for byte.
