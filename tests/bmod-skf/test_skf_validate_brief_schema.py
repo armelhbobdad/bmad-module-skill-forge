@@ -844,7 +844,8 @@ class TestBatch:
         assert proc.returncode == 1
         [error] = _verdict(proc)["errors"]
         assert (error["context"], error["name"], error["field"]) == (path, "auth", "name")
-        assert "existing skill" in error["message"] and "update-skill" in error["message"]
+        assert error["message"].endswith("is the name of an existing skill. Rename the unit, or run update-skill on that "
+                                         "skill (create-stack-skill for a stack skill).")
 
     def test_each_source_that_is_gone_fails_once(self, tmp_path: Path) -> None:
         gone_root = tmp_path / "run" / "source-1"  # never made

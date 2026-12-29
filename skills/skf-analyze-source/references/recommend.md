@@ -57,7 +57,7 @@ For each qualifying unit, prepare a recommendation card:
 - Coupling: {tight/loose/indirect}
 - Confidence: {high/medium/low}
 - Stack Skill: {yes, grouped with {units} / no}
-- Status: {new / briefed: a brief from an earlier analysis at {its path}, rewritten if you confirm the unit / already-skilled → recommend update-skill}
+- Status: {new / briefed: a brief from an earlier analysis at {its path}, rewritten if you confirm the unit / already-skilled → recommend update-skill, or create-stack-skill for a stack skill}
 
 **Rationale:** {2-3 sentences explaining WHY this should be a skill, citing specific detection signals and file paths}
 
@@ -87,7 +87,7 @@ Present each recommendation card, then after ALL cards:
 
 **Summary:**
 - **Recommended for new skills:** {count}
-- **Already-skilled (recommend update-skill):** {count}
+- **Already-skilled (recommend update-skill, or create-stack-skill for a stack skill):** {count}
 - **Stack skill candidates:** {count}
 - **Deferred (outside the stated goal, not analyzed):** {count, with their names}
 

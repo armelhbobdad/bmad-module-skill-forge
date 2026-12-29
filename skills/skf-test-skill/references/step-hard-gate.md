@@ -74,6 +74,8 @@ Report to the user:
 
 **Recommended next step:** `@Ferris US {skill_name} --from-test-report` (update-skill repairs the gaps this report lists), once the report step has written the Gap Report and the result files."
 
+For a stack skill (`skill_type` is `stack` in its metadata.json), show `@Ferris SS {skill_name}` as the recommended next step instead (create-stack-skill builds the stack again; Update Skill refuses every stack), with `mode=compose` after it when the provenance map holds a `constituents` list.
+
 Then load and execute `{blockedStepFile}`. Do not chain to `{nextStepFile}`: a blocked run is never scored.
 
 ### §4. Pass: No Critical or High Gaps

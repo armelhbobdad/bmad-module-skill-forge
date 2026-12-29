@@ -2589,12 +2589,12 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
     for token in ("such as `QS[cocoindex] TS EX`", "every step runs in headless mode",
                   "When the first code has no target and its input is not among the arguments",
                   "runs the chain as `QS[<input>] TS EX`", "stops before any workflow runs", CHAIN_HALT,
-                  CHAIN_HALT_EXAMPLE, "SF and SS take no input"):
+                  CHAIN_HALT_EXAMPLE, "SF and SS need no input"):
         assert token in aliases, token
     assert "such as `QS TS EX`" not in aliases
     chain = _paragraph(_slice(doc, "### Pipeline Aliases", "### How It Works"), "An alias given without its argument")
     for token in ("A chain of codes does the same", "runs the chain as `QS[<input>] TS EX`", CHAIN_HALT,
-                  CHAIN_HALT_EXAMPLE, "SF and SS take no input"):
+                  CHAIN_HALT_EXAMPLE, "SF and SS need no input"):
         assert token in chain, token
     syntax = _slice(doc, "### Syntax", "### Pipeline Aliases")
     codes = re.findall(r"^\| `@Ferris ([A-Z]{2})(\[[^\]]+\])?", syntax, re.M)
