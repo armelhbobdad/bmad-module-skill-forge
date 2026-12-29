@@ -1320,14 +1320,14 @@ def test_a_missing_helper_stops_no_build_and_lets_no_path_through(tmp_path, with
 
 
 @pytest.mark.parametrize("helper", [None, "skf-source-root.py"])
-@pytest.mark.parametrize("given", [REPO, "git@github.com:acme/app.git", "https://esm.sh/@me/lib"])
+@pytest.mark.parametrize("given", [REPO, "git@github.com:acme/app.git", "github-work:acme/app.git", "h.io:srv/git/app.git", "https://h.io//acme/app", "https://esm.sh/@me/lib"])
 def test_an_address_needs_no_helper_for_folders(tmp_path, given, helper):
     fields, stderr = _write_map(tmp_path, [given], {}, "--project-root", "{project}", without=(helper,) if helper else ())
     assert (fields["source_repo"], stderr) == ([given], "")
 
 
 @pytest.mark.parametrize("given", [
-    "jane:s3cret", "jane%3As3cret", "x-access-token:s3cret@github.com/acme/app", "https://jane:s3cret@h.io", "github:jane:s3cret@acme/app", "jane:s3cret@github.com:acme/app.git", "https:/jane:s3cret@h.io/a",
+    "jane:s3cret", "jane%3As3cret", "link:{home}/app", "github-work:{home}/app", "C:Users/jane/app", "github-work:acme/app.git:s3cret", "github-work:s3cret@h.io/app", "x-access-token:s3cret@github.com/acme/app", "https://jane:s3cret@h.io", "github:jane:s3cret@acme/app", "jane:s3cret@github.com:acme/app.git", "https:/jane:s3cret@h.io/a",
     "patch:lib@https%3A//jane%3As3cret@h.io/lib-1.0.0.tgz#~/a.patch", "patch:lib@https%3A//h.io/lib-1.0.0.tgz?token=s3cret#~/a.patch", "patch:lib@file%3A{home}/lib#~/a.patch",
     "path={home}/lib", "acme/app#{home}/lib", "acme/app {home}/lib", "../lib?token=s3cret", "git+file://{home}/lib", "file://{home}/lib?token=s3cret", "file://jane:s3cret@h.io/lib", f"{REPO} https://jane:s3cret@h.io/a", "https://h.io/a%2Fjane%3As3cret%40h.io"])
 def test_a_repository_that_does_not_read_whole_is_left_out(tmp_path, given):
@@ -1669,13 +1669,18 @@ VERSION_FORMS = [
     ("jane:s3cr3t", None), ("s3cr3t@h", None), ("s3cr3t%40h", None), ("lib?s3cr3t", None), ("\\\\nas\\Users\\jane", None), (f"4.1.0 sha256:{'0' * 64}", f"4.1.0 sha256:{'0' * 64}"),
     ("lib[x,y] @ https://jane:s3cr3t@h.io/lib-4.1.0.tgz", "lib[x,y] @ https://h.io/lib-4.1.0.tgz"),
     ("patch:lib@npm%3A1.0.0#/home/jane/app/a.patch", None), ("patch:lib@/home/jane/lib#~/a.patch", None), ("https://h.io/a.tgz,/home/jane/lib", None),
+    # An `@` stands before one of the words that Composer and Gradle write there, a version or a range, and no other text.
+    ("jane:s3cret@dev", None), ("https://jane:s3cret@dev", None), ("16.0.1@s3cret", None), ("^1.2@devs3cret", None), ("workspace:jane:s3cret@h.io/x", None),
+    ("workspace:lib@file:/home/jane/x", None), ("lib@file:/home/jane/lib", None), ("https://h.io//jane:s3cret@x/lib", None), ("file:////home/jane/lib", None),
+    ("file:./vendor/lib@4.1.0.tgz", None), ("github:x/lib#lib@next", None),
     # Everything else stays byte for byte.
     *((text, text) for text in (
         "4.5.6", "^3.1.0", ">=1.0 <2 || 3.x", " 1.0 ", "*", "latest", "==1.2.3", "v1.0.0", "dev-main as 1.0", "[1.0,2.0)", "${lib.version}",
         "file:../lib", "file:./lib-1.0.0.tgz", "file://../lib", "link:../lib", "workspace:*", "workspace:./packages/lib", "catalog:react",
         "npm:other@^9.0.0", "npm:@scope/other@^9.0.0", "jsr:@scope/lib@1", "github:x/lib#v5.0.0", "x/lib#path:/packages/lib",
         "git@github.com:x/lib.git#v1.0.0", "git+ssh://git@github.com/x/lib.git#v6.0.0", "ssh://git@h.io/x/lib.git", "svn+ssh://jane@h.io/x", "https://h.io/lib-1.0.0.tgz",
-        "https://h.io/@scope/lib-1.0.0.tgz", "https://registry.npmjs.org/@scope/lib/-/lib-1.0.0.tgz", "https://esm.sh/@me/lib", "https://[::1]:8080/lib-1.0.0.tgz",
+        "^1.2@dev", "2.0.*@beta", "^1.2@dev || ^2.0@RC", "@dev", "16.0.1@aar", "workspace:kit@*", "workspace:@acme/ui@^", "workspace:kit@^4.1.0", "https://h.io//lib-4.1.0.tgz",
+        "file:..//lib", "https://h.io/@scope/lib-1.0.0.tgz", "https://registry.npmjs.org/@scope/lib/-/lib-1.0.0.tgz", "https://esm.sh/@me/lib", "https://[::1]:8080/lib-1.0.0.tgz",
         "https://h.io/whl/cu121/torch-2.1.0%2Bcu121-cp311-cp311-linux_x86_64.whl", "https://h.io/torch-2.1.0%2bcu121.whl", "patch:lib@npm%3A4.1.0#~/.yarn/patches/lib-npm-4.1.0-1a2b.patch",
         "patch:@me/lib@npm:^4.1.0#./a.patch", "patch:lib@4.1.0#.yarn/patches/a.patch", "file:../packages/(shared)/ui", "file:/../lib", "bzr+ssh://git@h.io/x", "github:x/lib#semver:^1::path:packages/a",
         "git+ssh://git@github.com:npm/cli.git#v1.0.27", "MyLib @ git+https://git.example.com/MyLib@refs/pull/123/head", "git+https://h.io/x/m@lib==4.1.0", "x/m#@me/lib@4.1.0", "v1.0.0 // indirect", "git+https://github.com/x/lib.git@v1.0.0", "file:~/lib", '{ path = "../lib" }')),
@@ -1763,6 +1768,22 @@ def test_a_missing_helper_lets_no_version_text_through(tmp_path, without, versio
                             capture_output=True, text=True, encoding="utf-8")
     assert (result.returncode, result.stderr) == (0, "")
     assert json.loads(result.stdout)["dependencies"] == [{"name": "lib", "version": written}]
+
+
+@pytest.mark.parametrize("file, text, versions", [
+    ("composer.json", '{"require": {"acme/tools": "^1.2@dev", "acme/beta": "2.0.*@beta"}}', {"acme/tools": "^1.2@dev", "acme/beta": "2.0.*@beta"}),
+    ("build.gradle", "dependencies {\n  implementation 'com.acme.kit:login:16.0.1@aar'\n}\n", {"com.acme.kit:login": "16.0.1@aar"}),
+    ("package.json", '{"dependencies": {"kit": "workspace:kit@*", "@acme/ui": "workspace:@acme/ui@^"}}', {"kit": "workspace:kit@*", "@acme/ui": "workspace:@acme/ui@^"})])
+def test_a_version_with_an_at_sign_goes_from_the_manifest_to_the_stack_as_it_is(tmp_path, file, text, versions):
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / file).write_text(text, encoding="utf-8")
+    scan = subprocess.run([sys.executable, str(SCRIPT.parent / "skf-scan-manifests.py"), "scan", str(tmp_path / "app")], capture_output=True, text=True, encoding="utf-8")
+    found = {dep["name"]: dep["version"] for manifest in json.loads(scan.stdout)["manifests"] for dep in manifest["deps"]}
+    assert found == versions
+    files = _code_run_files(tmp_path, per_library_extractions=[{"library": name, "confidence": "T1", "version": version} for name, version in found.items()], integrations=[])
+    result = run("metadata", "--bundle", str(files["bundle"]))
+    assert (result.returncode, result.stderr) == (0, "")
+    assert {dep["name"]: dep["version"] for dep in json.loads(result.stdout)["dependencies"]} == versions
 
 
 def test_no_file_of_a_stack_holds_the_login_or_the_folder_of_a_version(tmp_path):

@@ -202,6 +202,14 @@ ROWS = {
         MOVED, {PJ: package("https://registry.npmjs.org/@me/lib/-/lib-4.1.0.tgz")}, {PJ: package("https://registry.npmjs.org/@me/lib/-/lib-5.0.0.tgz")}),
     "npm, another key and another major version": (
         MOVED, {PJ: package("git+https://u:s3cr3t@x.io/lib.git#v4")}, {PJ: package("git+https://u:s3cr3tt@x.io/lib.git#v5")}),
+    # a login or a key that was not there when the stack was built is no other source either
+    "npm, an address gets a login": (SAME, {PJ: package("https://x.io/lib-4.1.0.tgz")}, {PJ: package("https://u:s3cr3t@x.io/lib-4.1.0.tgz")}),
+    "npm, an address gets a login and another major version": (
+        MOVED, {PJ: package("git+https://x.io/lib.git#v4.1.0")}, {PJ: package("git+https://u:s3cr3t@x.io/lib.git#v5.0.0")}),
+    "npm, an address gets a key and another major version": (
+        MOVED, {PJ: package("https://x.io/lib-4.1.0.tgz"), LOCK: npm("4.1.0")}, {PJ: package("https://x.io/lib-5.0.0.tgz?token=s3cr3t"), LOCK: npm("5.0.0")}),
+    "npm, a branch with an at sign": (UNSURE, {PJ: package("x/m#lib@next"), LOCK: npm("4.1.0")}, {PJ: package("x/m#lib@next"), LOCK: npm("5.0.0")}),
+    "pnpm, a package of the workspace by its name": (SAME, {PJ: package("workspace:kit@^4.1.0")}, {PJ: package("workspace:kit@^4.1.0")}),
     "npm, another key and another host": (
         UNSURE, {PJ: package("git+https://u:s3cr3t@x.io/lib.git#v4")}, {PJ: package("git+https://u:s3cr3tt@y.io/lib.git#v5")}),
     "npm, another archive of a GitLab project": (
@@ -820,7 +828,8 @@ ROWS = {
 REFUSED = ("git+file:///x/m@v4.1.0", "https://h.io/x/m/releases/download/lib%404.1.0/lib-4.1.0.tgz", "https://h.io/x/m/releases/download/lib@4.1.0/lib-4.1.0.tgz",
            "https://h.io/lib@4.1.0/x.tgz", *(f"https://h.io/a%{code}b" for code in ("25", "2F", "2f", "3A", "40", "5C", "5c", "3F", "23")), "https://h/lib.tgz#a?b", "file:../lib?x", "x/lib?y", "git+ssh:git@h/x/lib#v4.1.0", "github:jane:s3cr3t@x/lib#v4.1.0", "jane:s3cr3t@h.io:x/lib.git",
            "https:/jane:s3cr3t@h.io/lib-4.1.0.tgz", "https://jane:s3cr3t@h.io", "https://jane:s3", "HTTPS://s3", "https://h.io", "https://h.io/a:b.tgz", "https://h.io/a\\b.tgz", "https://h.io/x.git#a\\b", "https://h.io/x.git#a:b", "https://h.io/x.git#a#b",
-    "x/lib#ken@4.1.0/x", "https://h.io/a https://s3cr3t@h.io/b", "patch:lib@https%3A//jane%3As3cr3t@h.io/lib-4.1.0.tgz#~/a.patch",
+    "x/lib#ken@4.1.0/x", "jane:s3cr3t@dev", "https://jane:s3cr3t@dev", "4.1.0@s3cr3t", "workspace:jane:s3cr3t@h.io/x", "workspace:lib@file:/home/jane/x", "lib@file:/home/jane/lib",
+    "https://h.io//jane:s3cr3t@x/lib", "git@h.io:/srv/lib.git#v4.1.0", "github:x/lib#lib@next", "git+https://h.io/x.git#lib@next", "file:./vendor/lib@4.1.0.tgz", "https://h.io/a;/lib-4.1.0.tgz", "https://h.io/a https://s3cr3t@h.io/b", "patch:lib@https%3A//jane%3As3cr3t@h.io/lib-4.1.0.tgz#~/a.patch",
            "patch:lib@https%3A//h.io/lib-4.1.0.tgz?token=s3cr3t#~/a.patch", "patch:lib@https://h.io/lib-4.1.0.tgz?k=#~/a.patch")
 # one declaration of `lib`: (the file, what is recorded of it, with `#` for a hash). A text the file does not have would be a loss
 # that no later release could make good.
@@ -1502,7 +1511,8 @@ def test_no_edit_of_a_declaration_goes_unseen():
 
 
 KEYS = ("token=s3cr3t", "s3cr3t", "X-Amz-Signature=0a1b&X-Amz-Expires=300", "sig=a%2Fb%3D", "private_token=a-1.b", "download=1", "a=b?c", "url=https%3A%2F%2Fjane%3As3cr3t%40h.io%2Flib-4.1.0.tgz", "ref=main?token=s3cr3t",
-        "file=https://jane:s3cr3t@h.io/lib.tgz", "path=/home/jane/lib")
+        "file=https://jane:s3cr3t@h.io/lib.tgz", "path=/home/jane/lib", "ref=main;token=s3cr3t", "token=s3cr3t;file=lib-1.0.0.tgz", "ref=main,token=s3cr3t",
+        "ref=main%26token%3Ds3cr3t", "ref=main%3Btoken", "ref=main%26s3cr3t", "ref=main%2Cx", "path=token%3Ds3cr3t")
 
 
 def test_no_hash_is_taken_of_a_login_or_a_key():
@@ -1530,7 +1540,7 @@ def test_an_address_without_a_login_or_a_key_keeps_the_hash_of_14_6():
     """Those hashes stand in the maps of stacks that are built: another one is a warning in every audit of them."""
     assert reader.SOURCE_FIELDS == {"rev", "tag", "branch", "ref", "sha", "commit", "at", "path", "subdirectory", "version", "v"}
     hashed = lambda text: f"sha256:{hashlib.sha256(text.encode()).hexdigest()}"
-    whole = ["https://h/x/lib.git", "ssh://git@h/x/lib.git", "git+ssh://git@h/x/lib.git", "svn+ssh://u@h/lib", "bzr+ssh://u@h/lib", "https://h/@me/lib/latest.tgz", "https://registry.npmjs.org/@me/lib/-/lib.tgz",
+    whole = ["https://h//x/lib.git", "https://h/x//lib.tgz", "https://h/x/lib.git", "ssh://git@h/x/lib.git", "git+ssh://git@h/x/lib.git", "svn+ssh://u@h/lib", "bzr+ssh://u@h/lib", "https://h/@me/lib/latest.tgz", "https://registry.npmjs.org/@me/lib/-/lib.tgz",
              "https://esm.sh/@me/lib", "git+ssh://git@h:x/lib.git", *(f"https://h/a.zip?{field}=a&{field.upper()}=b" for field in reader.SOURCE_FIELDS),
              "https://h/get?file=lib.tgz", "https://h/get?file=dist%2Flib.whl&ref=a", "https://h/get?name=lib%404.1.0"]
     assert [reader._shown(text, "lib", "npm") for text in whole] == [hashed(text) for text in whole]
@@ -1656,6 +1666,18 @@ def test_a_long_text_is_cut_at_once():
                     assert reader._source("rust", {"git": "x", "tag": text}, "lib").count("sha256:") == (0 if shown(text) == "?" else 2)
                     reader._pnpm_workspace(f"catalog:\n  lib: {text}\n  {text}\n")
     assert time.process_time() - start < 5
+
+
+@pytest.mark.parametrize(("front", "unit"), [("https://h.io/x#", "&@1.0"), ("x/y#", "&a=@1.0"), ("git+https://h.io/x.git#v", "=@1.0&v")])
+def test_an_at_sign_behind_a_hash_is_read_one_way_only(tmp_path, front, unit):
+    """Two ways to read each `@` double the time with each one: 400 of them would never end. So the call has a limit."""
+    (tmp_path / "package.json").write_text(json.dumps({"dependencies": {"lib": f"{front}{unit * 400}@"}}), encoding="utf-8")
+    code = ("import importlib.util, json, sys; from pathlib import Path; sys.dont_write_bytecode = True\n"
+            "spec = importlib.util.spec_from_file_location('reader', sys.argv[1]); reader = importlib.util.module_from_spec(spec); spec.loader.exec_module(reader)\n"
+            "text = json.loads(Path(sys.argv[2], 'package.json').read_text(encoding='utf-8'))['dependencies']['lib']\n"
+            "print(reader.written(text, 'lib'), json.dumps(reader.record(Path(sys.argv[2]), '.', ['lib'])['libraries']['lib']))")
+    done = subprocess.run([sys.executable, "-c", code, str(SCRIPTS / "skf-library-versions.py"), str(tmp_path)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert (done.returncode, done.stderr) == (0, "") and '"declared": []' in done.stdout
 
 
 def test_a_text_longer_than_any_declaration_is_hashed_whole():

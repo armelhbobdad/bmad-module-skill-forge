@@ -153,11 +153,12 @@ DIGEST = re.compile(r"/[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f]{60}(?=/)")
 VERSION = re.compile(r"v?\d[\w.+!-]{0,99}")
 CLAUSE = re.compile(r"(>=|<=|~=|={1,3}|[<>^~]?)(v?(?!\d+-)\d[\w.*+-]*)")  # `5-latest` is a tag, not a version
 # The texts that are known to hold no login, no key and no absolute path, once `rebuilt` has read an ADDRESS; every
-# other one counts as one that can. A `/` stands only inside a name, never where a path could start, and a `%` only
-# before the code of a character that means nothing in an address: none of `% / : @ \ ? #`.
-INSIDE = r"(?<=[\w.~)\]}+-])/|%(?!25|2f|3a|40|5c|3f|23)[0-9a-f]{2}"
+# other one counts as one that can. A `/` stands only behind a name or another `/`, never where a path could start, and
+# a `%` only before the code of a character that means nothing in an address: none of `% / : @ \ ? #`. Behind a `#`, an
+# `@` starts a scope (`#@me/lib`) or stands before a version (`#lib@4.1.0`), never both, so each text is read once.
+INSIDE = r"(?<=[\w.~)\]}+/-])/|%(?!25|2f|3a|40|5c|3f|23)[0-9a-f]{2}"
 SOFT = rf"(?:[^:/\\@%?#]|{INSIDE}|(?<![^/:])@)"
-PIECE = rf"(?:semver:|path:/?)?(?:[^:/\\@%?#&]|{INSIDE}|(?<=[/#&=])@|@(?={TAG}(?:[&:]|\Z)))*"
+PIECE = rf"(?:semver:|path:/?)?(?:[^:/\\@%?#&]|{INSIDE}|(?<=[/#&=])@|(?<![/#&=])@(?={TAG}(?:[&:]|\Z)))*"
 TAIL = rf"(?:#{PIECE}(?:(?:&|::){PIECE})*)?"  # `#v4.1.0`, `#lib@4.1.0`, `#semver:^4&path:/packages/a`
 PACKAGE = r"@?[\w.-]+(?:/[\w.-]+)?"
 # One address. Its login is all that stands before the last `@` of what the first `/`, `?` or `#` ends. An `@` in its
@@ -168,11 +169,13 @@ ADDRESS = re.compile(
     rf"(?P<place>(?:[\w.-]+|\[[0-9a-f:.]+\])(?::\d+)?/{SOFT}*(?:@(?:[\w+-]+/)*[\w.+=-]+)?)"
     rf"(?:\?(?P<query>[^#]*))?(?P<tail>{TAIL})", re.I)
 # A range, a relative path, `<owner>/<repo>`, a tag `lib@4.1.0`, `git@<host>:<owner>/<repo>` and npm's `git+ssh://`
-# before it, what Yarn writes for a package of npm that it patches, and `v4.1.0 // indirect` of go.mod.
+# before it, what Yarn writes for a package of npm that it patches, pnpm's `workspace:<name>@<range>`, a range before a
+# stability of Composer or a file type of Gradle (`^1.2@dev`, `16.0.1@aar`), and `v4.1.0 // indirect` of go.mod.
 KNOWN = re.compile(
     r"(?:(?:file|link|portal|workspace):(?:/{1,2}(?=\.\.?/|~/))?|(?:github|gitlab|bitbucket|gist):|"
     rf"(?:(?:git\+)?ssh://)?[\w.-]+@[\w.-]+:)?{SOFT}*(?:@{TAG})?{TAIL}|"
-    rf"(?:patch:{PACKAGE}@(?:npm(?:%3A|:))?|jsr:)(?:{PACKAGE}@)?{RANGE}*{TAIL}|[\w.+-]+ // indirect", re.I)
+    rf"(?:patch:{PACKAGE}@(?:npm(?:%3A|:))?|jsr:|workspace:)(?:{PACKAGE}@)?{RANGE}*{TAIL}|"
+    rf"(?:{RANGE}*@(?:stable|rc|beta|alpha|dev|aar|jar|zip|war|pom)(?!\w))+{RANGE}*|[\w.+-]+ // indirect", re.I)
 # The fields of a query that name the source: words of uv and Cargo, and of the archives of GitLab, GitHub and Bitbucket.
 SOURCE_FIELDS = frozenset({"rev", "tag", "branch", "ref", "sha", "commit", "at", "path", "subdirectory", "version", "v"})
 
@@ -399,13 +402,13 @@ def written(text: str, library: str) -> str | None:
 
 def _hashable(text, library: str, kind: str):
     """A text as its source is hashed: an ADDRESS `rebuilt`, but with the fields of its query that name the source, by
-    their name or with the version or the file they hold, when their value is KNOWN. So a renewed token is no other
-    source, and no hash can give one away. Raises for any other text that can hold one, the start of an address that was
-    cut at a `;` too: nothing is recorded of it (_add)."""
+    their name or with the version or the file they hold, when their value is KNOWN and holds none of `; & , =`, behind
+    which another field can stand. So a renewed token is no other source, and no hash can give one away. Raises for any
+    other text that can hold one, the start of an address that was cut at a `;` too: nothing is recorded of it (_add)."""
     def names(field: str) -> bool:
         name, _, value = field.partition("=")
         value = unquote(value, "latin-1")
-        return bool(KNOWN.fullmatch(value) and (
+        return bool(KNOWN.fullmatch(value) and not re.search("[;&,=]", value) and (
             name.lower() in SOURCE_FIELDS or FILE.search(value) or _ref(value, library, kind)[0]))
 
     if not isinstance(text, str) or KNOWN.fullmatch(text):

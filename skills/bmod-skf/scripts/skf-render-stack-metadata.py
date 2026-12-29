@@ -492,11 +492,12 @@ _SOURCE_ROOT_HELPER = "skf-source-root.py"
 # The helper that reads an address, and says which version a text names.
 _VERSIONS_HELPER = "skf-library-versions.py"
 # A repository that is a folder, whatever characters its name has; what any other one holds when it can hold a login, a
-# key or an absolute path; and one that ssh reaches by the path on its host.
+# key or an absolute path; and one that ssh reaches by the path on its host, behind a user or, for a relative path, a
+# name of the user's ssh settings alone (`github-work:acme/app.git`).
 _FOLDER_RE = re.compile(
     r"(?!(?:file:|\.|~).*\?)(?:file:(?://)?)?(?:/(?!/)|(?:\.\.?|~)(?:[/\\]|\Z)|[a-z]:[/\\])", re.IGNORECASE | re.DOTALL)
 _ODD_RE = re.compile(r"[:@%?]|[^\w.~)\]}+/\\-][/\\]")
-_SSH_RE = re.compile(r"[\w.-]+@[\w.-]+:[\w./~+-]+")
+_SSH_RE = re.compile(r"[\w.-]+@[\w.-]+:[\w./~+-]+|[\w.-]{2,}:[\w.~+-]+/[\w./~+-]+")
 # Whether a line names an export (cited_uses): the rule of the hashes that step 7 takes of the same lines.
 _CITATIONS_HELPER = "skf-stack-citations.py"
 # Folders of installed copies, test input, stand-ins and samples, beside the
