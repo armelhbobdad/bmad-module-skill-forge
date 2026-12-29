@@ -1,5 +1,5 @@
 type: fixed
 scope: skf-forger
 summary: |
-  A pipeline's result file keeps what its workflows warned of. Each warning of a workflow's result line is now in the `warnings` of `pipeline-result-latest.json`, once, led by the workflow's code and the skill it worked on (`AS[hono]: ...`), and Ferris shows it in his summary. Until now they were dropped, so a script that read only that file did not see, for example, that an audit had compared only part of a skill. No warning changes a status, a decision or an exit code.
+  A pipeline's result file keeps what its workflows warned of. Each warning of a workflow's result line is now in the `warnings` of `pipeline-result-latest.json`, once, led by the workflow's code and the skill it worked on (`AS[hono]: ...`), or the source or document it was given (`VS[docs/arch.md]: ...`), and Ferris shows it in his summary. Until now they were dropped, so a script that read only that file did not see, for example, that an audit had compared only part of a skill. No warning changes a status, a decision or an exit code.
 prs: [1507]

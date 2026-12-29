@@ -5030,14 +5030,17 @@ async function testUninstallWithSkillsCliInstall() {
  * gives), `open` of a path ending in SKF_TEST_FAIL_APPEND (EACCES), `write` to
  * one ending in SKF_TEST_CUT_APPEND (as a full disk does it: SKF_TEST_ROOM bytes
  * are taken, 7 when unset, then ENOSPC; another process has added
- * SKF_TEST_OTHER_LINE by then), `truncate` of one ending in
- * SKF_TEST_FAIL_TRUNCATE (EPERM),
+ * SKF_TEST_OTHER_LINE by then, has cut the file to SKF_TEST_SHORTER bytes, or
+ * has put a file that holds SKF_TEST_REPLACED in its place), `ftruncate` of one
+ * ending in SKF_TEST_FAIL_TRUNCATE (EPERM), `close` of one ending in
+ * SKF_TEST_FAIL_CLOSE (EIO, once it is closed),
  * `readdir` of one ending in SKF_TEST_FAIL_READDIR (EACCES, or the code in
  * SKF_TEST_FAIL_READDIR_CODE) and `writeFile` to one ending in
  * SKF_TEST_FAIL_WRITE (EACCES), and `remove` of one whose last name starts
  * with SKF_TEST_FAIL_REMOVE (EBUSY, as a virus scanner holding a file gives
  * on Windows). The CLI loads the same fs-extra, so a command meets the
- * failure in a real run.
+ * failure in a real run. As the CLI exits, SKF_TEST_LEFT_OPEN gets the paths
+ * whose handles were never closed.
  */
 async function writeFaultPreload(file, registry) {
   await fs.writeFile(
@@ -5064,13 +5067,29 @@ async function writeFaultPreload(file, registry) {
       "  const room = Number(process.env.SKF_TEST_ROOM || '7');",
       '  if (offset < room) return write.call(fs, fd, data, offset, room - offset);',
       "  await fs.appendFile(opened.get(fd), process.env.SKF_TEST_OTHER_LINE || '');",
+      '  const { SKF_TEST_SHORTER: shorter, SKF_TEST_REPLACED: replaced } = process.env;',
+      '  if (shorter) await fs.truncate(opened.get(fd), Number(shorter));',
+      '  if (replaced) {',
+      '    await fs.writeFile(`${opened.get(fd)}.new`, replaced);',
+      '    await fs.rename(`${opened.get(fd)}.new`, opened.get(fd));',
+      '  }',
       "  throw fault('ENOSPC');",
       '};',
-      'const truncate = fs.truncate;',
-      'fs.truncate = async (target, ...rest) => {',
-      "  if (ends(target, process.env.SKF_TEST_FAIL_TRUNCATE)) throw fault('EPERM');",
-      '  return truncate.call(fs, target, ...rest);',
+      'const [ftruncate, close] = [fs.ftruncate, fs.close];',
+      'fs.ftruncate = async (fd, ...rest) => {',
+      "  if (ends(opened.get(fd), process.env.SKF_TEST_FAIL_TRUNCATE)) throw fault('EPERM');",
+      '  return ftruncate.call(fs, fd, ...rest);',
       '};',
+      'fs.close = async (fd) => {',
+      '  const target = opened.get(fd);',
+      '  opened.delete(fd);',
+      '  await close.call(fs, fd);',
+      "  if (ends(target, process.env.SKF_TEST_FAIL_CLOSE)) throw fault('EIO');",
+      '};',
+      "process.on('exit', () => {",
+      '  const { SKF_TEST_LEFT_OPEN: left } = process.env;',
+      '  if (left) fs.writeFileSync(left, JSON.stringify([...opened.values()].map(String)));',
+      '});',
       'const readdir = fs.readdir;',
       'fs.readdir = async (target, ...rest) => {',
       "  if (ends(target, process.env.SKF_TEST_FAIL_READDIR)) throw fault(process.env.SKF_TEST_FAIL_READDIR_CODE || 'EACCES');",
@@ -5684,10 +5703,23 @@ async function testMigrateFailures() {
     );
     // Its part stays when another process wrote after it, or when the file cannot be cut: the error names the line.
     const kept = '; the line `_bmad/_memory/` may be left cut in the file';
+    const longer = 'node_modules/\ndist/\nsecrets.env\n';
+    const leftOpen = path.join(root, 'left-open.json');
     for (const [what, env, left, note] of [
       ['another process wrote after it', { SKF_TEST_OTHER_LINE: '\nsecrets.env\n' }, 'node_modules/\n_bmad/\nsecrets.env\n', kept],
       ['another process wrote less than its rest', { SKF_TEST_OTHER_LINE: '\nx\n' }, 'node_modules/\n_bmad/\nx\n', kept],
+      ['another process made the file shorter', { SKF_TEST_SHORTER: '5' }, 'node_', kept],
+      ['another process put a shorter file in its place', { SKF_TEST_REPLACED: 'mine\n' }, 'mine\n', kept],
+      ['another process put a longer file in its place', { SKF_TEST_REPLACED: longer }, longer, kept],
+      ['another process put a file as long in its place', { SKF_TEST_REPLACED: 'n'.repeat(20) }, 'n'.repeat(20), kept],
       ['the file cannot be cut', { SKF_TEST_FAIL_TRUNCATE: '.gitignore' }, 'node_modules/\n_bmad/', kept],
+      [
+        'the file cannot be cut nor closed',
+        { SKF_TEST_FAIL_TRUNCATE: '.gitignore', SKF_TEST_FAIL_CLOSE: '.gitignore' },
+        'node_modules/\n_bmad/',
+        kept,
+      ],
+      ['the file cannot be closed', { SKF_TEST_FAIL_CLOSE: '.gitignore' }, 'node_modules/', ''],
       [
         'another run wrote it whole, this one nothing',
         { SKF_TEST_ROOM: '0', SKF_TEST_OTHER_LINE: '\n_bmad/_memory/\n' },
@@ -5696,7 +5728,13 @@ async function testMigrateFailures() {
       ],
     ]) {
       await fs.writeFile(path.join(cut, '.gitignore'), 'node_modules/');
-      const run = runCli(preload, ['migrate', '--yes', '--json'], cut, { ...process.env, SKF_TEST_CUT_APPEND: '.gitignore', ...env });
+      await fs.remove(leftOpen);
+      const run = runCli(preload, ['migrate', '--yes', '--json'], cut, {
+        ...process.env,
+        SKF_TEST_CUT_APPEND: '.gitignore',
+        SKF_TEST_LEFT_OPEN: leftOpen,
+        ...env,
+      });
       assert(
         run.status === 1 && migrateJson(run)?.failed?.error.endsWith(`ENOSPC: injected by the test${note}`),
         `the disk fills inside the .gitignore line, ${what}: the error ${note ? 'names the line that may be cut' : 'is the one of the write'}`,
@@ -5704,9 +5742,30 @@ async function testMigrateFailures() {
       );
       assert(
         (await fs.readFile(path.join(cut, '.gitignore'), 'utf8')) === left,
-        `the disk fills inside the .gitignore line, ${what}: nothing is taken off`,
+        `the disk fills inside the .gitignore line, ${what}: ${left === 'node_modules/' ? 'its part is taken off' : 'nothing is taken off'}`,
+      );
+      assert(
+        (await fs.readFile(leftOpen, 'utf8').catch(() => '')) === '[]',
+        `the disk fills inside the .gitignore line, ${what}: no handle is left open`,
       );
     }
+    // The whole line written, and an error only as the file is closed: it is thrown, and the line stays.
+    await fs.writeFile(path.join(cut, '.gitignore'), 'node_modules/');
+    const closeRun = runCli(preload, ['migrate', '--yes', '--json'], cut, {
+      ...process.env,
+      SKF_TEST_FAIL_CLOSE: '.gitignore',
+      SKF_TEST_LEFT_OPEN: leftOpen,
+    });
+    assert(
+      closeRun.status === 1 && migrateJson(closeRun)?.failed?.error.endsWith('EIO: injected by the test'),
+      'the .gitignore line is written and the file cannot be closed: exit 1, with the error of the close',
+      closeRun.output,
+    );
+    assert(
+      (await fs.readFile(path.join(cut, '.gitignore'), 'utf8')) === 'node_modules/\n_bmad/_memory/\n' &&
+        (await fs.readFile(leftOpen, 'utf8').catch(() => '')) === '[]',
+      'the .gitignore line is written and the file cannot be closed: the line stays, and no handle is left open',
+    );
     await fs.writeFile(path.join(cut, '.gitignore'), 'node_modules/');
     const cutAgain = runCli(preload, ['migrate', '--yes', '--json'], cut);
     assert(

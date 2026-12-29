@@ -52,6 +52,7 @@ cannot be, the message says that the line may be left cut in the file.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import sys
@@ -187,8 +188,11 @@ def ensure_gitignore(project_root: Path) -> str:
                 if not _take_back(fd, end, len(addition) - len(rest)):
                     note = f"; the line `{GITIGNORE_ENTRY}` may be left cut in the file"
                 raise
-        finally:
-            os.close(fd)
+        except BaseException:
+            with contextlib.suppress(OSError):  # the user reads the error of the write
+                os.close(fd)
+            raise
+        os.close(fd)
     except OSError as error:
         raise SeedError(f"{path} could not be written ({error.strerror or error}){note}") from None
     return "added"

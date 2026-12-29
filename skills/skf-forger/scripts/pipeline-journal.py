@@ -69,9 +69,10 @@ Subcommands:
            step whose line names no such value halts `handoff-missing`.
            Each of the line's `warnings` joins the journal's, once, led by
            the step's code and the skill it worked on (`AS[hono]: ...`): the
-           one the line names, else what the step's bracket holds (for AN or
-           QS the source it was given), else, for TS, EX, US and AS, the
-           journal's skill; the code alone when there is none of these. A
+           one the line names, else what the step's bracket holds (for AN,
+           BS, QS, RA and VS the source or document it was given), else, for
+           TS, EX, US and AS, the journal's skill; the code alone when there
+           is none of these. A
            character UTF-8 cannot hold is kept as its escape (`\\udce9`).
            They decide nothing.
            --gate reads the JSON pipeline-gate.py printed on stdin:
