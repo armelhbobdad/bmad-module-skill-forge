@@ -536,7 +536,29 @@ ROWS = {
         catalog(f"catalog:\n  lib: {quote}x/lib#{tag}{quote} # why\n") for tag in ("v4.1.0", "v5.0.0"))) for quote in ("", "'", '"')},
     # a file of the same source: its host, its checksum, its folder in an index and its tags may say a number too
     **{f"npm, {what} with the old version in it": (MOVED, *({PJ: package(f"http://{folder}/lib-{version}.tgz")} for version in ("1.0", "2.0"))) for what, folder in (
-        ("an address", "10.1.0.5"), ("a host", "v1.0.h"), ("a longer number", "h/11.0"), ("a longer version", "h/1.0.7"))},
+        ("an address", "10.1.0.5"), ("a host", "v1.0.h"))},
+    # an address that states two numbers gives no version: nothing tells which one is the library's
+    **{f"npm, {then} to {now}{f', the lock file {held[0]} to {held[1]}' if held else ''}": (
+        UNSURE, *({PJ: package(text), **({LOCK: npm(version)} if version else {})} for text, version in zip((then, now), held or ("", "")))) for held, pairs in (
+        ((), (("http://h/11.0/lib-1.0.tgz", "http://h/11.0/lib-2.0.tgz"), ("http://h/1.0.7/lib-1.0.tgz", "http://h/1.0.7/lib-2.0.tgz"),
+              ("https://h/api/v4/lib/-/lib-4.1.0.tgz", "https://h/api/v4/lib/-/lib-5.0.0.tgz"),
+              ("https://h/a/b/archive/2.0/me-lib-1.5.0.tgz", "https://h/a/b/archive/3.0/me-lib-1.5.0.tgz"),
+              ("https://h/a/b/archive/2.0/me-lib-1.5.0.tgz", "https://h/a/b/archive/2.0/me-lib-3.0.0.tgz"),
+              ("https://h/a/b/archive/v1/me-lib-4.1.0.tgz", "https://h/a/b/archive/v1/me-lib-5.0.0.tgz"), ("https://h/a/b/archive/2.0/me_lib_1.5.0.tgz", "https://h/a/b/archive/3.0/me_lib_1.5.0.tgz"),
+              *((f"https://h/x/{name}/-/archive/v1.5.0/{name}-v1.5.0.tar.gz", f"https://h/x/{name}/-/archive/v3.0.0/{name}-v3.0.0.tar.gz") for name in ("lib-2.0", "lib-v2")),
+              ("https://h/x/m/archive/lib-2.0-v1.5.0.zip", "https://h/x/m/archive/lib-3.0-v1.5.0.zip"),
+              ("https://h/x/m/releases/download/v4.1.0/lib-ubuntu-22.04.tgz", "https://h/x/m/releases/download/v4.1.0/lib-ubuntu-24.04.tgz"))),
+        (("1.5.0", "1.5.0"), (("https://h/a/b/archive/2.0/me-lib-1.5.0.tgz", "https://h/a/b/archive/3.0/me-lib-1.5.0.tgz"),)),
+        (("1.5.0", "3.0.0"), (("https://h/a/b/archive/2.0/me-lib-1.5.0.tgz", "https://h/a/b/archive/2.0/me-lib-3.0.0.tgz"),
+                              ("https://h/x/lib-2.0/-/archive/v1.5.0/lib-2.0-v1.5.0.tar.gz", "https://h/x/lib-2.0/-/archive/v3.0.0/lib-2.0-v3.0.0.tar.gz")))) for then, now in pairs},
+    **{f"{what}, a numbered folder moves and the file in it stays": (UNSURE, *(files("https://h/a/b/archive/%s/acme_lib-1.5.0.tar.gz" % folder) for folder in ("2.0", "3.0"))) for what, files in (
+        ("requirements.txt", lambda url: {"requirements.txt": f"lib @ {url}\n"}), ("Poetry", lambda url: poetry('{ url = "%s" }' % url)),
+        ("pyproject.toml", lambda url: {"pyproject.toml": python(f"lib @ {url}")}))},
+    # a `#` in a path or in a plain URL is no question to git: what stands behind it names another folder or file
+    **{f"npm, {then} to {now}{', the lock file moves too' if locked else ''}": (
+        UNSURE, *({PJ: package(text), **({LOCK: npm(version)} if locked else {})} for text, version in ((then, "4.1.5"), (now, "1.0.0")))) for locked in (True, False) for then, now in (
+        ("file:../C#.NET/core/lib-4.1.5.tgz", "file:../C#.NET/lite/lib-1.0.0.tgz"), ("file:../C#.NET/core", "file:../C#.NET/lite"), ("../C#.NET/core", "../C#.NET/lite"),
+        ("file:../c#/old/lib-4.1.0.tgz", "file:../c#/fork/lib-1.0.0.tgz"), ("link:../c#/core", "link:../c#/lite"), ("https://h/x#core", "https://h/x#lite"), ("~/c#/core", "~/c#/lite"))},
     "npm, GitLab's archive of another branch, its lock file moves too": (UNSURE, *(
         {PJ: package(f"https://h/x/m/-/archive/{branch}/a/m-{branch}-a.tar.gz"), LOCK: npm(version)} for branch, version in (("feature", "4.1.0"), ("release", "5.0.0")))),
     **{f"pip, {what} moves": (MOVED, *({"requirements.txt": f"lib @ https://h/{path}\n"} for path in paths)) for what, *paths in (
@@ -825,7 +847,7 @@ DECLARED = {
         ("archive/v4.1.0.zip.asc", "#"), ("archive/x/archive/v4.1.0.zip", "#"), ("releases/download/v4.1.0/", "#"), ("tarball/main", "#"), ("archive/v4.1.0/m-4.1.0.tar.gz", "v4.1.0 #"),
         ("archive/refs/tags/lib%404.1.0.zip", "4.1.0 #"), ("-/archive/lib-v4.1.0/m-lib-v4.1.0.tar.gz?path=lib", "v4.1.0 #"), ("-/archive/other-v4.1.0/m-other-v4.1.0.tar.gz", "#"),
         ("releases/download/v4.1.0/lib.tgz", "v4.1.0 #"), ("releases/download/%40me%2Flib%404.1.0/lib.tgz", "4.1.0 #"), ("releases/download/nightly/lib-4.1.0.tgz", "4.1.0 #"),
-        ("releases/download/v4.1.0/lib-cuda-12.1-4.1.0.tgz", "v4.1.0 #"), ("releases/download/other@4.1.0/lib.tgz", "#"), ("archive/lib-4.1.0-py3-none-any.whl", "4.1.0 #"))},
+        ("releases/download/v4.1.0/lib-cuda-12.1-4.1.0.tgz", "#"), ("releases/download/other@4.1.0/lib.tgz", "#"), ("archive/lib-4.1.0-py3-none-any.whl", "4.1.0 #"))},
     # PEP 440's long spellings, and `==` behind the name
     **{f"lib @ git+https://h/x@{ref}": ("pip", [recorded]) for ref, recorded in (
         ("lib==4.1.0", "4.1.0 # #"), ("other==4.1.0", "# #"), ("v4.1.0alpha2", "v4.1.0alpha2 #"), ("v4.1.0.beta1", "v4.1.0.beta1 #"), ("v4.1.0c1", "v4.1.0c1 #"),
@@ -847,7 +869,22 @@ DECLARED = {
     **{text: ("npm", ["#"]) for text in ("https://h/python-3.11/lib.zip", "https://h/lib.tgz", "https://h:8080/lib", "https://10.0.0.1/lib", "git+ssh://git@10.0.0.1/lib",
                                          "https://h/@s/lib", "x/lib#path:/p",
                                          "x/lib#semver:a$b", "https://h/lib.tgz#sha256=ab12")},
-    "https://h/lib-4.1.0+build.5.tgz": ("npm", ["4.1.0 #"]), "lib @ https://h/lib-4.1.0%2Bcu118.tar.gz": ("pip", ["4.1.0 #"]), "file:../lib@4.1.0#semver:5": ("npm", ["4.1.0 5 #"]),
+    "https://h/lib-4.1.0+build.5.tgz": ("npm", ["4.1.0 #"]), "lib @ https://h/lib-4.1.0%2Bcu118.tar.gz": ("pip", ["4.1.0 #"]),
+    **{f"{place}#{ref}": ("npm", ["#"]) for ref in ("semver:5", "semver:latest", "v5.0.0", "tag=lib-v5.0.0", "a/x-1.2.patch") for place in (
+        "file:../lib@4.1.0", "https://h/lib-4.1.0.tgz", "https://h/x/m/tarball/v4.1.0", "patch:lib@4.1.0")},
+    **{f"{text}{ref}": ("npm", ["4.1.0 #"]) for text in ("https://h/lib-4.1.0.tgz", "patch:lib@4.1.0") for ref in ("#main", "#~/lib-npm-4.1.0-1a2b3c4d5e.patch", "#a.patch&version=4.1.0")},
+    "lib @ https://h/1.0/lib-4.1.0-py3-none-any.whl": ("pip", ["#"]), "lib @ https://h/lib-1.0/lib-4.1.0.tar.gz": ("pip", ["#"]), "lib @ https://h/cu118/py3.11/lib-4.1.0.zip": ("pip", ["4.1.0 #"]),
+    "lib @ https://h/whl/rocm5.4.2/lib-4.1.0%2Brocm5.4.2-cp310-cp310-linux_x86_64.whl": ("pip", ["4.1.0 #"]), "lib @ https://h/a.5.4.2/lib-4.1.0.zip": ("pip", ["#"]),
+    "https://h/lib-4.1.0.tgz?for=v5": ("npm", ["#"]), "https://h/v4/lib-4.1.0.tgz": ("npm", ["#"]), "https://h/4/lib-4.1.0-node18.2.tgz": ("npm", ["4.1.0-node18.2 #"]),
+    # what npm calls a git source, and what it does not
+    **{f"{place}#{ref}": ("npm", [f"{version} #"]) for ref, version in (("v4.1.0", "v4.1.0"), ("semver:^4.1", "^4.1")) for place in (
+        "git://h/x/lib", "git+https://h/x/lib", "git+file:///x/lib", "ssh://git@h/x/lib", "git@h:x/lib", "github:x/lib", "gitlab:x/y/lib", "bitbucket:x/lib", "gist:1a2b", "x/lib", "x/lib.js",
+        "https://h/x/lib.git", "http://u:k@h/lib.git", "https://github.com/x/lib", "https://www.github.com/x/lib", "https://u:k@gitlab.com/x/y/lib", "https://bitbucket.org/x/lib",
+        "https://gist.github.com/x/1a2b", "https://GitHub.com/x/lib")},
+    **{f"{place}#{ref}": ("npm", ["#"]) for ref in ("v4.1.0", "semver:^4.1", "main") for place in (
+        "file:../x/lib", "file:x/lib.git", "file:///x/lib.git", "link:../lib", "portal:../lib", "./x/lib", "../x", "/x/lib", "~/lib", "C:/x", "C:\\x", "workspace:x/lib", "https://h/x/lib",
+        "https://h/x/lib.git/y", "https://h/github.com/x/lib", "https://github.com.h/x/lib", "https://h/@github.com/lib",
+        "https://github.com/x/lib/archive/main.zip", "x/lib.tgz", "x/y/lib", "@x/lib")},
     "github:x/lib#v4": ("npm", ["v4 #"]), "file:../lib": ("npm", ["#"]), "workspace:^": ("npm", ["workspace:^"]), "$lib": ("npm", ["$lib"]),
 }
 
@@ -1293,7 +1330,8 @@ def test_a_catalog_is_read_for_one_of_two_groups_and_a_lock_file_named_only_for_
 # range, and {digest} what an index or a checksum says of its file.
 GIT_FORMS = {
     "npm": ("{repo}#{ref}", "github:{repo}#{ref}&path:/p", "{repo}#{ref}::path:p", "{repo}#tag={ref}", "{repo}#workspace=lib&commit={ref}", "git+ssh://git@{host}/{repo}.git#{ref}",
-            "git+ssh://git@{host}:{repo}.git#{ref}", "git://{host}/{repo}.git#{ref}", "git@{host}:{repo}.git#{ref}", "https://u:k@{host}/{repo}.git#{ref}"),
+            "git+ssh://git@{host}:{repo}.git#{ref}", "git://{host}/{repo}.git#{ref}", "git@{host}:{repo}.git#{ref}", "https://u:k@{host}/{repo}.git#{ref}",
+            "https://github.com/{repo}#{ref}", "ssh://git@{host}/{repo}#{ref}", "gitlab:{repo}#{ref}"),
     "python": ("@git+https://{host}/{repo}.git@{ref}", "git+https://u:k@{host}/{repo}@{ref}#subdirectory=py&egg=lib", "git+ssh://git@{host}/{repo}.git@{ref}", "git+file:///{repo}@{ref}",
                "hg+https://{host}/{repo}@{ref}", "svn+ssh://u@{host}/{repo}/trunk@{ref}", "bzr+https://{host}/{repo}@{ref}")}
 ARCHIVE_FORMS = {
@@ -1303,12 +1341,12 @@ ARCHIVE_FORMS = {
     "python": ("https://{host}/{repo}/archive/{tag}.zip#subdirectory=py", "https://{host}/{repo}/archive/refs/tags/{tag}.tar.gz#sha256={digest}&subdirectory=py")}
 FILE_FORMS = {
     "npm": ("https://{host}/{repo}/-/lib-{v}.tgz", "file:../{repo}/lib-{v}.tgz", "https://{host}/{repo}/releases/download/v{v}/lib-{v}.tgz", "https://{host}/{repo}-{v}/lib-{v}.tgz?raw=1",
-            "https://{host}/{repo}/releases/download/v{v}/lib-cuda-12.1-{v}.tgz", "{repo}#semver:{asked}", "{repo}#semver:{asked}&path:/p", "patch:{repo}@{v}#./x.patch",
+            "{repo}#semver:{asked}", "{repo}#semver:{asked}&path:/p", "patch:{repo}@{v}#./x.patch",
             "patch:{repo}@{v}#~/x-{v}.patch", "file:../{repo}@{v}", "https://{host}/{repo}/releases/download/lib%40{v}/lib-{v}.tgz", "https://{host}/{repo}/releases/download/lib@{v}/lib-{v}.tgz",
             "https://{host}/archive/{repo}/lib-{v}.tgz", "https://{host}/zip/{repo}/lib-{v}.tgz", "https://{host}/{repo}/archive/{repo}/lib-{v}.tgz", "file:../archive/{repo}/lib-{v}.tgz",
             "https://{host}/tarball/{repo}-{v}.tgz", "https://{host}/{repo}/archive/v{v}/m-{v}.tar.gz", "https://{host}/{repo}/archive/v{v}/lib-{v}.tar.gz"),
     "python": ("https://{host}/{repo}/lib-{v}.tar.gz#sha256={digest}", "https://{host}/{repo}/{digest:.2}/{digest:.2}/{digest:.60}/lib-{v}-cp3{digest:.1}-abi3-win32.whl#sha256={digest}",
-               "https://{host}/{repo}/{v}/lib-{v}%2Bcu118-1-cp311-cp311-linux_x86_64.whl", "file:///{repo}/lib-{v}.zip", "https://{host}/lib-1.0/{repo}/lib-{v}.tar.gz",
+               "https://{host}/{repo}/{v}/lib-{v}%2Bcu118-1-cp311-cp311-linux_x86_64.whl", "file:///{repo}/lib-{v}.zip", "https://{host}/lib-1/{repo}/lib-{v}.tar.gz",
                "https://{host}/{repo}/lib-{v}+cu118-cp311-cp311-win32.whl", "https://{host}/zip/{repo}/lib-{v}.tar.gz", "https://{host}/archive/{repo}/lib-{v}-py3-none-any.whl")}
 TABLES = {
     "rust": ({"git": "https://{host}/{repo}", "tag": "{ref}"}, {"git": "https://{host}/{repo}", "rev": "{ref}", "version": "9"}, {"git": "https://{host}/{repo}", "branch": "{ref}", "package": "lib"},
@@ -1351,7 +1389,7 @@ def test_a_form_keeps_its_version_its_source_and_its_commit_apart(kind, form):
         assert hashes == others == [source, ""] and before.replace(old, new) == after != before
     # another host, repository, folder or registry is another source, and nothing else
     for word, other in (("host", "h.com"), ("repo", "y/m"), ("repo", "x/m@2/n"), ("repo", "x/archive"), ("repo", "zip/m"), ("repo", "tarball/zip")):
-        if f"{{{word}}}" in str(form):
+        if f"{{{word}}}" in str(form) and not (str(form).startswith("{repo}") and "@" in other):  # `<owner>/<repo>` holds no `@`
             assert of(**{word: other})[::2] == [front, ""] and of(**{word: other})[1] != source, other
     git = "{ref}" in str(form)
     if not git and "{tag}" not in str(form):
@@ -1483,6 +1521,7 @@ def test_a_long_text_is_cut_at_once():
 def test_a_text_longer_than_any_declaration_is_hashed_whole():
     for text in ("https://h/%s/lib-4.1.0.tgz", "x/%s#v4.1.0"):
         assert [reader._shown(text % ("a" * size), "lib", "npm").partition("4.1.0")[1] for size in (900, 1000)] == ["4.1.0", ""]
+        assert len({reader._shown(text % ("a" * size) + end, "lib", "npm") for size in (1000, 9000) for end in ("", "b", "c")}) == 6
 
 
 def test_a_hash_names_the_source_without_its_version(tmp_path):

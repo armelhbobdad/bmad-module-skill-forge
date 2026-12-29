@@ -133,12 +133,17 @@ HASHED = re.compile(rf"(?:(?:{RANGE}{{1,200}}|package:[\w.-]{{1,214}}(?:@{RANGE}
 # A version as a tag or a file name gives it, with PEP 440's endings; a commit such as `4512890` or `4e12f` is none.
 ENDINGS = r"(?:\.?(?:alpha|beta|preview|pre|post|rev|dev|rc|[abcr])\d+)*"
 NUMBER = rf"(?:v\d+(?:\.\d+)*|\d+(?:\.\d+)+){ENDINGS}"
+STATED = re.compile(rf"(?<![^\W_])(?<!\d\.){NUMBER}(?![^\W_])")  # `4.1.0` and `v4`, but nothing of `rocm5.4.2`
 TAG = rf"[\^~=]?{NUMBER}(?:[-+][\w.+-]{{1,60}})?"
 PACKED = r"\.(?:tgz|zip|tar(?:\.\w+)?)"
 FILE = re.compile(rf"(?<![^/\\?&=])([^/\\?&=]+)(\.whl|{PACKED})(?=$|[?&])")
 # Where a forge keeps the files of a tag: `/<owner>/<repo>/archive/<tag>.zip`, `/releases/download/<tag>/<file>`.
 ARCHIVE = re.compile(r"(?:/[^/]+){2,}?/(?:archive|tarball|zipball|tar\.gz|zip)/(.+)", re.S)
 RELEASE = re.compile(r"/releases/download/(.+)/[^/]", re.S)
+# What npm calls a git source. Behind any other text a `#main` is a part of the address: a folder can be called `C#`.
+GIT = re.compile(r"git[\w.+-]*://|git\+|ssh://|[^\s/:@]+@[^\s/:@]+:|(?:github|gitlab|bitbucket|gist):|"
+                 r"[^\s./:@~][^\s/:@]*/[^\s/:@]+\Z|https?://\S*\.git\Z|"
+                 r"https?://(?:[^/@]*@)?(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org|gist\.github\.com)/", re.I)
 # Two parts of a URL that are others for each file, so an edit of one alone goes unseen: a checksum, and the folders of
 # a package index.
 CHECKSUM = re.compile(r"(?:sha\d+|md5)=[0-9a-fA-F]+")
@@ -380,10 +385,10 @@ def _cut(text: str, library: str, kind: str) -> tuple[str, str, str]:
     place, _, tail = text.partition("#")
     host = re.match(r"(?:@?[\w.+-]+://[^/]*)?", place)[0]
     path, fronts, refs, rest = place[len(host):], [], [], []
-    git = kind == "npm" and not (place.startswith("patch:") or FILE.search(place))  # only git knows a `#main`
+    git = kind == "npm" and GIT.match(place) and not FILE.search(place)
     for each in filter(None, re.split("&|::", tail)):  # `#semver:^4`, `#v4&path:/a`, `#subdirectory=a`, `#tag=v4`
         word, value = re.fullmatch(r"(?:(\w+)[:=](?!=))?(.*)", each, re.S).groups()
-        if kind == "npm" and word == "semver" and re.fullmatch(RANGE + "{1,200}", value):
+        if git and word == "semver" and re.fullmatch(RANGE + "{1,200}", value):
             fronts.append(value)
         elif git and word in (None, "tag", "commit", "head", "branch"):
             refs.append(value)
@@ -406,34 +411,34 @@ def _cut(text: str, library: str, kind: str) -> tuple[str, str, str]:
     fronts = [*dict.fromkeys(filter(None, fronts))]
     for front in fronts:
         rest = [_without(front, each) for each in rest]
+    if kind == "npm" and not git and re.search(rf"(?:^|&)semver:|{STATED.pattern}", "&".join(rest)):
+        return "", text, ""  # the `#...` is a part of the address here, and states a number too: see _file
     return " ".join(fronts), "#".join([host + path, *filter(None, ["&".join(rest)])]), "&".join(left)
 
 
 def _file(path: str, host: str, library: str, kind: str) -> tuple[str, str]:
     """(a path that is no git source, without the version it gives and what is another for each file; that version, or
-    ""). It is the one in the name of the file (`lib-cuda-12.1-4.1.0.tgz` has two, so none), or that of the tag it lies
-    below."""
+    ""). It is the one in the name of the file, or that of the tag it lies below. A path that states two numbers gives
+    none, and is kept whole: nothing tells which one is the library's (`/2.0/lib-1.5.0.tgz`, `lib-cuda-12.1-4.1.0`)."""
     front, mark, query = path.partition("?")
-    front = DIGEST.sub("", unquote(front, "latin-1"))  # each byte is a character of its own
-    path = front + mark + query
-    file = FILE.search(path)
+    # each escaped byte is a character of its own; two spellings that differ only in their escaping can count as one
+    front = DIGEST.sub("", unquote(front, "latin-1"))
+    path = left = front + mark + query
+    file, version = FILE.search(path), ""
     name, ending = file.groups() if file else ("", "")
     if ending == ".whl":
-        found = re.match(rf"[^-]+-(v?\d+(?:\.\d+)*{ENDINGS})(\+[^-]*)?-", name)
-        if not found:
-            return path, ""
-        path = f"{path[:file.start() + found.start(1)]}\0{found[2] or ''}{path[file.end(1):]}"
-        return _without(found[1], path), found[1]
-    version = ""
-    if host and (archive := ARCHIVE.match(front)):
+        if found := re.match(rf"[^-]+-(v?\d+(?:\.\d+)*{ENDINGS})(\+[^-]*)?-", name):
+            version = found[1]
+            left = f"{path[:file.start() + found.start(1)]}\0{found[2] or ''}{path[file.end(1):]}"
+    elif host and (archive := ARCHIVE.match(front)):
         tag = re.sub(rf"{PACKED}\Z", "", archive[1])
         version = _ref(tag, library, kind)[0] or _ref(tag.rpartition("/")[0], library, kind)[0]
-    elif len(re.findall(rf"(?:^|-){NUMBER}(?=$|[-+])", name)) == 1 and (
-            found := re.search(rf"(?:^|-)({NUMBER}(?:-[\w.-]{{1,60}})?)(?:$|\+)", name)):
+    elif found := re.search(rf"(?:^|-)({NUMBER}(?:-[\w.-]{{1,60}})?)(?:$|\+)", name):
         version = found[1]
     elif release := RELEASE.search(front):
         version = _ref(release[1], library, kind)[0]
-    return _without(version, path), version
+    left = _without(version, left)
+    return (path, "") if STATED.search(left) or len(STATED.findall(version)) > 1 else (left, version)
 
 
 def _without(version: str, text: str) -> str:
