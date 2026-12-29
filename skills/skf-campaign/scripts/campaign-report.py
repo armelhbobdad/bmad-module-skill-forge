@@ -429,8 +429,8 @@ def _write_whole(path: Path, data: bytes) -> None:
     """Write `data` to `path`. When that fails, put the earlier text back, or leave no file when there was none.
 
     The write itself is the plain one, in place, so the file keeps its owner, mode and links. It empties the file first,
-    which gives its room back, so the earlier text fits again, unless another process took that room meanwhile: then the
-    file is left cut.
+    which usually gives its room back, so the earlier text fits again. When it does not (another process took the room,
+    or a snapshot or an image layer still holds it), the file is left cut.
     """
     there, opened, earlier = True, False, None
     try:
@@ -438,7 +438,7 @@ def _write_whole(path: Path, data: bytes) -> None:
             earlier = path.read_bytes()
     except FileNotFoundError:
         there = False
-    except (OSError, MemoryError):  # a file this user may only write, or a huge one
+    except (OSError, MemoryError):  # a file this user may only write
         pass
     try:
         with path.open("wb") as file:

@@ -2,22 +2,25 @@
 
 campaign-report.py, skf-preapply.py and `skf-write-skill-brief.py amend` (its .bak copy) opened their target in place,
 which empties it before the first byte is written. They now share _write_whole: the same write, and when it fails the
-earlier text is put back, or no file is left when there was none. skf-github-fetch.py takes the cut copy of a
-file it lists as failed away again. So does Setup Forge with a cut preferences.yaml and a cut .gitignore of the
-run root, which every later run would keep, and `campaign-state.py log` with a cut entry.
+earlier text is put back when there is room for it, or no file is left when there was none. skf-github-fetch.py takes
+the cut copy of a file it lists as failed away again. So does Setup Forge with a cut preferences.yaml and a cut
+.gitignore of the run root, which every later run would keep, and `campaign-state.py log` with a cut entry.
 """
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import importlib.util
 import inspect
 import io
 import json
 import os
+import select
 import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -77,12 +80,14 @@ def open_(path, mode="r", *args, **kwargs):
         raise error(errors["open"])
     if "dup" in disk:
         return io.FileIO(os.dup(next(fd for fd in (1, 2) if os.path.samestat(os.fstat(fd), os.stat(path)))), "wb")
-    return io.BufferedWriter(Disk(path))
+    return Disk(path) if kwargs.get("buffering") == 0 else io.BufferedWriter(Disk(path))
 
 pathlib.Path.open = open_
 runpy.run_path(script, run_name="__main__")
 """
 ENOUGH = 10**9
+# Python holds up to 8 KB back until a file is closed. With more than that the write itself fails on a full disk.
+REPORT = "é, one line of the report\n" * 900
 
 
 def _load(path: Path):
@@ -97,7 +102,7 @@ def _campaign(tmp_path: Path) -> SimpleNamespace:
     state = tmp_path / "_campaign-state.yaml"
     state.write_text("campaign:\n  name: autumn\nskills: []\n", encoding="utf-8")
     template = tmp_path / "template.md"
-    template.write_text("# {{campaign_name}}\n" + "é, one line of the report\n" * 40, encoding="utf-8")
+    template.write_text("# {{campaign_name}}\n" + REPORT, encoding="utf-8")
     file, context = tmp_path / "out" / "campaign-report.md", tmp_path / "context.json"
     file.parent.mkdir()
     argv = ["--state-file", state, "--template-file", template, "--output-file", file, "--context-file", context]
@@ -106,7 +111,7 @@ def _campaign(tmp_path: Path) -> SimpleNamespace:
 
 
 def _preapply(tmp_path: Path, **entry) -> SimpleNamespace:
-    entry = {"fingerprint": "OLD", "fix": "new words, é, " * 40, "severity": "low", **entry}
+    entry = {"fingerprint": "OLD", "fix": "new words, é, " * 900, "severity": "low", **entry}
     registry = tmp_path / "registry.yaml"
     registry.write_text(json.dumps({"version": 1, "workarounds": [entry]}), encoding="utf-8")
     file = tmp_path / "skill" / "SKILL.md"
@@ -124,7 +129,7 @@ def _amend(tmp_path: Path) -> SimpleNamespace:
     brief = tmp_path / "forge" / "skill-brief.yaml"
     brief.parent.mkdir()
     brief.write_text("# why this brief is as it is\nname: demo\nscope:\n  type: public-api\n  include: [src/**]\n"
-                     + "# a long comment that only the .bak copy keeps\n" * 20, encoding="utf-8")
+                     + "# a long comment that only the .bak copy keeps\n" * 400, encoding="utf-8")
     argv = ["amend", "--target", brief]
     return SimpleNamespace(script=SHARED / "skf-write-skill-brief.py", argv=argv, stdin=json.dumps({"include": ["lib/**"]}),
                            file=brief.with_name("skill-brief.yaml.bak"), code=2, brief=brief, earlier=b"# an earlier brief\n")
@@ -155,7 +160,7 @@ def _written(case) -> bytes:
     if hasattr(case, "entry"):
         text = case.earlier.decode().replace("\r\n", "\n").replace("OLD", case.entry["fix"])
     else:
-        text = "# autumn\n" + "é, one line of the report\n" * 40
+        text = "# autumn\n" + REPORT
     return text.replace("\n", os.linesep).encode()
 
 
@@ -190,7 +195,7 @@ def test_the_earlier_file_is_put_back_when_the_disk_is_full(case, mode, room, ea
     if hasattr(case, "entry") and earlier == "empty":
         pytest.skip("it writes over files that hold a word it looks for")
     if earlier != "shorter":
-        case.earlier = case.earlier + b"one line more\n" * 200 if earlier == "longer" else b""
+        case.earlier = case.earlier + b"one line more\n" * 5000 if earlier == "longer" else b""  # over 64 KB
         case.file.write_bytes(case.earlier)
     before = case.files()
     code, said = case.run(mode, room)
@@ -231,7 +236,7 @@ def test_a_first_file_that_does_not_fit_is_not_left_cut(case, mode, room):
 
 
 def test_a_file_that_cannot_be_opened_is_not_touched(case):
-    """`open=ENOSPC` is an overlay that has no room to copy the earlier file up."""
+    """An overlay that has no inode left for its copy of the file refuses it so."""
     os.utime(case.file, ns=(10**18, 10**18))
     code, said = case.run("open=ENOSPC")
     assert code == case.code and NO_SPACE in said
@@ -258,14 +263,15 @@ def test_it_stays_the_same_file_with_its_owner_and_mode(case, tmp_path, room):
     os.link(case.file, other)
     group = next((gid for gid in os.getgroups() if gid != case.file.stat().st_gid), None)
     if group is not None:
-        os.chown(case.file, -1, group)
+        with contextlib.suppress(OSError):  # a container need not know each group
+            os.chown(case.file, -1, group)
     case.file.chmod(0o600)
-    before = case.file.stat()
+    before, expected = case.file.stat(), _written(case) if room == ENOUGH else case.earlier
     case.run(room=room)
     after = case.file.stat()
     assert (after.st_ino, after.st_uid, after.st_gid, after.st_mode) == (
         before.st_ino, before.st_uid, before.st_gid, before.st_mode)
-    assert case.file.samefile(other)
+    assert case.file.samefile(other) and other.read_bytes() == expected
 
 
 @POSIX
@@ -337,12 +343,38 @@ def test_a_file_this_user_may_only_write_is_written_as_before(case, room):
 
 
 @POSIX
-def test_a_report_can_go_to_a_device(tmp_path):
+def test_a_report_can_go_to_the_output_of_the_run(tmp_path):
     case = _campaign(tmp_path)
     case.argv[case.argv.index(case.file)] = "/dev/stdout"
     proc = subprocess.run([sys.executable, str(case.script), *map(str, case.argv)], capture_output=True, timeout=120)
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.startswith("# autumn\n".encode()) and b'"status":"success"' in proc.stdout
+
+
+@POSIX
+def test_a_report_can_go_to_a_terminal(tmp_path):
+    """It is never read: a read would wait for somebody to type."""
+    import pty  # there is none on Windows
+
+    case = _campaign(tmp_path)
+    case.argv[case.argv.index(case.file)] = "/dev/stdout"
+    screen, terminal = pty.openpty()
+    said, until = b"", time.monotonic() + 60
+    with subprocess.Popen([sys.executable, str(case.script), *map(str, case.argv)], stdin=terminal, stdout=terminal,
+                          stderr=terminal) as proc:
+        os.close(terminal)
+        with contextlib.suppress(OSError):  # Linux: the run has ended and nobody has the terminal open
+            while select.select([screen], [], [], max(0, until - time.monotonic()))[0]:
+                part = os.read(screen, 65536)
+                if not part:  # macOS says it so
+                    break
+                said += part
+        if time.monotonic() >= until:
+            proc.kill()
+    os.close(screen)
+    assert proc.returncode == 0, said[-300:]
+    lines = said.replace(b"\r\n", b"\n")
+    assert lines.startswith(_written(case)) and json.loads(lines.removeprefix(_written(case)))["status"] == "success"
 
 
 @POSIX
@@ -377,10 +409,13 @@ def test_a_report_can_go_to_the_file_a_stream_of_the_run_goes_to(tmp_path, strea
         proc = subprocess.run([sys.executable, "-X", "utf8", "-c", DRIVER, mode, str(ENOUGH), str(log), str(case.script),
                                *map(str, case.argv)], timeout=120, **streams)
     assert proc.returncode == 0
-    lines = log.read_bytes()
-    assert lines.startswith(earlier) or not mode
-    lines, report = lines.removeprefix(earlier), _written(case)
-    assert lines.startswith(report) and json.loads(proc.stdout or lines.removeprefix(report))["status"] == "success"
+    lines, report = log.read_bytes(), _written(case)
+    assert lines.startswith(earlier) == (mode == "dup" or sys.platform == "darwin")
+    lines = lines.removeprefix(earlier)
+    assert lines.startswith(report)
+    rest = lines.removeprefix(report)
+    assert stream == "stdout" or not rest
+    assert json.loads(proc.stdout or rest)["status"] == "success"
 
 
 def test_a_payload_that_does_not_fit_leaves_no_file_for_step_11(tmp_path):
@@ -505,6 +540,40 @@ def test_what_is_there_is_left_when_it_was_not_seen_or_the_run_is_stopped(writer
             patch.setattr(os, "stat", refuse)
         writer.write(writer.file, b"a text\n")
     assert writer.file.read_bytes() == b""
+
+
+@pytest.mark.parametrize("refused", [False, True])
+@pytest.mark.parametrize("earlier", [b"theirs\n", None])
+def test_a_short_text_fails_when_the_file_is_closed(writer, monkeypatch, earlier, refused):
+    """The earlier text is put back, or the first file removed. When that is refused, the error told is the write's."""
+    real_open, opened = Path.open, []
+
+    class Fails(io.FileIO):
+        def write(self, data):
+            raise OSError(errno.ENOSPC, NO_SPACE)
+
+    def refuse(*args, **kwargs):
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    def open_(path, mode="r", *args, **kwargs):
+        if mode != "wb":
+            return real_open(path, mode, *args, **kwargs)
+        opened.append(path)
+        if len(opened) > 1:
+            return refuse() if refused else real_open(path, mode, *args, **kwargs)
+        return io.BufferedWriter(Fails(path, mode))
+
+    if earlier is None:
+        writer.file.unlink()
+    with monkeypatch.context() as patch, pytest.raises(OSError, match=NO_SPACE):
+        patch.setattr(Path, "open", open_)
+        if refused:
+            patch.setattr(os, "unlink", refuse)
+        writer.write(writer.file, b"a text\n")
+    if refused:
+        assert writer.file.read_bytes() == b""
+    else:
+        assert (writer.file.read_bytes() if writer.file.exists() else None) == earlier
 
 
 def test_a_file_another_process_makes_meanwhile_is_not_taken_away(writer, monkeypatch):
