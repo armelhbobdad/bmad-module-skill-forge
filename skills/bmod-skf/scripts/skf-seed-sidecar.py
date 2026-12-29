@@ -45,7 +45,8 @@ Output, one JSON object on stdout, exit 0:
 On failure, one JSON object on stderr, {"status": "error", "message": str},
 and exit 1 (2 for a usage error). A failure after preferences.yaml was
 created leaves it in place, so a re-run reports it `kept` and retries the rest.
-A line that did not fit whole into .gitignore is taken off again.
+A line that did not fit whole into .gitignore is taken off again; when it
+cannot be, the message says that the last line of the file may be cut.
 """
 
 from __future__ import annotations
@@ -142,11 +143,22 @@ def gitignore_covers(text: str) -> bool:
     return any(line.strip(JS_TRIM) in GITIGNORE_COVERS for line in text.replace("\r\n", "\n").split("\n"))
 
 
-def ensure_gitignore(project_root: Path) -> str:
-    """Add the sidecar's line to <project-root>/.gitignore unless one covers it: `added` or `covered`.
+def _take_back(fd: int, end: int, wrote: int) -> str:
+    """Take the first `wrote` bytes of a failed append off the file again: "", or what to add to the error if they stay.
 
-    A failed write leaves the lines already there as they were.
+    They stay when another process has written to the file since, whose lines a cut could take or leave in pieces.
     """
+    try:
+        if os.fstat(fd).st_size == end + wrote:
+            os.ftruncate(fd, end)
+            return ""
+    except OSError:
+        pass
+    return "; the last line of the file may be cut" if wrote else ""
+
+
+def ensure_gitignore(project_root: Path) -> str:
+    """Add the sidecar's line to <project-root>/.gitignore unless one covers it: `added` or `covered`."""
     path = project_root / GITIGNORE
     try:
         raw = path.read_bytes()
@@ -158,6 +170,7 @@ def ensure_gitignore(project_root: Path) -> str:
         return "covered"
     # Appended, so the bytes already there stay exactly as they were.
     addition = (b"" if raw == b"" or raw.endswith(b"\n") else b"\n") + GITIGNORE_ENTRY.encode() + b"\n"
+    note = ""
     try:
         # O_BINARY (Windows only; 0 elsewhere) keeps the LF line endings.
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_BINARY", 0), 0o666)
@@ -168,12 +181,13 @@ def ensure_gitignore(project_root: Path) -> str:
                 while rest:
                     rest = rest[os.write(fd, rest):]  # os.write may write fewer bytes than asked
             except OSError:
-                os.ftruncate(fd, end)  # cut to `_bmad/`, the line would keep the whole install out of git
+                # Cut to `_bmad/`, the line would keep the whole install out of git.
+                note = _take_back(fd, end, len(addition) - len(rest))
                 raise
         finally:
             os.close(fd)
     except OSError as error:
-        raise SeedError(f"{path} could not be written ({error.strerror or error})") from None
+        raise SeedError(f"{path} could not be written ({error.strerror or error}){note}") from None
     return "added"
 
 

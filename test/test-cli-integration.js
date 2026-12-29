@@ -5028,7 +5028,9 @@ async function testUninstallWithSkillsCliInstall() {
  * then makes fs-extra fail on cue: `move` from a source path ending in
  * SKF_TEST_FAIL_MOVE (EBUSY, as an editor holding a file open on Windows
  * gives), `appendFile` to a path ending in SKF_TEST_FAIL_APPEND (EACCES) or
- * in SKF_TEST_CUT_APPEND (ENOSPC after the first 7 bytes, as a full disk gives),
+ * in SKF_TEST_CUT_APPEND (ENOSPC after the first 7 bytes, as a full disk gives;
+ * another process then adds SKF_TEST_OTHER_LINE), `truncate` of one ending in
+ * SKF_TEST_FAIL_TRUNCATE (EPERM),
  * `readdir` of one ending in SKF_TEST_FAIL_READDIR (EACCES, or the code in
  * SKF_TEST_FAIL_READDIR_CODE) and `writeFile` to one ending in
  * SKF_TEST_FAIL_WRITE (EACCES), and `remove` of one whose last name starts
@@ -5053,10 +5055,15 @@ async function writeFaultPreload(file, registry) {
       'fs.appendFile = async (target, ...rest) => {',
       "  if (ends(target, process.env.SKF_TEST_FAIL_APPEND)) throw fault('EACCES');",
       '  if (ends(target, process.env.SKF_TEST_CUT_APPEND)) {',
-      '    await appendFile.call(fs, target, String(rest[0]).slice(0, 7));',
+      "    await appendFile.call(fs, target, String(rest[0]).slice(0, 7) + (process.env.SKF_TEST_OTHER_LINE || ''));",
       "    throw fault('ENOSPC');",
       '  }',
       '  return appendFile.call(fs, target, ...rest);',
+      '};',
+      'const truncate = fs.truncate;',
+      'fs.truncate = async (target, ...rest) => {',
+      "  if (ends(target, process.env.SKF_TEST_FAIL_TRUNCATE)) throw fault('EPERM');",
+      '  return truncate.call(fs, target, ...rest);',
       '};',
       'const readdir = fs.readdir;',
       'fs.readdir = async (target, ...rest) => {',
@@ -5661,7 +5668,7 @@ async function testMigrateFailures() {
     const cutRun = runCli(preload, ['migrate', '--yes', '--json'], cut, { ...process.env, SKF_TEST_CUT_APPEND: '.gitignore' });
     const cutJson = migrateJson(cutRun);
     assert(
-      cutRun.status === 1 && cutJson?.failed?.path === '.gitignore' && cutJson.failed.error.includes('ENOSPC'),
+      cutRun.status === 1 && cutJson?.failed?.path === '.gitignore' && cutJson.failed.error.endsWith('ENOSPC: injected by the test'),
       'the disk fills inside the .gitignore line: exit 1, and failed names .gitignore with the error of the write',
       cutRun.output,
     );
@@ -5669,6 +5676,24 @@ async function testMigrateFailures() {
       (await fs.readFile(path.join(cut, '.gitignore'), 'utf8')) === 'node_modules/',
       'the disk fills inside the .gitignore line: what was written of it is taken off again',
     );
+    // Its part stays when another process wrote after it, or when the file cannot be cut: the error says so.
+    for (const [what, env, left] of [
+      ['another process wrote after it', { SKF_TEST_OTHER_LINE: '\nsecrets.env\n' }, 'node_modules/\n_bmad/\nsecrets.env\n'],
+      ['the file cannot be cut', { SKF_TEST_FAIL_TRUNCATE: '.gitignore' }, 'node_modules/\n_bmad/'],
+    ]) {
+      await fs.writeFile(path.join(cut, '.gitignore'), 'node_modules/');
+      const run = runCli(preload, ['migrate', '--yes', '--json'], cut, { ...process.env, SKF_TEST_CUT_APPEND: '.gitignore', ...env });
+      assert(
+        run.status === 1 && migrateJson(run)?.failed?.error.endsWith('ENOSPC: injected by the test; the last line of the file may be cut'),
+        `the disk fills inside the .gitignore line and ${what}: the error says that the last line may be cut`,
+        run.output,
+      );
+      assert(
+        (await fs.readFile(path.join(cut, '.gitignore'), 'utf8')) === left,
+        `the disk fills inside the .gitignore line and ${what}: the file is not cut`,
+      );
+    }
+    await fs.writeFile(path.join(cut, '.gitignore'), 'node_modules/');
     const cutAgain = runCli(preload, ['migrate', '--yes', '--json'], cut);
     assert(
       cutAgain.status === 0 && (await fs.readFile(path.join(cut, '.gitignore'), 'utf8')) === 'node_modules/\n_bmad/_memory/\n',

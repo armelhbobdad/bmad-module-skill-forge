@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pytest>=8.0", "pyyaml>=6.0", "jsonschema>=4.0"]
 # ///
-"""A write that the disk cuts short never replaces a good file.
+"""No raw write of a helper takes a part of its data for the whole.
 
 `os.write` may write fewer bytes than it was given and raise nothing: on a disk with some room, but less than
 the file needs, it returns the short count, and only the next write raises ENOSPC. Each helper that writes
@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import re
 import subprocess
 import sys
@@ -30,7 +31,8 @@ URL = "https://github.com/acme/lib"
 # Runs a script with another os.write for regular files. With `full`, the write to a file whose name starts with
 # NAME takes half of its data (the first WHOLE files of that name are written whole), and no later write finds
 # space. With `slow`, a write takes at most 7 bytes. A write is known by the name os.open got, since Python's own
-# modules write files of theirs.
+# modules write files of theirs. `full,other`: another process adds a line to the file before the helper hears of the
+# full disk. `full,kept`: the file cannot be cut.
 DRIVER = """
 import errno, os, runpy, stat, sys
 mode, name, whole, script = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
@@ -39,7 +41,7 @@ real_open, real_write, opened, state = os.open, os.write, {}, {"whole": whole, "
 
 def open_(path, *args, **kwargs):
     fd = real_open(path, *args, **kwargs)
-    opened[fd] = os.path.basename(os.fsdecode(path))
+    opened[fd] = os.fsdecode(path)
     return fd
 
 def write(fd, data):
@@ -48,13 +50,24 @@ def write(fd, data):
     if mode == "slow":
         return real_write(fd, bytes(data[:7]))
     if state["full"]:
+        if mode == "full,other" and state["path"]:
+            with open(state.pop("path"), "ab") as file:
+                file.write(b"\\nsecrets.env\\n")
+            state["path"] = ""
         raise OSError(errno.ENOSPC, "No space left on device")
-    if opened.pop(fd, "").startswith(name):  # its first write
+    path = opened.pop(fd, "")
+    if os.path.basename(path).startswith(name):  # its first write
+        state["path"] = path
         state["full"] = state["whole"] == 0
         state["whole"] -= 1
     return real_write(fd, bytes(data[: len(data) // 2]) if state["full"] else data)
 
+def ftruncate(fd, size):
+    raise PermissionError(errno.EPERM, "Operation not permitted")
+
 os.open, os.write = open_, write
+if mode == "full,kept":
+    os.ftruncate = ftruncate
 runpy.run_path(script, run_name="__main__")
 """
 
@@ -156,78 +169,78 @@ def test_a_write_in_small_parts_gives_the_whole_file(tmp_path, name):
     assert written[0] == written[1]
 
 
-# ─── git's exclude file, which is appended to ───────────────────────────────
+# ─── the two files that a helper appends to ─────────────────────────────────
 
 USERS_LINES = b"# mine\nscratch/\n*.log"  # no newline at the end
+CUT = "; the last line of the file may be cut"
 
 
-@pytest.fixture
-def clone(tmp_path, monkeypatch):
-    """A clone in SKF's workspace whose exclude file holds lines of the user's."""
-    monkeypatch.setenv("SKF_WORKSPACE", str(tmp_path / "ws"))
-    repo = tmp_path / "ws" / "repos" / "h" / "o" / "r"
-    repo.mkdir(parents=True)
-    _git(repo, "init", "-q")
-    exclude = repo / ".git" / "info" / "exclude"
-    exclude.parent.mkdir(exist_ok=True)
-    exclude.write_bytes(USERS_LINES)
-    return SimpleNamespace(repo=repo, exclude=exclude)
+@pytest.fixture(params=["skf-ccc-git-hygiene.py", "skf-seed-sidecar.py"])
+def append(request, tmp_path, monkeypatch):
+    """A file that holds lines of the user's, and a helper's call that adds its own: git's exclude file in a clone of
+    SKF's workspace, and the project's .gitignore. `run` gives the exit code and what the helper says went wrong."""
+    script = request.param
+    if script == "skf-ccc-git-hygiene.py":
+        monkeypatch.setenv("SKF_WORKSPACE", str(tmp_path / "ws"))
+        repo = tmp_path / "ws" / "repos" / "h" / "o" / "r"
+        repo.mkdir(parents=True)
+        _git(repo, "init", "-q")
+        file, argv = repo / ".git" / "info" / "exclude", ["workspace", "--repo", str(repo)]
+        added = b"# SKF: ccc index folders and the workspace lock stay out of git\n.cocoindex_code/\n/.skf-workspace.lock\n"
+        code, said = 0, lambda proc: "".join(json.loads(proc.stdout)["warnings"][:1])
+    else:
+        file = tmp_path / "p" / ".gitignore"
+        argv = ["--sidecar", str(tmp_path / "p" / "_bmad" / "_memory" / "forger-sidecar"), "--project-root", str(tmp_path / "p")]
+        added = b"_bmad/_memory/\n"
+        code, said = 1, lambda proc: json.loads(proc.stderr)["message"] if proc.stderr else ""
+    file.parent.mkdir(exist_ok=True, parents=True)
+    file.write_bytes(USERS_LINES)
+
+    def run(mode: str = "") -> tuple[int, str]:
+        proc = _run(script, argv, mode=mode, name=file.name)
+        return proc.returncode, said(proc)
+
+    return SimpleNamespace(run=run, file=file, added=b"\n" + added, code=code)
 
 
-def test_an_exclude_file_keeps_its_lines_when_the_disk_fills(clone):
-    proc = _run("skf-ccc-git-hygiene.py", ["workspace", "--repo", str(clone.repo)], mode="full", name="exclude")
-    out = json.loads(proc.stdout)
-    assert (proc.returncode, out["exclude_added"], out["gitignore_action"]) == (0, [], "kept"), proc.stderr
-    assert out["warnings"][0].startswith("could not update ") and out["warnings"][0].endswith(NO_SPACE)
-    assert clone.exclude.read_bytes() == USERS_LINES
-    again = json.loads(_run("skf-ccc-git-hygiene.py", ["workspace", "--repo", str(clone.repo)]).stdout)
-    assert again["exclude_added"] == [".cocoindex_code/", "/.skf-workspace.lock"] and again["warnings"] == []
+def test_a_file_that_is_added_to_keeps_its_lines_when_the_disk_fills(append):
+    """Cut in its middle, the added line can be `_bmad/`, which keeps the whole install out of git."""
+    code, said = append.run("full")
+    assert code == append.code and str(append.file) in said and NO_SPACE in said and CUT not in said
+    assert append.file.read_bytes() == USERS_LINES
+    assert append.run() == (0, "")
+    assert append.file.read_bytes() == USERS_LINES + append.added
 
 
-def test_an_exclude_file_written_in_small_parts_gets_every_line(clone):
-    proc = _run("skf-ccc-git-hygiene.py", ["workspace", "--repo", str(clone.repo)], mode="slow")
-    assert json.loads(proc.stdout)["warnings"] == [], proc.stderr
-    assert clone.exclude.read_bytes() == USERS_LINES + (
-        b"\n# SKF: ccc index folders and the workspace lock stay out of git\n.cocoindex_code/\n/.skf-workspace.lock\n")
+def test_a_line_that_another_process_adds_meanwhile_is_never_cut_off(append):
+    code, said = append.run("full,other")
+    assert code == append.code and NO_SPACE in said and CUT in said
+    part = append.added[: len(append.added) // 2]
+    assert append.file.read_bytes() == USERS_LINES + part + b"\nsecrets.env\n"
 
 
-# ─── the project's .gitignore, which Setup Forge appends to ─────────────────
+def test_a_cut_that_is_refused_is_said_beside_the_full_disk(append):
+    code, said = append.run("full,kept")
+    assert code == append.code and NO_SPACE in said and CUT in said and "not permitted" not in said
+    assert append.file.read_bytes() == USERS_LINES + append.added[: len(append.added) // 2]
 
 
-@pytest.fixture
-def seeding(tmp_path):
-    """A project whose .gitignore holds lines of the user's, and the call that adds the sidecar's line."""
-    ignore = tmp_path / "p" / ".gitignore"
-    ignore.parent.mkdir()
-    ignore.write_bytes(USERS_LINES)
-    argv = ["--sidecar", str(tmp_path / "p" / "_bmad" / "_memory" / "forger-sidecar"), "--project-root", str(tmp_path / "p")]
-    return SimpleNamespace(argv=argv, ignore=ignore)
-
-
-def test_a_gitignore_keeps_its_lines_when_the_disk_fills(seeding):
-    """Cut in its middle, the added line is `_bmad/`, which keeps the whole install out of git."""
-    proc = _run("skf-seed-sidecar.py", seeding.argv, mode="full", name=".gitignore")
-    assert (proc.returncode, proc.stdout) == (1, b""), proc.stderr
-    message = json.loads(proc.stderr)["message"]
-    assert ".gitignore could not be written" in message and NO_SPACE in message
-    assert seeding.ignore.read_bytes() == USERS_LINES
-    again = json.loads(_run("skf-seed-sidecar.py", seeding.argv).stdout)
-    assert (again["preferences"], again["gitignore"]) == ("kept", "added")
-    assert seeding.ignore.read_bytes() == USERS_LINES + b"\n_bmad/_memory/\n"
-
-
-def test_a_gitignore_written_in_small_parts_gets_the_whole_line(seeding):
-    proc = _run("skf-seed-sidecar.py", seeding.argv, mode="slow")
-    assert proc.returncode == 0, proc.stderr
-    assert seeding.ignore.read_bytes() == USERS_LINES + b"\n_bmad/_memory/\n"
+def test_a_line_written_in_small_parts_arrives_whole(append):
+    assert append.run("slow") == (0, "")
+    assert append.file.read_bytes() == USERS_LINES + append.added
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="no permission bits")
-def test_a_gitignore_that_setup_forge_creates_is_a_plain_file(seeding):
-    seeding.ignore.unlink()
-    assert _run("skf-seed-sidecar.py", seeding.argv).returncode == 0
-    assert seeding.ignore.read_bytes() == b"_bmad/_memory/\n"
-    assert seeding.ignore.stat().st_mode & 0o111 == 0
+@pytest.mark.parametrize("append", ["skf-seed-sidecar.py"], indirect=True)
+def test_a_gitignore_that_setup_forge_creates_has_the_mode_of_any_new_file(append):
+    append.file.unlink()
+    before = os.umask(0o002)
+    try:
+        assert append.run() == (0, "")
+    finally:
+        os.umask(before)
+    assert append.file.read_bytes() == append.added[1:]
+    assert append.file.stat().st_mode & 0o777 == 0o666 & ~0o002
 
 
 # ─── a run's private source tree, whose record is written twice ─────────────
@@ -258,19 +271,17 @@ def upstream(tmp_path, monkeypatch):
     return SimpleNamespace(trees=tmp_path / "ws" / "trees", argv=argv)
 
 
-@pytest.mark.parametrize("name, whole, left", [
-    ("run.json", 0, []), ("changed-files.json", 0, ["run.json"]), ("run.json", 1, ["changed-files.json", "run.json"]),
-], ids=["the first record", "the list of changed files", "the record again"])
-def test_a_source_tree_keeps_its_record_whole_when_the_disk_fills(upstream, name, whole, left):
-    proc = _run("skf-source-tree.py", upstream.argv, mode="full", name=name, whole=whole)
+@pytest.mark.parametrize("command, name, whole", [
+    ("open", "run.json", 0), ("open", "changed-files.json", 0), ("open", "run.json", 1),
+    ("resolve", "run.json", 0), ("resolve", "run.json", 1),
+])
+def test_a_source_tree_whose_record_does_not_fit_is_removed(upstream, command, name, whole):
+    """The error names no tree, so nobody could close a folder that stayed on the full disk."""
+    argv = upstream.argv if command == "open" else ["resolve", "--source-repo", URL, "--target-ref", "v2"]
+    proc = _run("skf-source-tree.py", argv, mode="full", name=name, whole=whole)
     assert (proc.returncode, proc.stdout) == (1, b""), proc.stderr
     assert NO_SPACE in json.loads(proc.stderr)["message"]
-    [run] = upstream.trees.iterdir()
-    assert sorted(p.name for p in run.iterdir() if p.is_file()) == left
-    if left:  # the record is the earlier one, whole, so the folder can still be removed
-        assert "target_commit" not in json.loads((run / "run.json").read_bytes())
-        closed = _run("skf-source-tree.py", ["close", "--tree", str(run)])
-        assert json.loads(closed.stdout)["status"] == "removed" and not run.exists()
+    assert list(upstream.trees.iterdir()) == []
 
 
 def test_a_source_tree_written_in_small_parts_is_whole(upstream):
@@ -285,17 +296,64 @@ def test_a_source_tree_written_in_small_parts_is_whole(upstream):
 
 # ─── every helper ───────────────────────────────────────────────────────────
 
+RAW = ("write", "writev", "pwrite", "pwritev")
 
-def test_no_helper_ignores_how_much_a_raw_write_wrote():
-    """A call of os.write whose count nobody reads is the fault itself, so a new helper cannot bring it back."""
-    found, ignored = 0, []
+
+def _raw_writes(source: str) -> tuple[int, list[int]]:
+    """How many calls of os.write a file holds, and the lines of the raw writes that may lose a part of their data.
+
+    Two forms are right: `while data: data = data[os.write(fd, data):]`, and `os.write(fd, data) != len(data)`.
+    """
+    calls, right, wrong = {}, set(), []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call) and ast.unparse(node.func) in [f"os.{name}" for name in RAW]:
+            calls[ast.unparse(node), node.lineno] = node.lineno
+        if isinstance(node, ast.While):
+            data = ast.unparse(node.test)
+            right |= {(call, line.lineno) for line in node.body for call in [_call_in(line)]
+                      if call and ast.unparse(line) == f"{data} = {data}[{call}:]" and call.endswith(f", {data})")}
+        if isinstance(node, ast.Compare) and isinstance(node.left, ast.Call) and node.left.args:
+            if ast.unparse(node).endswith(f") != len({ast.unparse(node.left.args[-1])})"):
+                right.add((ast.unparse(node.left), node.lineno))
+        if isinstance(node, ast.ImportFrom) and node.module == "os" and {name.name for name in node.names} & {*RAW, "*"}:
+            wrong.append(node.lineno)
+        if isinstance(node, ast.keyword) and node.arg == "buffering" and ast.unparse(node.value) == "0":
+            wrong.append(node.value.lineno)
+    return len(calls), sorted(wrong + [line for call, line in calls.items() if call not in right])
+
+
+def _call_in(line: ast.stmt) -> str:
+    """The call that is the lower end of the slice in `data = data[call:]`, else ""."""
+    value = getattr(line, "value", None)
+    if isinstance(value, ast.Subscript) and isinstance(value.slice, ast.Slice) and isinstance(value.slice.lower, ast.Call):
+        return ast.unparse(value.slice.lower)
+    return ""
+
+
+def test_every_raw_write_reads_how_much_it_wrote():
+    found, wrong = 0, []
     for path in sorted([*(REPO_ROOT / "skills").rglob("*.py"), *(REPO_ROOT / "tools").rglob("*.py")]):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and ast.unparse(node.func) in ("os.write", "os.writev", "os.pwrite"):
-                found += 1
-            if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
-                if ast.unparse(node.value.func) in ("os.write", "os.writev", "os.pwrite"):
-                    ignored.append(f"{path.relative_to(REPO_ROOT).as_posix()}:{node.lineno}")
-    assert ignored == []
-    assert found >= 14  # the walk read the helpers
+        calls, lines = _raw_writes(path.read_text(encoding="utf-8"))
+        found += calls
+        wrong += [f"{path.relative_to(REPO_ROOT).as_posix()}:{line}" for line in lines]
+    assert wrong == []
+    assert found > 3  # the walk read the helpers
+
+
+@pytest.mark.parametrize("source, right", [
+    ("while rest:\n    rest = rest[os.write(fd, rest):]", True),
+    ("if os.write(fd, DATA) != len(DATA):\n    fail()", True),
+    ("with open(path, 'wb') as out:\n    out.write(data)", True),
+    ("os.write(fd, data)", False),
+    ("n = os.write(fd, data)", False),
+    ("_ = os.write(fd, data)", False),
+    ("def put(fd, data):\n    return os.write(fd, data)", False),
+    ("if rest:\n    rest = rest[os.write(fd, rest):]", False),
+    ("while rest:\n    os.write(fd, rest)", False),
+    ("while rest:\n    rest = rest[os.write(fd, data):]", False),
+    ("if os.write(fd, data) != len(other):\n    fail()", False),
+    ("from os import write\nwrite(fd, data)", False),
+    ("open(path, 'wb', buffering=0).write(data)", False),
+])
+def test_the_check_knows_a_write_that_can_lose_data(source, right):
+    assert (_raw_writes(source)[1] == []) == right

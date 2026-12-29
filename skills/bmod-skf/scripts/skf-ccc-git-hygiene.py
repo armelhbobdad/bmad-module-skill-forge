@@ -247,13 +247,27 @@ def is_ccc_edit(committed: bytes | None, worktree: bytes) -> bool:
     return w == base + sep + CCC_BLOCK
 
 
+def _take_back(fd: int, end: int, wrote: int) -> str:
+    """Take the first `wrote` bytes of a failed append off the file again: "", or what to add to the error if they stay.
+
+    They stay when another process has written to the file since, whose lines a cut could take or leave in pieces.
+    """
+    try:
+        if os.fstat(fd).st_size == end + wrote:
+            os.ftruncate(fd, end)
+            return ""
+    except OSError:
+        pass
+    return "; the last line of the file may be cut" if wrote else ""
+
+
 def _ensure_excludes(path: Path, warnings: list[str]) -> list[str] | None:
     """Append the EXCLUDE_ENTRIES missing from `path` as exact lines.
 
     Returns the entries added ([] when all were there), or None after a
-    read or write failure, which is recorded in `warnings`. A failed write
-    leaves the lines already there as they were.
+    read or write failure, which is recorded in `warnings`.
     """
+    note = ""
     try:
         try:
             cur = path.read_bytes()
@@ -275,17 +289,18 @@ def _ensure_excludes(path: Path, warnings: list[str]) -> list[str] | None:
         )
         try:
             end = os.fstat(fd).st_size
-            rest = memoryview(block.encode("utf-8"))
+            data = block.encode("utf-8")
+            rest = memoryview(data)
             try:
                 while rest:
                     rest = rest[os.write(fd, rest):]  # os.write may write fewer bytes than asked
             except OSError:
-                os.ftruncate(fd, end)  # a line cut short could ignore files of the user's
+                note = _take_back(fd, end, len(data) - len(rest))  # a line cut short could ignore files of the user's
                 raise
         finally:
             os.close(fd)
     except OSError as e:
-        warnings.append(f"could not update {path}: {e.strerror or e}")
+        warnings.append(f"could not update {path}: {e.strerror or e}{note}")
         return None
     return missing
 

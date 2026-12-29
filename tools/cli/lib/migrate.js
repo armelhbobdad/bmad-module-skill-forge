@@ -838,7 +838,7 @@ async function applyRestores(plan, { env }) {
  * Append `entry` to the project's .gitignore, on its own line, leaving every
  * byte already there as it is. A .gitignore that is missing is created; one
  * that cannot be read throws, and is not written. A failed append takes off
- * again what it wrote.
+ * again what it wrote, or its error says that the last line may be cut.
  */
 async function appendGitignore(projectDir, entry) {
   const file = path.join(projectDir, '.gitignore');
@@ -850,11 +850,22 @@ async function appendGitignore(projectDir, entry) {
     bytes = Buffer.alloc(0);
   }
   const lead = bytes.length > 0 && bytes.at(-1) !== 0x0a ? '\n' : '';
+  const line = Buffer.from(`${lead}${entry}\n`);
   try {
-    await fs.appendFile(file, `${lead}${entry}\n`);
+    await fs.appendFile(file, line);
   } catch (error) {
-    // Cut to `_bmad/`, the line would keep the whole install out of git. By path: on Windows a file opened to append cannot be cut.
-    await fs.truncate(file, bytes.length).catch(() => {});
+    const now = await fs.readFile(file).catch(() => bytes);
+    const wrote = now.length - bytes.length;
+    if (wrote > 0) {
+      // Cut to `_bmad/`, the line would keep the whole install out of git. A file another process wrote to stays as it is.
+      // By path: Windows does not cut a file through a handle opened to append.
+      const ours = now.equals(Buffer.concat([bytes, line.subarray(0, wrote)]));
+      const kept = () => {
+        error.message += '; the last line of the file may be cut';
+      };
+      if (ours) await fs.truncate(file, bytes.length).catch(kept);
+      else kept();
+    }
     throw error;
   }
 }
