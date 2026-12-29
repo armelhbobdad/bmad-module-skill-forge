@@ -61,9 +61,9 @@ def write(fd, data):
     if fd not in ends:
         return real_write(fd, data)
     at, left = os.lseek(fd, 0, os.SEEK_CUR), len(data)
+    if at < ends[fd] and "stopped" in mode:
+        os._exit(9)
     if at < ends[fd] and not state["failed"]:
-        if "stopped" in mode:
-            os._exit(9)
         if "moves" in mode and "late" not in mode:
             left = 5 - state["over"]
             state["over"] = 5
@@ -197,6 +197,8 @@ def test_a_full_disk_leaves_the_earlier_file(case, mode, room):
 def test_the_earlier_bytes_are_written_over_last(case):
     """A run killed before that leaves them, with the rest of the new text behind."""
     expected = _written(case)
+    assert case.run("stopped", room=200)[0] == case.code, "nothing is written over them when the rest does not fit"
+    assert case.file.read_bytes() == case.earlier
     assert case.run("stopped")[0] == 9
     assert case.file.read_bytes() == case.earlier + expected[len(case.earlier):]
 
