@@ -1185,7 +1185,7 @@ def test_provenance_writes_the_records_as_the_map_entries(tmp_path):
     assert sorted(p.name for p in target.parent.iterdir()) == ["provenance-map.json"]
 
 
-REPO, HELPERS = "https://github.com/acme/app", ("skf-source-root.py", "skf-source-tree.py", "skf-drift-sentinel.py")
+REPO, HELPERS = "https://github.com/acme/app", ("skf-source-root.py", "skf-source-tree.py")
 VERSION_HELPERS = ("skf-library-versions.py", "skf-scan-manifests.py", "skf-resolve-customization.py")
 # A helper that cannot be loaded, whose error names it by its absolute path.
 UNREADABLE = "raise PermissionError(13, 'Permission denied', __file__)\n"
@@ -1205,7 +1205,7 @@ def _write_map(tmp_path, repos, commits, *flags, without=(), unreadable=(), entr
     script, target = SCRIPT, tmp_path / "provenance-map.json"
     if without or unreadable:
         scripts.mkdir(parents=True)
-        for name in {SCRIPT.name, *HELPERS} - {*without}:
+        for name in {SCRIPT.name, *HELPERS, *VERSION_HELPERS} - {*without}:
             (scripts / name).write_bytes(UNREADABLE.encode() if name in unreadable else (SCRIPT.parent / name).read_bytes())
         script = scripts / SCRIPT.name
 
@@ -1229,6 +1229,8 @@ def _write_map(tmp_path, repos, commits, *flags, without=(), unreadable=(), entr
     (REPO, REPO), ("git@github.com:acme/app.git", "git@github.com:acme/app.git"), ("ssh://git@github.com/acme/app", "ssh://git@github.com/acme/app"),
     ("acme/app", "acme/app"), ("packages/a", "./packages/a"), ("app", "app"), ("https://esm.sh/@me/lib", "https://esm.sh/@me/lib"),
     ("https://jane:s3cret@github.com/acme/app", REPO), ("https://ghp_s3cret@gitea/acme/app", "https://gitea/acme/app"),
+    ("ssh://jane:s3cret@h.io/acme/app", "ssh://h.io/acme/app"), ("git+https://s3cret@github.com/acme/app", f"git+{REPO}"), ("git://s3cret@h.io/a/b", "git://h.io/a/b"),
+    ("https://jane:s3cret'@h.io/a/b", "https://h.io/a/b"), ("svn+ssh://jane@h.io/a", "svn+ssh://jane@h.io/a"),
     ("HTTPS://jane:s3cret@github.com/acme/app", "HTTPS://github.com/acme/app"), ("jane@nas:/srv/app.git", "jane@nas:/srv/app.git"),
     (f"{REPO}?token=s3cret", REPO), (f"{REPO}?token=s3cret#main", f"{REPO}#main"), ("https://jane:s3cret@github.com/acme/app?t=s3cret", REPO),
     ("ssh://git@h.io/acme/app?t=s3cret", "ssh://git@h.io/acme/app"),
@@ -1272,11 +1274,12 @@ LEFT_OUT = "the map leaves out a repository that is a folder of this machine: "
     ("skf-source-root.py", REPO, REPO, f"the map holds the repository {REPO} as given"),
     ("skf-source-root.py", "https://jane:s3cret@github.com/acme/app", REPO, f"the map holds the repository {REPO} as given"),
     ("skf-source-tree.py", "acme/app", "acme/app", "the map holds the repository acme/app as given"),
-    ("skf-drift-sentinel.py", "https://jane:s3cret@github.com/acme/app", None, "the map leaves out a repository whose address holds a login"),
+    ("skf-library-versions.py", "https://jane:s3cret@github.com/acme/app", None, "the map leaves out a repository whose address can hold a login"),
+    ("skf-library-versions.py", f"{REPO}?token=s3cret", None, "the map leaves out a repository whose address can hold a login"),
     ("skf-source-root.py", "C:\\Users\\jane\\app", None, LEFT_OUT),
     ("skf-source-root.py", "C:/Users/jane/app", None, LEFT_OUT),
     ("skf-source-root.py", "git@github.com:acme/app.git", "git@github.com:acme/app.git", "the map holds a repository as given"),
-], ids=["a path", "a file URL", "a URL", "a login", "a name", "a login that cannot be cut", "a Windows path", "a Windows path with slashes",
+], ids=["a path", "a file URL", "a URL", "a login", "a name", "a login that cannot be cut", "a query that cannot be cut", "a Windows path", "a Windows path with slashes",
         "an ssh address"])
 def test_a_missing_helper_stops_no_build_and_lets_no_path_through(tmp_path, without, given, written, said):
     fields, stderr = _write_map(tmp_path, [given, "https://github.com/acme/other"], {given: "abc123"}, "--project-root", "{project}",
@@ -1289,12 +1292,11 @@ def test_a_missing_helper_stops_no_build_and_lets_no_path_through(tmp_path, with
 
 
 @pytest.mark.parametrize("given", [
-    "ssh://jane:s3cret@h.io/acme/app", "git+ssh://jane:s3cret@h.io/acme/app", "git+https://s3cret@github.com/acme/app", "git://s3cret@h.io/a/b",
-    "https://jane:s3cret'@h.io/a/b", "x-access-token:s3cret@github.com/acme/app", "ftp://s3cret@h.io/a", " GIT+HTTPS://jane:s3cret@h.io/a"])
+    "https://jane:s3 cret@h.io/a/b", "x-access-token:s3cret@github.com/acme/app", " GIT+HTTPS://jane s3cret@h.io/a"])
 def test_an_address_that_still_holds_a_login_is_left_out(tmp_path, given):
     fields, stderr = _write_map(tmp_path, [given, REPO], {given: "abc123", REPO: "fff"}, "--project-root", "{project}")
     assert (fields["source_repo"], fields["source_commit"]) == ([REPO], {REPO: "fff"})
-    assert stderr.startswith("warning: the map leaves out a repository whose address holds a login: ") and "s3cret" not in stderr
+    assert stderr.startswith("warning: the map leaves out a repository whose address can hold a login: ") and "s3cret" not in stderr
 
 
 # Each a place in the map that holds an absolute path of the machine, which the call does not rewrite.
@@ -1364,7 +1366,7 @@ def test_a_repository_the_helper_refuses_is_left_out(tmp_path, monkeypatch):
     assert base == {"source_repo": [REPO], "source_commit": {}}
 
 
-@pytest.mark.parametrize("helper", HELPERS)
+@pytest.mark.parametrize("helper", (*HELPERS, *VERSION_HELPERS))
 @pytest.mark.parametrize("how", ["without", "unreadable"])
 def test_no_warning_holds_the_project_root_the_home_folder_or_a_login(tmp_path, helper, how):
     """Step 7 copies each warning into the evidence report, beside the map."""
@@ -1602,17 +1604,18 @@ VERSION_FORMS = [
     ("lib@https://jane:s3cret@h.io/lib.tgz", "lib@https://h.io/lib.tgz"),
     ('{ git = "https://jane:s3cret@github.com/x/lib", tag = "v1.0.0" }', '{ git = "https://github.com/x/lib", tag = "v1.0.0" }'),
     ("https://h.io/a.tgz https://jane:s3cret@h.io/b.tgz", "https://h.io/a.tgz https://h.io/b.tgz"),
-    # The rule cannot cut these logins: only the version that the address names is left.
-    ("https://jane:s3cret'x@h.io/lib-1.0.0.tgz", "1.0.0"),
-    ("https://jane:s3cret'x@h.io/lib.tgz", None),
-    ("git+https://s3cret'x@github.com/x/lib.git#semver:^8.0.0", "^8.0.0"),
+    ("https://jane:s3cret'x@h.io/lib-1.0.0.tgz", "https://h.io/lib-1.0.0.tgz"), ("svn+ssh://jane:s3cret@h.io/lib", "svn+ssh://h.io/lib"),
+    ("https://h.io/x,https://jane:s3cret@h.io/lib.tgz", "https://h.io/x,https://h.io/lib.tgz"), ("https://s3cret@h.io/a https://s3cret@h.io/b", "https://h.io/a https://h.io/b"),
+    # The rule cannot cut a login with a blank in it: only the version that the address names is left.
+    ("https://jane:s3cret x@h.io/lib-1.0.0.tgz", "1.0.0"), ("https://jane:s3cret x@h.io/lib.tgz", None),
+    ("git+https://s3cret x@github.com/x/lib.git#semver:^8.0.0", "^8.0.0"), ("https://h.io/x,https://jane:s3cret x@h.io/lib.tgz", None),
     # A key can stand in the query of an address, under any name.
     ("https://h.io/lib-1.0.0.tgz?token=s3cret", "https://h.io/lib-1.0.0.tgz"), ("https://h.io/lib.tgz?download=1", "https://h.io/lib.tgz"),
     ("https://h.io/lib-1.0.0.tgz?token=s3cret#sha512-abc", "https://h.io/lib-1.0.0.tgz#sha512-abc"),
     ("https://h.io/lib.tgz?a=1?b=s3cret&c=/home/jane", "https://h.io/lib.tgz"), ("https://h.io/lib.tgz?", "https://h.io/lib.tgz"),
     ("git+https://jane:s3cret@github.com/x/lib.git?token=s3cret#v1.2.3", "git+https://github.com/x/lib.git#v1.2.3"),
     ("git+ssh://git@github.com/x/lib.git?token=s3cret#v1.0.0", "git+ssh://git@github.com/x/lib.git#v1.0.0"),
-    ("https://jane:s3cret'x@h.io/lib-1.0.0.tgz?token=s3cret", "1.0.0"), ("lib@https://h.io/lib.tgz?token=s3cret", "lib@https://h.io/lib.tgz"),
+    ("https://jane:s3cret x@h.io/lib-1.0.0.tgz?token=s3cret", "1.0.0"), ("lib@https://h.io/lib.tgz?token=s3cret", "lib@https://h.io/lib.tgz"),
     ("https://h.io/a.tgz?t=s3cret https://h.io/b.tgz?t=s3cret#c d?e", "https://h.io/a.tgz https://h.io/b.tgz#c d?e"),
     ("https://h.io/a.tgz#u=https://h.io/b?t=s3cret", "https://h.io/a.tgz#u=https://h.io/b"), ("x?u=https://h.io/b?t=s3cret", "x?u=https://h.io/b"),
     ('{ url = "https://h.io/a.tgz?t=s3cret", tag = "v1?" }', '{ url = "https://h.io/a.tgz", tag = "v1?" }'),
@@ -1630,7 +1633,7 @@ VERSION_FORMS = [
         "4.5.6", "^3.1.0", ">=1.0 <2 || 3.x", " 1.0 ", "*", "latest", "==1.2.3", "v1.0.0", "dev-main as 1.0", "[1.0,2.0)", "${lib.version}",
         "file:../lib", "file:./lib-1.0.0.tgz", "file://../lib", "link:../lib", "workspace:*", "workspace:./packages/lib", "catalog:react",
         "npm:other@^9.0.0", "npm:@scope/other@^9.0.0", "jsr:@scope/lib@1", "github:x/lib#v5.0.0", "x/lib#path:/packages/lib",
-        "git@github.com:x/lib.git#v1.0.0", "git+ssh://git@github.com/x/lib.git#v6.0.0", "ssh://git@h.io/x/lib.git", "https://h.io/lib-1.0.0.tgz",
+        "git@github.com:x/lib.git#v1.0.0", "git+ssh://git@github.com/x/lib.git#v6.0.0", "ssh://git@h.io/x/lib.git", "svn+ssh://jane@h.io/x", "https://h.io/lib-1.0.0.tgz",
         "https://h.io/@scope/lib-1.0.0.tgz", "https://h.io/lib.tgz#a?b", "https://h.io/lib.tgz or 1.0 ?", ">=1 ?", "1.0?x=1", "v1.0.0 // indirect", "git+https://github.com/x/lib.git@v1.0.0", "file:~/lib", '{ path = "../lib" }')),
 ]
 
@@ -1649,8 +1652,8 @@ def test_a_long_version_text_takes_no_time():
 
 
 @pytest.mark.parametrize("without, version, written", [
-    ("skf-drift-sentinel.py", "https://jane:s3cret@h.io/lib-2.3.4.tgz", "2.3.4"),
-    ("skf-library-versions.py", "https://jane:s3cret@h.io/lib-2.3.4.tgz", "https://h.io/lib-2.3.4.tgz"),
+    ("skf-library-versions.py", "https://jane:s3cret@h.io/lib-2.3.4.tgz", None), ("skf-library-versions.py", "https://h.io/lib-2.3.4.tgz?token=s3cret", None),
+    ("skf-scan-manifests.py", "https://jane:s3cret@h.io/lib-2.3.4.tgz", None), ("skf-library-versions.py", "https://h.io/lib-2.3.4.tgz", "https://h.io/lib-2.3.4.tgz"),
     ("skf-library-versions.py", "/home/jane/lib-7.0.0.tgz", None),
     ("skf-scan-manifests.py", "/home/jane/lib-7.0.0.tgz", None),
     ("skf-library-versions.py", "^1.0.0", "^1.0.0"),

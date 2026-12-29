@@ -8,6 +8,7 @@ renderer. A finding on a library that did not move is the worst answer, so most 
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -181,9 +182,24 @@ ROWS = {
     "npm, a stale lock file is brought up to date": (
         UNSURE, {PJ: package("^5"), LOCK: npm("4.1.5")},
         {PJ: package("^5"), LOCK: npm("5.0.0")}),
-    "npm, a git tag, another key in its URL": (
-        CHANGED, {PJ: package("git+https://u:s3cr3t@x.io/lib.git#v4")},
-        {PJ: package("git+https://u:s3cr3tt@x.io/lib.git#v4")}),
+    # a renewed token is no other source, wherever the address stands
+    **{f"npm, another key: {text.format('')}": (SAME, {PJ: package(text.format("s3cr3t")), LOCK: npm("4.1.5")}, {PJ: package(text.format("s3cr3tt")), LOCK: npm("4.1.5")})
+       for text in ("git+https://u:{}@x.io/lib.git#main", "https://{}@x.io/lib.tgz", "https://x.io/lib.tgz?token={}", "https://x.io/lib.tgz?{}", "patch:lib@https://x.io/a.tgz?k={}#~/a.patch",
+                    "git+ssh://u:{}@x.io/lib.git#main")},
+    **{f"{what}, another key and no lock file": (SAME, *({file: text.replace("KEY", key) for file, text in files.items()} for key in ("s3cr3t", "s3cr3tt"))) for what, files in {
+        "npm": {PJ: package("git+https://u:KEY@x.io/lib.git#v4")}, "an override": {PJ: package("^4", overrides={"lib": "https://KEY@x.io/lib-4.1.0.tgz"}), LOCK: npm("4.1.5")},
+        "pip": {"requirements.txt": "lib @ git+https://u:KEY@x.io/lib.git@v4\n"}, "pip, behind the tag": {"requirements.txt": "lib @ git+https://x.io/lib.git@v4?token=KEY\n"},
+        "a uv url": {"pyproject.toml": sourced('{ url = "https://x.io/lib-4.1.0.tar.gz?token=KEY" }'), "uv.lock": uv("4.1.5")},
+        "Poetry": poetry('{ git = "https://u:KEY@x.io/lib.git", tag = "v4" }'), "Cargo": {"Cargo.toml": cargo('{ git = "https://u:KEY@x.io/lib", tag = "v4" }')},
+        "a Cargo registry": {"Cargo.toml": cargo('{ version = "4", registry-index = "sparse+https://u:KEY@x.io/i/" }')},
+        "a renamed crate": {"Cargo.toml": cargo('{ package = "lib-ng", git = "https://u:KEY@x.io/lib", tag = "v4" }')}}.items()},
+    "npm, another key and another major version": (
+        MOVED, {PJ: package("git+https://u:s3cr3t@x.io/lib.git#v4")}, {PJ: package("git+https://u:s3cr3tt@x.io/lib.git#v5")}),
+    "npm, another key and another host": (
+        UNSURE, {PJ: package("git+https://u:s3cr3t@x.io/lib.git#v4")}, {PJ: package("git+https://u:s3cr3tt@y.io/lib.git#v5")}),
+    "npm, another archive of a GitLab project": (
+        UNSURE, {PJ: package("https://x.io/api/v4/projects/1/repository/archive.zip?token=s3cr3t&sha=a"), LOCK: npm("4.1.5")},
+        {PJ: package("https://x.io/api/v4/projects/1/repository/archive.zip?token=s3cr3t&sha=b"), LOCK: npm("4.1.5")}),
     "npm, v1 lock file": (
         UNSURE, {PJ: package(">=4"), LOCK: npm("4.1.5").replace("3", "1", 1)},
         {PJ: package(">=4"), LOCK: npm("5.0.0").replace("3", "1", 1)}),
@@ -1408,7 +1424,8 @@ def test_a_form_keeps_its_version_its_source_and_its_commit_apart(kind, form):
 
 
 # Left out by rule, since they are others for each file: a checksum, the folders of an index, the build number and the tags of a wheel.
-LEFT_OUT = re.compile(r"(?:sha\d+|md5)=[0-9a-f]+|/[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f]{60}(?=/)|(?<=\d)-[^/]*(?=\.whl)|(?<=\+cu118)-[^/]*(?=\.whl)|(?<=%2Bcu118)-[^/]*(?=\.whl)")
+# And a login, and a field of a query that names no source: a key can stand there.
+LEFT_OUT = re.compile(r"(?<=//)u:k(?=@)|(?<=\?)raw=1|(?:sha\d+|md5)=[0-9a-f]+|/[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f]{60}(?=/)|(?<=\d)-[^/]*(?=\.whl)|(?<=\+cu118)-[^/]*(?=\.whl)|(?<=%2Bcu118)-[^/]*(?=\.whl)")
 
 
 def edits(text: str, places=None):
@@ -1444,6 +1461,84 @@ def test_no_edit_of_a_declaration_goes_unseen():
         for field in reader.SOURCES[kind]:
             if isinstance(table.get(field), str):
                 assert [each for each in edits(table[field]) if recorded({**table, field: each}) == recorded(table)] == [], (field, table)
+
+
+KEYS = ("token=s3cr3t", "s3cr3t", "X-Amz-Signature=0a1b&X-Amz-Expires=300", "sig=a%2Fb%3D", "private_token=a-1.b", "download=1", "a=b?c")
+
+
+def test_no_hash_is_taken_of_a_login_or_a_key():
+    """Each form with an address, with a login and with a key in it, is recorded as without."""
+    seen = 0
+    for kind, form in FORMS:
+        for tag in ("v4.1.0", "lib-v4.1.0", "abc1234"):
+            for field, text in form.items() if isinstance(form, dict) else [(None, form)]:
+                plain = filled(text, tag=tag)
+                if "://" not in plain or plain.startswith(("file:", "git+file:")):
+                    continue
+                shown = lambda each: reader._shown(each, "lib", kind) if field is None else reader._source(
+                    kind, {**{name: filled(said, tag=tag) for name, said in form.items()}, field: each}, "lib")
+                place, mark, ref = plain.partition("#")
+                users = [] if "@" in place.split("/")[2] else ["s3cr3t@", "u:s3cr3t@", ":s3cr3t@", "u%40x:s3'cr3t@"]
+                held = [re.sub("://", f"://{user}", plain, count=1) for user in users]
+                held += [f"{place}{'&' if '?' in place else '?'}{key}{mark}{ref}" for key in KEYS]
+                assert {shown(each) for each in held} == {shown(plain)}, plain
+                seen += len(held)
+    assert seen > 1000
+
+
+def test_an_address_without_a_login_or_a_key_keeps_the_hash_of_14_6():
+    """Those hashes stand in the maps of stacks that are built: another one is a warning in every audit of them."""
+    assert reader.SOURCE_FIELDS == {"rev", "tag", "branch", "ref", "sha", "commit", "at", "path", "subdirectory", "version", "v"}
+    hashed = lambda text: f"sha256:{hashlib.sha256(text.encode()).hexdigest()}"
+    whole = ["https://h/x/lib.git", "ssh://git@h/x/lib.git", "git+ssh://git@h/x/lib.git", "svn+ssh://u@h/lib", "bzr+ssh://u@h/lib", "https://h/@me/lib/latest.tgz", "https://h/lib.tgz#a?b",
+             "file:../lib?x", "x/lib?y", *(f"https://h/a.zip?{field}=a&{field.upper()}=b" for field in reader.SOURCE_FIELDS),
+             "https://h/get?file=lib.tgz", "https://h/get?file=dist%2Flib.whl&ref=a", "https://h/get?name=lib%404.1.0"]
+    assert [reader._shown(text, "lib", "npm") for text in whole] == [hashed(text) for text in whole]
+    assert reader._shown("https://h/a?name=lib-v4.1.0&for=4.1.0", "lib", "npm") == hashed("https://h/a?name=lib-v4.1.0&for=4.1.0")
+    assert reader._shown("https://h/get?token=x&file=lib-4.1.0.tgz", "lib", "npm") == f"4.1.0 {hashed(chr(0).join(('https://h/get?file=lib-', '.tgz')))}"
+    assert reader._source("rust", {"registry-index": "sparse+https://h/i/", "version": "4"}, "lib") == f"4 {hashed(json.dumps({'registry-index': 'sparse+https://h/i/'}))}"
+    assert reader._source("python", {"git": "ssh://git@h/x", "tag": "v4"}, "lib") == f"v4 {hashed(json.dumps({'git': 'ssh://git@h/x'}))}"
+    assert reader._source("rust", {"git": True, "path": ["https://u:k@h"]}, "lib") == hashed(json.dumps({"git": True, "path": "['https://u:k@h']"}))
+
+
+OF_14_6 = {
+    "npm": lambda key, version, commit: {PJ: package(f"git+https://u:{key}@x.io/lib.git#v{version}")},
+    "npm, a commit": lambda key, version, commit: {PJ: package(f"git+https://u:{key}@x.io/lib.git#{commit}")},
+    "npm, a tarball": lambda key, version, commit: {PJ: package(f"https://x.io/lib-{version}.tgz?token={key}")},
+    "npm, no version": lambda key, version, commit: {PJ: package(f"https://x.io/lib.tgz?token={key}")},
+    "an override": lambda key, version, commit: {PJ: package(">=4", overrides={"lib": f"https://{key}@x.io/lib-{version}.tgz"})},
+    "a catalog": lambda key, version, commit: {PJ: package("catalog:"), "pnpm-workspace.yaml": f"catalog:\n  lib: https://{key}@x.io/lib-{version}.tgz\n"},
+    "pip": lambda key, version, commit: {"requirements.txt": f"lib @ git+https://x.io/lib.git@v{version}?token={key}\n"},
+    "uv": lambda key, version, commit: {"pyproject.toml": sourced(f'{{ git = "https://u:{key}@x.io/lib", tag = "v{version}" }}')},
+    "Poetry": lambda key, version, commit: poetry(f'{{ url = "https://x.io/lib-{version}.tar.gz?k={key}" }}'),
+    "Cargo": lambda key, version, commit: {"Cargo.toml": cargo(f'{{ git = "https://u:{key}@x.io/lib", tag = "v{version}" }}')},
+    "a renamed crate": lambda key, version, commit: {"Cargo.toml": cargo(f'{{ package = "lib-ng", git = "https://{key}@x.io/lib", tag = "v{version}" }}')}}
+
+
+@pytest.mark.parametrize("locked", [False, True], ids=["no lock file", "a lock file"])
+@pytest.mark.parametrize("form", OF_14_6)
+def test_a_stack_that_14_6_built_with_a_login_is_never_graded_for_its_hash(tmp_path, monkeypatch, form, locked):
+    def project(folder, key, version, commit):
+        files = OF_14_6[form](key, version, commit)
+        files |= {LOCK: npm(version)} if locked and PJ in files else {"uv.lock": uv(version)} if locked and "pyproject.toml" in files else (
+            {"Cargo.lock": crates(version)} if locked and "Cargo.toml" in files else {})
+        write(tmp_path / folder, files)
+        return tmp_path / folder
+    first = project("a", "s3cr3t", "4.1.0", "abc1234")
+    with monkeypatch.context() as as_it_was:
+        as_it_was.setattr(reader, "_hashable", lambda text, *_: text)  # 14.6.0 hashed the whole address
+        built = reader.record(first, ".", ["lib"])
+    assert built != reader.record(first, ".", ["lib"])
+    for folder, *said in (("a", "s3cr3t", "4.1.0", "abc1234"), ("b", "s3cr3tt", "4.1.0", "abc1234"), ("c", "s3cr3tt", "4.2.0", "abc1234"), ("d", "s3cr3t", "5.0.0", "def5678")):
+        (row,) = reader.compare(built, project(folder, *said))[0]
+        assert row["status"] in ((UNSURE,) if folder == "d" else (UNSURE, CHANGED) if folder == "c" else (UNSURE, CHANGED, SAME)), (folder, row)
+
+
+def test_a_long_address_takes_no_time():
+    for text in ("a://" * 50_000, "a://b?c&" * 25_000, "a://b?" + "c&" * 100_000, "a://" + "b" * 200_000, "a://b,c@" * 25_000, "a1.+-" * 40_000, "a://b?ref=" + "1." * 100_000):
+        start = time.process_time()
+        reader._hashable(text, "lib", "npm")
+        assert time.process_time() - start < 5
 
 
 def test_an_edit_outside_the_version_and_the_commit_changes_the_source():

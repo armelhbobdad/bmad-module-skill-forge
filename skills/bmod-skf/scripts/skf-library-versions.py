@@ -15,7 +15,8 @@ Python environment, a clone or a linked worktree. `record` keeps for each place
 
   declared  every version text its runtime and development entries give. A text that can hold a URL, and an entry that
             names a source (SOURCES), is a sha256 behind each version that it, its tag or its file name gives; of a
-            git source a second sha256 stands for its commit, its branch or what stands beside the version in its tag
+            git source a second sha256 stands for its commit, its branch or what stands beside the version in its tag.
+            No hash is taken of a login in an address, nor of a field of its query that does not name the source
   locked    {lock file: [version]}, what a lock file beside the manifest or above it, up to the project root, gives
             the project's OWN package (LOCKS); none at all when one of them lies there and is not read
   rules     what another setting of the project says of its version: an override, a catalog, a uv constraint or source,
@@ -150,6 +151,14 @@ CHECKSUM = re.compile(r"(?:sha\d+|md5)=[0-9a-fA-F]+")
 DIGEST = re.compile(r"/[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f]{60}(?=/)")
 VERSION = re.compile(r"v?\d[\w.+!-]{0,99}")
 CLAUSE = re.compile(r"(>=|<=|~=|={1,3}|[<>^~]?)(v?(?!\d+-)\d[\w.*+-]*)")  # `5-latest` is a tag, not a version
+# An address in a text, and in it the user before its host (USER reads the one of a single address, whose scheme can be
+# missing) and its query. A quote ends the query where a closing one can stand.
+SCHEME = r"(?<![a-z0-9+.-])[0-9+.-]*([a-z][a-z0-9+.-]*)://"
+LOGIN = re.compile(SCHEME + r"([^\s/\\?#]*)@", re.I)
+QUERY = re.compile(SCHEME + r"""[^\s?#]*(?:\?((?:[^\s#"'`]|["'`](?![\s,;)\]}]|$))*))?""", re.I)
+USER = re.compile(r"\s*(?:([a-z][a-z0-9+.-]*)://)?([^/\\?#]*)@", re.I)
+# The fields of a query that name the source: words of uv and Cargo, and of the archives of GitLab, GitHub and Bitbucket.
+SOURCE_FIELDS = frozenset({"rev", "tag", "branch", "ref", "sha", "commit", "at", "path", "subdirectory", "version", "v"})
 
 
 def _requirement(line: str) -> dict:
@@ -353,6 +362,37 @@ PARSERS = {
 # --- Recording ------------------------------------------------------------------------------------------------------
 
 
+def holds_login(address: str) -> bool:
+    """Whether an address names a user before its host. That of an ssh address (`git@`) belongs to it, and is none unless
+    a password stands beside it. This is the one definition: skf-render-stack-metadata.py asks here too."""
+    user = USER.match(address)
+    return user is not None and (":" in user[2] or not (user[1] or "ssh").lower().endswith("ssh"))
+
+
+def bare(text: str, keeps=lambda field: False) -> str:
+    """A text, each address in it (`scheme://...`) without its login, and with those fields of its query that `keeps`
+    takes: a key can stand there under any name."""
+    def without_query(found) -> str:
+        fields = "&".join(filter(keeps, (found[2] or "").split("&")))
+        return found[0].partition("?")[0] + (f"?{fields}" if fields else "")
+
+    def without_login(found) -> str:
+        return found[0][:-len(found[2]) - 1] if holds_login(f"{found[1]}://{found[2]}@") else found[0]
+
+    return LOGIN.sub(without_login, QUERY.sub(without_query, text))
+
+
+def _hashable(text, library: str, kind: str):
+    """A text as its source is hashed: `bare`, but with the fields of a query that name the source, by their name or
+    with the version or the file they hold. So a renewed token is no other source, and no hash can give one away."""
+    def names(field: str) -> bool:
+        name, _, value = field.partition("=")
+        value = unquote(value, "latin-1")
+        return name.lower() in SOURCE_FIELDS or bool(FILE.search(value) or _ref(value, library, kind)[0])
+
+    return bare(text, names) if isinstance(text, str) else text
+
+
 def _hashed(text: str, front: str = "", ref: str = "") -> str:
     """What is recorded of a text that can hold a URL or a key: the version it gives, a hash of its source, and one of
     its commit or branch."""
@@ -448,11 +488,11 @@ def _without(version: str, text: str) -> str:
 
 
 def _shown(text: str, library: str, kind: str) -> str:
-    """What is recorded of a version text: itself, unless it can hold a URL or a key. Then a hash names the source,
-    the text before it the version, and a second hash the commit or branch."""
+    """What is recorded of a version text: itself, unless it can hold a URL or a key. Then a hash names the source
+    (_hashable), the text before it the version, and a second hash the commit or branch."""
     if PLAIN.fullmatch(text) or HASHED.fullmatch(text):
         return text
-    front, source, ref = _cut(text, library, kind)
+    front, source, ref = _cut(_hashable(text, library, kind), library, kind)
     return _hashed(source, front, ref)
 
 
@@ -501,7 +541,7 @@ def _source(kind: str, spec, library: str) -> str:
     gives (its `version`, that of its file, that of its tag), and a second one of its commit or branch."""
     if isinstance(spec, str):
         return spec
-    named = {field: spec[field] for field in SOURCES[kind] if field in spec}
+    named = {field: _hashable(spec[field], library, kind) for field in SOURCES[kind] if field in spec}
     version = str(named.get("version", ""))
     if named.keys() <= {"version", "package"}:
         return version
