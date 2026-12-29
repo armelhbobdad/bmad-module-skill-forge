@@ -39,7 +39,7 @@ Display the line it prints, then stop with the halt's exit code. If the emitter 
 Update the ## Audit Summary section at the top of {outputFile} with final calculated values:
 
 - Fill in the severity count table from `{auditDataFolder}/severity.json`, the classification step 5 saved: `by_severity` for each level and `total_items` for **Total**
-- Set the overall drift score (its `drift_score`)
+- Set the overall drift score (its `drift_score`). When `{auditDataFolder}/stack-citations.json` exists (a code-mode stack) and its `beside_score` is not empty, write that text after the score, as it stands: `CLEAN, 1 of 10 citations reads differently`
 - Include the doc drift counts, the `stats` of `{auditDataFolder}/doc-drift.json`, the comparison step 5a saved:
   - If `changed > 0`: "**Doc Drift:** {changed} of {total_tracked} tracked doc(s) have changed since compile." Then, for a docs-only skill (`{docs_only_skill}`, whose score these changes set): "Run `[US] Update Skill` to bring the skill up to them."; otherwise: "Consider re-running CS to update doc_sources."
   - If `fetch_failed > 0`: "{fetch_failed} doc URL(s) could not be reached during audit."
@@ -69,7 +69,7 @@ Rows of step 3's **Provenance label differences (not drift)** table are not find
 uv run {renderDriftTablesScript} outside-scope "{forge_version}/extraction-snapshot.json"
 ```
 
-Paste its output unchanged under Remediation Suggestions, where the template below shows it (nothing when it prints nothing: `outside_scope` is empty, as at Quick tier). update-skill's scope reconciliation (`skf-provenance-gap-dispatch.py`) reads that subsection from the newest finished drift report and asks whether to bring each path into scope. A compose-mode stack and a docs-only skill have no snapshot: skip the command. When the command exits non-zero, its JSON `error`, else its first stderr line, says what it could not read: write `Out-of-Scope New Public API not rendered: {error}` in place of its output and go on.
+Paste its output unchanged under Remediation Suggestions, where the template below shows it (nothing when it prints nothing: `outside_scope` is empty, as at Quick tier). update-skill's scope reconciliation (`skf-provenance-gap-dispatch.py`) reads that subsection from the newest finished drift report and asks whether to bring each path into scope. A compose-mode stack, a code-mode stack (`{auditDataFolder}/stack-citations.json` exists) and a docs-only skill have no snapshot: skip the command. When the command exits non-zero, its JSON `error`, else its first stderr line, says what it could not read: write `Out-of-Scope New Public API not rendered: {error}` in place of its output and go on.
 
 Append to {outputFile}:
 
@@ -110,10 +110,16 @@ Append to {outputFile}:
 {IF the Out-of-Scope New Public API table above has rows:}
 **New public API outside the scope.** update-skill's scope reconciliation offers each path to bring into the brief's scope; review them there, or refine the scope with `skf-brief-skill` before running update-skill.
 
-{IF only MEDIUM or LOW findings, and {next_workflow} is null:}
+{IF `{auditDataFolder}/stack-citations.json` exists (a code-mode stack), and there is a finding or a `beside_score`:}
+**Recommended:** Read the tables of the Structural Drift section. When a change there matters to the skill, run `[SS] Create Stack Skill` to build the stack again from the project as it is now: `[US] Update Skill` does not take a stack.
+
+{IF only MEDIUM or LOW findings, and {next_workflow} is null, and no `stack-citations.json`:}
 **Optional:** Minor drift detected. Manual updates sufficient, or run `[US] Update Skill` for automated remediation.
 
-{IF CLEAN:}
+{IF CLEAN, with `stack-citations.json`:}
+**No cited export went missing**, among the lines that could be compared. This audit compared only the text of the lines the stack cites: it does not say that the stack matches the libraries, or that the code around those lines is unchanged.
+
+{IF CLEAN, with no `stack-citations.json`:}
 **No drift against `{audit_ref}`.** The skill matches the source at `{audit_ref}` (`{audit_commit_short}`){; upstream has not moved past `{baseline_ref}`, when `upstream_moved` is false; upstream was not checked ({upstream_fetch}), when it is null; and when it is true, the Upstream moved recommendation above applies}.{ The skill is ready for `[EX] Export Skill`, when `upstream_moved` is not true.}
 ```
 
@@ -153,7 +159,7 @@ If finalizing the report fails (read-only mount, disk full, permissions denied) 
 
 ### 5. Present Final Report Summary
 
-Present a concise completion summary to the user conveying: the skill name, the **overall drift score** (CLEAN / MINOR / SIGNIFICANT / CRITICAL), the severity-count table (CRITICAL / HIGH / MEDIUM / LOW / Total), and the saved report path (`{outputFile}`). Close with the recommendation §2's Workflow Recommendation chose: each block it wrote, read from `{outputFile}`.
+Present a concise completion summary to the user conveying: the skill name, the **overall drift score** (CLEAN / MINOR / SIGNIFICANT / CRITICAL) with the text §1 wrote after it, the severity-count table (CRITICAL / HIGH / MEDIUM / LOW / Total), and the saved report path (`{outputFile}`). Close with the recommendation §2's Workflow Recommendation chose: each block it wrote, read from `{outputFile}`.
 
 This summary reads as final but is **not** the terminal step: proceed to §6.
 

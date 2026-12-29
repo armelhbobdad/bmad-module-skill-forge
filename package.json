@@ -64,7 +64,7 @@
     "test:install": "node test/test-installation-components.js && node test/test-pack-contents.js && node test/test-npx-wrapper.js && node test/test-validate-skills.js",
     "test:knowledge": "node test/test-knowledge-base.js",
     "test:python": "uv run --with pytest --with pytest-xdist --with pyyaml --with jsonschema --with ast-grep-cli==0.51.3 pytest test tests --import-mode=importlib -o \"python_files=test-*.py test_*.py *_test.py\" -v",
-    "test:rehype": "node test/test-rehype-markdown-links.js",
+    "test:rehype": "node test/test-rehype-markdown-links.js && node test/test-build-docs.js",
     "test:tool-requirements-tool": "node test/test-tool-requirements.js",
     "test:toolsmith-gate": "node test/test-toolsmith-gate.js",
     "test:workflow": "node test/test-workflow-state.js",

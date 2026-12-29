@@ -250,9 +250,9 @@ UPDATE_WRITE_SECTIONS = ("### 2. Prepare the Write Inputs", "### 4. Write Update
 # writes (none since #1192 cut the version bullet that named step 1's
 # source_version_detected).
 UPDATE_WRITE_NOT_KEYS = set()
-# The writers' other source_* keys: an authority enum, and a place inside the
-# source rather than the source itself.
-NOT_SOURCE_NAMES = {"source_authority", "source_file", "source_line"}
+# The writers' other source_* keys: an authority enum, a place inside the
+# source rather than the source itself, and the hash of the line at that place.
+NOT_SOURCE_NAMES = {"source_authority", "source_file", "source_line", "source_line_hash"}
 
 
 def _writer_keys(rel):
