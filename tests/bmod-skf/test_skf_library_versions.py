@@ -469,6 +469,15 @@ ROWS = {
         {"Cargo.toml": cargo('{ git = "x", %s }' % ref), "Cargo.lock": crates(version)} for ref, version in ((a, "4.1.0"), (b, new))))
        for a, b, new, status in (
            ('tag = "v4.1.0"', 'rev = "abc"', "5.0.0", MOVED), ('branch = "main"', 'rev = "abc"', "4.2.0", CHANGED), ('branch = "main"', 'branch = "next"', "4.1.0", UNSURE))},
+    # two tags of other major versions, while the lock file stays on one: the tag of a repository of many crates, or a lock file from another time
+    **{f"Cargo, tag {a} to {b}, the lock file from {old} to {new}": (status, *(
+        {"Cargo.toml": cargo('{ git = "x", tag = "%s" }' % tag), "Cargo.lock": crates(version)} for tag, version in ((a, old), (b, new))))
+       for a, b, old, new, status in (
+           ("v4.0.0", "v5.0.0", "1.3.0+a1", "1.3.0+b2", UNSURE), ("v4.0.0", "v5.0.0", "4.1.0", "4.2.0", UNSURE), ("v4.0.0", "v4.1.0", "4.0.0", "4.1.0", CHANGED),
+           ("v4.0.0", "v5.0.0", "4.0.0", "5.0.0", MOVED))},
+    "Poetry, a tag beside a commit moves, the lock file does not": (
+        UNSURE, *({**poetry('[{ git = "x", rev = "%s" }, { git = "x", tag = "%s" }]' % each[:2]), "uv.lock": uv(each[2])} for each in (
+            ("abc1234", "v4.0.0", "4.1.0"), ("def5678", "v5.0.0", "4.2.0")))),
     "npm, another commit, no lock file": (UNSURE, {PJ: package("x/lib#abc1234")}, {PJ: package("x/lib#def5678")}),
     "npm, the same commit, no lock file": (UNSURE, {PJ: package("x/lib#abc1234")}, {PJ: package("x/lib#abc1234", o="1")}),
     "npm, another commit of another repository": (

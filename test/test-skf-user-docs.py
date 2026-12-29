@@ -3915,12 +3915,13 @@ _READS_A_COMMIT = re.compile(r"source_commit|(?<!pre-)\bcommits?\b(?!-dir)|rev-p
                              r"|commit_sha|branches/|git/refs?/|\b(?-i:HEAD)\b|\bgit\b[^\n`]*\b(?:log|show|describe)\b", re.I)
 _CHECKS_THE_TREE = re.compile(r"uncommitted|not (?:yet )?committed|local(?:ly)? modif|--porcelain|update-index|\bdirty\b|\bworking[- ]tree\b"
                               r"|\bgit\b[^\n`]*\b(?:status|diff|stash|ls-files)\b", re.I)
-# What Stack Skill and its render script say of a commit today, each once: a field that no step fills, and the folder swap.
+# What Stack Skill and its render script say of a commit today, each once: a field that no step fills, the folder swap, and the
+# commit that a project's manifest pins a library to, which is none of the project's own.
 _STACK_COMMIT_WORDS = dict.fromkeys((
     '"source_commit": {"{repo_1}": "{hash_1}", "{repo_2}": "{hash_2}"}', '"source_commit": null', "(`source_repo` / `source_commit` / `source_ref`)",
     "`source_repo` and `source_commit` capture the upstream anchor(s)", "(`source_repo`, `source_commit`, `source_ref`) are `null`",
     "`source_repo`, `source_commit` and `generated_at`", "source_commit, source_ref and generated_at)", "which §9 commits whole",
-    "### 9. Commit Staging Directory"), 1)
+    "### 9. Commit Staging Directory", "a second sha256 of its commit or branch when it names one"), 1)
 # What Create Skill's extract step says of one, and how often: where the capture is described, the field of the run's record,
 # and the default branch.
 _EXTRACT_COMMIT_WORDS = {"source-commit capture, version reconciliation": 1, "Source Commit Capture and Version Reconciliation": 2,

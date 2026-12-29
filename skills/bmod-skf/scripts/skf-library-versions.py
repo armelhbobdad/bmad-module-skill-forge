@@ -794,10 +794,13 @@ def _judge(place: str, then: dict | None, now: dict | None, unread: list[str]) -
             continue
         changed = f"{what} changed ({_said(before, after)})"
         numbers = [_major(version, place) for lock in both for version in holds[lock]]
-        # a lock file that changed along with a commit tells what it holds; one that reads as before can be stale
-        if None in numbers or max(map(max, numbers)) >= 1000 or (elsewhere or "same" in steps) and any(
-                "sha256:" in text for text in before + after) and _step(before, after, _fixed, place) not in (
-                "same", "changed"):  # one that gives no major version cannot show whether it still fits
+        # a lock file that changed along with a commit tells what it holds, unless two tags name other major versions;
+        # one that reads as before can be stale
+        stated = [{_fixed(text, place) for text in texts} - {None} for texts in (before, after)]
+        unsure = _step(before, after, _fixed, place) not in ("same", "changed") if elsewhere or "same" in steps else (
+            all(stated) and stated[0] != stated[1])
+        if None in numbers or max(map(max, numbers)) >= 1000 or unsure and any(
+                "sha256:" in text for text in before + after):  # without a major version it cannot show it still fits
             return "not_compared", f"{why}, while {changed}"
         if after is new and any(text.startswith("catalog:") for text in new) and any(  # which catalog is not recorded
                 _shut_out([rule], holds[lock], place) for rule in rules[1] for lock in both):
