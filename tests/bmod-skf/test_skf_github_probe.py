@@ -368,6 +368,23 @@ class TestTags:
         assert _mod().probe_tags("acme", "lib", [], 5, "2.0.0")["match"] == "v2.0.0"
         assert _mod().probe_tags("acme", "lib", [], 5, "v2.0.0", "astro")["match"] == "v2.0.0"
 
+    @pytest.mark.parametrize("version, tags, match", [
+        # `+incompatible` is Go's mark for a version of a module without a go.mod: the tag does not have it.
+        ("v24.0.7+incompatible", ["v24.0.7", "v24.0.6"], "v24.0.7"),
+        ("24.0.7+incompatible", ["v24.0.7"], "v24.0.7"),
+        ("24.0.7+incompatible", ["24.0.7", "docker@24.0.7"], "24.0.7"),
+        ("24.0.7+incompatible", ["docker@24.0.7"], "docker@24.0.7"),
+        # A tag that has it is still the one read, as before.
+        ("v24.0.7+incompatible", ["v24.0.7", "v24.0.7+incompatible"], "v24.0.7+incompatible"),
+        # Any other build word is part of the version.
+        ("v24.0.7+build5", ["v24.0.7"], None),
+        ("v24.0.7+incompatible.1", ["v24.0.7"], None),
+        ("v24.0.7+incompatible", ["v24.0.8"], None),
+    ])
+    def test_a_version_with_go_s_mark_matches_the_tag_without_it(self, script, version, tags, match):
+        script.gh[TAGS] = ("ok", _gh_tags([(tag, SHA_A) for tag in tags]))
+        assert _mod().probe_tags("acme", "lib", [], 5, version, "docker")["match"] == match
+
     def test_a_missing_version_lists_the_nearest_tags(self, script):
         script.gh[TAGS] = ("ok", _gh_tags(self.ASTRO))
         out = _mod().probe_tags("acme", "lib", [], 5, "4.16.5", "astro")
@@ -379,6 +396,26 @@ class TestTags:
         script.gh[TAGS] = ("ok", _gh_tags(self.ASTRO))
         out = _mod().probe_tags("acme", "lib", ["latest"], 5, "4.16.0", "astro")
         assert (out["match"], out["found"]) == ("latest", {"latest": SHA_A})
+
+    @pytest.mark.parametrize("wants, tags, match, own", [
+        (["y/v1.2.0"], ["y/v1.2.0", "v1.2.0"], "y/v1.2.0", "v1.2.0"),
+        (["y/v1.2.0"], ["v1.2.0"], "v1.2.0", "v1.2.0"),
+        (["y/v1.2.0"], ["y/v1.2.0"], "y/v1.2.0", None),
+        # A tag named after the package is one the version finds by itself.
+        (["y/lib/v1.2.0", "lib/v1.2.0"], ["lib/v1.2.0"], "lib/v1.2.0", "lib/v1.2.0"),
+        ([], ["v1.3.0"], None, None),
+        # Several tags name the version: the first form, as for `match`.
+        (["y/v1.2.0"], ["lib@1.2.0", "y/v1.2.0", "v1.2.0"], "y/v1.2.0", "v1.2.0"),
+        ([], ["lib-v1.2.0", "lib@1.2.0", "v1.2.0"], "v1.2.0", "v1.2.0"),
+    ])
+    def test_the_version_s_own_tag_stands_beside_a_wanted_one(self, script, wants, tags, match, own):
+        script.gh[TAGS] = ("ok", _gh_tags([(tag, SHA_A) for tag in tags]))
+        out = _mod().probe_tags("acme", "lib", wants, 5, "1.2.0", "lib")
+        assert (out["match"], out["version_match"]) == (match, own)
+        assert list(out["found"]) == [tag for tag in wants if tag in tags]
+        assert _mod().probe_tags("acme", "lib", wants, 5)["version_match"] is None
+        assert "version_match (the first tag that names --version, whatever --want finds, else null)" in " ".join(
+            _mod().__doc__.split())
 
     def test_no_version_no_nearest(self, script):
         script.gh[TAGS] = ("ok", _gh_tags(self.ASTRO))
@@ -1007,7 +1044,7 @@ class TestCli:
 
     @pytest.mark.parametrize("argv, extra", [
         (["repo"], {"private", "default_branch"}),
-        (["tags", "--want", "v1"], {"tags", "count", "match", "found", "missing", "nearest", "release"}),
+        (["tags", "--want", "v1"], {"tags", "count", "match", "version_match", "found", "missing", "nearest", "release"}),
         (["tree", "--ref", "v1"], {"ref", "tree", "count", "truncated"}),
     ])
     def test_invalid_repo(self, argv, extra):
@@ -1035,7 +1072,7 @@ class TestCli:
                           TAGS: ("ok", _gh_tags([("v1", SHA_A)])), _tree_path(): ("ok", _tree_json())})
         mod = _mod()
         for argv, extra in (("repo", {"private", "default_branch"}),
-                            ("tags", {"tags", "count", "match", "found", "missing", "nearest", "release"}),
+                            ("tags", {"tags", "count", "match", "version_match", "found", "missing", "nearest", "release"}),
                             ("tree", {"ref", "tree", "count", "truncated"})):
             assert mod.main([argv, "--repo", "acme/lib"]) == 0
             line = capsys.readouterr().out

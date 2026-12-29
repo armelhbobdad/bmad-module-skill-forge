@@ -984,11 +984,58 @@ class TestResolvePackage:
         ("git@git.example.com:x/https://me:secret@gitlab.com/widgets", "git@git.example.com:x/https://gitlab.com/widgets",
          "git.example.com"),
         ("https://git.example.com/me@acme/widgets", "https://git.example.com/me@acme/widgets", "git.example.com"),
-        # After a login before the host, the path stays as it is.
+        # Behind a login before the host, one in the path goes too, behind a scheme or not.
+        ("https://me@proxy.example.com/https://oauth2:secret@gitlab.com/acme/widgets.git",
+         "https://proxy.example.com/https://gitlab.com/acme/widgets.git", "proxy.example.com"),
+        ("ssh://git@git.example.com/https://oauth2:sec/r@t@gitlab.com/acme/widgets.git",
+         "ssh://git.example.com/https://gitlab.com/acme/widgets.git", "git.example.com"),
+        ("ssh://git@git.example.com:22/me:secret@gitlab.com/acme/widgets", "ssh://git.example.com:22/gitlab.com/acme/widgets",
+         "git.example.com"),
+        ("https://me:secret@git.example.com/x/me:secret@acme/widgets", "https://git.example.com/x/acme/widgets", "git.example.com"),
+        ("me@git.example.com:22/x/bob:secret@acme/widgets", "git.example.com:22/x/acme/widgets", "git.example.com"),
+        # Nothing else of the path does.
         ("https://me:secret@git.example.com:8443/@acme.io/widgets", "https://git.example.com:8443/@acme.io/widgets", "git.example.com"),
         ("git+https://me:secret@gitlab.com/acme/widgets.git@release.one", "https://gitlab.com/acme/widgets.git@release.one",
          "gitlab.com"),
         ("git@gitlab.com:acme/widgets.git@release.one", "git@gitlab.com:acme/widgets.git@release.one", "gitlab.com"),
+        ("https://me:secret@git.example.com/https://git@gitlab.com:8443/widgets",
+         "https://git.example.com/https://git@gitlab.com:8443/widgets", "git.example.com"),
+        # The login ends at the last `@` before the first `/` when a host follows it, whatever the secret holds.
+        ("https://me:sec@ret@git.example.com/@acme.io/widgets", "https://git.example.com/@acme.io/widgets", "git.example.com"),
+        ("https://me@acme.io:secret@git.example.com/@acme.io/widgets", "https://git.example.com/@acme.io/widgets", "git.example.com"),
+        ("HTTPS://me:secret@git.example.com/@acme.io/widgets", "HTTPS://git.example.com/@acme.io/widgets", "git.example.com"),
+        ("https://me:sec\nret@git.example.com/@acme.io/widgets", "https://git.example.com/@acme.io/widgets", "git.example.com"),
+        ("https://me:sec@x/ret@gitlab.com/acme/widgets", "https://gitlab.com/acme/widgets", "gitlab.com"),
+        ("https://me:a@b/secret@gitlab.com/acme/widgets", "https://gitlab.com/acme/widgets", "gitlab.com"),
+        ("git@git.example.com:me@a.example/widgets", "git@git.example.com:me@a.example/widgets", "git.example.com"),
+        # With a login before the host too: a second one before a host, behind a scheme, or within one part of the path.
+        ("https://me:pw@git.example.com/bob:sec/ret@gitlab.com/acme/widgets", "https://git.example.com/gitlab.com/acme/widgets",
+         "git.example.com"),
+        ("https://me@git.example.com/https://bob:se/cr@et@gitlab.com:8080/acme/widgets",
+         "https://git.example.com/https://gitlab.com:8080/acme/widgets", "git.example.com"),
+        ("https://me@git.example.com/https://bob:sec/ret@acme/widgets", "https://git.example.com/https://acme/widgets",
+         "git.example.com"),
+        ("https://me@git.example.com/https://bob:sec@ret@acme/widgets/@acme/ui",
+         "https://git.example.com/https://acme/widgets/@acme/ui", "git.example.com"),
+        ("https://me@git.example.com/x/bob:sec@ret@acme/widgets@v1", "https://git.example.com/x/acme/widgets@v1", "git.example.com"),
+        ("https://me@git.example.com/x@a.example/bob:sec/ret@gitlab.com/w", "https://git.example.com/x@a.example/gitlab.com/w",
+         "git.example.com"),
+        ("https://me@git.example.com/bob:secret@acme/widgets", "https://git.example.com/acme/widgets", "git.example.com"),
+        ("me:pw@git.example.com/x/bob:secret@acme/widgets", "git.example.com/x/acme/widgets", "git.example.com"),
+        # No port behind the `:` of the host, and a path that holds a `:` before a later part's `@`: whole, but for the login.
+        ("ssh://git@gitlab.com:/acme/widgets@v1.2", "ssh://gitlab.com:/acme/widgets@v1.2", "gitlab.com"),
+        ("ssh://git@gitlab.com:/acme/widgets/packages/@acme/ui", "ssh://gitlab.com:/acme/widgets/packages/@acme/ui", "gitlab.com"),
+        ("https://me@gitlab.com:/acme/widgets/packages/@acme/ui", "https://gitlab.com:/acme/widgets/packages/@acme/ui", "gitlab.com"),
+        ("ssh://git@gitlab.com:/acme/widgets/@acme.io/ui", "ssh://gitlab.com:/acme/widgets/@acme.io/ui", "gitlab.com"),
+        ("ssh://me@git.example.com:29418/acme/widgets/@acme.io/ui", "ssh://git.example.com:29418/acme/widgets/@acme.io/ui",
+         "git.example.com"),
+        ("https://me@git.example.com/mirror/gitlab.com:/acme/@acme.io/ui",
+         "https://git.example.com/mirror/gitlab.com:/acme/@acme.io/ui", "git.example.com"),
+        ("https://me@git.example.com/https://gitlab.com:/acme/@acme/ui", "https://git.example.com/https://gitlab.com:/acme/@acme/ui",
+         "git.example.com"),
+        ("https://me@gitlab.com/acme:x/w@y", "https://gitlab.com/acme:x/w@y", "gitlab.com"),
+        ("https://me@bitbucket.org/acme/widgets/src/main:packages/@acme/ui",
+         "https://bitbucket.org/acme/widgets/src/main:packages/@acme/ui", "bitbucket.org"),
         # An `@` without a secret before it is part of the path, and so is one after the login.
         ("https://git.example.com:8443/@acme/widgets@v1", "https://git.example.com:8443/@acme/widgets@v1", "git.example.com"),
         ("https://me:secret@git.example.com/@acme/widgets", "https://git.example.com/@acme/widgets", "git.example.com"),
@@ -1007,7 +1054,7 @@ class TestResolvePackage:
 
     @pytest.mark.parametrize("tail", [
         *(f"?{name}=1" for name in ("p", "a", "url", "h", "id", "ref", "path", "project", "x", "b", "hb", "f", "r", "root", "repo")),
-        "?a=1;h=2&b", "#readme", "#L1-L20", "?p=widgets.git;a=summary#files", "?p=widgets.git;a=tree;hb=HEAD",
+        "?a=1;h=2&b", "?p=acme:w.git", "?path=acme:w", "#readme", "#L1-L20", "?p=widgets.git;a=summary#files", "?p=widgets.git;a=tree;hb=HEAD",
         "?url=https://a.example/widgets"])
     def test_a_query_that_names_a_page_stays(self, tail):
         assert mod._other_host(f"https://git.example.com/w{tail}").url == f"https://git.example.com/w{tail}"
@@ -1019,7 +1066,9 @@ class TestResolvePackage:
         "#me%3asecret", "?url=//me:secret@a.example/", "?url=me%40a.example", "#me@a.example", "?key=secret#readme",
         # A value that holds a query of its own.
         "?url=https://a.example/w?private_token=secret", "?url=https%3A//a.example/w%3Fkey", "?p=a%26key", "?p=key=secret",
-        "?p=key%3Dsecret", "?a=1&p=w?x"])
+        "?p=key%3Dsecret", "?a=1&p=w?x",
+        # A root that names a user and a password.
+        "?root=me:secret", "?root=me%3Asecret", "?a=1&root=me:secret"])
     def test_any_other_query_or_fragment_goes_whole(self, tail):
         assert mod._other_host(f"https://git.example.com/w{tail}").url == "https://git.example.com/w"
 
@@ -1028,8 +1077,11 @@ class TestResolvePackage:
 
     @pytest.mark.parametrize("address", [
         "https://gitlab.com/a/b?" + "token" * 20_000, "https://gitlab.com/a/b?" + "p&" * 50_000, "https://" + "a:" * 50_000 + "@b/c",
-        "https://gitlab.com/" + "a@" * 50_000, "https://" + "a." * 50_000 + "/b", "a" * 100_000, "https://" + "a.io:x@" * 14_000 + "/b"],
-        ids=["one-word", "parameters", "colons", "ats", "labels", "bare", "logins"])
+        "https://gitlab.com/" + "a@" * 50_000, "https://" + "a." * 50_000 + "/b", "a" * 100_000, "https://" + "a.io:x@" * 14_000 + "/b",
+        "https://me@gitlab.com/" + "://a:b" * 50_000, "https://me@gitlab.com/" + "://a:b/c@" * 11_000,
+        "https://me@gitlab.com/" + "a:" * 50_000 + "/@b", "https://me@gitlab.com/" + "a:b/" * 25_000 + "@c.io"],
+        ids=["one-word", "parameters", "colons", "ats", "labels", "bare", "logins", "schemes", "second-logins", "path-colons",
+             "path-parts"])
     def test_a_long_address_is_read_in_linear_time(self, address):
         started = time.process_time()
         mod._other_host(address)
