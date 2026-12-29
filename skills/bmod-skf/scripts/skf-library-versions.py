@@ -831,12 +831,14 @@ def _origins(held: dict) -> set:
 def _by_declaration(place: str, then: dict, now: dict, unread: list[str]) -> tuple[str, str]:
     """(status, why) of a place for which no lock file gave a version both times."""
     old, new, rules = then["declared"], now["declared"], then.get("rules") or now.get("rules")
-    said = _said(old, new)
+    said, elsewhere = _said(old, new), _origins(then) != _origins(now)
+    if not rules and elsewhere and _apart(old, new):
+        return "not_compared", f"{place}: {said}: {OTHER_SOURCE}"
     if not rules and len({"sha256:" in text for text in old + new}) == 1:  # a git tag and a range are two things
         # an alias is compared with itself only: another range may come with another package
         same = [re.sub(r"^(?:npm|package):(?:@[^/@]*/)?[^@]*@?", "", text) for text in old] if old == new else None
         stated = _edited(same or old, same or new, place)
-        if stated == "moved" and _origins(then) != _origins(now):
+        if stated == "moved" and elsewhere:
             return "not_compared", f"{place}: {said}: {OTHER_SOURCE}"
         if stated:
             return ("not_compared", f"{place}: {said}: {DATED}") if stated == "dated" else (stated, f"{place}: {said}")

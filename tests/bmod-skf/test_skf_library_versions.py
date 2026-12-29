@@ -1486,8 +1486,9 @@ def test_the_reason_ends_with_the_doubt(tmp_path, row, end):
 
 def test_the_reason_says_what_a_declaration_does_not_tell():
     said = lambda *texts: reader._judge(PJ, *({"declared": [text], "locked": {}} for text in texts), [])
-    one, other, branch = (reader._shown(text, "lib", "npm") for text in ("x/m#v4.1.0", "x/m#lib-v5.0.0", "x/m#main"))
+    one, other, branch, archive = (reader._shown(text, "lib", "npm") for text in ("x/m#v4.1.0", "x/m#lib-v5.0.0", "x/m#main", "https://h/x/m/archive/refs/tags/lib-v5.0.0.tar.gz"))
     for texts, reason in (((one, other), "names the package, the commit or the branch of its source on one side only"),
+                          ((other, archive), ": its source changed too"), ((archive, other), ": its source changed too"), (("^4", other), ": its source changed too"),
                           ((">=4", ""), "does not fix one major version"), ((one, ">=4"), "does not fix one major version"),
                           ((one, branch), "does not fix one major version"), ((branch, one), "does not fix one major version")):
         status, why = said(*texts)
