@@ -5069,9 +5069,9 @@ async function writeFaultPreload(file, registry) {
       "  await fs.appendFile(opened.get(fd), process.env.SKF_TEST_OTHER_LINE || '');",
       '  const { SKF_TEST_SHORTER: shorter, SKF_TEST_REPLACED: replaced } = process.env;',
       '  if (shorter) await fs.truncate(opened.get(fd), Number(shorter));',
-      '  if (replaced) {',
-      '    await fs.writeFile(`${opened.get(fd)}.new`, replaced);',
-      '    await fs.rename(`${opened.get(fd)}.new`, opened.get(fd));',
+      '  if (replaced) {', // the open file is moved aside first: Windows refuses a rename onto it
+      '    await fs.rename(opened.get(fd), `${opened.get(fd)}.old`);',
+      '    await fs.writeFile(opened.get(fd), replaced);',
       '  }',
       "  throw fault('ENOSPC');",
       '};',
