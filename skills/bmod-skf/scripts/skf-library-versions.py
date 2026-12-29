@@ -350,12 +350,14 @@ def _hashed(text: str, front: str = "", ref: str = "") -> str:
 
 def _ref(ref: str, library: str, kind: str) -> tuple[str, str]:
     """(the version of a tag, or ""; what is left of a tag, a commit or a branch). `<name>-v4.1.0` is a tag of the
-    library only when it has that name, alone or behind the last `/`: `my-lib-v4.1.0` is one of another package."""
-    ref = re.sub(r"^(?:refs/)?tags/", "", ref)
+    library only when it has that name, alone or behind the last `/`: `my-lib-v4.1.0` is one of another package. The tag
+    of a scoped npm package can leave the scope out, but one that it has is the same: `@you/lib` is not `@me/lib`."""
+    ref, mine = re.sub(r"^(?:refs/)?tags/", "", ref), (library, re.sub("^@[^/]+/", "", library))
     for cut in re.finditer(r"^|[-_/@]", ref) if len(ref) < 400 else ():  # no tag is longer, and each cut copies it
         name, version = ref[:cut.start()], ref[cut.end():]
+        scope, last = re.search("(@[^/]+/)?([^/]*)$", name).groups("")
         if re.fullmatch(TAG, version) and (
-                not name or library in (_key(kind, name), _key(kind, name.rpartition("/")[2]))):
+                not name or _key(kind, scope + last) in mine or _key(kind, last) == library):
             return version, ref[:cut.end()]
     return "", ref
 

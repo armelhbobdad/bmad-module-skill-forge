@@ -1125,6 +1125,18 @@ def test_a_replace_keeps_the_version_on_its_right(tmp_path):
             assert [re.sub("sha256:[0-9a-f]{64}$", "#", text) for text in place["rules"]] == [recorded], row
 
 
+@pytest.mark.parametrize("tag, version", [
+    ("lib-v4.1.0", "v4.1.0"), ("lib@4.1.0", "4.1.0"), ("packages/lib/v4.1.0", "v4.1.0"), ("@me/lib@4.1.0", "4.1.0"), ("packages/@me/lib@4.1.0", "4.1.0"),
+    ("other-v4.1.0", ""), ("my-lib-v4.1.0", ""), ("@you/lib@4.1.0", ""), ("packages/@you/lib-v4.1.0", ""), ("me-lib-v4.1.0", "")])
+def test_the_tag_of_a_scoped_package_can_leave_its_scope_out(tmp_path, tag, version):
+    for folder, ref in (("a", tag), ("b", tag.replace("4.1.0", "5.0.0"))):
+        write(tmp_path / folder, {PJ: json.dumps({"name": "x", "dependencies": {"@me/lib": f"github:me/mono#{ref}"}})})
+    recorded = reader.record(tmp_path / "a", ".", ["@me/lib"])
+    declared = recorded["libraries"]["@me/lib"][PJ]["declared"]
+    assert [re.sub(r"^sha256:[0-9a-f]{64} |sha256:[0-9a-f]{64}", "", text).strip() for text in declared] == [version]
+    assert reader.compare(recorded, tmp_path / "b")[0][0]["status"] == (MOVED if version else UNSURE)
+
+
 def test_a_long_text_is_cut_at_once():
     start = time.process_time()
     for unit in ("-1.1", "/-1.1", "@1.1", "&semver:4 ", "1.1.zip-", "1"):
