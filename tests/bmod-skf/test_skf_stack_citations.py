@@ -750,7 +750,11 @@ SAID = {
         "skf-audit-skill/references/doc-drift.md", "\"`[SS] Create Stack Skill` records none, so the audit of a stack compares no documents.\""),
     "the repository of a project with no remote": (
         "skf-create-stack-skill/assets/provenance-map-schema.md", 'For a project with no remote they are `["."]` and `{".": "{hash}"}`, the '
-        "project root itself, with `null` for the hash outside git. Never write a path of this machine there"),
+        "project root itself, with `null` for the hash outside git."),
+    "the form of a folder in the map": (
+        "skf-create-stack-skill/assets/provenance-map-schema.md", "writes a folder in the form `skf-source-root.py` gives, whatever path it was "
+        "handed: `.` for the project root, `./<path>` inside it, `~/<path>` under the home folder, and an absolute path for any other folder. It "
+        "also takes the login out of an `https://` URL."),
     "a remote without its token": (
         "skf-create-stack-skill/assets/provenance-map-schema.md", "for each repository its remote URL, without a user name or token in it"),
     "the counts of a stack": (

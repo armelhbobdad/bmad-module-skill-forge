@@ -1303,10 +1303,10 @@ def test_step_7_writes_the_code_mode_entries_with_the_helper(tmp_path):
     forge_version = tmp_path / "forge" / "demo-stack" / "1.0.0"
     forge_version.mkdir(parents=True)
     values = {"{exportRecordsFile}": str(records), "{bundleFile}": str(bundle), "{pairsFile}": str(pairs),
-              "{forge_version}": str(forge_version)}
+              "{forge_version}": str(forge_version), "{project_root}": str(tmp_path)}
     argv = _filled_argv(_provenance_call(), values)
-    fields = {"provenance_version": "2.0", "skill_name": "demo-stack", "skill_type": "stack", "source_repo": [],
-              "source_commit": {}, "generated_at": "2026-10-02T08:00:00Z"}
+    fields = {"provenance_version": "2.0", "skill_name": "demo-stack", "skill_type": "stack", "source_repo": [str(tmp_path)],
+              "source_commit": {str(tmp_path): "abc123"}, "generated_at": "2026-10-02T08:00:00Z"}
     for field in fields:
         assert f"`{field}`" in bullet, field
     result = subprocess.run([sys.executable, str(STACK_METADATA), *argv], input=json.dumps(fields),
@@ -1314,6 +1314,7 @@ def test_step_7_writes_the_code_mode_entries_with_the_helper(tmp_path):
     assert result.returncode == 0, result.stderr
     written = json.loads((forge_version / STAGED_MAP).read_text(encoding="utf-8"))
     assert written["entries"] == _liba_records()
+    assert (written["source_repo"], written["source_commit"]) == (["."], {".": "abc123"}), "the map names no folder of this machine"
     # line_a stays the line that imports libraries[0]: the swapped pair swaps its lines.
     assert written["integrations"] == [{"libraries": ["libb", "liba"], "pattern_type": "adapter",
                                         "detection_method": "co-import grep",

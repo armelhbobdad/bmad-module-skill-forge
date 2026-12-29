@@ -255,7 +255,18 @@ Subcommands:
               the files of its entry there, {path, line_a, line_b}, matched
               on the two libraries in either order (line_a and line_b swap
               when the bundle names the pair the other way round); a bundle
-              pair with no entry is an input error.
+              pair with no entry is an input error. With --project-root, each
+              repository of source_repo, and each key of source_commit and
+              source_ref, is written as skf-source-root.py beside this script
+              records one: a folder is `.` for the project root, `./<path>`
+              inside it, `~/<path>` under the home folder, else its absolute
+              path. An http(s) URL loses its login, by the rule of
+              skf-drift-sentinel.py. Repositories that become the same are
+              kept once, with the first one's value. None of this stops the
+              call: a path or a login that no helper could change is left
+              out. A `warning:` line on stderr says so, and says when two that
+              became the same had different values. Without the flag the
+              input's fields are written as they stand.
               compose mode takes --inventory, step 4's
               skf-enumerate-stack-skills.py result, --skills-root and
               --project-root. Each entry takes its constituent's tier, the
@@ -465,6 +476,10 @@ _QUICK_HELPER = "skf-render-quick-metadata.py"
 # skf-verify-provenance-completeness.py's, both beside this script.
 _IMPORTS_HELPER = "skf-count-imports.py"
 _LINES_HELPER = "skf-verify-provenance-completeness.py"
+# How a map records a repository (record_repositories): the form of a local folder, and an address without its login.
+_SOURCE_ROOT_HELPER = "skf-source-root.py"
+_LOGIN_HELPER = "skf-drift-sentinel.py"
+_LOGIN_RE = re.compile(r"\s*https?://[^\s/?#]*@", re.IGNORECASE)
 # Whether a line names an export (cited_uses): the rule of the hashes that step 7 takes of the same lines.
 _CITATIONS_HELPER = "skf-stack-citations.py"
 # Folders of installed copies, test input, stand-ins and samples, beside the
@@ -1386,6 +1401,57 @@ def provenance_map(base, entries: list[dict], integrations: list[dict] | None = 
     return out
 
 
+def _repository_form(value: str, project_root: str) -> tuple[str | None, str | None]:
+    """(`value`, a repository, as a map records it, or None when it must stay out; what to tell the user, or None)."""
+    try:
+        if _LOGIN_RE.match(value):
+            value = _load_sibling(_LOGIN_HELPER, "skf_login_rules", "no login can be cut")._without_user(value)
+        rules = _load_sibling(_SOURCE_ROOT_HELPER, "skf_source_root_rules", "no folder can be written in its form")
+        return rules.record_repo(value, project_root), None
+    except Exception as exc:  # noqa: BLE001 - nothing about a repository's form stops a build
+        why = " ".join(str(exc).split()) or type(exc).__name__
+        if _LOGIN_RE.match(value):
+            return None, f"the map leaves out a repository whose address holds a login: {why}"
+        path = value.strip()
+        if path.lower().startswith("file:") or PurePosixPath(path).is_absolute() or PureWindowsPath(path).is_absolute():
+            return None, f"the map leaves out the repository {path}, a path of this machine: {why}"
+        return value, f"the map holds the repository {path} as given: {why}"
+
+
+def record_repositories(base: dict, project_root: str) -> list[str]:
+    """Write each repository of `base` (its source_repo, and the keys of its source_commit and source_ref) in the
+    form a map records (the `provenance` docstring). Returns what to tell the user."""
+    forms: dict[str, tuple[str | None, str | None]] = {}
+    notes: list[str] = []
+
+    def form(value):
+        if not isinstance(value, str):
+            return value
+        if value not in forms:
+            forms[value] = _repository_form(value, project_root)
+            notes.extend(note for note in forms[value][1:] if note)
+        return forms[value][0]
+
+    repos = base.get("source_repo")
+    if isinstance(repos, list):
+        base["source_repo"] = kept = []
+        for repo in map(form, repos):
+            if repo is not None and repo not in kept:
+                kept.append(repo)
+    elif isinstance(repos, str):
+        base["source_repo"] = form(repos)
+    for field in ("source_commit", "source_ref"):
+        if not isinstance(base.get(field), dict):
+            continue
+        values: dict = {}
+        for repo, value in base[field].items():
+            repo = form(repo)
+            if repo is not None and values.setdefault(repo, value) != value:
+                notes.append(f"{field} holds {repo} twice: the map keeps {values[repo]}, not {value}")
+        base[field] = values
+    return notes
+
+
 def pair_tiers(mode: str, libraries: list[dict], pairs: list[tuple[str, str]]) -> list[dict]:
     """Each pair with the tier combine_pair_tier gives it."""
     tier = {library["name"]: library["confidence"] for library in libraries}
@@ -2157,8 +2223,7 @@ def _cmd_provenance(args: argparse.Namespace) -> dict:
     entries = parse_records(_read_input(_records_file(args.records, "provenance")))
     bundle = _read_input(_records_file(args.bundle, "provenance", "--bundle"))
     mode = bundle_mode(bundle)
-    compose_flags = {"--inventory": args.inventory, "--skills-root": args.skills_root,
-                     "--project-root": args.project_root}
+    compose_flags = {"--inventory": args.inventory, "--skills-root": args.skills_root}
     if mode == "code":
         given = [flag for flag, value in compose_flags.items() if value is not None]
         if given:
@@ -2169,6 +2234,7 @@ def _cmd_provenance(args: argparse.Namespace) -> dict:
     elif args.pairs is not None:
         raise InputError("--pairs is for a code-mode bundle; this bundle's mode is compose")
     else:
+        compose_flags["--project-root"] = args.project_root
         missing = [flag for flag, value in compose_flags.items() if value is None]
         if missing:
             raise InputError(f"a compose-mode bundle needs {', '.join(missing)}")
@@ -2183,6 +2249,9 @@ def _cmd_provenance(args: argparse.Namespace) -> dict:
         constituents = compose_constituents(bundle, hashes, args.skills_root, args.project_root,
                                             base.get("generated_at"))
         entries = compose_entries(bundle, entries)
+    elif args.project_root is not None:
+        for note in record_repositories(base, args.project_root):
+            print(f"warning: {note}", file=sys.stderr)
     target = Path(args.target)
     _write_atomic(target, provenance_map(base, entries, integrations, constituents))
     result = {"target": str(target), "entry_count": len(entries), "integration_count": len(integrations)}
@@ -2401,7 +2470,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "--inventory",
         help="compose mode: path to step 4's skf-enumerate-stack-skills.py result, which holds each metadata_hash")
     command.add_argument("--skills-root", help="compose mode: the skills output folder that holds each constituent")
-    command.add_argument("--project-root", help="compose mode: the project root each skill_path is relative to")
+    command.add_argument(
+        "--project-root",
+        help="the project root: compose mode: each skill_path is relative to it; code mode: write each repository of "
+             "source_repo and source_commit in the form a map records, `.` for this folder")
     command.add_argument(
         "--input",
         required=True,

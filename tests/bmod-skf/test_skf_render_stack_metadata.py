@@ -1181,6 +1181,99 @@ def test_provenance_writes_the_records_as_the_map_entries(tmp_path):
     assert sorted(p.name for p in target.parent.iterdir()) == ["provenance-map.json"]
 
 
+REPO, HELPERS = "https://github.com/acme/app", ("skf-source-root.py", "skf-source-tree.py", "skf-drift-sentinel.py")
+
+
+def _write_map(tmp_path, repos, commits, *flags, without=(), **more):
+    """(the map the code-mode call writes for these repositories, its stderr), from a home folder and a project of the test;
+    `without` names helpers that do not stand beside the script."""
+    home, scripts = tmp_path / "home" / "jane", tmp_path / "scripts"
+    project = home / "work" / "app"
+    (project / "packages" / "a").mkdir(parents=True)
+    (home / "src" / "lib").mkdir(parents=True)
+    records = tmp_path / "export-records.json"
+    records.write_bytes(b'{"entries": []}')
+    script, target = SCRIPT, tmp_path / "provenance-map.json"
+    if without:
+        scripts.mkdir()
+        for name in {SCRIPT.name, *HELPERS} - {*without}:
+            (scripts / name).write_bytes((SCRIPT.parent / name).read_bytes())
+        script = scripts / SCRIPT.name
+
+    def filled(text):
+        return text.replace("{home}", str(home)).replace("{project}", str(project)) if isinstance(text, str) else text
+
+    fields = dict(MAP_FIELDS, source_repo=[filled(repo) for repo in repos] if isinstance(repos, list) else filled(repos),
+                  source_commit={filled(repo): commit for repo, commit in commits.items()}, **more)
+    result = subprocess.run(
+        [sys.executable, str(script), "provenance", "--records", str(records), "--bundle", str(_bundle(tmp_path)), "--pairs",
+         str(_pairs(tmp_path)), *map(filled, flags), "--input", "-", "--target", str(target)], input=json.dumps(fields),
+        capture_output=True, text=True, encoding="utf-8", env={**os.environ, "HOME": str(home), "USERPROFILE": str(home)})
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {"target": str(target), "entry_count": 0, "integration_count": 0}
+    return json.loads(target.read_bytes().decode("utf-8")), result.stderr.replace(str(home), "{home}")
+
+
+@pytest.mark.parametrize("given, written", [
+    ("{project}", "."), (".", "."), ("{project}/packages/a", "./packages/a"), ("./packages/a", "./packages/a"),
+    ("{home}/src/lib", "~/src/lib"), ("file://{home}/src/lib", "file://~/src/lib"),
+    (REPO, REPO), ("git@github.com:acme/app.git", "git@github.com:acme/app.git"), ("ssh://git@github.com/acme/app", "ssh://git@github.com/acme/app"),
+    ("acme/app", "acme/app"), ("packages/a", "packages/a"), ("app", "app"), ("https://esm.sh/@me/lib", "https://esm.sh/@me/lib"),
+    ("https://jane:s3cret@github.com/acme/app", REPO), ("https://ghp_s3cret@gitea/acme/app", "https://gitea/acme/app"),
+], ids=lambda value: value)
+def test_a_code_mode_map_names_no_folder_of_this_machine_and_no_login(tmp_path, given, written):
+    if os.name == "nt" and given.startswith("file:"):
+        pytest.skip("a file URL of a Windows path has another form")
+    fields, said = _write_map(tmp_path, [given], {given: "abc123"}, "--project-root", "{project}")
+    assert (fields["source_repo"], fields["source_commit"], said) == ([written], {written: "abc123"}, "")
+
+
+def test_a_map_written_without_a_project_root_holds_its_repositories_as_given(tmp_path):
+    given = ["{project}", "https://jane:s3cret@github.com/acme/app", "{project}"]
+    fields, said = _write_map(tmp_path, given, {"{project}": "abc123"})
+    project = str(tmp_path / "home" / "jane" / "work" / "app")
+    assert (fields["source_repo"], fields["source_commit"], said) == ([project, given[1], project], {project: "abc123"}, "")
+
+
+@pytest.mark.parametrize("second, said", [
+    ("abc123", ""), ("def456", "warning: source_commit holds . twice: the map keeps abc123, not def456\n")], ids=["agree", "disagree"])
+def test_two_names_of_one_repository_become_one(tmp_path, second, said):
+    fields, stderr = _write_map(tmp_path, ["{project}", ".", REPO], {"{project}": "abc123", ".": second, REPO: "fff"},
+                                "--project-root", "{project}")
+    assert (fields["source_repo"], fields["source_commit"], stderr) == ([".", REPO], {".": "abc123", REPO: "fff"}, said)
+
+
+def test_one_repository_a_ref_by_repository_and_no_repository_at_all(tmp_path):
+    fields, said = _write_map(tmp_path, "{project}", {}, "--project-root", "{project}", source_ref={str(tmp_path / "home" / "jane"): "main"})
+    assert (fields["source_repo"], fields["source_commit"], fields["source_ref"], said) == (".", {}, {"~": "main"}, "")
+    base = {"source_repo": None, "source_commit": None}
+    assert mod.record_repositories(base, str(tmp_path)) == [] and base == {"source_repo": None, "source_commit": None}
+
+
+@pytest.mark.parametrize("without, given, written, said", [
+    ("skf-source-root.py", "{project}", None, "the map leaves out the repository {home}"),
+    ("skf-source-root.py", "file://{home}/src/lib", None, "the map leaves out the repository file://{home}/src/lib, a path of this machine"),
+    ("skf-source-root.py", REPO, REPO, f"the map holds the repository {REPO} as given"),
+    ("skf-source-root.py", "https://jane:s3cret@github.com/acme/app", REPO, f"the map holds the repository {REPO} as given"),
+    ("skf-source-tree.py", "acme/app", "acme/app", "the map holds the repository acme/app as given"),
+    ("skf-drift-sentinel.py", "https://jane:s3cret@github.com/acme/app", None, "the map leaves out a repository whose address holds a login"),
+], ids=["a path", "a file URL", "a URL", "a login", "a name", "a login that cannot be cut"])
+def test_a_missing_helper_stops_no_build_and_lets_no_path_through(tmp_path, without, given, written, said):
+    fields, stderr = _write_map(tmp_path, [given, "https://github.com/acme/other"], {given: "abc123"}, "--project-root", "{project}",
+                                without=(without,))
+    kept = [written] if written else []
+    assert fields["source_repo"] == [*kept, "https://github.com/acme/other"]
+    assert fields["source_commit"] == dict.fromkeys(kept, "abc123")
+    assert f"warning: {said}" in stderr and f"{without} not found beside" in stderr.replace("cannot load skf-source-tree.py", f"{without} not found")
+    assert "s3cret" not in stderr and "Traceback" not in stderr
+
+
+def test_a_repository_the_helper_refuses_is_left_out(tmp_path):
+    base = {"source_repo": ["/srv/a\0b", REPO], "source_commit": {"/srv/a\0b": "abc123"}}
+    (note,) = mod.record_repositories(base, str(tmp_path))
+    assert base == {"source_repo": [REPO], "source_commit": {}} and "a path of this machine" in note
+
+
 def test_the_map_integrations_are_the_bundle_pairs():
     """w3 determinism-5: no step types a second list of pairs; the bundle's is projected."""
     pairs = mod.pair_files({"pairs": [*PAIR_INTERSECT["pairs"], {"a": "libb", "b": "libc", "files": []}]})
