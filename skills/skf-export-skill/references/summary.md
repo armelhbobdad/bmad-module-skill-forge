@@ -130,7 +130,7 @@ When a kept upstream line counts names the skill documents that changed or went 
 "### Next Steps
 
 - **audit-skill**: Run periodic integrity checks to detect drift between skill and source
-- **update-skill**: After refactoring source code, regenerate the skill
+- **update-skill** (create-stack-skill for a stack skill): After refactoring source code, regenerate the skill
 - **test-skill**: Verify skill completeness and accuracy"
 
 **Verification:** After export, inform the user how to verify the skill is active:

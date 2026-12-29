@@ -1298,6 +1298,28 @@ def test_after_a_compaction_a_running_chain_goes_on_from_the_journal(run, sessio
     assert places == (["reopen"] * 6 if sessions == "single" else ["reopen", "step 7"] * 5 + ["reopen"])
 
 
+def test_the_loops_line_stands_beside_the_warnings_of_its_steps(tmp_path, cli, clock):
+    """Both tests of the loop and its update warn: each once, before the line that says why the loop is over."""
+    warned = []
+    for texts in ((), ("the judge did not run",)):
+        chain = Run(tmp_path / str(len(texts)), cli, clock, tests=["search", ""])
+        out = chain.start()
+        while out["next"]:
+            entry = out["next"]
+            code, line = chain.play(entry).split(": ", 1)
+            fields = json.loads(line)
+            held = fields["skf_update"] if entry["code"] == "US" else fields
+            held["warnings"] = list(texts)
+            out = chain.record(entry, f"{code}: {json.dumps(fields)}")
+        result = chain.chain.finish()
+        warned.append((result["pipeline_status"], [code for code, _ in chain.seen], result["warnings"]))
+    (plain_status, plain_steps, [line]), (status, steps, warnings) = warned
+    assert (status, steps) == (plain_status, plain_steps) and steps.count("TS") == 2 and "US" in steps
+    assert line.startswith("repair: converged") and warnings.count(line) == 1
+    assert [w for w in warnings if w != line] == [
+        f"{code}[demo]: the judge did not run" for code in dict.fromkeys(steps)]
+
+
 def test_the_documents_say_what_the_loop_does():
     contracts = journal._read(journal.CONTRACTS)
     section = journal._section(contracts, "## Repair Loop")

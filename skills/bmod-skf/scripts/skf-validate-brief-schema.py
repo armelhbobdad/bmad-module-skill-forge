@@ -505,7 +505,7 @@ def check_batch(contexts: list[tuple[str, dict]], existing_skills: list[str],
             if name in existing:
                 error(context, name, "name",
                       f"`name` `{name}` in `{context}` is the name of an existing skill. Rename the unit, "
-                      f"or run update-skill on that skill.")
+                      f"or run update-skill on that skill (create-stack-skill for a stack skill).")
             elif name in seen:
                 error(context, name, "name",
                       f"`name` `{name}` in `{context}` is also the name of the brief in `{seen[name]}`. "
