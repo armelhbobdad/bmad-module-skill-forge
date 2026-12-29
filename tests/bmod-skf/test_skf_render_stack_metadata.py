@@ -108,6 +108,7 @@ import re
 import subprocess
 import sys
 import time
+import types
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import pytest
@@ -1351,10 +1352,16 @@ def test_an_address_with_no_login_needs_no_helper_to_cut_one(tmp_path):
     assert (fields["source_repo"], stderr) == (["https://esm.sh/@me/lib"], "")
 
 
-def test_a_repository_the_helper_refuses_is_left_out(tmp_path):
-    base = {"source_repo": ["/srv/a\0b", REPO], "source_commit": {"/srv/a\0b": "abc123"}}
-    (note,) = mod.record_repositories(base, str(tmp_path))
-    assert base == {"source_repo": [REPO], "source_commit": {}} and note.startswith(LEFT_OUT)
+def test_a_repository_the_helper_refuses_is_left_out(tmp_path, monkeypatch):
+    def record_repo(value, _project_root):
+        if value == "/srv/a":
+            raise ValueError("a path the system refuses")
+        return value
+
+    monkeypatch.setattr(mod, "_load_sibling", lambda *_args: types.SimpleNamespace(record_repo=record_repo))
+    base = {"source_repo": ["/srv/a", REPO], "source_commit": {"/srv/a": "abc123"}}
+    assert mod.record_repositories(base, str(tmp_path)) == [f"{LEFT_OUT}a path the system refuses"]
+    assert base == {"source_repo": [REPO], "source_commit": {}}
 
 
 @pytest.mark.parametrize("helper", HELPERS)
