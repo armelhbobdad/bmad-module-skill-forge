@@ -818,6 +818,8 @@ DECLARED = {
     # an `@` in a URL is no ref, in a table neither
     '{ url = "https://h/lib@abc123/lib.tar.gz" }': ("poetry", ["#"]), '{ url = "https://h/lib.zip#main" }': ("poetry", ["#"]),
     '{ url = "https://h/x/archive/refs/tags/lib@4.1.0.zip", subdirectory = "lib" }': ("poetry", ["4.1.0 #"]), "https://h/team@corp/lib/latest.tgz": ("npm", ["#"]),
+    "patch:lib@4.1.0#patches/lib.patch": ("npm", ["4.1.0 # #"]), "x/lib#semver:4.1.0&tag=4.1.0": ("npm", ["4.1.0 #"]), "lib @ https://h/lib.zip#semver=4": ("pip", ["#"]),
+    **{f"lib @ {host}/x@main": ("pip", [recorded]) for host, recorded in (("git://h", "#"), ("ssh://git@h", "#"), ("git+ssh://git@h", "# #"), ("bzr+http://h", "# #"))},
     "git+https://h/team@corp/lib.git": ("npm", ["#"]), "https://h/lib@4.1.0": ("npm", ["#"]), "file:../lib@4.1.0": ("npm", ["4.1.0 #"]),
     # what gives none
     **{text: ("npm", ["#"]) for text in ("https://h/python-3.11/lib.zip", "https://h/lib.tgz", "https://h:8080/lib", "https://10.0.0.1/lib", "git+ssh://git@10.0.0.1/lib",
