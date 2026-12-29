@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-create-stack-skill
+summary: |
+  Create Stack Skill now says when it does not use a name typed alone, as in `SS acme-web`. When the name does not end in `-stack`, is not the name of a stack SKF made and is not taken for `skills` or `project_path`, the run takes the default stack name, says so and records the warning `stack-name-not-used`.
+prs: [1510]

@@ -34,17 +34,33 @@ URL = "https://github.com/acme/lib"
 # space. With `slow`, a write takes at most 7 bytes. A write is known by the name os.open got, since Python's own
 # modules write files of theirs. More words after `full` in MODE: `none`, the write takes nothing; `other`, another
 # process adds a line to the file before the helper hears of the full disk; `shorter`, it leaves 3 bytes of the file;
-# `kept`, no file can be cut and no folder removed.
+# `kept`, no file can be cut and no folder removed. With or without `full`: `early`, another process adds a line just
+# before the helper opens the file to add to it; `close`, a file opened to be added to gives an error as it is closed.
+# A helper that never closes such a file ends with exit code 99.
 DRIVER = """
-import errno, os, runpy, shutil, stat, sys
+import atexit, errno, os, runpy, shutil, stat, sys
 mode, name, whole, script = sys.argv[1].split(), sys.argv[2], int(sys.argv[3]), sys.argv[4]
 sys.argv = sys.argv[4:]
 real_open, real_write, opened, state = os.open, os.write, {}, {"whole": whole, "full": ""}
+real_close, added_to = os.close, set()
 
-def open_(path, *args, **kwargs):
-    fd = real_open(path, *args, **kwargs)
+def open_(path, flags, *args, **kwargs):
+    adds = flags & os.O_APPEND and os.path.basename(os.fsdecode(path)).startswith(name)
+    if adds and "early" in mode:
+        with open(path, "ab") as file:
+            file.write(b"\\nsecrets.env\\n")
+    fd = real_open(path, flags, *args, **kwargs)
     opened[fd] = os.fsdecode(path)
+    if adds:
+        added_to.add(fd)
     return fd
+
+def close(fd):
+    real_close(fd)
+    if fd in added_to:
+        added_to.discard(fd)
+        if "close" in mode:
+            raise OSError(errno.EIO, "Input/output error")
 
 def no_space():
     path, state["full"] = state["full"], "heard"
@@ -65,7 +81,7 @@ def write(fd, data):
         no_space()
     path = opened.pop(fd, "")
     if os.path.basename(path).startswith(name):  # its first write
-        if state["whole"] == 0:
+        if state["whole"] == 0 and "full" in mode:
             state["full"] = path
             if "none" in mode:
                 no_space()
@@ -75,9 +91,13 @@ def write(fd, data):
 def refused(*args, **kwargs):
     raise PermissionError(errno.EPERM, "Operation not permitted")
 
-os.open, os.write = open_, write
+def broken(*args, **kwargs):
+    raise TypeError("the removal broke")
+
+os.open, os.write, os.close = open_, write, close
+atexit.register(lambda: added_to and os._exit(99))
 if "kept" in mode:
-    os.ftruncate = shutil.rmtree = refused
+    os.ftruncate, shutil.rmtree = refused, broken
 runpy.run_path(script, run_name="__main__")
 """
 
@@ -233,6 +253,34 @@ def test_a_part_that_cannot_be_taken_off_is_named_beside_the_full_disk(append, m
     assert append.file.read_bytes() == left
 
 
+def test_a_line_added_between_the_read_and_the_write_stays(append):
+    """What is taken off starts where the helper's own line does, not where the file it read ended."""
+    code, said = append.run("full early")
+    assert code == append.code and NO_SPACE in said and CUT not in said
+    assert append.file.read_bytes() == USERS_LINES + b"\nsecrets.env\n"
+
+
+@pytest.mark.parametrize("kept", ["", " kept"])
+def test_an_error_at_close_does_not_hide_the_full_disk(append, kept):
+    code, said = append.run(f"full close{kept}")
+    assert code == append.code and NO_SPACE in said and "Input/output" not in said
+    assert (append.cut in said) == bool(kept)
+    assert append.file.read_bytes() == USERS_LINES + (append.added[: len(append.added) // 2] if kept else b"")
+
+
+def test_an_error_at_close_after_the_whole_line_is_told(append):
+    code, said = append.run("close")
+    assert code == append.code and "Input/output error" in said and CUT not in said
+    assert append.file.read_bytes() == USERS_LINES + append.added
+
+
+@pytest.mark.parametrize("append", ["skf-ccc-git-hygiene.py"], indirect=True)
+def test_only_a_line_that_was_added_is_named_as_cut(append):
+    append.file.write_bytes(b"node_modules/\n.cocoindex_code/\n")
+    code, said = append.run("full kept")
+    assert (code, NO_SPACE in said) == (append.code, True) and said.endswith(f"; `/.skf-workspace.lock` {CUT}")
+
+
 def test_a_write_that_took_nothing_leaves_nothing_to_take_off(append):
     code, said = append.run("full none other")
     assert code == append.code and NO_SPACE in said and CUT not in said
@@ -303,6 +351,7 @@ def test_a_source_tree_that_cannot_be_removed_hides_no_error(upstream):
     proc = _run("skf-source-tree.py", upstream.argv, mode="full kept", name="changed-files.json")
     assert (proc.returncode, proc.stdout) == (1, b""), proc.stderr
     assert NO_SPACE in json.loads(proc.stderr)["message"]
+    assert "the removal broke" not in proc.stderr.decode()
     assert len(list(upstream.trees.iterdir())) == 1
 
 
@@ -383,6 +432,8 @@ def test_every_raw_write_reads_how_much_it_wrote():
     ("open(path, 'wb', 0).write(data)", False),
     ("os.fdopen(fd, 'wb', 0).write(data)", False),
     ("os.fdopen(fd, 'wb').write(data)", True),
+    ("open(path, 'wb', 4096).write(data)", True),
+    ("os.fdopen(fd, 'w', 1).write(data)", True),
     ("os.open(path, flags, 0)", True),
 ])
 def test_the_check_knows_a_write_that_can_lose_data(source, right):
