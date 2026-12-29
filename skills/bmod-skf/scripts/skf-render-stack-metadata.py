@@ -166,12 +166,15 @@ Input (--input <json-file-or-'-'>, where '-' reads stdin):
   are printed in their canonical spelling. Each library is named once, each
   pair names two different libraries of `libraries`, once in either order,
   and a file_count is a whole number. A version that is no string that is
-  not blank reads as null.
+  not blank reads as null. A version that is an address is read without its
+  login, by the rule of skf-drift-sentinel.py. Of one whose login cannot be
+  cut, and of an absolute path, only the version that it names is read, by
+  the rule of skf-library-versions.py, else null.
 
 Or the extraction bundle (--bundle <json-file>, never stdin, in place of
 --input), which gives pair-tiers and metadata the same data: its mode, one
 library per per_library_extractions[] entry (its `library` as the name,
-with its confidence, source_authority, file_count and version) and the pairs of its
+with its confidence, source_authority, file_count and version, read as above) and the pairs of its
 integrations[] ({a, b}, other keys ignored). pair-tiers on a code-mode
 bundle takes the pairs from --pairs <json-file-or-'-'> instead, a JSON array
 of {a, b} (other keys ignored), because step 5 tiers its pairs before it
@@ -486,7 +489,10 @@ _LOGIN_HELPER = "skf-drift-sentinel.py"
 # What stands before the `@` of an address, ahead of its path: a login, but for the user of an ssh address.
 _USER_RE = re.compile(r"\s*(?:(?P<scheme>[a-z][a-z0-9+.-]*)://)?(?P<user>[^/\\?#]*)@", re.IGNORECASE)
 _SSH_SCHEMES = (None, "ssh", "git+ssh")
-# Each part of a text that can be a path (_holds_folder), and the words that a manifest puts before one.
+# How a stack's files hold a version that is an address or a folder (_version_form): each address of the text, each part
+# of it that can be a path, and the helper that says which version it names.
+_VERSIONS_HELPER = "skf-library-versions.py"
+_SCHEME_RE = re.compile(r"(?<![a-z0-9+.-])[0-9+.-]*([a-z][a-z0-9+.-]*)://", re.IGNORECASE)
 _PART_RE = re.compile(r"""[^\s"'`,;@<>|(){}\[\]]+""")
 _FOLDER_WORD_RE = re.compile(r"^(?:[a-z]+\+)?(?:file|link|portal|exec):(?://(?=\.))?", re.IGNORECASE)
 # Whether a line names an export (cited_uses): the rule of the hashes that step 7 takes of the same lines.
@@ -1462,6 +1468,35 @@ def _holds_folder(text: str) -> bool:
                for path in paths if path.strip("/"))  # the `//` of go.mod's `// indirect` is no folder
 
 
+def _must_not_stand(version: str) -> bool:
+    return _holds_folder(version) or any(_holds_login(version[at.start(1):]) for at in _SCHEME_RE.finditer(version))
+
+
+def _version_form(version: str, library: str) -> str | None:
+    """A library's version text as a stack's files hold it: an address without its login, and of one whose login
+    cannot be cut, or of an absolute path, only the version it names (None for none). Any other text as it stands."""
+    if not _must_not_stand(version):
+        return version
+    for helper, name, form_by in (
+            (_LOGIN_HELPER, "skf_login_rules", lambda rules: rules._without_user(version)),
+            (_VERSIONS_HELPER, "skf_library_versions_rules", lambda rules: rules._cut(version, library, "npm")[0])):
+        try:
+            form = form_by(_load_sibling(helper, name, "a version may read as none"))
+        except Exception:  # noqa: BLE001 - nothing about a version's form stops a build
+            continue
+        if form and not _must_not_stand(form):
+            return form
+    return None
+
+
+def _clean_versions(data, field: str, name_key: str) -> None:
+    """Give each version of `data[field]` its _version_form, before anything reads it."""
+    items = data.get(field) if isinstance(data, dict) else None
+    for item in items if isinstance(items, list) else []:
+        if isinstance(item, dict) and isinstance(item.get("version"), str):
+            item["version"] = _version_form(item["version"], str(item.get(name_key)))
+
+
 def _named(repo: str) -> str:
     """A repository as a warning may print it."""
     return "a repository" if _USER_RE.match(repo) else f"the repository {repo.strip()}"
@@ -2247,6 +2282,13 @@ def _records_file(value: str, command: str, flag: str = "--records") -> str:
     return value
 
 
+def _read_bundle(value: str, command: str):
+    """The extraction bundle of --bundle, each version as a stack's files hold it. Raises InputError."""
+    bundle = _read_input(_records_file(value, command, "--bundle"))
+    _clean_versions(bundle, "per_library_extractions", "library")
+    return bundle
+
+
 def _cmd_relabel(args: argparse.Namespace) -> tuple[dict, int]:
     stats = _load_stats_rules()
     data = _read_input(_records_file(args.records, "relabel"))
@@ -2279,8 +2321,10 @@ def _stack(args: argparse.Namespace, command: str) -> tuple[str, list[dict], lis
     if args.input is not None:
         if pairs_source is not None:
             raise InputError("--pairs goes with --bundle; the --input JSON holds its own integrations")
-        return parse_stack(_read_input(args.input))
-    bundle = _read_input(_records_file(args.bundle, command, "--bundle"))
+        data = _read_input(args.input)
+        _clean_versions(data, "libraries", "name")
+        return parse_stack(data)
+    bundle = _read_bundle(args.bundle, command)
     pairs = None
     if command == "pair-tiers":
         mode = bundle_mode(bundle)
@@ -2307,7 +2351,7 @@ def _cmd_metadata(args: argparse.Namespace) -> dict:
 
 def _cmd_provenance(args: argparse.Namespace) -> dict:
     entries = parse_records(_read_input(_records_file(args.records, "provenance")))
-    bundle = _read_input(_records_file(args.bundle, "provenance", "--bundle"))
+    bundle = _read_bundle(args.bundle, "provenance")
     mode = bundle_mode(bundle)
     compose_flags = {"--inventory": args.inventory, "--skills-root": args.skills_root}
     if mode == "code":
@@ -2351,7 +2395,7 @@ def _cmd_provenance(args: argparse.Namespace) -> dict:
 
 
 def _cmd_references(args: argparse.Namespace) -> dict:
-    bundle = _read_input(_records_file(args.bundle, "references", "--bundle"))
+    bundle = _read_bundle(args.bundle, "references")
     mode = bundle_mode(bundle)
     if args.mode != mode:
         raise InputError(f"--mode is {args.mode}, but the bundle's mode is {mode}")
@@ -2392,7 +2436,7 @@ def _check_stamped(prov: dict, path: str) -> None:
 
 
 def _cmd_evidence_report(args: argparse.Namespace) -> dict:
-    bundle = _read_input(_records_file(args.bundle, "evidence-report", "--bundle"))
+    bundle = _read_bundle(args.bundle, "evidence-report")
     mode = bundle_mode(bundle)
     if mode == "code" and args.pairs is None:
         raise InputError("a code-mode bundle needs --pairs, the skf-pair-intersect.py result that holds each "
@@ -2448,7 +2492,7 @@ def _cmd_snippet(args: argparse.Namespace) -> dict:
     stack_name = _snippet_word(args.stack_name, "--stack-name")
     version = _snippet_word(args.version, "--version")
     budget = _budget(args.budget)
-    bundle = _read_input(_records_file(args.bundle, "snippet", "--bundle"))
+    bundle = _read_bundle(args.bundle, "snippet")
     mode = bundle_mode(bundle)
     if mode == "code" and args.pairs is None:
         raise InputError("a code-mode bundle needs --pairs, the skf-pair-intersect.py result that holds each "

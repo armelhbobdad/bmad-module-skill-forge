@@ -107,6 +107,7 @@ import posixpath
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import pytest
@@ -1184,6 +1185,7 @@ def test_provenance_writes_the_records_as_the_map_entries(tmp_path):
 
 
 REPO, HELPERS = "https://github.com/acme/app", ("skf-source-root.py", "skf-source-tree.py", "skf-drift-sentinel.py")
+VERSION_HELPERS = ("skf-library-versions.py", "skf-scan-manifests.py", "skf-resolve-customization.py")
 # A helper that cannot be loaded, whose error names it by its absolute path.
 UNREADABLE = "raise PermissionError(13, 'Permission denied', __file__)\n"
 
@@ -1564,6 +1566,95 @@ COMPOSE_FIELDS = {"provenance_version": "2.0", "skill_name": "demo-stack", "skil
                   "generated_at": "2026-10-03T08:00:00Z"}
 CONSTITUENTS = (("react", "18.2.0", "sha256:" + "a" * 64), ("express", "4.19.0", "sha256:" + "b" * 64))
 COMPOSE_PAIR = dict(BUNDLE_PAIR, a="react", b="express", tier="T1", qualifier="architecture-co-mention")
+
+
+# A library's version as its manifest gives it, and as a stack's files hold it.
+VERSION_FORMS = [
+    ("https://jane:s3cret@h.io/lib-2.3.4.tgz", "https://h.io/lib-2.3.4.tgz"),
+    ("https://s3cret@h.io/lib.tgz", "https://h.io/lib.tgz"),
+    ("git+https://jane:s3cret@github.com/x/lib.git#v1.2.3", "git+https://github.com/x/lib.git#v1.2.3"),
+    ("HTTPS://jane:s3cret@h.io/lib.tgz", "HTTPS://h.io/lib.tgz"),
+    ("lib @ https://jane:s3cret@h.io/lib-1.0.0.tar.gz", "lib @ https://h.io/lib-1.0.0.tar.gz"),
+    ("lib@https://jane:s3cret@h.io/lib.tgz", "lib@https://h.io/lib.tgz"),
+    ('{ git = "https://jane:s3cret@github.com/x/lib", tag = "v1.0.0" }', '{ git = "https://github.com/x/lib", tag = "v1.0.0" }'),
+    ("https://h.io/a.tgz https://jane:s3cret@h.io/b.tgz", "https://h.io/a.tgz https://h.io/b.tgz"),
+    # The rule cannot cut these logins: only the version that the address names is left.
+    ("https://jane:s3cret'x@h.io/lib-1.0.0.tgz", "1.0.0"),
+    ("https://jane:s3cret'x@h.io/lib.tgz", None),
+    ("git+https://s3cret'x@github.com/x/lib.git#semver:^8.0.0", "^8.0.0"),
+    # An absolute path, alone, behind a word, or inside a longer text.
+    ("/home/jane/lib-7.0.0.tgz", "7.0.0"), ("/home/jane/lib", None), ("file:/home/jane/lib", None), ("link:/home/jane/lib", None),
+    ("portal:/home/jane/lib", None), ("exec:/home/jane/make.js", None), ("file:///home/jane/lib-7.0.0.tgz", "7.0.0"),
+    ("FILE:/home/jane/lib", None), ("git+file:///home/jane/lib", None), ("file:///home/jane/My Libs/lib", None),
+    ("C:\\Users\\jane\\lib", None), ("file:C:/Users/jane/lib", None), ("lib @ file:///home/jane/lib", None),
+    ("lib@/home/jane/lib", None), ('{ path = "/home/jane/lib" }', None), ("v1.0.0 => /home/jane/lib", None),
+    ("https://jane:s3cret@h.io/a.tgz /home/jane/lib", None),
+    ("//registry.npmjs.org/:_authToken=s3cret", None),
+    # Everything else stays byte for byte.
+    *((text, text) for text in (
+        "4.5.6", "^3.1.0", ">=1.0 <2 || 3.x", " 1.0 ", "*", "latest", "==1.2.3", "v1.0.0", "dev-main as 1.0", "[1.0,2.0)", "${lib.version}",
+        "file:../lib", "file:./lib-1.0.0.tgz", "file://../lib", "link:../lib", "workspace:*", "workspace:./packages/lib", "catalog:react",
+        "npm:other@^9.0.0", "npm:@scope/other@^9.0.0", "jsr:@scope/lib@1", "github:x/lib#v5.0.0", "x/lib#path:/packages/lib",
+        "git@github.com:x/lib.git#v1.0.0", "git+ssh://git@github.com/x/lib.git#v6.0.0", "ssh://git@h.io/x/lib.git", "https://h.io/lib-1.0.0.tgz",
+        "https://h.io/@scope/lib-1.0.0.tgz", "https://h.io/x?path=/lib", "v1.0.0 // indirect", "git+https://github.com/x/lib.git@v1.0.0", "file:~/lib", '{ path = "../lib" }')),
+]
+
+
+@pytest.mark.parametrize("version, written", VERSION_FORMS, ids=[version for version, _written in VERSION_FORMS])
+def test_a_version_text_loses_a_login_and_an_absolute_path(version, written):
+    assert mod._version_form(version, "lib") == written
+
+
+def test_a_long_version_text_takes_no_time():
+    """Each rule reads a text once: a manifest's text can have any length."""
+    for text in ("a" * 200_000, "a.1-" * 50_000, "://" * 60_000, "file:" * 40_000):
+        start = time.process_time()
+        assert mod._version_form(text, "lib") in (text, None)
+        assert time.process_time() - start < 5
+
+
+@pytest.mark.parametrize("without, version, written", [
+    ("skf-drift-sentinel.py", "https://jane:s3cret@h.io/lib-2.3.4.tgz", "2.3.4"),
+    ("skf-library-versions.py", "https://jane:s3cret@h.io/lib-2.3.4.tgz", "https://h.io/lib-2.3.4.tgz"),
+    ("skf-library-versions.py", "/home/jane/lib-7.0.0.tgz", None),
+    ("skf-scan-manifests.py", "/home/jane/lib-7.0.0.tgz", None),
+    ("skf-library-versions.py", "^1.0.0", "^1.0.0"),
+])
+def test_a_missing_helper_lets_no_version_text_through(tmp_path, without, version, written):
+    for name in {SCRIPT.name, *HELPERS, *VERSION_HELPERS} - {without}:
+        (tmp_path / name).write_bytes((SCRIPT.parent / name).read_bytes())
+    bundle = _code_run_files(tmp_path, per_library_extractions=[{"library": "lib", "confidence": "T1", "version": version}], integrations=[])
+    result = subprocess.run([sys.executable, str(tmp_path / SCRIPT.name), "metadata", "--bundle", str(bundle["bundle"])],
+                            capture_output=True, text=True, encoding="utf-8")
+    assert (result.returncode, result.stderr) == (0, "")
+    assert json.loads(result.stdout)["dependencies"] == [{"name": "lib", "version": written}]
+
+
+def test_no_file_of_a_stack_holds_the_login_or_the_folder_of_a_version(tmp_path):
+    held = [version for version, written in VERSION_FORMS if version != written]
+    libraries = [{"library": f"lib{i}", "version": version, "confidence": "T1", "file_count": 1} for i, version in enumerate(held)]
+    files = _code_run_files(tmp_path, per_library_extractions=libraries, integrations=[])
+    _write_json(files["records"], {"entries": []})
+    bundle, out = ["--bundle", str(files["bundle"])], tmp_path / "out"
+    prov = _write_json(tmp_path / "forge" / "provenance-map.json", dict(MAP, entries=[]))
+    said = []
+    for args in (["metadata", *bundle],
+                 ["metadata", "--input", str(_write_json(tmp_path / "input.json", {
+                     "mode": "code", "libraries": [dict(each, name=each["library"]) for each in libraries]}))],
+                 ["references", "--mode", "code", *bundle, "--records", str(files["records"]), "--pairs", str(files["pairs"]), "--out", str(out)],
+                 ["snippet", *bundle, "--pairs", str(files["pairs"]), "--stack-name", "acme-stack", "--version", "1.0.0", "--budget", "9999",
+                  "--target", str(out / "context-snippet.md")],
+                 ["evidence-report", *bundle, "--run-dir", str(tmp_path / "run"), "--provenance", str(prov), "--pairs", str(files["pairs"]),
+                  "--target", str(out / "evidence-report.md")]):
+        result = run(*args)
+        assert result.returncode == 0, result.stderr
+        said.append(result.stdout + result.stderr)
+    written = {path.name: path.read_text(encoding="utf-8") for path in out.rglob("*") if path.is_file()}
+    assert {"lib0.md", "context-snippet.md", "evidence-report.md"} <= set(written) and len(written) == len(held) + 2
+    assert "**Version:** https://h.io/lib-2.3.4.tgz\n" in written["lib0.md"]
+    assert "lib0@https://h.io/lib-2.3.4.tgz" in written["context-snippet.md"]
+    for text in (*said, *written.values()):
+        assert "s3cret" not in text and "jane" not in text
 
 
 def _compose_run(tmp_path, *, skills_dir="skills", constituents=CONSTITUENTS, inventory=None, fields=COMPOSE_FIELDS,
