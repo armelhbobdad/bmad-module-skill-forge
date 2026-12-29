@@ -1,4 +1,4 @@
-type: changed
+type: fixed
 scope: all workflows, helper-cli
 summary: |
   Every skills CLI command that Skill Forge's docs, workflows and helper give now names version 1.13 (`npx skills@~1.13.1`), which brings the fixes of the last weeks. It asks the same questions as 1.12. Skills you installed with 1.12 stay as they are: there is nothing to do.
