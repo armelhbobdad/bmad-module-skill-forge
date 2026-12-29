@@ -1031,7 +1031,8 @@ def _library_versions(libraries, notes) -> list[str]:
     counts = ", ".join(f"{sum(r.get('status') == status for r in rows)} {title}" for status, title in LIBRARY_STATUSES)
     listed = [[code(r.get("library")), title, text(r.get("why"))] for status, title in LIBRARY_STATUSES[:3] for r in rows
               if r.get("status") == status]
-    return ["", "### Library Versions", "", f"Of {len(rows)} libraries, as this project uses them now and when the stack was built: {counts}.",
+    return ["", "### Library Versions", "",
+            f"Of {len(rows)} libraries, as this project uses them now and when the stack was built: {counts}.",
             *(["", _table(("Library", "Version", "Compared"), listed)] if listed else []), *(["", *notes] if notes else [])]
 
 

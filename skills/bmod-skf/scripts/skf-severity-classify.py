@@ -258,7 +258,8 @@ CONSTITUENT_MISSING_RULE = "Constituent skills that can no longer be found (comp
 SCRIPT_ASSET_RULE = "Added or changed script, asset or doc files (Script/Asset Drift)"
 DOC_SOURCE_RULE = "Changed documentation sources of a docs-only skill (doc drift)"
 CITATION_RULE = "Exports a code-mode stack cites that their file no longer names, or whose file is gone"
-LIBRARY_RULE = "Libraries whose major version (in npm and Cargo the minor of a 0.x) moved in the project since the stack was built (code-mode stacks)"
+LIBRARY_RULE = ("Libraries whose major version (in npm and Cargo the minor of a 0.x) moved in the project since the stack was "
+                "built (code-mode stacks)")
 
 
 def _rule(severity, rule, types, categories, above_threshold=None):

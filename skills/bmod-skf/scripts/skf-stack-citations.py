@@ -75,10 +75,11 @@ with 0 there is nothing to score, so step 1d stops the run and shows
 `not_compared`, each file with its `why`. `libraries` gives each library one
 `status`: `moved` (another major version: a finding, step 5: MEDIUM),
 `not_compared`, `changed` or `same`; it is null when no version
-could be compared. `library_notes` says why, and names a manifest that cannot
-be read. `warnings` is what the run records when the score leaves some out
-(`citations_not_compared: 3 of 10`, `library_versions_not_compared: 1 of 4`,
-and one for each note).
+could be compared. `library_notes` says why, and names each manifest that
+cannot be read. `warnings` is what the run records when the score leaves some
+out (`citations_not_compared: 3 of 10`, `library_versions_not_compared: 1 of
+4`, and one for each note, save for a manifest that could not be read when the
+stack was built either and has not changed since).
 A stack built before `stamp` never gets here: skf-load-provenance.py
 `baseline` stops its audit in step 1.
 
@@ -273,7 +274,8 @@ def library_versions(action: str, *args) -> tuple:
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
     except Exception:  # noqa: BLE001
-        return None, f"{path.name}, or a script it loads, is missing or does not load: ask the bmad skill to run bmad setup skf"
+        return None, (f"{path.name}, or a script it loads, is missing or does not load: ask the bmad skill to run "
+                      "bmad setup skf")
     try:
         return getattr(module, action)(*args), None
     except Exception:  # noqa: BLE001
@@ -350,9 +352,9 @@ def audit(provenance: dict, root: Path) -> dict:
     stats = {"total": len(rows), **{status: sum(row["status"] == status for row in rows) for status in STATUSES},
              "not_found_today": sum(row["status"] == "not_compared" and row["today"] in (NOT_THERE, NOT_NAMED) for row in rows),
              "files_compared": len(compared), "files_changed": len(changed)}
-    named = {record["source_library"] for _, record in records if record["source_library"] and isinstance(record["source_library"], str)}
+    named = {name for _, record in records if (name := record["source_library"]) and isinstance(name, str)}
     found, why = library_versions("compare", provenance.get("library_versions"), root, named)
-    libraries, notes = found or (None, [why])
+    libraries, notes, quiet = found or (None, [why], [])
     stats["libraries"] = None if libraries is None else {"total": len(libraries), **{
         status: sum(row["status"] == status for row in libraries) for status in ("moved", "not_compared", "changed", "same")}}
     left_out = {f"{row['file'] or row['name']}: {row['why']}" for row in rows if row["status"] == "not_compared"}
@@ -362,7 +364,8 @@ def audit(provenance: dict, root: Path) -> dict:
         warnings.append(f"library_versions_not_compared: {stats['libraries']['not_compared']} of {len(libraries)}")
     warnings += [f"library_versions_not_compared: {note}" for note in notes]
     return {"built": provenance.get("generated_at"), "compared": count, "not_compared": sorted(left_out),
-            "warnings": warnings, "stats": stats, "beside_score": _beside(stats), "files_changed": sorted(changed), "libraries": libraries, "library_notes": notes,
+            "warnings": warnings, "stats": stats, "beside_score": _beside(stats), "files_changed": sorted(changed),
+            "libraries": libraries, "library_notes": [*notes, *quiet],
             "records": sorted(rows, key=lambda row: row["today"] not in (NOT_THERE, NOT_NAMED))}
 
 
@@ -400,10 +403,12 @@ def main(argv: list[str] | None = None) -> int:
                        ("stamp", "record the hash of each cited line and file in the map"),
                        ("compare", "compare each cited line, and each library's version, with the project now")):
         command = commands.add_parser(name, help=text, description=text)
-        command.add_argument("input", help="the run's extraction-bundle.json" if name == "versions" else "the stack's provenance-map.json")
+        command.add_argument("input", help="the run's extraction-bundle.json" if name == "versions" else
+                             "the stack's provenance-map.json")
         command.add_argument("--project-root", required=True, help="the folder each source_file is relative to")
         if name == "versions":
-            command.add_argument("--scan-root", required=True, help="the folder whose manifests the run scanned, relative to the project root")
+            command.add_argument("--scan-root", required=True,
+                                 help="the folder whose manifests the run scanned, relative to the project root")
         if name == "stamp":
             command.add_argument("--versions", help="the file `versions` wrote, copied into the map")
         else:
@@ -417,14 +422,16 @@ def main(argv: list[str] | None = None) -> int:
                 raise CitationError(f"Cannot write output: {exc}") from None
         if not args.project_root or not Path(args.project_root).is_dir():
             raise CitationError(f"the project root {args.project_root!r} is not a folder")
-        given, root = _read(args.input, "extraction bundle" if args.command == "versions" else "provenance map"), Path(args.project_root)
+        given = _read(args.input, "extraction bundle" if args.command == "versions" else "provenance map")
+        root = Path(args.project_root)
         if args.command == "versions":
             found = given.get("per_library_extractions")
             names = [each.get("library") for each in found if isinstance(each, dict)] if isinstance(found, list) else []
             versions, why = library_versions("record", root, args.scan_root, names)
             if versions is None or not versions["libraries"] or "." in versions["unread"]:
-                raise CitationError(why or (f"the scan root {args.scan_root!r} is no folder of the project" if versions["libraries"] else
-                                            "per_library_extractions[] of the bundle gives no `library`"))
+                raise CitationError(why or (
+                    f"the scan root {args.scan_root!r} is no folder of the project" if versions["libraries"] else
+                    "per_library_extractions[] of the bundle gives no `library`"))
             _write(args.output, versions)
             result = {"output": args.output, "libraries": len(versions["libraries"]),
                       "unread_manifests": library_versions("unread_manifests", versions)[0]}
@@ -440,7 +447,8 @@ def main(argv: list[str] | None = None) -> int:
             _write_map(Path(args.input), given)
         else:
             whole = audit(given, root)
-            result = {"output": args.output, **{key: whole[key] for key in ("compared", "not_compared", "warnings", "stats", "beside_score")}}
+            result = {"output": args.output, **{
+                key: whole[key] for key in ("compared", "not_compared", "warnings", "stats", "beside_score")}}
             _write(args.output, whole)
     except CitationError as exc:
         print(json.dumps({"status": "error", "error": str(exc)}))

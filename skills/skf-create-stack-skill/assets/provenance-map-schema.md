@@ -51,13 +51,21 @@ Used when the workflow ran in code-mode against an actual codebase. `source_repo
   ],
   "cited_files": {"{file}": "sha256:{hash of the file's text}"},
   "library_versions": {
-    "reader": {"npm": 1, "python": 1, "rust": 1, "go": 1}, "scan_root": "{folder}", "files": ["{manifest or lock file}"], "unread": [],
-    "libraries": {"{library}": {"{manifest}": {"declared": ["{version}"], "locked": {"{lock file}": ["{version}"]}}}}
+    "files": ["{manifest, lock file or settings file}"],
+    "libraries": {"{library}": {"{manifest}": {"declared": ["{version}"], "locked": {"{lock file}": ["{version}"]}}}},
+    "reader": {"go": 1, "npm": 1, "python": 1, "rust": 1},
+    "scan_root": "{folder}",
+    "unread": {"{manifest, lock file or settings file}": "sha256:{hash of its bytes}"}
   }
 }
 ```
 
-`library_versions` is what `skf-stack-citations.py versions` recorded in step 4 §4, copied by `stamp` and never written by hand: for each library of the stack, each manifest that declares it, with every version text it declares (for one that can hold a URL, the tag in it and a sha256 of it) and the version each lock file gives; `rules`, when another setting of the project says something of that version; `aside`, when the place is listed but never graded; `null` for a manifest of a kind that is not compared, and for the whole field when nothing was recorded. `skf-library-versions.py` says how it is read. `reader` holds the number of that reading for each language, and Audit Skill compares only the places whose number is its own.
+`library_versions` is what `skf-stack-citations.py versions` recorded in step 4 §4, copied by `stamp` and never written by hand; `null` when nothing was recorded. `skf-library-versions.py` says how it is read. Each text in it stands in a file of the project or is a fixed word, never a sentence, and its keys are sorted, so an unchanged project gives the same record on every machine:
+
+- `libraries`: for each library of the stack, each manifest that declares it. `declared` holds every version text the manifest gives, and `locked` the version each lock file gives. `rules` is there when another setting of the project says something of that version, and `aside`, one word (`build`, `indirect`, `optional`, `requirements`, `submodule` or `target`), when the place is listed but never graded. A manifest of a kind that is not compared is `null`. Of a text that can hold a URL, and of an entry that names a git, path or registry source, only the version in it and a sha256 are recorded.
+- `files`: each manifest, lock file and settings file that was read.
+- `unread`: each such file that is there and was not read, with the sha256 of its bytes, or `null` when they could not be read either.
+- `reader`: the number of the reading for each language. Audit Skill compares only the places whose number is its own.
 
 ## Compose-mode variant
 

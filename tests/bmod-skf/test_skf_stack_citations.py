@@ -108,7 +108,7 @@ def stack(tmp_path: Path, files: dict, entries: list, end: str = "\n", stamped: 
 @pytest.fixture(autouse=True)
 def no_libraries(monkeypatch):
     """What a stack's libraries say is test_skf_library_versions.py's."""
-    monkeypatch.setattr(citations, "library_versions", lambda *_args: (([], []), None))
+    monkeypatch.setattr(citations, "library_versions", lambda *_args: (([], [], []), None))
 
 
 def audit(tmp_path: Path) -> dict:
