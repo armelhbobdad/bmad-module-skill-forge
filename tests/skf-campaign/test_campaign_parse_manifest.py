@@ -124,13 +124,23 @@ class TestParse:
             ("git@gitlab.com:g/r.git", "is not on GitHub"),
             ("https://github.com/o/r/tree/main", "names a path inside a repository"),
             ("ftp://github.com/o/r", "is no GitHub URL"),
+            ("github.com/o/r/tree/main", "names a path inside a repository"),
+            ("gitserver/o/r", "does not say which host it is on"),
+            ("o/r/tree/main", "does not say which host it is on"),
         ],
-        ids=["bare-word", "host-only", "fragment", "gitlab", "gitlab-ssh", "tree-ref", "ftp"],
+        ids=["bare-word", "host-only", "fragment", "gitlab", "gitlab-ssh", "tree-ref", "ftp", "no-scheme-tree-ref", "server",
+             "shorthand-tree-ref"],
     )
     def test_repo_url_the_pin_stage_cannot_read(self, repo_url, fragment):
         r = mod.parse_manifest_text(f"r,{repo_url},A\n")
         assert r["targets"] == []
         assert fragment in r["errors"][0]["message"]
+
+    def test_an_address_without_a_host_gets_no_github_address_to_use(self):
+        [error] = mod.parse_manifest_text("r,gitserver/acme/widgets,A\n")["errors"]
+        assert error["message"].endswith(
+            "`repo_url` `gitserver/acme/widgets` does not say which host it is on: give the address with its `https://`, or "
+            "`owner/repo` for a repository on github.com")
 
     def test_tree_url_names_the_repository_to_use(self):
         r = mod.parse_manifest_text(",https://github.com/o/r/tree/main,B\n")

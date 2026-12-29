@@ -144,6 +144,11 @@ def canonical_repo_url(repo_url: str) -> Tuple[Optional[str], Optional[str]]:
             host = first
         else:
             host, path = "github.com", rest
+            if len([part for part in rest.split("/") if part]) > 2:
+                return None, (
+                    f"`repo_url` `{repo_url}` does not say which host it is on: give the address with its "
+                    "`https://`, or `owner/repo` for a repository on github.com"
+                )
     host = host.lower()
     if host.startswith("www."):
         host = host[4:]
