@@ -51,7 +51,7 @@ Display the line it prints, then stop with the halt's exit code (`references/inv
 }
 ```
 
-`scope` is step 3's `confirmed_dependencies`; step 5 fills `integrations` and `cross_cutting`. An entry's `version` is its manifest's text, without the login and the `?...` query of an address (the helpers of steps 6 and 7 cut them too, and write a folder given by its absolute path as the version it names, else as none). Each entry also holds `file_count`, the library's step 3 import count, and keeps its record's `temporal` (§2), `{}` below Deep tier, which step 7 writes into the library's reference file; its export records sit beside the bundle in `{exportRecordsFile}` (§3a).
+`scope` is step 3's `confirmed_dependencies`; step 5 fills `integrations` and `cross_cutting`. An entry's `version` is its manifest's text, without the login and the `?...` query of an address (the helpers of steps 6 and 7 cut them too, and write any other text that can hold a login, a key or an absolute path as the version it names, else as none). Each entry also holds `file_count`, the library's step 3 import count, and keeps its record's `temporal` (§2), `{}` below Deep tier, which step 7 writes into the library's reference file; its export records sit beside the bundle in `{exportRecordsFile}` (§3a).
 
 ### 1. Prepare Extraction Plan
 

@@ -167,9 +167,9 @@ Input (--input <json-file-or-'-'>, where '-' reads stdin):
   pair names two different libraries of `libraries`, once in either order,
   and a file_count is a whole number. A version that is no string that is
   not blank reads as null. A version that is an address is read without its
-  query and without its login, by the rule of skf-library-versions.py. Of one
-  whose login that rule cannot cut, and of an absolute path, only the version
-  that it names is read, else null.
+  login and its query, by the rule of skf-library-versions.py. Of any other
+  text that can hold a login, a key or an absolute path only the version that
+  it names is read, else null.
 
 Or the extraction bundle (--bundle <json-file>, never stdin, in place of
 --input), which gives pair-tiers and metadata the same data: its mode, one
@@ -268,12 +268,13 @@ Subcommands:
               belongs to it and stays. Repositories that become the same are
               kept once, with the first one's value. None of this stops the
               call: a path that no helper could change is left out, and so is
-              any address that can still hold a login. A `warning:` line on
-              stderr says so, and says when two that became the same had
-              different values, and when the map, an entry's file included,
-              still names the project root or the home folder by its absolute
-              path. No warning prints a login or such a path. Without the flag
-              the input's fields are written as they stand.
+              any other text that can hold a login or an absolute path. A
+              `warning:` line on stderr says so, and says when two that
+              became the same had different values, and when the map, an
+              entry's file included, still names the project root or the home
+              folder by its absolute path. No warning prints a login or such
+              a path. Without the flag the input's fields are written as they
+              stand.
               compose mode takes --inventory, step 4's
               skf-enumerate-stack-skills.py result, --skills-root and
               --project-root. Each entry takes its constituent's tier, the
@@ -485,11 +486,14 @@ _IMPORTS_HELPER = "skf-count-imports.py"
 _LINES_HELPER = "skf-verify-provenance-completeness.py"
 # How a map records a repository (record_repositories): the form of a local folder.
 _SOURCE_ROOT_HELPER = "skf-source-root.py"
-# The helper that takes the login and the query out of an address, and says which version one names; and each part of a
-# version text that can be a path (_version_form).
+# The helper that reads an address, and says which version a text names.
 _VERSIONS_HELPER = "skf-library-versions.py"
-_PART_RE = re.compile(r"""[^\s"'`,;@<>|(){}\[\]]+""")
-_FOLDER_WORD_RE = re.compile(r"^(?:[a-z]+\+)?(?:file|link|portal|exec):(?://(?=\.))?", re.IGNORECASE)
+# A repository that is a folder, whatever characters its name has; what any other one holds when it can hold a login, a
+# key or an absolute path; and one that ssh reaches by the path on its host.
+_FOLDER_RE = re.compile(
+    r"(?!(?:file:|\.|~).*\?)(?:file:(?://)?)?(?:/(?!/)|(?:\.\.?|~)(?:[/\\]|\Z)|[a-z]:[/\\])", re.IGNORECASE | re.DOTALL)
+_ODD_RE = re.compile(r"[:@%?]|[^\w.~)\]}+/\\-][/\\]")
+_SSH_RE = re.compile(r"[\w.-]+@[\w.-]+:[\w./~+-]+")
 # Whether a line names an export (cited_uses): the rule of the hashes that step 7 takes of the same lines.
 _CITATIONS_HELPER = "skf-stack-citations.py"
 # Folders of installed copies, test input, stand-ins and samples, beside the
@@ -1451,28 +1455,21 @@ def provenance_map(base, entries: list[dict], integrations: list[dict] | None = 
     return out
 
 
-def _holds_folder(text: str) -> bool:
-    """Whether a text names a folder or a file by its absolute path."""
-    paths = [_FOLDER_WORD_RE.sub("", part, count=1) for part in _PART_RE.findall(text)]
-    return any(PurePosixPath(path).is_absolute() or PureWindowsPath(path).is_absolute()
-               for path in paths if path.strip("/"))  # the `//` of go.mod's `// indirect` is no folder
+@functools.cache
+def _version_rules():
+    """skf-library-versions.py beside this script. Raises when it cannot be loaded."""
+    return _load_sibling(_VERSIONS_HELPER, "skf_library_versions_rules", "no address can be read")
 
 
 def _version_form(version: str, library: str) -> str | None:
-    """A library's version text as a stack's files hold it: an address without its login and its query. Of one whose
-    login cannot be cut, and of an absolute path, only the version it names (None for none). Any other text as it is."""
-    if not _holds_folder(version) and not ("://" in version and re.search("[@?]", version)):
+    """A library's version text as a stack's files hold it (`written` of skf-library-versions.py). Without that helper
+    only a text that can be neither an address nor a path is left."""
+    if not re.search(r"[:/\\@%?]", version):
         return version
     try:
-        rules = _load_sibling(_VERSIONS_HELPER, "skf_library_versions_rules", "a version may read as none")
-        version = rules.bare(version)
-        for form in (version, rules._cut(version, library, "npm")[0]):
-            if form and not _holds_folder(form) and not any(  # a login with a blank in it is not cut
-                    rules.holds_login(form[at.start(1):]) for at in re.finditer(f"(?i){rules.SCHEME}", form)):
-                return form
+        return _version_rules().written(version, library)
     except Exception:  # noqa: BLE001 - nothing about a version's form stops a build
-        pass
-    return None
+        return None
 
 
 def _clean_versions(data, field: str, name_key: str) -> None:
@@ -1483,32 +1480,32 @@ def _clean_versions(data, field: str, name_key: str) -> None:
             item["version"] = _version_form(item["version"], str(item.get(name_key)))
 
 
-def _named(repo: str) -> str:
-    """A repository as a warning may print it."""
-    return "a repository" if "@" in repo else f"the repository {repo.strip()}"
-
-
 def _repository_form(value: str, project_root: str) -> tuple[str | None, str | None]:
-    """(`value`, a repository, as a map records it, or None when it must stay out; what to tell the user, or None)."""
-    why, login = "no rule of SKF cuts it", "@" in value or "?" in value  # it can hold one until the rule has read it
+    """(`value`, a repository, as a map records it, or None when it must stay out; what to tell the user, or None).
+
+    A folder has the form of skf-source-root.py. An address is written when skf-library-versions.py reads it whole, as
+    `rebuilt`; any other text that can hold a login, a key or an absolute path is left out."""
+    text, why = value.strip(), "Skill Forge does not read such an address"
+    odd = _ODD_RE.search(text) and not _FOLDER_RE.match(text)
     try:
-        if login:
-            rules = _load_sibling(_VERSIONS_HELPER, "skf_library_versions_rules", "no login can be cut")
-            value = rules.bare(value)
-            login = rules.holds_login(value)
-        if not login:
+        if odd:
+            if address := _version_rules().ADDRESS.fullmatch(text):
+                return _version_rules().rebuilt(address), None
+            if _version_rules().KNOWN.fullmatch(text) or _SSH_RE.fullmatch(text):
+                return text, None
+        else:
             rules = _load_sibling(_SOURCE_ROOT_HELPER, "skf_source_root_rules", "no folder can be written in its form")
             return rules.record_repo(value, project_root), None
     except Exception as exc:  # noqa: BLE001 - nothing about a repository's form stops a build
         why = " ".join(str(exc).split()) or type(exc).__name__
         if folders := _folders_of_this_machine(project_root):  # a warning goes into the evidence report
             why = re.sub(rf"{folders.pattern}[^'\"]*", "a path of this machine", why)
-    path = value.strip()
-    if login:
-        return None, f"the map leaves out a repository whose address can hold a login: {why}"
-    if path.lower().startswith("file:") or _holds_folder(path):
+    if odd:
+        return None, f"the map leaves out a repository that can hold a login or a path of this machine: {why}"
+    if text.lower().startswith("file:") or PurePosixPath(text).is_absolute() or PureWindowsPath(text).is_absolute():
         return None, f"the map leaves out a repository that is a folder of this machine: {why}"
-    return value, f"the map holds {_named(path)} as given: {why}"
+    named = "a repository" if re.search("[:@%?]", text) else f"the repository {text}"
+    return value, f"the map holds {named} as given: {why}"
 
 
 def record_repositories(base: dict, project_root: str) -> list[str]:

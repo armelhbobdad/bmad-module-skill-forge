@@ -98,6 +98,7 @@ test-skf-stack-step-rules.py runs the calls the step files make.
 from __future__ import annotations
 
 import ast
+import functools
 import importlib.util
 import itertools
 import json
@@ -105,11 +106,13 @@ import ntpath
 import os
 import posixpath
 import re
+import string
 import subprocess
 import sys
 import time
 import types
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from urllib.parse import quote
 
 import pytest
 
@@ -1233,7 +1236,8 @@ def _write_map(tmp_path, repos, commits, *flags, without=(), unreadable=(), entr
     ("https://jane:s3cret'@h.io/a/b", "https://h.io/a/b"), ("svn+ssh://jane@h.io/a", "svn+ssh://jane@h.io/a"),
     ("HTTPS://jane:s3cret@github.com/acme/app", "HTTPS://github.com/acme/app"), ("jane@nas:/srv/app.git", "jane@nas:/srv/app.git"),
     (f"{REPO}?token=s3cret", REPO), (f"{REPO}?token=s3cret#main", f"{REPO}#main"), ("https://jane:s3cret@github.com/acme/app?t=s3cret", REPO),
-    ("ssh://git@h.io/acme/app?t=s3cret", "ssh://git@h.io/acme/app"),
+    ("ssh://git@h.io/acme/app?t=s3cret", "ssh://git@h.io/acme/app"), ("https://jane:s3cret\\x@github.com/acme/app", REPO), ("https://jane:s3 cret@h.io/a/b", "https://h.io/a/b"),
+    (" GIT+HTTPS://jane s3cret@h.io/a", "GIT+HTTPS://h.io/a"), ("ssh+git://git@h.io/a", "ssh+git://git@h.io/a"), ("github:acme/app", "github:acme/app"), ("https://h.io/my%20app", "https://h.io/my%20app"),
     ("git+ssh://git@github.com/acme/app", "git+ssh://git@github.com/acme/app"), ("SSH://git@github.com/acme/app", "SSH://git@github.com/acme/app"),
 ], ids=lambda value: value)
 def test_a_code_mode_map_names_no_folder_of_this_machine_and_no_login(tmp_path, given, written):
@@ -1271,39 +1275,44 @@ LEFT_OUT = "the map leaves out a repository that is a folder of this machine: "
 @pytest.mark.parametrize("without, given, written, said", [
     ("skf-source-root.py", "{project}", None, LEFT_OUT),
     ("skf-source-root.py", "file://{home}/src/lib", None, LEFT_OUT),
-    ("skf-source-root.py", REPO, REPO, f"the map holds the repository {REPO} as given"),
-    ("skf-source-root.py", "https://jane:s3cret@github.com/acme/app", REPO, f"the map holds the repository {REPO} as given"),
     ("skf-source-tree.py", "acme/app", "acme/app", "the map holds the repository acme/app as given"),
-    ("skf-library-versions.py", "https://jane:s3cret@github.com/acme/app", None, "the map leaves out a repository whose address can hold a login"),
-    ("skf-library-versions.py", f"{REPO}?token=s3cret", None, "the map leaves out a repository whose address can hold a login"),
+    ("skf-library-versions.py", "https://jane:s3cret@github.com/acme/app", None, "the map leaves out a repository that can hold a login or a path of this machine"),
+    ("skf-library-versions.py", f"{REPO}?token=s3cret", None, "the map leaves out a repository that can hold a login or a path of this machine"),
+    ("skf-library-versions.py", REPO, None, "the map leaves out a repository that can hold a login or a path of this machine"),
     ("skf-source-root.py", "C:\\Users\\jane\\app", None, LEFT_OUT),
     ("skf-source-root.py", "C:/Users/jane/app", None, LEFT_OUT),
-    ("skf-source-root.py", "git@github.com:acme/app.git", "git@github.com:acme/app.git", "the map holds a repository as given"),
-], ids=["a path", "a file URL", "a URL", "a login", "a name", "a login that cannot be cut", "a query that cannot be cut", "a Windows path", "a Windows path with slashes",
-        "an ssh address"])
+], ids=["a path", "a file URL", "a name", "a login that cannot be cut", "a query that cannot be cut", "an address that cannot be read", "a Windows path", "a Windows path with slashes"])
 def test_a_missing_helper_stops_no_build_and_lets_no_path_through(tmp_path, without, given, written, said):
-    fields, stderr = _write_map(tmp_path, [given, "https://github.com/acme/other"], {given: "abc123"}, "--project-root", "{project}",
-                                without=(without,))
+    fields, stderr = _write_map(tmp_path, [given], {given: "abc123"}, "--project-root", "{project}", without=(without,))
     kept = [written] if written else []
-    assert fields["source_repo"] == [*kept, "https://github.com/acme/other"]
+    assert fields["source_repo"] == kept
     assert fields["source_commit"] == dict.fromkeys(kept, "abc123")
     assert f"warning: {said}" in stderr and f"{without} not found beside" in stderr.replace("cannot load skf-source-tree.py", f"{without} not found")
     assert "s3cret" not in stderr and "Traceback" not in stderr
 
 
+@pytest.mark.parametrize("helper", [None, "skf-source-root.py"])
+@pytest.mark.parametrize("given", [REPO, "git@github.com:acme/app.git", "https://esm.sh/@me/lib"])
+def test_an_address_needs_no_helper_for_folders(tmp_path, given, helper):
+    fields, stderr = _write_map(tmp_path, [given], {}, "--project-root", "{project}", without=(helper,) if helper else ())
+    assert (fields["source_repo"], stderr) == ([given], "")
+
+
 @pytest.mark.parametrize("given", [
-    "https://jane:s3 cret@h.io/a/b", "x-access-token:s3cret@github.com/acme/app", " GIT+HTTPS://jane s3cret@h.io/a"])
-def test_an_address_that_still_holds_a_login_is_left_out(tmp_path, given):
+    "x-access-token:s3cret@github.com/acme/app", "https://jane:s3cret@h.io", "github:jane:s3cret@acme/app", "jane:s3cret@github.com:acme/app.git", "https:/jane:s3cret@h.io/a",
+    "patch:lib@https%3A//jane%3As3cret@h.io/lib-1.0.0.tgz#~/a.patch", "patch:lib@https%3A//h.io/lib-1.0.0.tgz?token=s3cret#~/a.patch", "patch:lib@file%3A{home}/lib#~/a.patch",
+    "path={home}/lib", "acme/app#{home}/lib", "acme/app {home}/lib", "../lib?token=s3cret", "git+file://{home}/lib", "file://{home}/lib?token=s3cret", "file://jane:s3cret@h.io/lib", f"{REPO} https://jane:s3cret@h.io/a", "https://h.io/a%2Fjane%3As3cret%40h.io"])
+def test_a_repository_that_does_not_read_whole_is_left_out(tmp_path, given):
     fields, stderr = _write_map(tmp_path, [given, REPO], {given: "abc123", REPO: "fff"}, "--project-root", "{project}")
     assert (fields["source_repo"], fields["source_commit"]) == ([REPO], {REPO: "fff"})
-    assert stderr.startswith("warning: the map leaves out a repository whose address can hold a login: ") and "s3cret" not in stderr
+    assert set(stderr.splitlines()) == {"warning: the map leaves out a repository that can hold a login or a path of this machine: Skill Forge does not read such an address"}
 
 
 # Each a place in the map that holds an absolute path of the machine, which the call does not rewrite.
 HELD = {
     "an entry's file": ({"entries": [{"export_name": "a", "source_file": "{project}/src/a.ts"}]}, "entries"),
     "a field of the home folder": ({"note": "see {home}/notes"}, "note"),
-    "a form the repository rule does not know": ({"source_ref": {"git+file://{project}": "main"}}, "source_ref"),
+    "a key of a field": ({"seen": {"at {project}": "main"}}, "seen"),
     "two fields": ({"a": "{project}", "b": ["{home}"]}, "a, b"),
     "a folder inside the project, by its own name": ({"note": "./work/app"}, None),
     "a folder beside the home folder": ({"note": "{home}2/a {home}-old"}, None),
@@ -1349,18 +1358,14 @@ def test_a_home_folder_that_is_the_root_of_the_disk_is_no_path_to_look_for(monke
     assert found == ["b"]
 
 
-def test_an_address_with_no_login_needs_no_helper_to_cut_one(tmp_path):
-    fields, stderr = _write_map(tmp_path, ["https://esm.sh/@me/lib"], {}, "--project-root", "{project}", without=("skf-drift-sentinel.py",))
-    assert (fields["source_repo"], stderr) == (["https://esm.sh/@me/lib"], "")
-
-
 def test_a_repository_the_helper_refuses_is_left_out(tmp_path, monkeypatch):
     def record_repo(value, _project_root):
         if value == "/srv/a":
             raise ValueError("a path the system refuses")
         return value
 
-    monkeypatch.setattr(mod, "_load_sibling", lambda *_args: types.SimpleNamespace(record_repo=record_repo))
+    load = mod._load_sibling
+    monkeypatch.setattr(mod, "_load_sibling", lambda name, *rest: types.SimpleNamespace(record_repo=record_repo) if name == "skf-source-root.py" else load(name, *rest))
     base = {"source_repo": ["/srv/a", REPO], "source_commit": {"/srv/a": "abc123"}}
     assert mod.record_repositories(base, str(tmp_path)) == [f"{LEFT_OUT}a path the system refuses"]
     assert base == {"source_repo": [REPO], "source_commit": {}}
@@ -1602,24 +1607,29 @@ VERSION_FORMS = [
     ("HTTPS://jane:s3cret@h.io/lib.tgz", "HTTPS://h.io/lib.tgz"),
     ("lib @ https://jane:s3cret@h.io/lib-1.0.0.tar.gz", "lib @ https://h.io/lib-1.0.0.tar.gz"),
     ("lib@https://jane:s3cret@h.io/lib.tgz", "lib@https://h.io/lib.tgz"),
-    ('{ git = "https://jane:s3cret@github.com/x/lib", tag = "v1.0.0" }', '{ git = "https://github.com/x/lib", tag = "v1.0.0" }'),
-    ("https://h.io/a.tgz https://jane:s3cret@h.io/b.tgz", "https://h.io/a.tgz https://h.io/b.tgz"),
     ("https://jane:s3cret'x@h.io/lib-1.0.0.tgz", "https://h.io/lib-1.0.0.tgz"), ("svn+ssh://jane:s3cret@h.io/lib", "svn+ssh://h.io/lib"),
-    ("https://h.io/x,https://jane:s3cret@h.io/lib.tgz", "https://h.io/x,https://h.io/lib.tgz"), ("https://s3cret@h.io/a https://s3cret@h.io/b", "https://h.io/a https://h.io/b"),
-    # The rule cannot cut a login with a blank in it: only the version that the address names is left.
-    ("https://jane:s3cret x@h.io/lib-1.0.0.tgz", "1.0.0"), ("https://jane:s3cret x@h.io/lib.tgz", None),
-    ("git+https://s3cret x@github.com/x/lib.git#semver:^8.0.0", "^8.0.0"), ("https://h.io/x,https://jane:s3cret x@h.io/lib.tgz", None),
+    # The login of an address is all that stands before its last `@`, whatever characters it has.
+    ("https://jane:s3cret x@h.io/lib-1.0.0.tgz", "https://h.io/lib-1.0.0.tgz"), ("https://jane:s3cret@x@h.io/lib.tgz", "https://h.io/lib.tgz"),
+    ("git+https://jane:s3cret\\x@h.io/x/lib.git#v1.0.0", "git+https://h.io/x/lib.git#v1.0.0"), ("https://jane:s3cret@[::1]/lib-1.0.0.tgz", "https://[::1]/lib-1.0.0.tgz"),
+    ("git+https://s3cret x@github.com/x/lib.git#semver:^8.0.0", "git+https://github.com/x/lib.git#semver:^8.0.0"), ("ssh+git://jane:s3cret@h.io/x", "ssh+git://h.io/x"),
+    # Any other text that can hold one gives only the version it names: two addresses, a table, what Yarn writes for a patched package.
+    ("https://h.io/a.tgz https://jane:s3cret@h.io/b.tgz", None), ("https://h.io/x,https://jane:s3cret@h.io/lib.tgz", None), ("https://s3cret@h.io/a https://s3cret@h.io/b", None),
+    ('{ git = "https://jane:s3cret@github.com/x/lib", tag = "v1.0.0" }', None), ("https://jane:s3cret@h.io", None), ("https:/jane:s3cret@h.io/lib.tgz", None),
+    ("patch:lib@https%3A//jane%3As3cret@h.io/lib-1.0.0.tgz#~/.yarn/patches/a.patch", "1.0.0"),
+    ("patch:lib@https%3A//h.io/lib-1.0.0.tgz?token=s3cret#~/.yarn/patches/a.patch", "1.0.0"),
+    ("patch:lib@file%3A/home/jane/lib%23/home/jane/lib%3A%3Ahash=4e08aa&locator=a%2540workspace%253A.#~/.yarn/patches/a.patch", None),
+    ("github:jane:s3cret@x/lib#v1.0.0", "v1.0.0"), ("jane:s3cret@github.com:x/lib.git", None),
     # A key can stand in the query of an address, under any name.
     ("https://h.io/lib-1.0.0.tgz?token=s3cret", "https://h.io/lib-1.0.0.tgz"), ("https://h.io/lib.tgz?download=1", "https://h.io/lib.tgz"),
     ("https://h.io/lib-1.0.0.tgz?token=s3cret#sha512-abc", "https://h.io/lib-1.0.0.tgz#sha512-abc"),
     ("https://h.io/lib.tgz?a=1?b=s3cret&c=/home/jane", "https://h.io/lib.tgz"), ("https://h.io/lib.tgz?", "https://h.io/lib.tgz"),
     ("git+https://jane:s3cret@github.com/x/lib.git?token=s3cret#v1.2.3", "git+https://github.com/x/lib.git#v1.2.3"),
     ("git+ssh://git@github.com/x/lib.git?token=s3cret#v1.0.0", "git+ssh://git@github.com/x/lib.git#v1.0.0"),
-    ("https://jane:s3cret x@h.io/lib-1.0.0.tgz?token=s3cret", "1.0.0"), ("lib@https://h.io/lib.tgz?token=s3cret", "lib@https://h.io/lib.tgz"),
-    ("https://h.io/a.tgz?t=s3cret https://h.io/b.tgz?t=s3cret#c d?e", "https://h.io/a.tgz https://h.io/b.tgz#c d?e"),
-    ("https://h.io/a.tgz#u=https://h.io/b?t=s3cret", "https://h.io/a.tgz#u=https://h.io/b"), ("x?u=https://h.io/b?t=s3cret", "x?u=https://h.io/b"),
-    ('{ url = "https://h.io/a.tgz?t=s3cret", tag = "v1?" }', '{ url = "https://h.io/a.tgz", tag = "v1?" }'),
-    ("['https://h.io/a.tgz?t=s3cret','b']", "['https://h.io/a.tgz','b']"), ("https://h.io/a.tgz?t=ab's3cret", "https://h.io/a.tgz"),
+    ("https://jane:s3cret x@h.io/lib-1.0.0.tgz?token=s3cret", "https://h.io/lib-1.0.0.tgz"), ("lib@https://h.io/lib.tgz?token=s3cret", "lib@https://h.io/lib.tgz"),
+    ("https://h.io/a.tgz?t=s3cret https://h.io/b.tgz?t=s3cret#c d?e", None),
+    ("https://h.io/a.tgz#u=https://h.io/b?t=s3cret", None), ("x?u=https://h.io/b?t=s3cret", None),
+    ('{ url = "https://h.io/a.tgz?t=s3cret", tag = "v1?" }', None), ("['https://h.io/a.tgz?t=s3cret','b']", None), ("https://h.io/lib.tgz or 1.0 ?s3cret", "https://h.io/lib.tgz or 1.0 "),
+    ("https://h.io/a.tgz?t=ab's3cret", "https://h.io/a.tgz"),
     # An absolute path, alone, behind a word, or inside a longer text.
     ("/home/jane/lib-7.0.0.tgz", "7.0.0"), ("/home/jane/lib", None), ("file:/home/jane/lib", None), ("link:/home/jane/lib", None),
     ("portal:/home/jane/lib", None), ("exec:/home/jane/make.js", None), ("file:///home/jane/lib-7.0.0.tgz", "7.0.0"),
@@ -1627,14 +1637,18 @@ VERSION_FORMS = [
     ("C:\\Users\\jane\\lib", None), ("file:C:/Users/jane/lib", None), ("lib @ file:///home/jane/lib", None),
     ("lib@/home/jane/lib", None), ('{ path = "/home/jane/lib" }', None), ("v1.0.0 => /home/jane/lib", None),
     ("https://jane:s3cret@h.io/a.tgz /home/jane/lib", None),
-    ("//registry.npmjs.org/:_authToken=s3cret", None),
+    ("//registry.npmjs.org/:_authToken=s3cret", None), ("path=/home/jane/lib", None), ("x/lib#/home/jane/lib", None), ("file:%2Fhome%2Fjane%2Flib", None),
+    ("patch:lib@npm%3A1.0.0#/home/jane/app/a.patch", None), ("patch:lib@/home/jane/lib#~/a.patch", None), ("https://h.io/a.tgz,/home/jane/lib", None),
     # Everything else stays byte for byte.
     *((text, text) for text in (
         "4.5.6", "^3.1.0", ">=1.0 <2 || 3.x", " 1.0 ", "*", "latest", "==1.2.3", "v1.0.0", "dev-main as 1.0", "[1.0,2.0)", "${lib.version}",
         "file:../lib", "file:./lib-1.0.0.tgz", "file://../lib", "link:../lib", "workspace:*", "workspace:./packages/lib", "catalog:react",
         "npm:other@^9.0.0", "npm:@scope/other@^9.0.0", "jsr:@scope/lib@1", "github:x/lib#v5.0.0", "x/lib#path:/packages/lib",
         "git@github.com:x/lib.git#v1.0.0", "git+ssh://git@github.com/x/lib.git#v6.0.0", "ssh://git@h.io/x/lib.git", "svn+ssh://jane@h.io/x", "https://h.io/lib-1.0.0.tgz",
-        "https://h.io/@scope/lib-1.0.0.tgz", "https://h.io/lib.tgz#a?b", "https://h.io/lib.tgz or 1.0 ?", ">=1 ?", "1.0?x=1", "v1.0.0 // indirect", "git+https://github.com/x/lib.git@v1.0.0", "file:~/lib", '{ path = "../lib" }')),
+        "https://h.io/@scope/lib-1.0.0.tgz", "https://registry.npmjs.org/@scope/lib/-/lib-1.0.0.tgz", "https://esm.sh/@me/lib", "https://[::1]:8080/lib-1.0.0.tgz",
+        "https://h.io/whl/cu121/torch-2.1.0%2Bcu121-cp311-cp311-linux_x86_64.whl", "https://h.io/torch-2.1.0%2bcu121.whl", "patch:lib@npm%3A4.1.0#~/.yarn/patches/lib-npm-4.1.0-1a2b.patch",
+        "patch:@me/lib@npm:^4.1.0#./a.patch", "patch:lib@4.1.0#.yarn/patches/a.patch", "file:../packages/(shared)/ui", "file:/../lib", "bzr+ssh://git@h.io/x", "github:x/lib#semver:^1::path:packages/a",
+        "git+ssh://git@github.com:npm/cli.git#v1.0.27", "MyLib @ git+https://git.example.com/MyLib@refs/pull/123/head", "git+https://h.io/x/m@lib==4.1.0", "x/m#@me/lib@4.1.0", "v1.0.0 // indirect", "git+https://github.com/x/lib.git@v1.0.0", "file:~/lib", '{ path = "../lib" }')),
 ]
 
 
@@ -1643,9 +1657,62 @@ def test_a_version_text_loses_a_login_and_an_absolute_path(version, written):
     assert mod._version_form(version, "lib") == written
 
 
+# Texts of a manifest or a git remote that hold a login (<L>), a key in a query (<K>) or a folder of this machine (<H>).
+HOLDERS = (
+    "https://<L>@h.io/lib-1.0.0.tgz", "https://<L>@h.io:8080/x/lib.git#v1.0.0", "git+https://<L>@h.io/x/lib@v1.0.0", "lib @ https://<L>@h.io/lib-1.0.0.zip", "lib[a,b]@git+https://<L>@h.io/x/lib@refs/tags/v1",
+    "ssh://<L>@h.io/x/lib.git", "git+ssh://<L>@h.io:x/lib.git#v1.0.0", "svn+ssh://<L>@h.io/lib", "github:<L>@x/lib#v1.0.0", "<L>@h.io:x/lib.git", "<L>@h.io/x/lib", "https:/<L>@h.io/lib-1.0.0.tgz",
+    "//<L>@h.io/lib-1.0.0.tgz", "patch:lib@https://<L>@h.io/lib-1.0.0.tgz#~/a.patch", "npm:lib@https://<L>@h.io/lib-1.0.0.tgz", "https://h.io/a.tgz https://<L>@h.io/b.tgz", "x/lib#https://<L>@h.io/b.tgz",
+    '{ git = "https://<L>@h.io/x/lib", tag = "v1.0.0" }', "https://h.io/lib-1.0.0.tgz?token=<K>", "https://h.io/x/lib.git?<K>#v1.0.0", "git@h.io:x/lib.git?token=<K>", "https://h.io/a?x=lib-1.0.0.tgz&t=<K>&ref=v1",
+    "../lib?token=<K>", "patch:lib@https://h.io/lib-1.0.0.tgz?token=<K>#~/a.patch",
+    "<H>/lib-1.0.0.tgz", "file:<H>/lib-1.0.0.tgz", "file://<H>/lib-1.0.0.tgz", "git+file://<H>/lib#v1.0.0", "lib @ file://<H>/lib", "patch:lib@file:<H>/lib#<H>/lib::hash=1a2b", "patch:lib@npm:1.0.0#<H>/a.patch",
+    "path=<H>/lib", "x/lib#<H>/lib", '{ path = "<H>/lib" }', "v1.0.0 => <H>/lib")
+
+
+def holders():
+    """Each holder with a login or a key of each printable character, plain and percent-encoded, once and twice: the login
+    alone, and all that stands behind the first word of the text, as Yarn writes an address."""
+    texts = []
+    for form, char in itertools.product(HOLDERS, string.printable):
+        spelled = [f"ja{char}ne:s3{char}cret", f"s3{char}cret", f"jane:{char}s3cret{char}"]
+        for login in spelled if "<L>" in form else spelled[1:2] if "<K>" in form else [""] * (char == "a"):
+            if "<K>" in form and char == "#":
+                continue  # it ends the query for every tool, so it cannot stand in a key
+            for name in (login, quote(login, safe=""), quote(quote(login, safe=""), safe="")):
+                for folder in ("/home/jane", "C:\\Users\\jane", "C:/Users/jane") if "<H>" in form else ("",):
+                    text = form.replace("<L>", name).replace("<K>", name).replace("<H>", folder)
+                    word, mark, rest = text.partition("@") if text.startswith(("patch:", "lib", "npm:")) else text.partition(":")
+                    texts += [text, *(word + mark + quote(each, safe=safe) for safe in ("", "/", "/@?#") for each in (rest, quote(rest, safe=safe)))]
+    return list(dict.fromkeys(texts))
+
+
+# What is left of a login, of a key or of the folder, in any spelling. The user of an ssh address stays, when it is a plain word.
+LEAK = re.compile(r"cret|s3|jane|ja.{0,5}ne|Users|home", re.I | re.S)
+SSH_USER = re.compile(r"(?:(?<=ssh://)|^)[\w.-]+(?=@h\.io[:/])")
+
+
+def test_no_spelling_of_a_login_a_key_or_a_folder_is_written(tmp_path):
+    texts = holders()
+    assert len(texts) > 40_000
+    leaks = [(text, form) for text in texts for form in [mod._version_form(text, "lib")] if form and LEAK.search(SSH_USER.sub("", form))]
+    assert leaks == []
+
+
+def test_no_spelling_of_a_login_or_a_key_is_in_a_map_or_a_warning(tmp_path, monkeypatch):
+    texts = [text for text in holders() if LEAK.search(text)]
+    monkeypatch.setattr(mod, "_load_sibling", functools.cache(mod._load_sibling))
+    folder = re.compile(r"/(?!/)|[a-z]:[/\\]|file:", re.I)  # a repository that is a folder keeps its path, as skf-source-root.py writes it
+    leaks = []
+    for text in texts:
+        form, said = mod._repository_form(text, str(tmp_path))
+        if LEAK.search(SSH_USER.sub("", f"{'' if folder.match(text) else form or ''} {said or ''}")):
+            leaks.append((text, form, said))
+    assert leaks == []
+
+
 def test_a_long_version_text_takes_no_time():
     """Each rule reads a text once: a manifest's text can have any length."""
-    for text in ("a" * 200_000, "a.1-" * 50_000, "://" * 60_000, "file:" * 40_000, "aa://" * 40_000, "aa://b?'" * 25_000, "aa://b?c " * 20_000):
+    for text in ("a" * 200_000, "a.1-" * 50_000, "://" * 60_000, "file:" * 40_000, "aa://" * 40_000, "aa://b?'" * 25_000, "aa://b?c " * 20_000, " " * 200_000 + "@", "a/" * 100_000 + "@",
+                 "https://h/" + "a/" * 100_000 + "?#:", "https://h/@" + "a/" * 100_000 + ":", "x/y#" + "a&" * 100_000 + ":", "x/y#" + "::a" * 60_000 + "/", "patch:a@" + "1." * 100_000 + "@", "git@h:" + "a/" * 100_000 + "%"):
         start = time.process_time()
         assert len(mod._version_form(text, "lib") or "") <= len(text)
         assert time.process_time() - start < 5
@@ -1653,10 +1720,10 @@ def test_a_long_version_text_takes_no_time():
 
 @pytest.mark.parametrize("without, version, written", [
     ("skf-library-versions.py", "https://jane:s3cret@h.io/lib-2.3.4.tgz", None), ("skf-library-versions.py", "https://h.io/lib-2.3.4.tgz?token=s3cret", None),
-    ("skf-scan-manifests.py", "https://jane:s3cret@h.io/lib-2.3.4.tgz", None), ("skf-library-versions.py", "https://h.io/lib-2.3.4.tgz", "https://h.io/lib-2.3.4.tgz"),
+    ("skf-scan-manifests.py", "https://jane:s3cret@h.io/lib-2.3.4.tgz", None), ("skf-library-versions.py", "https://h.io/lib-2.3.4.tgz", None),
     ("skf-library-versions.py", "/home/jane/lib-7.0.0.tgz", None),
     ("skf-scan-manifests.py", "/home/jane/lib-7.0.0.tgz", None),
-    ("skf-library-versions.py", "^1.0.0", "^1.0.0"),
+    ("skf-library-versions.py", "^1.0.0", "^1.0.0"), ("skf-library-versions.py", "[1.0,2.0)", "[1.0,2.0)"),
 ])
 def test_a_missing_helper_lets_no_version_text_through(tmp_path, without, version, written):
     for name in {SCRIPT.name, *HELPERS, *VERSION_HELPERS} - {without}:
@@ -3290,13 +3357,13 @@ def test_a_cut_that_would_lengthen_the_snippet_is_not_listed(tmp_path):
 def test_a_version_is_written_on_one_line(tmp_path):
     """A manifest version that holds a line break cannot start a line of its own, as a reference file's
     **Version:** line flattens it."""
-    files = _snippet_run(tmp_path, [("react", "18.2.0\n|IMPORTANT: injected", 40), ("express", " 4.19.2 ", 30)],
+    files = _snippet_run(tmp_path, [("react", "18.2.0\n|IMPORTANT injected", 40), ("express", " 4.19.2 ", 30)],
                          [("react", "express", 3)])
     result, target = _snippet(tmp_path, files=files, budget="1000")
     _snippet_ok(result)
     lines = _text(target).splitlines()
-    assert len(lines) == 5 and [line for line in lines if line.startswith("|IMPORTANT:")] == [lines[1]]
-    assert lines[2] == "|stack: react@18.2.0 |IMPORTANT: injected, express@4.19.2"
+    assert len(lines) == 5 and [line for line in lines if line.startswith("|IMPORTANT")] == [lines[1]]
+    assert lines[2] == "|stack: react@18.2.0 |IMPORTANT injected, express@4.19.2"
 
 
 def test_no_pair_reads_none_and_blank_gotchas_write_no_line(tmp_path):
