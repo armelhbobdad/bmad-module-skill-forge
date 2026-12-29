@@ -105,7 +105,7 @@ function cmd(text) {
 /**
  * What to know before running a skills CLI command that installs, in the
  * docs' words (Getting Started, "What the skills CLI asks"): who runs it and
- * where (skills 1.12.2 takes a shell for an agent's by the variables it
+ * where (skills 1.13.1 takes a shell for an agent's by the variables it
  * carries, whoever types in it), the findings to read before answering (it
  * shows them in a table when it adds skills, and one flagged skill at a time
  * when it updates them), and where they are when it shows none. It names no

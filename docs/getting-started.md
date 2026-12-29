@@ -51,7 +51,7 @@ Skill Forge is a BMAD v7 module: the skills CLI installs it, and BMAD's `bmad` s
 
 Run `npx skills@~1.13.1 add` yourself, in your own terminal, not through your agent. Use a terminal that no coding agent opened, or the skills CLI asks nothing.
 
-npm may ask a question of its own first: "Need to install the following packages", with `skills` at a 1.12 version, then "Ok to proceed?" npm 11.21.3 asks it on every run, because the command names a range of versions. Press Enter to accept: that downloads the skills CLI and installs no skill.
+npm may ask a question of its own first: "Need to install the following packages", with `skills` at a 1.13 version, then "Ok to proceed?" npm 11.21.3 asks it on every run, because the command names a range of versions. Press Enter to accept: that downloads the skills CLI and installs no skill.
 
 When it detects two or more agents, the skills CLI then asks, in this order:
 

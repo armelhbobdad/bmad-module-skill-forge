@@ -875,7 +875,7 @@ function migrateJson(run) {
 
 /**
  * The IDEs migrate warns about when Skill Forge 13 is in .agents/skills, the
- * one folder skills 1.12.2 installs most agents into. The project's Skill
+ * one folder skills 1.13.1 installs most agents into. The project's Skill
  * Forge 12 manifest names every platform, so each one is checked: with the
  * record there in the project, in the home folder, and nowhere. Then what the
  * text tells a person to do for them.

@@ -495,7 +495,7 @@ def test_the_report_lists_what_it_shows():
 def test_an_official_rename_says_what_happens_to_a_shared_address():
     """Export Skill prints the web address of the version's folder, whose path holds the skill's name. Once a rename is
     pushed, the skills CLI finds no skill at that address and still installs the old name from a tag or a commit. An
-    installed copy stays until its owner removes it: for a copy installed from the pushed branch, `update` (1.12.2)
+    installed copy stays until its owner removes it: for a copy installed from the pushed branch, `update` (1.13.1)
     says the skill was deleted upstream and offers in a terminal to remove it. Without a terminal it leaves the copy,
     and its `--prune` removes a project's copy only. It does not install the new name. The warning before the rename,
     the report's next steps and the Workflows page say so, and the report gives the command that removes the copy,

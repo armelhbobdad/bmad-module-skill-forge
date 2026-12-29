@@ -3090,7 +3090,7 @@ SKILLS_COMMAND = re.compile(
     r"""(?P<sub>[a-z][a-z/_-]*)(?P<args>(?:[ \t](?!&&|\|)[^`\n;|&]*)?)""")
 # What an argument looks like outside a code span, where the words after a command can be the sentence's.
 ARGUMENT = re.compile(r"""["'<{.~/-]|\S*[/#]""")
-# The subcommands that show security findings, each with its other names in 1.12.2, and the flags that skip the question
+# The subcommands that show security findings, each with its other names in 1.13.1, and the flags that skip the question
 # about them: `-y` in a group of short flags too, and `--all`, which answers every question.
 REVIEWED = ("add", "a", "install", "i", "update", "upgrade", "check", "use", "sync", "experimental_sync")
 SKIPS_REVIEW = re.compile(r"(?:^|\s)(?:-[A-Za-z]*y[A-Za-z]*|--yes|--all|--bypass-audit)(?=[\s=]|$)")
@@ -3413,9 +3413,12 @@ def test_the_install_pages_quote_the_skills_cli_question_and_leave_the_answer_to
              '"Installation scope"', '"Which agents do you want to install to?"', '"Installation method"',
              '"Security Risk Assessments"', question]
     assert [asks.index(prompt) for prompt in order] == sorted(asks.index(prompt) for prompt in order)
+    # npm names the version it is about to fetch, and the pin takes any patch of its minor.
+    minor = re.search(r"~(\d+\.\d+)\.", SKILLS_SPEC)[1]
+    assert f'"Need to install the following packages", with `skills` at a {minor} version, then "Ok to proceed?"' in asks
     for token in ("When it detects no agent, it asks which agents first, then the scope.",
                   "When it detects only one, it does not ask which agents.",
-                  # 1.12.2 (isEnvOptOut in audit.mjs, isOptOutEnv in telemetry.mjs) takes an empty value as unset, then trims the
+                  # 1.13.1 (isEnvOptOut in audit.mjs, isOptOutEnv in telemetry.mjs) takes an empty value as unset, then trims the
                   # value, puts it in lower case, and takes `0` and `false` as no: a value of spaces alone counts as set.
                   "The environment variables `DO_NOT_TRACK` and `DISABLE_TELEMETRY` can turn the ratings off. The skills CLI trims "
                   "their value and compares it in any letter case: an empty value, `0` and `false` keep the ratings on, and any "
@@ -3648,7 +3651,7 @@ def test_the_docs_give_the_commands_the_helper_cli_prints():
 
 
 def test_the_docs_say_what_pin_tells_after_a_no():
-    """skills 1.12.2 exits 0 in a terminal when the person answers No, so pin reads the lock and the records again and says
+    """skills 1.13.1 exits 0 in a terminal when the person answers No, so pin reads the lock and the records again and says
     whether the install moved, and exits 0 as it did."""
     started = _read(GETTING_STARTED)
     assert "When you answer No, `pin` says that nothing moved." in started
@@ -4528,10 +4531,10 @@ def test_the_docs_claim_only_what_a_reader_can_check():
 
 
 def test_the_audit_starts_where_the_files_are():
-    """The skills CLI copies a skill without its metadata.json (1.10.1 and 1.12.2 leave that name out), and the provenance
+    """The skills CLI copies a skill without its metadata.json (1.10.1 and 1.13.1 leave that name out), and the provenance
     map never leaves the forge folder. So the README, "Why Skill Forge?" and Verifying a Skill send a reader who
     installed a skill to the place it came from. The CLI records that place in a lock file: the project's
-    skills-lock.json, or for a global install `~/.agents/.skill-lock.json`, which XDG_STATE_HOME moves (1.12.2). A skill
+    skills-lock.json, or for a global install `~/.agents/.skill-lock.json`, which XDG_STATE_HOME moves (1.13.1). A skill
     installed from a folder on disk has that folder as its `source` and no `skillPath`."""
     readme = _slice(_read(README), "## Verifying a Skill", "For docs-only skills")
     steps = re.findall(r"^\d\. (.*)$", readme, re.M)
@@ -4573,7 +4576,7 @@ FOR_A_GLOBAL_INSTALL = re.compile(r"(?<!not )\b(?:for|on|remove) (?:(?:a|the|you
 
 
 def _is_a_skill_lock_file(path: str) -> bool:
-    """Whether the skills CLI writes a lock file there (1.12.2). A project's is skills-lock.json, in any folder but the
+    """Whether the skills CLI writes a lock file there (1.13.1). A project's is skills-lock.json, in any folder but the
     home folder and a hidden one. The global one is .skill-lock.json, in `~/.agents` or, when XDG_STATE_HOME is set, in
     `skills` there: `~/.local/state` is that variable's usual value. `$HOME` is `~`, `${...}` is `$...`, and a file name
     alone is fine, as in a Windows path."""
@@ -4596,7 +4599,7 @@ def test_every_page_and_step_names_a_real_skill_lock_file_and_removes_a_global_c
     """The tests of the audit and of an official rename pin exact sentences. This one reads every other sentence for two
     things: a skill lock file is one the skills CLI writes, in a spelling _is_a_skill_lock_file takes, and a sentence
     that tells a person to run its `remove`, `rm` or `r` for a global install names `-g`, without which it finds nothing
-    (1.12.2). No test reads other sentences for what `update` does."""
+    (1.13.1). No test reads other sentences for what `update` does."""
     for wrong in ("It is in `~/.skills-lock.json`.", "It is in `~/.agents/skill-lock.json`.", "See $XDG_STATE_HOME/.skill-lock.json",
                   "It is in `~/.agents/skills-lock.json`.", "It is in `~/skills-lock.json`.", "It is in `$HOME/skills-lock.json`.",
                   "It is in `.claude/skills-lock.json`.", "It is in `~/.my-cli/skills-lock.json`.", "It is in `$XDG_STATE_HOME/skills/skills-lock.json`.",
@@ -4731,7 +4734,7 @@ REGISTRY_CLAIMS = ("access to the agentskills.io registry", "publish to your ski
 
 
 def test_no_page_or_skill_names_a_publish_command_the_skills_cli_lacks():
-    """The skills CLI has no `publish` command (1.10.1, 1.11.0 and 1.12.2 print `Unknown command: publish`) and agentskills.io has no
+    """The skills CLI has no `publish` command (1.10.1, 1.11.0 and 1.13.1 print `Unknown command: publish`) and agentskills.io has no
     registry: people add a skill from the repository that holds it. Of several versions, the short `<owner>/<repo>`
     address and `--skill <name>` install the one whose folder name sorts first, so Export Skill prints the address of
     the version's folder, Examples and Skill Model give that address too, and Troubleshooting says to keep it."""

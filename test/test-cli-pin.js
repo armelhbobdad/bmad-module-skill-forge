@@ -36,7 +36,7 @@
  *   security review that install and update print
  * - No command printed or run carries a flag that answers the skills CLI's
  *   security review, and no line pin --yes prints around the run names one
- * - In a shell skills 1.12.2 takes for a coding agent's, by the signals it
+ * - In a shell skills 1.13.1 takes for a coding agent's, by the signals it
  *   reads, the printed command comes with the advice to run it in a terminal
  *   no agent opened, and what to read first in a hosted shell; on a Node older
  *   than the skills CLI needs, one line says so. With --yes, which runs it at
@@ -73,7 +73,7 @@ const IS_WINDOWS = process.platform === 'win32';
 const REPOSITORY = 'armelhbobdad/bmad-module-skill-forge';
 const CLI_FOLDER = path.join(__dirname, '..', 'tools', 'cli');
 const CLI = path.join(CLI_FOLDER, 'skf-cli.js');
-// The variables skills 1.12.2 tells an agent by: every run starts with none, whatever runs these tests.
+// The variables skills 1.13.1 tells an agent by: every run starts with none, whatever runs these tests.
 const AGENT_SIGNALS = [
   'AI_AGENT',
   'CURSOR_TRACE_ID',
@@ -612,7 +612,7 @@ async function testYesRunsTheLine() {
   assert(upToDate.status === 0 && !(await fs.pathExists(idle.log)), '--yes with nothing to move runs nothing');
 }
 
-// In a terminal skills 1.12.2 exits 0 when the person answers No, so the exit code alone does not say that Skill Forge
+// In a terminal skills 1.13.1 exits 0 when the person answers No, so the exit code alone does not say that Skill Forge
 // moved: pin reads the lock and the records again.
 async function testYesSaysWhetherItMoved() {
   console.log(`\n${colors.yellow}--yes says whether the install moved${colors.reset}`);
