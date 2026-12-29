@@ -835,10 +835,28 @@ async function applyRestores(plan, { env }) {
 }
 
 /**
+ * Take the `wrote` bytes of a failed append off `file` again, which `fd` has
+ * open; false when they may still be there. They stay when another process has
+ * changed the file since: a cut could take a line of its own. The cut goes by
+ * path, as Windows does not cut a file through a handle opened to append.
+ */
+async function takeBack(file, fd, end, wrote) {
+  if (wrote === 0) return true;
+  try {
+    const { size } = await fs.fstat(fd);
+    if (size !== end + wrote) return false;
+    await fs.truncate(file, end);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Append `entry` to the project's .gitignore, on its own line, leaving every
  * byte already there as it is. A .gitignore that is missing is created; one
  * that cannot be read throws, and is not written. A failed append takes off
- * again what it wrote, or its error says that the last line may be cut.
+ * again what it wrote, or its error says that the line may be left cut.
  */
 async function appendGitignore(projectDir, entry) {
   const file = path.join(projectDir, '.gitignore');
@@ -851,22 +869,22 @@ async function appendGitignore(projectDir, entry) {
   }
   const lead = bytes.length > 0 && bytes.at(-1) !== 0x0a ? '\n' : '';
   const line = Buffer.from(`${lead}${entry}\n`);
+  const fd = await fs.open(file, 'a');
   try {
-    await fs.appendFile(file, line);
-  } catch (error) {
-    const now = await fs.readFile(file).catch(() => bytes);
-    const wrote = now.length - bytes.length;
-    if (wrote > 0) {
-      // Cut to `_bmad/`, the line would keep the whole install out of git. A file another process wrote to stays as it is.
-      // By path: Windows does not cut a file through a handle opened to append.
-      const ours = now.equals(Buffer.concat([bytes, line.subarray(0, wrote)]));
-      const kept = () => {
-        error.message += '; the last line of the file may be cut';
-      };
-      if (ours) await fs.truncate(file, bytes.length).catch(kept);
-      else kept();
+    const { size: end } = await fs.fstat(fd);
+    let wrote = 0;
+    try {
+      while (wrote < line.length) {
+        const { bytesWritten } = await fs.write(fd, line, wrote);
+        wrote += bytesWritten;
+      }
+    } catch (error) {
+      // Cut to `_bmad/`, the line would keep the whole install out of git.
+      if (!(await takeBack(file, fd, end, wrote))) error.message += `; the line \`${entry}\` may be left cut in the file`;
+      throw error;
     }
-    throw error;
+  } finally {
+    await fs.close(fd);
   }
 }
 

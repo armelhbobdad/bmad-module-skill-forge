@@ -347,6 +347,7 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import contextlib
 import errno
 import importlib.util
 import json
@@ -1219,7 +1220,8 @@ def _write_run_file(run: Path, name: str, obj: dict) -> None:
         finally:
             os.close(fd)
     except OSError:
-        _rmtree(run)
+        with contextlib.suppress(Exception):  # whatever the removal raises, the user reads the error of the write
+            _rmtree(run)
         raise
 
 

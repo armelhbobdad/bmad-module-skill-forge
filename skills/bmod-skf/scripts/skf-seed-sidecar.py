@@ -46,7 +46,7 @@ On failure, one JSON object on stderr, {"status": "error", "message": str},
 and exit 1 (2 for a usage error). A failure after preferences.yaml was
 created leaves it in place, so a re-run reports it `kept` and retries the rest.
 A line that did not fit whole into .gitignore is taken off again; when it
-cannot be, the message says that the last line of the file may be cut.
+cannot be, the message says that the line may be left cut in the file.
 """
 
 from __future__ import annotations
@@ -143,18 +143,20 @@ def gitignore_covers(text: str) -> bool:
     return any(line.strip(JS_TRIM) in GITIGNORE_COVERS for line in text.replace("\r\n", "\n").split("\n"))
 
 
-def _take_back(fd: int, end: int, wrote: int) -> str:
-    """Take the first `wrote` bytes of a failed append off the file again: "", or what to add to the error if they stay.
+def _take_back(fd: int, end: int, wrote: int) -> bool:
+    """Take the `wrote` bytes of a failed append off the file again; False when they may still be there.
 
-    They stay when another process has written to the file since, whose lines a cut could take or leave in pieces.
+    They stay when another process has changed the file since: a cut could take a line of its own.
     """
+    if not wrote:
+        return True
     try:
-        if os.fstat(fd).st_size == end + wrote:
-            os.ftruncate(fd, end)
-            return ""
+        if os.fstat(fd).st_size != end + wrote:
+            return False
+        os.ftruncate(fd, end)
     except OSError:
-        pass
-    return "; the last line of the file may be cut" if wrote else ""
+        return False
+    return True
 
 
 def ensure_gitignore(project_root: Path) -> str:
@@ -182,7 +184,8 @@ def ensure_gitignore(project_root: Path) -> str:
                     rest = rest[os.write(fd, rest):]  # os.write may write fewer bytes than asked
             except OSError:
                 # Cut to `_bmad/`, the line would keep the whole install out of git.
-                note = _take_back(fd, end, len(addition) - len(rest))
+                if not _take_back(fd, end, len(addition) - len(rest)):
+                    note = f"; the line `{GITIGNORE_ENTRY}` may be left cut in the file"
                 raise
         finally:
             os.close(fd)

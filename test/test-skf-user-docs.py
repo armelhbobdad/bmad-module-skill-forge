@@ -1371,14 +1371,15 @@ def test_forge_auto_entry_names_every_verdict_that_stops_ts():
 
 
 def test_update_skills_helper_failed_fix_follows_its_message():
-    """#1315 item 15: `helper-failed` is skf-source-tree.py missing, or stopped before it printed a result. Setup brings
-    back only the first, so the Fix gives each case its own step, as load-baseline.md's message does."""
+    """#1315 item 15: `helper-failed` is skf-source-tree.py missing, stopped before it printed a result, or out of disk
+    space. Setup brings back only the first, so the Fix gives each case its own step, as load-baseline.md's message does."""
     blocked = _slice(_read(TROUBLESHOOTING), "### Update Skill stops with `blocked` before detecting changes", "\n### ")
-    assert "`helper-failed`: `skf-source-tree.py` is missing, or it was stopped before it printed a result." in blocked
+    assert ("`helper-failed`: `skf-source-tree.py` is missing, it was stopped before it printed a result, or the disk was full "
+            "when it wrote its files.") in blocked
     fix = _slice(blocked, "**Fix:**", "\n")
     assert ("For `helper-failed`, the message says which: when `skf-source-tree.py` is missing, ask your agent to run "
             "`bmad setup skf`; when the shell stopped it, re-run with a longer timeout for your shell tool, since a "
-            "first fetch of a large repository is slow.") in fix
+            "first fetch of a large repository is slow; when it says `No space left on device`, free disk space.") in fix
     assert "for `helper-failed`" not in fix
     message = _read(SRC / "skf-update-skill" / "references" / "load-baseline.md")
     for case in ("'the shell stopped it before it printed a result' when your shell tool's timeout ended it",

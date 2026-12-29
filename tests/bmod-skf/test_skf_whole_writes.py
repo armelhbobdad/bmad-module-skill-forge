@@ -18,6 +18,7 @@ import os
 import re
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -31,43 +32,52 @@ URL = "https://github.com/acme/lib"
 # Runs a script with another os.write for regular files. With `full`, the write to a file whose name starts with
 # NAME takes half of its data (the first WHOLE files of that name are written whole), and no later write finds
 # space. With `slow`, a write takes at most 7 bytes. A write is known by the name os.open got, since Python's own
-# modules write files of theirs. `full,other`: another process adds a line to the file before the helper hears of the
-# full disk. `full,kept`: the file cannot be cut.
+# modules write files of theirs. More words after `full` in MODE: `none`, the write takes nothing; `other`, another
+# process adds a line to the file before the helper hears of the full disk; `shorter`, it leaves 3 bytes of the file;
+# `kept`, no file can be cut and no folder removed.
 DRIVER = """
-import errno, os, runpy, stat, sys
-mode, name, whole, script = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
+import errno, os, runpy, shutil, stat, sys
+mode, name, whole, script = sys.argv[1].split(), sys.argv[2], int(sys.argv[3]), sys.argv[4]
 sys.argv = sys.argv[4:]
-real_open, real_write, opened, state = os.open, os.write, {}, {"whole": whole, "full": False}
+real_open, real_write, opened, state = os.open, os.write, {}, {"whole": whole, "full": ""}
 
 def open_(path, *args, **kwargs):
     fd = real_open(path, *args, **kwargs)
     opened[fd] = os.fsdecode(path)
     return fd
 
+def no_space():
+    path, state["full"] = state["full"], "heard"
+    if "other" in mode and path != "heard":
+        with open(path, "ab") as file:
+            file.write(b"\\nsecrets.env\\n")
+    if "shorter" in mode and path != "heard":
+        with open(path, "r+b") as file:
+            file.truncate(3)
+    raise OSError(errno.ENOSPC, "No space left on device")
+
 def write(fd, data):
     if not stat.S_ISREG(os.fstat(fd).st_mode):
         return real_write(fd, data)
-    if mode == "slow":
+    if "slow" in mode:
         return real_write(fd, bytes(data[:7]))
     if state["full"]:
-        if mode == "full,other" and state["path"]:
-            with open(state.pop("path"), "ab") as file:
-                file.write(b"\\nsecrets.env\\n")
-            state["path"] = ""
-        raise OSError(errno.ENOSPC, "No space left on device")
+        no_space()
     path = opened.pop(fd, "")
     if os.path.basename(path).startswith(name):  # its first write
-        state["path"] = path
-        state["full"] = state["whole"] == 0
+        if state["whole"] == 0:
+            state["full"] = path
+            if "none" in mode:
+                no_space()
         state["whole"] -= 1
     return real_write(fd, bytes(data[: len(data) // 2]) if state["full"] else data)
 
-def ftruncate(fd, size):
+def refused(*args, **kwargs):
     raise PermissionError(errno.EPERM, "Operation not permitted")
 
 os.open, os.write = open_, write
-if mode == "full,kept":
-    os.ftruncate = ftruncate
+if "kept" in mode:
+    os.ftruncate = shutil.rmtree = refused
 runpy.run_path(script, run_name="__main__")
 """
 
@@ -172,7 +182,7 @@ def test_a_write_in_small_parts_gives_the_whole_file(tmp_path, name):
 # ─── the two files that a helper appends to ─────────────────────────────────
 
 USERS_LINES = b"# mine\nscratch/\n*.log"  # no newline at the end
-CUT = "; the last line of the file may be cut"
+CUT = "may be left cut in the file"
 
 
 @pytest.fixture(params=["skf-ccc-git-hygiene.py", "skf-seed-sidecar.py"])
@@ -187,11 +197,12 @@ def append(request, tmp_path, monkeypatch):
         _git(repo, "init", "-q")
         file, argv = repo / ".git" / "info" / "exclude", ["workspace", "--repo", str(repo)]
         added = b"# SKF: ccc index folders and the workspace lock stay out of git\n.cocoindex_code/\n/.skf-workspace.lock\n"
+        cut = f"; `.cocoindex_code/` and `/.skf-workspace.lock` {CUT}"
         code, said = 0, lambda proc: "".join(json.loads(proc.stdout)["warnings"][:1])
     else:
         file = tmp_path / "p" / ".gitignore"
         argv = ["--sidecar", str(tmp_path / "p" / "_bmad" / "_memory" / "forger-sidecar"), "--project-root", str(tmp_path / "p")]
-        added = b"_bmad/_memory/\n"
+        added, cut = b"_bmad/_memory/\n", f"; the line `_bmad/_memory/` {CUT}"
         code, said = 1, lambda proc: json.loads(proc.stderr)["message"] if proc.stderr else ""
     file.parent.mkdir(exist_ok=True, parents=True)
     file.write_bytes(USERS_LINES)
@@ -200,7 +211,7 @@ def append(request, tmp_path, monkeypatch):
         proc = _run(script, argv, mode=mode, name=file.name)
         return proc.returncode, said(proc)
 
-    return SimpleNamespace(run=run, file=file, added=b"\n" + added, code=code)
+    return SimpleNamespace(run=run, file=file, added=b"\n" + added, code=code, cut=cut)
 
 
 def test_a_file_that_is_added_to_keeps_its_lines_when_the_disk_fills(append):
@@ -212,17 +223,20 @@ def test_a_file_that_is_added_to_keeps_its_lines_when_the_disk_fills(append):
     assert append.file.read_bytes() == USERS_LINES + append.added
 
 
-def test_a_line_that_another_process_adds_meanwhile_is_never_cut_off(append):
-    code, said = append.run("full,other")
-    assert code == append.code and NO_SPACE in said and CUT in said
-    part = append.added[: len(append.added) // 2]
-    assert append.file.read_bytes() == USERS_LINES + part + b"\nsecrets.env\n"
+@pytest.mark.parametrize("meanwhile", ["other", "shorter", "kept"])
+def test_a_part_that_cannot_be_taken_off_is_named_beside_the_full_disk(append, meanwhile):
+    """Another process adds a line, or cuts the file itself, before the helper does; or the file cannot be cut."""
+    code, said = append.run(f"full {meanwhile}")
+    assert code == append.code and NO_SPACE in said and append.cut in said and "not permitted" not in said
+    cut = USERS_LINES + append.added[: len(append.added) // 2]
+    left = {"other": cut + b"\nsecrets.env\n", "shorter": cut[:3], "kept": cut}[meanwhile]
+    assert append.file.read_bytes() == left
 
 
-def test_a_cut_that_is_refused_is_said_beside_the_full_disk(append):
-    code, said = append.run("full,kept")
-    assert code == append.code and NO_SPACE in said and CUT in said and "not permitted" not in said
-    assert append.file.read_bytes() == USERS_LINES + append.added[: len(append.added) // 2]
+def test_a_write_that_took_nothing_leaves_nothing_to_take_off(append):
+    code, said = append.run("full none other")
+    assert code == append.code and NO_SPACE in said and CUT not in said
+    assert append.file.read_bytes() == USERS_LINES + b"\nsecrets.env\n"
 
 
 def test_a_line_written_in_small_parts_arrives_whole(append):
@@ -277,11 +291,19 @@ def upstream(tmp_path, monkeypatch):
 ])
 def test_a_source_tree_whose_record_does_not_fit_is_removed(upstream, command, name, whole):
     """The error names no tree, so nobody could close a folder that stayed on the full disk."""
+    others = _put(upstream.trees / f"skf-tree-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-otherrun" / "run.json", "{}")
     argv = upstream.argv if command == "open" else ["resolve", "--source-repo", URL, "--target-ref", "v2"]
     proc = _run("skf-source-tree.py", argv, mode="full", name=name, whole=whole)
     assert (proc.returncode, proc.stdout) == (1, b""), proc.stderr
     assert NO_SPACE in json.loads(proc.stderr)["message"]
-    assert list(upstream.trees.iterdir()) == []
+    assert list(upstream.trees.iterdir()) == [others.parent] and others.exists()
+
+
+def test_a_source_tree_that_cannot_be_removed_hides_no_error(upstream):
+    proc = _run("skf-source-tree.py", upstream.argv, mode="full kept", name="changed-files.json")
+    assert (proc.returncode, proc.stdout) == (1, b""), proc.stderr
+    assert NO_SPACE in json.loads(proc.stderr)["message"]
+    assert len(list(upstream.trees.iterdir())) == 1
 
 
 def test_a_source_tree_written_in_small_parts_is_whole(upstream):
@@ -302,7 +324,9 @@ RAW = ("write", "writev", "pwrite", "pwritev")
 def _raw_writes(source: str) -> tuple[int, list[int]]:
     """How many calls of os.write a file holds, and the lines of the raw writes that may lose a part of their data.
 
-    Two forms are right: `while data: data = data[os.write(fd, data):]`, and `os.write(fd, data) != len(data)`.
+    Right: `while data: data = data[os.write(fd, data):]`, and `os.write(fd, data) != len(data)`. Refused: any other
+    call of os.write and its kin, their import by name, and a file opened without a buffer by `buffering=0` or by a
+    third `0` of `open` or `os.fdopen`. Other ways pass unseen, such as another name for `os`, or `path.open("wb", 0)`.
     """
     calls, right, wrong = {}, set(), []
     for node in ast.walk(ast.parse(source)):
@@ -319,6 +343,8 @@ def _raw_writes(source: str) -> tuple[int, list[int]]:
             wrong.append(node.lineno)
         if isinstance(node, ast.keyword) and node.arg == "buffering" and ast.unparse(node.value) == "0":
             wrong.append(node.value.lineno)
+        if isinstance(node, ast.Call) and ast.unparse(node.func) in ("open", "os.fdopen"):
+            wrong += [node.lineno for third in node.args[2:3] if ast.unparse(third) == "0"]
     return len(calls), sorted(wrong + [line for call, line in calls.items() if call not in right])
 
 
@@ -354,6 +380,10 @@ def test_every_raw_write_reads_how_much_it_wrote():
     ("if os.write(fd, data) != len(other):\n    fail()", False),
     ("from os import write\nwrite(fd, data)", False),
     ("open(path, 'wb', buffering=0).write(data)", False),
+    ("open(path, 'wb', 0).write(data)", False),
+    ("os.fdopen(fd, 'wb', 0).write(data)", False),
+    ("os.fdopen(fd, 'wb').write(data)", True),
+    ("os.open(path, flags, 0)", True),
 ])
 def test_the_check_knows_a_write_that_can_lose_data(source, right):
     assert (_raw_writes(source)[1] == []) == right

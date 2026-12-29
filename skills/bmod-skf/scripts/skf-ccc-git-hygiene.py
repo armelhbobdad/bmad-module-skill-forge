@@ -247,18 +247,20 @@ def is_ccc_edit(committed: bytes | None, worktree: bytes) -> bool:
     return w == base + sep + CCC_BLOCK
 
 
-def _take_back(fd: int, end: int, wrote: int) -> str:
-    """Take the first `wrote` bytes of a failed append off the file again: "", or what to add to the error if they stay.
+def _take_back(fd: int, end: int, wrote: int) -> bool:
+    """Take the `wrote` bytes of a failed append off the file again; False when they may still be there.
 
-    They stay when another process has written to the file since, whose lines a cut could take or leave in pieces.
+    They stay when another process has changed the file since: a cut could take a line of its own.
     """
+    if not wrote:
+        return True
     try:
-        if os.fstat(fd).st_size == end + wrote:
-            os.ftruncate(fd, end)
-            return ""
+        if os.fstat(fd).st_size != end + wrote:
+            return False
+        os.ftruncate(fd, end)
     except OSError:
-        pass
-    return "; the last line of the file may be cut" if wrote else ""
+        return False
+    return True
 
 
 def _ensure_excludes(path: Path, warnings: list[str]) -> list[str] | None:
@@ -295,7 +297,8 @@ def _ensure_excludes(path: Path, warnings: list[str]) -> list[str] | None:
                 while rest:
                     rest = rest[os.write(fd, rest):]  # os.write may write fewer bytes than asked
             except OSError:
-                note = _take_back(fd, end, len(data) - len(rest))  # a line cut short could ignore files of the user's
+                if not _take_back(fd, end, len(data) - len(rest)):  # a line cut short could ignore files of the user's
+                    note = f"; {' and '.join(f'`{entry}`' for entry in missing)} may be left cut in the file"
                 raise
         finally:
             os.close(fd)
