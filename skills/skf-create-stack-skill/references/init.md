@@ -94,7 +94,7 @@ Only an interactive run looks for an earlier run: a headless run always starts f
   [Y] Resume at the review of that draft
   [N] Start fresh (that run folder stays as it is: {its path})"
 
-- **[Y]:** delete this run's new folder, the one the pre-flight created (it holds at most the resolver warning), bind `{run_dir}` to the found folder and restore every binding its `run.json` holds, the earlier run's template paths and hook among them, since they built the draft. Set `{resumed_at_review}` true and, when On Activation bound `{customization_resolver_unavailable}`, record it in that folder as the resolver warning above does. Then load, read the full file and execute `references/compile-stack.md`, which goes straight to the review of the draft.
+- **[Y]:** delete this run's new folder, the one the pre-flight created (it holds at most the resolver warning and `stack-name-not-used`), bind `{run_dir}` to the found folder and restore every binding its `run.json` holds, the earlier run's template paths and hook among them, since they built the draft. Set `{resumed_at_review}` true and, when On Activation bound `{customization_resolver_unavailable}`, record it in that folder as the resolver warning above does. When this run appended `stack-name-not-used`, record that entry in that folder too, as **Warnings** above says. Then load, read the full file and execute `references/compile-stack.md`, which goes straight to the review of the draft.
 - **[N]:** leave the found folder as it is and go on to §1 in this run's own folder.
 
 ### 1. Load Forge Tier Configuration
