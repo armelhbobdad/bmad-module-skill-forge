@@ -465,6 +465,8 @@ _QUICK_HELPER = "skf-render-quick-metadata.py"
 # skf-verify-provenance-completeness.py's, both beside this script.
 _IMPORTS_HELPER = "skf-count-imports.py"
 _LINES_HELPER = "skf-verify-provenance-completeness.py"
+# Whether a line names an export (cited_uses): the rule of the hashes that step 7 takes of the same lines.
+_CITATIONS_HELPER = "skf-stack-citations.py"
 # Folders of installed copies, test input, stand-ins and samples, beside the
 # vendored and test folders the definition-line helper names: at any depth, a
 # file there is no part of a package of the project (relabel's docstring rule).
@@ -985,6 +987,24 @@ def _in_installed_copy(path: str, library: str, root: Path, recorded) -> bool:
     return False
 
 
+def _import_statements(path: str, root: Path, imports, cache, import_lines: dict) -> dict[int, set[str]] | None:
+    """The lines of the import statements in the project file `path`, each with
+    the packages and modules it names, by skf-count-imports.py's rules; None
+    for a language those rules do not read, and for a file that cannot be read.
+    `import_lines` keeps them by path, so a file is parsed once."""
+    if path not in import_lines:
+        suffix = PurePosixPath(path).suffix
+        language = next((key for key, suffixes in imports.LANGUAGE_EXTENSIONS.items() if suffix in suffixes), None)
+        text = cache.lines((root / path).resolve())
+        if language is None or text is None:
+            return None
+        statements: dict[int, set[str]] = {}
+        for number, kind, value in imports.extract_records(language, "\n".join(text), path):
+            statements.setdefault(number, set()).update(imports.candidates(language, value) if kind == "module" else ())
+        import_lines[path] = statements
+    return import_lines[path]
+
+
 def _cites_definition(record: dict, path: str, root: Path, imports, lines, cache, import_lines: dict) -> bool:
     """True when the line a record cites in the project file `path` defines
     its export: the definition-line rules find it there and it is no import
@@ -994,8 +1014,8 @@ def _cites_definition(record: dict, path: str, root: Path, imports, lines, cache
     binds a name, so an undotted name is asked for its declarations only. A
     dotted one is a class member, which that mode leaves out.
 
-    `cache` and `import_lines` (path to the lines of its import statements)
-    keep each file's lines and statements, so a file is read and parsed once.
+    `cache` and `import_lines` (_import_statements) keep each file's lines and
+    statements, so a file is read and parsed once.
     """
     name, line = record.get("export_name"), lines._coerce_line(record.get("source_line"))
     if not isinstance(name, str) or not isinstance(line, int):
@@ -1003,14 +1023,42 @@ def _cites_definition(record: dict, path: str, root: Path, imports, lines, cache
     found = lines._definition_matches(path, name, root, cache, declarations_only="." not in name)
     if found is None or line not in found.lines:
         return False
-    if path not in import_lines:
-        suffix = PurePosixPath(path).suffix
-        language = next((key for key, suffixes in imports.LANGUAGE_EXTENSIONS.items() if suffix in suffixes), None)
-        if language is None:
-            return False
-        text = "\n".join(cache.lines((root / path).resolve()))
-        import_lines[path] = {number for number, _kind, _value in imports.extract_records(language, text, path)}
-    return line not in import_lines[path]
+    statements = _import_statements(path, root, imports, cache, import_lines)
+    return statements is not None and line not in statements
+
+
+def _importer_records(entries: list, imports_file: str, source_root: str, wanted) -> tuple[list, dict, dict, tuple]:
+    """The records that `wanted` takes and that cite a file importing their own
+    library, each as (index, library, project path); of each (library, path)
+    whether the file is part of the library itself (relabel's docstring rule);
+    each library's import names; and the helpers whose rules read a file's
+    imports and its definition lines, not loaded when no record is left.
+
+    Raises InputError, ImportError or OSError when the import counts, the
+    source root or a helper beside this script cannot be read.
+    """
+    root = Path(source_root)
+    if not root.is_dir():
+        raise InputError(f"--source-root is not a folder: {source_root}")
+    importing = importing_files(_read_input(imports_file))
+    cited = []
+    for index, record in enumerate(entries):
+        library = record.get("source_library") if isinstance(record, dict) else None
+        if not isinstance(library, str) or library not in importing or not wanted(record):
+            continue
+        path = _project_path(record.get("source_file"), source_root)
+        if path in importing[library][0]:
+            cited.append((index, library, path))
+    names = {library: importing[library][1] for _index, library, _path in cited}
+    if not cited:
+        return cited, {}, names, ()
+    imports = _load_sibling(_IMPORTS_HELPER, "skf_count_imports_rules", "no import statement can be read")
+    lines = _load_sibling(_LINES_HELPER, "skf_definition_line_rules", "no definition line can be read")
+    recorded = functools.cache(functools.partial(_recorded_files, imports=imports))
+    own = {(library, path): _in_project_package(path, library, names[library], root, imports, lines)
+           or _in_installed_copy(path, library, root, recorded)
+           for library, path in {row[1:] for row in cited}}
+    return cited, own, names, (imports, lines)
 
 
 def importer_check(entries: list[dict], imports_file: str, source_root: str,
@@ -1023,33 +1071,16 @@ def importer_check(entries: list[dict], imports_file: str, source_root: str,
     Returns None, or `skipped: <why>` with no record changed when the import
     counts, the source root or a helper beside this script cannot be read.
     """
-    root = Path(source_root)
     try:
-        if not root.is_dir():
-            raise InputError(f"--source-root is not a folder: {source_root}")
-        importing = importing_files(_read_input(imports_file))
-        cited = []
-        for index, record in enumerate(entries):
-            library = record.get("source_library")
-            if not isinstance(library, str) or library not in importing:
-                continue
-            if _known_method(record.get("extraction_method"), _AST_METHODS) is None:
-                continue
-            path = _project_path(record.get("source_file"), source_root)
-            if path in importing[library][0]:
-                cited.append((index, library, path))
+        cited, own, _names, rules = _importer_records(
+            entries, imports_file, source_root,
+            lambda record: _known_method(record.get("extraction_method"), _AST_METHODS) is not None)
         if not cited:
             return None
-        imports = _load_sibling(_IMPORTS_HELPER, "skf_count_imports_rules", "no import statement can be read")
-        lines = _load_sibling(_LINES_HELPER, "skf_definition_line_rules", "no definition line can be read")
-        recorded = functools.cache(functools.partial(_recorded_files, imports=imports))
-        own = {(library, path): _in_project_package(path, library, importing[library][1], root, imports, lines)
-               or _in_installed_copy(path, library, root, recorded)
-               for library, path in {row[1:] for row in cited}}
-        cache, import_lines = lines._SourceCache(), {}
+        cache, import_lines = rules[1]._SourceCache(), {}
         demoted = [index for index, library, path in cited
                    if not own[library, path]
-                   or not _cites_definition(entries[index], path, root, imports, lines, cache, import_lines)]
+                   or not _cites_definition(entries[index], path, Path(source_root), *rules, cache, import_lines)]
     except (InputError, ImportError, OSError) as exc:
         return f"skipped: {' '.join(str(exc).split())}"
     for index in demoted:
@@ -1057,6 +1088,65 @@ def importer_check(entries: list[dict], imports_file: str, source_root: str,
             if entries[index].get(field) != value:
                 _set(changes, entries, index, field, value)
     return None
+
+
+def _code_lines(path: str, text: list[str], imports, lines) -> list[str]:
+    """The lines of a Python, TypeScript or JavaScript file without comments
+    and strings. A string that holds a `{` stays: an f-string or a template
+    can call the library."""
+    if PurePosixPath(path).suffix in _PYTHON_SUFFIXES:
+        code, quote = [], None
+        for line in text:
+            line, quote = imports._py_code(line, quote)
+            code.append(line)
+    else:
+        code = lines._js_code_lines(text)
+    return [lines._JS_STRING_RE.sub(lambda m: m[0] if "{" in m[0] else "''", line) for line in code]
+
+
+def cited_uses(entries: list, imports_file: str, source_root: str) -> tuple[set[int], dict[int, set[int]]]:
+    """For skf-verify-provenance-completeness.py's `verify --imports`: the
+    records whose cited line uses their library, and of each record that cites
+    a file importing its library the lines of that file which import it.
+
+    Which files those are is relabel's rule (its docstring): a file that
+    imports a library holds its imports and calls, unless the file is part of
+    the library itself. There a line uses the library when an import statement
+    of the library stands on it, or when its code names the export, with
+    neither a comment nor a string counted (_code_lines): a call, a member or
+    a type. The lines of an import that breaks its list of names over several
+    count as one statement. Python, TypeScript and JavaScript only.
+
+    Raises InputError, ImportError or OSError as _importer_records does.
+    """
+    cited, own, names, rules = _importer_records(entries, imports_file, source_root, lambda record: True)
+    cited = [row for row in cited if not own[row[1:]]]
+    if not cited:
+        return set(), {}
+    imports, lines = rules
+    citations = _load_sibling(_CITATIONS_HELPER, "skf_stack_citations_rules", "no use of a library can be told")
+    root, cache, import_lines, code_of = Path(source_root), lines._SourceCache(), {}, {}
+    uses, importing = set(), {}
+    for index, library, path in cited:
+        statements = _import_statements(path, root, imports, cache, import_lines)
+        if statements is None or not lines.line_rule_applies(path, None):
+            continue
+        if path not in code_of:
+            code_of[path] = code = _code_lines(path, cache.lines((root / path).resolve()), imports, lines)
+            if PurePosixPath(path).suffix not in _PYTHON_SUFFIXES:
+                # `import {`, the names, `} from 'lib'`: the module stands on the last line only
+                for number in sorted(lines._js_import_list_lines(code), reverse=True):
+                    if number not in statements and "}" not in code[number - 1]:
+                        statements[number] = statements.get(number + 1, set())
+        code, line = code_of[path], lines._coerce_line(entries[index].get("source_line"))
+        importing[index] = {number for number, modules in statements.items()
+                            if modules & names[library] and code[number - 1].strip()}
+        parts = citations.parts_of(entries[index].get("export_name"))
+        named = parts and isinstance(line, int) and 0 < line <= len(code) and line not in statements and (
+            citations._holds(code[line - 1], parts[-1]))
+        if named or line in importing[index]:
+            uses.add(index)
+    return uses, importing
 
 
 def relabel(stats, entries: list[dict], changes: dict[int, list[dict]] | None = None) -> tuple[list[dict], dict, dict]:

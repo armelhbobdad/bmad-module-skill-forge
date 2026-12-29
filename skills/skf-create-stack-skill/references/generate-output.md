@@ -160,13 +160,14 @@ Write the stack's `provenance-map.json`, the variant of the run's mode in `asset
   <the other map fields as JSON> | uv run {renderStackMetadataHelper} provenance --records "{composeEntriesFile}" --bundle "{bundleFile}" --inventory "{stackInventoryFile}" --skills-root "{skills_output_folder}" --project-root "{project-root}" --input - --target "{forge_version}/provenance-map.skf-tmp"
   ```
 
-**Source lines (code mode only).** Check that each entry's `source_line` defines its export: use `{verifyProvenanceCompletenessHelper}` (SKF's `skf-verify-provenance-completeness.py` helper under the module root) and run `verify`, `fix`, then `verify` again, with `{project_root}` the project root, `project_root` from step 1, that each `source_file` is relative to (never `{scan_root}`):
+**Source lines (code mode only).** Check that each entry's `source_line` defines its export or, in a file that imports the library, imports the library or names the export: use `{verifyProvenanceCompletenessHelper}` (SKF's `skf-verify-provenance-completeness.py` helper under the module root) and run `verify`, `fix`, then `verify` again, with `{project_root}` the project root, `project_root` from step 1, that each `source_file` is relative to (never `{scan_root}`):
 
 ```bash
 uv run {verifyProvenanceCompletenessHelper} verify \
     --metadata {skill_staging}/metadata.json \
     --provenance {forge_version}/provenance-map.skf-tmp \
     --source-root {project_root} \
+    --imports "{importCountsFile}" \
     -o {forge_version}/provenance-verify.skf-tmp
 uv run {verifyProvenanceCompletenessHelper} fix \
     --verify {forge_version}/provenance-verify.skf-tmp \
@@ -174,7 +175,7 @@ uv run {verifyProvenanceCompletenessHelper} fix \
     --skill-dir {skill_staging}
 ```
 
-Read the JSON, not the exit code, ignoring `missing` and `orphaned` (a stack's `exports` is `[]`). Record a `workflow_warnings[]` entry (`severity: "info"`, `code: "provenance-lines-fixed"`) naming the lines `fix` moved, and one (`code: "provenance-line-unverified"`, `message`: the item's `export_name`, `source_file`, `source_line`, `reason` and `definition_lines`, and, when it carries `folded_to`, that its line was checked against that base name) per `stale[]` item of the last `verify`. The check is advisory (`provenance-lines-unchecked`) and ends at a `summary.stale_check` of `skipped-no-source-root`. Delete `{forge_version}/provenance-verify.skf-tmp` at the end.
+Read the JSON, not the exit code, ignoring `missing` and `orphaned` (a stack's `exports` is `[]`). Record a `workflow_warnings[]` entry (`severity: "info"`, `code: "provenance-lines-fixed"`) naming the lines `fix` moved, and one (`code: "provenance-line-unverified"`, `message`: the item's `export_name`, `source_file`, `source_line`, `reason` and `definition_lines`, and, when it carries `folded_to`, that its line was checked against that base name, and a `summary.use_check` that starts with `skipped`, since a line that only uses its export is then listed too) per `stale[]` item of the last `verify`. The check is advisory (`provenance-lines-unchecked`) and ends at a `summary.stale_check` of `skipped-no-source-root`. Delete `{forge_version}/provenance-verify.skf-tmp` at the end.
 
 **Cited text (code mode only).** Once the map's lines are final (after the last `verify`, or after the write above when that check did not run), record in the map a hash of each cited line and of each cited file inside the project, which Audit Skill compares with the project later. They are the hashes of the project at this moment, not when step 4 read it. The call also copies the library versions step 4 §4 recorded into the map, as `library_versions`. `{stackCitationsHelper}` is SKF's `skf-stack-citations.py` helper under the module root. If it is missing, invoke the rollback contract from §1, with exit 3, `halt_reason: "helper-missing"` and phase `generate-output:cited-text` for its HALT. Otherwise run:
 
