@@ -110,8 +110,8 @@ Append to {outputFile}:
 {IF the Out-of-Scope New Public API table above has rows:}
 **New public API outside the scope.** update-skill's scope reconciliation offers each path to bring into the brief's scope; review them there, or refine the scope with `skf-brief-skill` before running update-skill.
 
-{IF the **Library Versions** part of the Structural Drift section says that a manifest cannot be read:}
-**First:** Repair {each manifest it names}. Until it can be read, neither an audit nor a new build can tell which versions it gives.
+{IF the **Library Versions** part of the Structural Drift section says that a manifest cannot be read, and not that it did not change since the stack was built:}
+**First:** Repair {each such manifest}. Until it can be read, neither an audit nor a new build can tell which versions it gives.
 
 {IF `{auditDataFolder}/stack-citations.json` exists (a code-mode stack), and there is a finding or a `beside_score`:}
 **Recommended:** Read the tables of the Structural Drift section. When a change there matters to the skill, run `[SS] Create Stack Skill` to build the stack again from the project as it is now: `[US] Update Skill` does not take a stack.

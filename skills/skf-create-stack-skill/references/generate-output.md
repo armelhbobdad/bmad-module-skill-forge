@@ -148,7 +148,7 @@ It reads every library of `{bundleFile}`, with its `per_library_extractions[].co
 
 Write the stack's `provenance-map.json`, the variant of the run's mode in `assets/provenance-map-schema.md`, under its staging name `{forge_version}/provenance-map.skf-tmp`; if the write fails, invoke the rollback contract from §1.
 
-- **In code-mode:** `entries[]` is the `entries` of `{exportRecordsFile}`, the records step 4 checked, and `integrations[]` holds the pairs of `{bundleFile}`, each with its co-import files from `{pairsFile}`: the call below writes both from those files as they stand. Pipe it only the map's `provenance_version`, `skill_name`, `skill_type`, `source_repo`, `source_commit` and `generated_at`, a repository with no remote by its path: the call writes the form the schema gives. On exit `2` its stderr names the input it refused (fix it and run it again) or the write that failed.
+- **In code-mode:** `entries[]` is the `entries` of `{exportRecordsFile}`, the records step 4 checked, and `integrations[]` holds the pairs of `{bundleFile}`, each with its co-import files from `{pairsFile}`: the call below writes both from those files as they stand. Pipe it only the map's `provenance_version`, `skill_name`, `skill_type`, `source_repo`, `source_commit` and `generated_at`, a repository with no remote by its path: the call writes the form the schema gives. On exit `0`, append a `workflow_warnings[]` entry (`severity: "warn"`, `code: "provenance-map-repository"`, `message`: the line) for each `warning:` line on its stderr. On exit `2` its stderr names the input it refused (fix it and run it again) or the write that failed.
 
   ```bash
   <the other map fields as JSON> | uv run {renderStackMetadataHelper} provenance --records "{exportRecordsFile}" --bundle "{bundleFile}" --pairs "{pairsFile}" --project-root "{project_root}" --input - --target "{forge_version}/provenance-map.skf-tmp"
@@ -160,7 +160,7 @@ Write the stack's `provenance-map.json`, the variant of the run's mode in `asset
   <the other map fields as JSON> | uv run {renderStackMetadataHelper} provenance --records "{composeEntriesFile}" --bundle "{bundleFile}" --inventory "{stackInventoryFile}" --skills-root "{skills_output_folder}" --project-root "{project-root}" --input - --target "{forge_version}/provenance-map.skf-tmp"
   ```
 
-**Source lines (code mode only).** Check that each entry's `source_line` defines its export or, in a file that imports the library, imports the library or names the export: use `{verifyProvenanceCompletenessHelper}` (SKF's `skf-verify-provenance-completeness.py` helper under the module root) and run `verify`, `fix`, then `verify` again, with `{project_root}` the project root, `project_root` from step 1, that each `source_file` is relative to (never `{scan_root}`):
+**Source lines (code mode only).** Check that each entry's `source_line` defines its export or, in a file that the import counts list for the library, imports the library or names the export (of a dotted name, its last part): use `{verifyProvenanceCompletenessHelper}` (SKF's `skf-verify-provenance-completeness.py` helper under the module root) and run `verify`, `fix`, then `verify` again, with `{project_root}` the project root, `project_root` from step 1, that each `source_file` is relative to (never `{scan_root}`):
 
 ```bash
 uv run {verifyProvenanceCompletenessHelper} verify \
