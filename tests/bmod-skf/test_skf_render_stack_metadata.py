@@ -1268,6 +1268,11 @@ def test_a_missing_helper_stops_no_build_and_lets_no_path_through(tmp_path, with
     assert "s3cret" not in stderr and "Traceback" not in stderr
 
 
+def test_an_address_with_no_login_needs_no_helper_to_cut_one(tmp_path):
+    fields, stderr = _write_map(tmp_path, ["https://esm.sh/@me/lib"], {}, "--project-root", "{project}", without=("skf-drift-sentinel.py",))
+    assert (fields["source_repo"], stderr) == (["https://esm.sh/@me/lib"], "")
+
+
 def test_a_repository_the_helper_refuses_is_left_out(tmp_path):
     base = {"source_repo": ["/srv/a\0b", REPO], "source_commit": {"/srv/a\0b": "abc123"}}
     (note,) = mod.record_repositories(base, str(tmp_path))
