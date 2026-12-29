@@ -847,6 +847,7 @@ DECLARED = {
     **{text: ("npm", ["#"]) for text in ("https://h/python-3.11/lib.zip", "https://h/lib.tgz", "https://h:8080/lib", "https://10.0.0.1/lib", "git+ssh://git@10.0.0.1/lib",
                                          "https://h/@s/lib", "x/lib#path:/p",
                                          "x/lib#semver:a$b", "https://h/lib.tgz#sha256=ab12")},
+    "https://h/lib-4.1.0+build.5.tgz": ("npm", ["4.1.0 #"]), "lib @ https://h/lib-4.1.0%2Bcu118.tar.gz": ("pip", ["4.1.0 #"]), "file:../lib@4.1.0#semver:5": ("npm", ["4.1.0 5 #"]),
     "github:x/lib#v4": ("npm", ["v4 #"]), "file:../lib": ("npm", ["#"]), "workspace:^": ("npm", ["workspace:^"]), "$lib": ("npm", ["$lib"]),
 }
 
@@ -1453,6 +1454,17 @@ def test_the_reason_says_what_a_declaration_does_not_tell():
                           ((one, branch), "does not fix one major version"), ((branch, one), "does not fix one major version")):
         status, why = said(*texts)
         assert status == UNSURE and why.endswith(reason), why
+
+
+def test_no_two_bytes_of_a_path_fall_together():
+    assert len({reader._shown(f"https://h/{byte}/lib.tgz", "lib", "npm") for byte in ("%E9", "%EA", "%C3%A9", "%FF", "e")}) == 5
+
+
+@pytest.mark.parametrize(("row", "value"), [
+    ("x/lib#v4.1.0", "x/lib#v4.1.0"), ("x/lib#v4.1.0 # why", "x/lib#v4.1.0"), ("x/lib#v4.1.0\t# why", "x/lib#v4.1.0"), ("^4 || ^5 #6", "^4 || ^5"),
+    ("'file:../a #1/lib' # why", "file:../a #1/lib"), ('"file:../a #1/lib"', "file:../a #1/lib"), ('""', "")])
+def test_a_comment_in_a_catalog_starts_behind_a_space(row, value):
+    assert reader._pnpm_workspace(f"catalog:\n  lib: {row}\n")["catalog"][0] == ("lib", value)
 
 
 def test_a_long_text_is_cut_at_once():
