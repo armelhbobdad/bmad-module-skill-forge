@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-campaign, skf-create-skill, skf-update-skill, skf-quick-skill, skf-brief-skill
+summary: |
+  Three helpers no longer lose the file they write over when the disk fills. They emptied it before they wrote, so a write that did not fit left a cut file and an error. This could happen to the earlier `campaign-report.md` of a campaign, to a skill's Markdown file that `skf-preapply.py` changes, and to the `skill-brief.yaml.bak` that holds a brief's comments. The earlier file now stays as it was, and the error is the same as before. A campaign whose result payload does not fit leaves no cut payload either, so its last step can still report the finish. `skf-github-fetch.py` no longer leaves a cut copy of a source file that it lists as failed.

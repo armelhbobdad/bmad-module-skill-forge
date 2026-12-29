@@ -38,9 +38,11 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
+import stat
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, NoReturn
@@ -80,6 +82,76 @@ def _merge_registries(
     return list(by_fp.values()), version
 
 
+# One function, held by campaign-report.py, skf-preapply.py and skf-write-skill-brief.py: keep the three identical
+# (tests/bmod-skf/test_skf_in_place_writes.py pins them).
+def _write_whole(path: Path, data: bytes) -> None:
+    """Write `data` to `path`. When it does not fit, the earlier file stays as it was, or no file when there was none.
+
+    The data goes into a file beside it, which is then renamed over it. A link stays a link, and the file keeps its
+    mode. When that fails, or the file has a second hard link, it is written over in place, which can still work: in a
+    folder that takes no new file, over a mounted file, on a disk without room for both. It is not emptied first, so
+    when the new data does not fit, the room it has still takes the earlier bytes.
+    """
+    def fill(fd: int, content: bytes) -> None:
+        os.lseek(fd, 0, os.SEEK_SET)
+        rest = memoryview(content)
+        while rest:
+            rest = rest[os.write(fd, rest):]  # os.write may write fewer bytes than asked
+        os.ftruncate(fd, len(content))
+
+    try:
+        found = os.stat(path)
+    except FileNotFoundError:
+        found = None
+    if found is not None and not stat.S_ISREG(found.st_mode):
+        path.write_bytes(data)  # a device or a pipe; a folder is an error
+        return
+    target = Path(os.path.realpath(path))
+    flags = os.O_WRONLY | getattr(os, "O_BINARY", 0)
+    if found is not None:
+        os.close(os.open(path, flags))  # a read-only file is an error, and is not replaced
+    if found is None or found.st_nlink < 2:
+        tmp = target.with_name(target.name + ".skf-tmp")
+        try:
+            fd = os.open(tmp, flags | os.O_CREAT, 0o666)
+            try:
+                fill(fd, data)
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            if found is not None:
+                os.chmod(tmp, stat.S_IMODE(found.st_mode))
+            os.replace(tmp, target)
+            return
+        except OSError:
+            with contextlib.suppress(OSError):
+                tmp.unlink()
+    earlier = None
+    if found is not None:
+        with contextlib.suppress(OSError):
+            earlier = target.read_bytes()
+    fd = os.open(path, flags | os.O_CREAT, 0o666)
+    try:
+        try:
+            fill(fd, data)
+        except OSError:
+            if earlier is not None:
+                with contextlib.suppress(OSError):
+                    fill(fd, earlier)
+            raise
+        finally:
+            os.close(fd)
+    except OSError:
+        if found is None:
+            with contextlib.suppress(OSError):
+                target.unlink()
+        raise
+
+
+def _write_text(path: Path, text: str) -> None:
+    _write_whole(path, text.replace("\n", os.linesep).encode("utf-8"))
+
+
 def _match_and_apply(
     workarounds: List[Dict[str, Any]], target_dir: Path
 ) -> tuple[List[Dict[str, Any]], int]:
@@ -106,7 +178,7 @@ def _match_and_apply(
                     )
                 if pattern.search(content):
                     new_content = pattern.sub(fix, content)
-                    md_file.write_text(new_content, encoding="utf-8")
+                    _write_text(md_file, new_content)
                     applied.append({
                         "fingerprint": fp,
                         "fix": fix,
@@ -117,7 +189,7 @@ def _match_and_apply(
             else:
                 if fp in content:
                     new_content = content.replace(fp, fix)
-                    md_file.write_text(new_content, encoding="utf-8")
+                    _write_text(md_file, new_content)
                     applied.append({
                         "fingerprint": fp,
                         "fix": fix,
