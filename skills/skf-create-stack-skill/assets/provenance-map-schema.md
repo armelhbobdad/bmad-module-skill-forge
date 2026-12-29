@@ -64,7 +64,7 @@ Used when the workflow ran in code-mode against an actual codebase. `source_repo
 
 - `libraries`: for each library of the stack, each manifest that declares it. `declared` holds every version text the manifest gives, and `locked` the version each lock file gives. `rules` is there when another setting of the project says something of that version. `aside`, one word (`build`, `indirect`, `optional`, `requirements`, `submodule` or `target`), is there when the place is listed but never graded, and `also` holds the entries of that kind that stand beside a graded one (`{"build": ["5"]}`). `optional` is an entry of `optionalDependencies` or an extra, not a crate marked `optional = true`. A manifest of a kind that is not compared is `null`. Of a text that can hold a URL, and of an entry that names a git, path or registry source, only the version in it and a sha256 are recorded. An alias keeps the package it stands for (`npm:lib-ng@^5`; `package:lib-ng@4` for a crate).
 - `files`: each manifest, lock file and settings file that was read.
-- `unread`: each such file that is there and was not read, with the sha256 of its bytes (a CRLF read as LF), or `null` when they could not be read either.
+- `unread`: each such file that is there and was not read, with the sha256 of its bytes (a CRLF read as LF), or `null` when they could not be read either; and, with `null`, each folder that could not be opened.
 - `reader`: the number of the reading for each language. Audit Skill compares only the places whose number is its own.
 
 ## Compose-mode variant

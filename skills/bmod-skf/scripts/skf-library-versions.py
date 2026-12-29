@@ -25,8 +25,9 @@ Python environment, a clone or a linked worktree. `record` keeps for each place
 
 and null for a manifest of any other kind. `files` names the manifests, lock files and settings files that were read;
 `unread` gives each one that is there and is not, with the sha256 of its bytes, a CRLF read as LF (null when they
-cannot be read either). What is recorded is a text of the project or a fixed word, never a sentence of ours: a later
-release may say a thing better, and an unchanged project must still read the same.
+cannot be read either), and each folder that cannot be opened (null). What is recorded is a text of the project or a
+fixed word, never a sentence of ours: a later release may say a thing better, and an unchanged project must still read
+the same.
 
 `compare` gives a library the first status that one of its places has:
 
@@ -241,7 +242,7 @@ def _pnpm_lock(text: str) -> dict:
     _, several, body = head.partition("\nimporters:\n")
     found, group, name = {"": {}}, None, None
     own = found[""]
-    for row in re.finditer(r"^( *)(['\"]?)([^\n]+?)\2:(?: +([^\n]+))?$", body if several else head, re.M):
+    for row in re.finditer(r"^( *)(['\"]?)([^\s][^\n]*?)\2:(?: +([^\n]+))?$", body if several else head, re.M):
         depth, key = len(row[1]) - (4 if several else 0), row[3]
         if depth == -2:
             own = found.setdefault("" if key == "." else key, {})
@@ -352,7 +353,7 @@ class _Files:
     """The files of the project, each parsed once; `unread` holds those that are there and are not read."""
 
     def __init__(self, top: Path) -> None:
-        self.top, self.data, self.unread, self.settings = top, {}, {}, {}
+        self.top, self.data, self.unread, self.settings, self.members = top, {}, {}, {}, {}
 
     def text(self, file: str) -> str:
         text = (self.top / file).read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
@@ -524,16 +525,20 @@ def _settings(files: _Files, kind: str, folder: str) -> dict:
     return files.settings[kind, folder]
 
 
-def _member(root: dict | None, below: str) -> bool | None:
-    """Whether the yarn 1 `workspaces` of a package.json take in the package at `below`; None for a pattern that is
-    not read."""
-    globs = (root or {}).get("workspaces") or []
-    globs = globs.get("packages", []) if isinstance(globs, dict) else globs
-    globs = [re.sub(r"(?:\*\*/)+", "**/", re.sub(r"\*{3,}", "**", glob)) for glob in globs]  # more say the same
-    if any(re.search(r"[^\w@./*-]|(?:\*+[^*]+){4}\*", glob) for glob in globs):  # five stars could take minutes
-        return None
-    patterns = [re.escape(posixpath.normpath(glob)).replace(r"\*\*", ".*").replace(r"\*", "[^/]*") for glob in globs]
-    return any(re.fullmatch(pattern, below) for pattern in patterns)
+def _member(files: _Files, up: str, below: str) -> bool | None:
+    """Whether the yarn 1 `workspaces` of the package.json in `up` take in the package at `below`; None for a pattern
+    that is not read. Each answer is kept: every library of a package asks."""
+    kept = files.members
+    if up not in kept:
+        globs = (files.load(up, "package.json") or {}).get("workspaces") or []
+        globs = globs.get("packages", []) if isinstance(globs, dict) else globs
+        globs = [re.sub(r"(?:\*\*/)+", "**/", re.sub(r"\*{3,}", "**", glob)) for glob in globs]  # more say the same
+        odd = any(re.search(r"[^\w@./*-]|(?:\*+[^*]+){4}\*", glob) for glob in globs)  # five stars could take minutes
+        kept[up] = None if odd else re.compile("|".join(
+            re.escape(posixpath.normpath(glob)).replace(r"\*\*", ".*").replace(r"\*", "[^/]*") for glob in globs))
+    if kept[up] and (up, below) not in kept:
+        kept[up, below] = bool(kept[up].fullmatch(below))
+    return kept[up] and kept[up, below]
 
 
 def _locked(files: _Files, place: str, library: str, texts: set) -> dict:
@@ -545,7 +550,7 @@ def _locked(files: _Files, place: str, library: str, texts: set) -> dict:
             below = folder[len(up):].strip("/")
             asks = files.load(folder, name)["package"]["name"] if rust else below
             if lock_name == "yarn.lock" and lock and below:  # its keys are `name@range`, whoever asks
-                asks = {True: "", False: below, None: None}[_member(files.load(up, "package.json"), below)]
+                asks = {True: "", False: below, None: None}[_member(files, up, below)]
             if file in files.unread or asks is None:
                 return {}
             own, keys = lock.get(asks, {}), [library]
@@ -607,7 +612,12 @@ def record(top, scan_root, libraries) -> dict:
     found = {library: {} for library in libraries if isinstance(library, str) and library}
     if not inside:
         files.unread["."] = None
-    for path, folders, held in os.walk(start) if inside else ():
+    shut = lambda path: files.unread.update({Path(path).relative_to(top).as_posix(): None})
+    for path, folders, held in os.walk(start, onerror=lambda error: shut(error.filename)) if inside else ():
+        if not os.access(path, os.X_OK):  # its names can be listed, and nothing in it opened
+            shut(path)
+            folders.clear()
+            continue
         folder = "" if Path(path) == top else Path(path).relative_to(top).as_posix()
         if path != str(start) and _custom._marked(folders, held):
             # a clone, a linked worktree or a Python environment is not the project's; a submodule is
@@ -619,7 +629,8 @@ def record(top, scan_root, libraries) -> dict:
                 folders.clear()
                 continue
             submodules += (f"{folder}/",)
-        folders[:] = [each for each in folders if not (_scan._is_excluded_dir(each) or {each, each.lower()} & SKIPPED)]
+        folders[:] = [each for each in folders if not (_scan._is_excluded_dir(each) or {each, each.lower()} & SKIPPED
+                                                       or _custom._linked(os.path.join(path, each)))]
         for name in held:
             place = f"{folder}/{name}".lstrip("/")
             if (name in _scan.MANIFEST_ECOSYSTEMS or OTHER_REQUIREMENTS.search(place)) and os.path.isfile(top / place):
@@ -690,7 +701,8 @@ def _judge(place: str, then: dict | None, now: dict | None, unread: list[str]) -
     if then is None:
         return "not_compared", f"{place} is a kind of file that is not compared"
     if now is None:
-        gone = "cannot be read" if place in unread or "." in unread else "no longer declares it"
+        shut = any((folder or ".") in unread for folder in _up(posixpath.dirname(place)))
+        gone = "cannot be read" if place in unread or shut else "no longer declares it"
         return "not_compared", f"{place} {gone}"
     old, new, held, holds = then["declared"], now["declared"], then["locked"], now["locked"]
     rules = then.get("rules", []), now.get("rules", [])
@@ -809,9 +821,9 @@ def _few(items: list[str], between: str, last: str) -> str:
 
 
 def unread_manifests(record: dict) -> list[str]:
-    """The manifests of a record that could not be read, without those of examples, templates and test data."""
+    """The manifests of a record that could not be read, without those never compared or graded."""
     return [file for file in record["unread"] if not _aside(file, record) and (
-        posixpath.basename(file) in _scan.MANIFEST_ECOSYSTEMS or OTHER_REQUIREMENTS.search(file))]
+        posixpath.basename(file) in MANIFESTS or OTHER_REQUIREMENTS.search(file))]
 
 
 def compare(built: dict, top, names=()) -> tuple[list[dict], list[str], list[str], int]:

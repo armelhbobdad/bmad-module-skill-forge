@@ -47,10 +47,10 @@ When it does not exit 0, act on the JSON it printed:
 - **Exit 1 with any other `error`:** HALT with **exit 3**, `halt_reason: "provenance-invalid"`, phase `stack-citations:compare`, `"path": "{provenanceMap}"`, showing the `error`.
 - **Any other exit, or no JSON:** the helper crashed or could not run. HALT with **exit 3**, `halt_reason: "helper-missing"`, phase `stack-citations:compare`, showing its first stderr line.
 
-**Once the comparison is saved,** read `compared` and `warnings` from the line the command printed:
+**Once the comparison is saved,** read `compared` from the line the command printed:
 
 - **`compared` is 0:** no cited line could be compared, and a CLEAN score would vouch for lines nobody read. HALT with **exit 3**, `halt_reason: "source-unreadable"`, phase `stack-citations:compare`, `"path": "{provenanceMap}"`: "**No line `{skill_name}` cites could be compared.** {each item of `not_compared`: a file with the reason}. {advice}" `{advice}` is "Build the stack again with `[SS] Create Stack Skill`.", since for most reasons no later audit reads more. Only when an item says `there is no text to compare with today` or names a folder that package managers fill, it is "Run the audit again once those files can be read{; when an item names a folder that package managers fill, install the project's dependencies first}, or build the stack again with `[SS] Create Stack Skill`." When `stats.libraries` counts a `moved` library, add: "Another major version than when the stack was built: {the `why` of each library with `status` `moved` in the saved file}."
-- **Otherwise,** record each item of `warnings`, so the envelope shows the lines and the library versions the score leaves out: write it to `{run_dir}/warning.txt` with a file write, never `echo` (it can name a folder of the project), then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`, one item after the other. An empty list needs no call.
+- **Otherwise,** record its `warnings`, so the envelope shows the lines and the library versions the score leaves out: run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{auditDataFolder}/stack-citations.json"`. An empty list records nothing.
 
 ### 2. Compile the Structural Drift Section
 

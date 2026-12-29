@@ -359,8 +359,10 @@ def audit(provenance: dict, root: Path) -> dict:
     named = {name for _, record in records if (name := record["source_library"]) and isinstance(name, str)}
     found, why = library_versions("compare", provenance.get("library_versions"), root, named)
     libraries, notes, quiet, unread = found or (None, [why], [], 0)
-    # a folder's name that is no UTF-8 would stop the emitter, which writes them into the result
-    notes, quiet = ([note.encode("utf-8", "backslashreplace").decode() for note in each] for each in (notes, quiet))
+    # a folder's name that is no UTF-8 would stop the emitter and the report's tables, which write these texts
+    safe = lambda text: text.encode("utf-8", "backslashreplace").decode()
+    notes, quiet = ([safe(note) for note in each] for each in (notes, quiet))
+    libraries = libraries and [{**row, "why": safe(row["why"])} for row in libraries]
     stats["libraries"] = None if libraries is None else {"total": len(libraries), **{
         status: sum(row["status"] == status for row in libraries) for status in ("moved", "not_compared", "changed", "same")}}
     left_out = {f"{row['file'] or row['name']}: {row['why']}" for row in rows if row["status"] == "not_compared"}

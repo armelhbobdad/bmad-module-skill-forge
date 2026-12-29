@@ -75,6 +75,7 @@ import glob
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 from pathlib import Path, PurePath
@@ -236,8 +237,12 @@ def _inside(parts: tuple[str, ...], states: frozenset[int], name: str, closed: b
 
 def _linked(path: str) -> bool:
     """True for a link (a Windows junction too)."""
-    isjunction = getattr(os.path, "isjunction", None)
-    return os.path.islink(path) or (isjunction is not None and isjunction(path))
+    if os.path.islink(path):
+        return True
+    try:  # os.path.isjunction came with Python 3.12
+        return os.name == "nt" and os.lstat(path).st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
+    except OSError:
+        return False
 
 
 def _marked(folders: list[str], files: list[str]) -> bool:

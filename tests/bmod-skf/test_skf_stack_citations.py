@@ -596,7 +596,7 @@ def test_a_label_names_nothing(tmp_path, name, file="a.x"):
         assert [(row["status"], row["today"]) for row in result["records"]] == [(status, today)] and result["score"] == "CLEAN"
 
 
-@pytest.mark.parametrize("file", ["a.cpp", "a.H", "lib/a.hpp"])
+@pytest.mark.parametrize("file", ["a.cpp", "a.H", "lib/a.hpp", "a.mm", "a.cu", "a.inl"])
 @pytest.mark.parametrize("name", ["operator()", "Foo::operator[]", "operator!", "Foo::operator!()", "Foo::operator"])
 def test_an_operator_of_c_names_nothing(tmp_path, name, file):
     """The word `operator` stands before each of them there; elsewhere it is a name when nothing follows it (SPELLINGS)."""
@@ -860,7 +860,7 @@ def step_1d_rules() -> list[str]:
     """Step 1d's two rules on a saved comparison: nothing compared, and something left out."""
     text = STEP_1D.read_text(encoding="utf-8").split("**Once the comparison is saved,**")[1].split("### 2.")[0]
     nothing, some = text.split("- **Otherwise,**")
-    assert "- **`compared` is 0:**" in nothing and "record each item of `warnings`" in some
+    assert "- **`compared` is 0:**" in nothing and "record its `warnings`" in some
     return [nothing, some]
 
 
@@ -929,11 +929,10 @@ def test_a_score_that_leaves_lines_out_goes_on_with_a_warning(tmp_path, left):
     result = audit(tmp_path)
     assert (result["score"], result["warnings"]) == ("CLEAN", ["citations_not_compared: 1 of 3"] * left)
     run, report = tmp_path / "run", tmp_path / "drift-report.md"
-    if left:
-        (command,) = re.findall(r"`uv run \{emitEnvelopeHelper\} (record [^`]+)`", step_1d_rules()[1])
-        assert shlex.split(command) == ["record", "--run-dir", "{run_dir}", "--warning", "$(cat {run_dir}/warning.txt)"]
-        emitter(run, "record", "--warning", result["warnings"][0])
-    run.mkdir(exist_ok=True)
+    run.mkdir()
+    (command,) = re.findall(r"`uv run \{emitEnvelopeHelper\} (record [^`]+)`", step_1d_rules()[1])
+    assert shlex.split(command) == ["record", "--run-dir", "{run_dir}", "--warnings-file", "{auditDataFolder}/stack-citations.json"]
+    emitter(run, "record", "--warnings-file", tmp_path / "stack-citations.json")
     report.write_text("---\nskill_name: s\nupstream_moved: null\n---\n", encoding="utf-8")
     payload = context.build(str(report), str(tmp_path / "severity.json"))
     line = emitter(run, "emit", "--workflow", "skf-audit-skill", "--result-dir", tmp_path, payload=payload)

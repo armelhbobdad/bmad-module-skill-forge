@@ -473,6 +473,40 @@ ROWS = {
             ("leave out", UNSURE, ["p/*", "!p/a"]), ("do not name", UNSURE, ["q/*"]))},
     **{f"npm, no lock file, {a} to {b}": (status, {PJ: package(a)}, {PJ: package(b)}) for a, b, status in (
         ("<1", "^5", UNSURE), ("<0.5", "^0.6", UNSURE), ("^4", ">=4 <5", CHANGED), ("^4.0.0-rc.1", "^5.0.0-rc.1", MOVED))},
+    # the files as they come: the project's own folder, line ends, formats of a lock file, and who asks in it
+    "npm, the project's own .git is no clone's": (
+        MOVED, {".git/HEAD": "ref: x\n", PJ: package("^4")}, {".git/HEAD": "ref: x\n", PJ: package("^5")}),
+    "npm, the project is a linked worktree itself": (
+        MOVED, {".git": "gitdir: /r/.git/worktrees/x\n", PJ: package("^4")}, {".git": "gitdir: /r/.git/worktrees/x\n", PJ: package("^5")}),
+    "npm, deep inside a linked worktree": (
+        SAME, {PJ: package("^4"), "sub/.git": "gitdir: /r/.git/worktrees/sub\n", "sub/a/b/package.json": package("^4")},
+        {PJ: package("^4"), "sub/.git": "gitdir: /r/.git/worktrees/sub\n", "sub/a/b/package.json": package("^5")}),
+    "npm, a skipped folder in another case": (
+        SAME, {PJ: package("^4"), "Deps/x/package.json": package("^4")}, {PJ: package("^4"), "Deps/x/package.json": package("^5")}),
+    "npm, a file that starts with a byte order mark": (MOVED, {PJ: "\ufeff" + package("^4")}, {PJ: "\ufeff" + package("^5")}),
+    **{f"{what}, by its lock file": (MOVED, {manifest: text, lock: held("4.1.5")}, {manifest: text, lock: held("5.0.0")})
+       for what, manifest, text, lock, held in (
+           ("npm, lockfileVersion 2", PJ, package("*"), LOCK, lambda v: npm(v).replace('"lockfileVersion": 3', '"lockfileVersion": 2')),
+           ("npm, a member's own copy", "p/package.json", package("*"), LOCK, lambda v: json.dumps({"lockfileVersion": 3, "packages": {
+               "p": {"dependencies": {"lib": "*"}}, "node_modules/lib": {"version": "4.1.5"}, "p/node_modules/lib": {"version": v}}})),
+           ("bun, a member's own copy", "p/package.json", package("*"), "bun.lock", lambda v: json.dumps({"lockfileVersion": 1, "workspaces": {
+               "p": {"name": "p", "dependencies": {"lib": "*"}}}, "packages": {"lib": ["lib@4.1.5"], "p/lib": [f"lib@{v}"]}})),
+           ("pnpm, CRLF", PJ, package("*"), "pnpm-lock.yaml", lambda v: pnpm(v).replace("\n", "\r\n")),
+           ("pnpm, the second of two documents", PJ, package("*"), "pnpm-lock.yaml", lambda v: pnpm("4.1.5", "x") + "---\n" + pnpm(v)),
+           ("pnpm, devDependencies", PJ, package("*", "devDependencies"), "pnpm-lock.yaml",
+            lambda v: pnpm(v).replace("dependencies", "devDependencies")),
+           ("pnpm 5.4, one project", PJ, package("*"), "pnpm-lock.yaml", lambda v: (
+               f"lockfileVersion: 5.4\n\nspecifiers:\n  lib: '*'\n\ndependencies:\n  lib: {v}_react@18.2.0\n\npackages:\n\n  /lib/{v}:\n    dev: false\n")),
+           ("uv, an editable root", "pyproject.toml", python("lib>=4"), "uv.lock", lambda v: uv(v).replace("virtual", "editable")),
+           ("uv, a development group", "pyproject.toml", python(more='[dependency-groups]\ndev = ["lib>=4"]\n'), "uv.lock",
+            lambda v: uv(v).replace("dependencies = [", "[package.dev-dependencies]\ndev = [")),
+           ("uv, an extra", "pyproject.toml", python(more='[project.optional-dependencies]\ntest = ["lib>=4"]\n'), "uv.lock",
+            lambda v: uv(v).replace("dependencies = [", "[package.optional-dependencies]\ntest = [")),
+           ("Cargo.lock 1 or 2", "Cargo.toml", cargo('">=4"'), "Cargo.lock", lambda v: crates(v).replace("version = 4", "# by Cargo", 1)))},
+    "Cargo.lock, a crate's own beside its workspace's": (
+        MOVED, {**shared('">=4"'), "Cargo.lock": crates("4.1.5"), "a/Cargo.lock": crates("4.1.5")},
+        {**shared('">=4"'), "Cargo.lock": crates("5.0.0"), "a/Cargo.lock": crates("4.1.5")}),
+    "python, an extra of the library": (MOVED, {"requirements.txt": "lib[x] ==4.1\n"}, {"requirements.txt": "lib[x] ==5.0\n"}),
     "setup.py declares it only now": (
         SAME, {"requirements.txt": "lib==4.1\n"}, {"requirements.txt": "lib==4.1\n", "setup.py": 'install_requires=["lib==5.0"]\n'}),
     # an entry that is never graded beside one that is
@@ -585,6 +619,10 @@ def test_what_is_recorded_of_a_declaration(tmp_path, table, asked):
 PLAIN_WORDS = {"nested", "go.work", "workspace = true", ""}
 
 
+TITLES = {MOVED: "another major version", UNSURE: "not compared (not graded)",
+          CHANGED: "changed inside one major version (not graded)", SAME: "the same"}
+
+
 def assert_the_record_quotes_the_project(versions: dict, files: dict) -> None:
     """Each recorded text stands in a file of the project, or is a fixed word or a hash: none is a sentence of ours, which a later
     release could say better while the project stays as it is."""
@@ -659,6 +697,10 @@ def test_what_an_audit_says(tmp_path, row):
     assert result["beside_score"] == {UNSURE: "1 of 1 library versions not compared",
                                       CHANGED: "1 of 1 libraries changed inside one major version"}.get(status, "")
     assert (library["why"] in result["tables"].replace("\\", "")) == (status != SAME)
+    assert (f"| `lib` | {TITLES[status]} | " in result["tables"]) == (status != SAME)
+    assert "stack was built: " + ", ".join(f"{int(each == status)} {title}" for each, title in TITLES.items()) + "." in result["tables"]
+    for finding in json.loads((tmp_path / "findings.json").read_text(encoding="utf-8")):
+        assert finding["source_library"] == "lib" and finding["detail"].endswith(f"when the stack was built: {library['why']}")
     assert "s3cr3t" not in json.dumps([provenance, result])
 
 
@@ -817,8 +859,8 @@ def test_an_unchanged_project_gives_the_same_bytes_whatever_order_its_folders_ar
     write(tmp_path, {**files, PJ: package("*"), LOCK: npm("4.1.5"), "bun.lock": bun("4.1.5")})
     walk, given = reader.os.walk, []
     for names, backwards in ((["lib", "other"], False), (["other", "lib"], True)):
-        def listed(top, backwards=backwards):
-            for path, folders, held in walk(top):
+        def listed(top, backwards=backwards, **more):
+            for path, folders, held in walk(top, **more):
                 folders.sort(reverse=backwards)
                 held.sort(reverse=backwards)
                 yield path, folders, held
@@ -877,6 +919,23 @@ def test_step_4_records_the_versions_as_written_and_never_stops_for_them(tmp_pat
     assert call(citations, *shlex.split(command))[0] == 0
     assert json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))["libraries"]["lib"]
     assert "This never stops the run" in part and "HALT" not in part and '`code: "library-versions-not-recorded"`' in part
+    assert "Once that call has read the bundle" in part  # the call before it says whether the bundle can be read
+    assert "When `unread_manifests` in the line it prints is not empty, append the same entry with those files" in part
+
+
+def test_step_7_reads_the_file_step_4_wrote_and_records_again_when_there_is_none():
+    folder = SKILLS / "skf-create-stack-skill" / "references"
+    (saved,) = re.findall(r"^libraryVersionsFile: '(.+)'$", (folder / "parallel-extract.md").read_text(encoding="utf-8"), re.M)
+    text = (folder / "generate-output.md").read_text(encoding="utf-8")
+    assert re.findall(r'--versions-file "([^"]+)"', text) == [saved]
+    assert ("**`library_versions` is false:**" in text and "Run the `versions` command that `references/parallel-extract.md` §4 gives "
+            "under **Library versions**, then this call again." in text)
+
+
+def test_the_versions_command_prints_the_manifests_it_could_not_read(tmp_path):
+    write(tmp_path, {PJ: package("^4"), BROKEN: "{", "bundle.json": '{"per_library_extractions": [{"library": "lib"}]}'})
+    code, out = call(citations, "versions", tmp_path / "bundle.json", "--scan-root", ".", "--project-root", tmp_path, "-o", tmp_path / "out.json")
+    assert code == 0 and json.loads(out)["unread_manifests"] == [BROKEN]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX shell")
@@ -884,11 +943,15 @@ def test_step_1d_records_a_warning_that_a_shell_would_read(tmp_path):
     text = (SKILLS / "skf-audit-skill" / "references" / "stack-citations.md").read_text(encoding="utf-8")
     (command,) = re.findall(r"`uv run \{emitEnvelopeHelper\} (record [^`]*)`", text)
     warning = "library_versions_not_compared: a`touch ran`$(touch ran)\"b/package.json cannot be read"
-    (tmp_path / "warning.txt").write_text(warning, encoding="utf-8")
-    script = f"{shlex.quote(sys.executable)} {shlex.quote(str(SCRIPTS / 'skf-emit-result-envelope.py'))} {command.replace('{run_dir}', tmp_path.as_posix())}"
+    (tmp_path / "stack-citations.json").write_text(json.dumps({"warnings": ["citations_not_compared: 1 of 3", warning]}), encoding="utf-8")
+    command = command.replace("{run_dir}", tmp_path.as_posix()).replace("{auditDataFolder}", tmp_path.as_posix())
+    script = f"{shlex.quote(sys.executable)} {shlex.quote(str(SCRIPTS / 'skf-emit-result-envelope.py'))} {command}"
     subprocess.run(["sh", "-c", script], cwd=tmp_path, check=True, capture_output=True)
     held = [json.loads(line) for line in (tmp_path / "warnings.jsonl").read_text(encoding="utf-8").splitlines()]
-    assert warning in json.dumps(held).encode().decode("unicode_escape") and not (tmp_path / "ran").exists()
+    assert len(held) == 2 and "citations_not_compared: 1 of 3" in json.dumps(held[0])
+    assert warning in json.dumps(held[1]).encode().decode("unicode_escape") and not (tmp_path / "ran").exists()
+    assert ("When `stats.libraries` counts a `moved` library, add: \"Another major version than when the stack was built: {the `why` of "
+            "each library with `status` `moved` in the saved file}.\"") in text
 
 
 def test_a_hash_names_the_source_and_the_text_before_it_the_version(tmp_path):
@@ -985,15 +1048,152 @@ def test_a_folder_whose_name_is_no_utf_8_leaves_warnings_that_can_be_written(tmp
     "".join(found["warnings"]).encode("utf-8")
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="the file system refuses such a name")
+def test_a_library_that_moved_in_such_a_folder_keeps_its_tables(tmp_path):
+    own = tmp_path / "proj" / os.fsdecode(b"caf\xe9") / PJ
+    own.parent.mkdir(parents=True)
+    own.write_text(package("^4"), encoding="utf-8")
+    build(tmp_path, {})
+    own.write_text(package("^5"), encoding="utf-8")
+    result = audit(tmp_path)
+    assert result["found"] == [("MEDIUM", "lib")] and result["libraries"][0]["why"] == "caf\\udce9/package.json: ^4 to ^5"
+    code, tables = call(render, "severity", tmp_path / "severity.json")
+    assert code == 0 and all("another major version" in each.encode("utf-8").decode() for each in (result["tables"], tables))
+
+
 def test_texts_that_took_minutes_are_read_at_once(tmp_path):
-    """Each took over 20 s of processor time before."""
+    """Each took over 10 s of processor time before."""
     write(tmp_path, {
         "go.mod": go("lib v1.4.0") + "\n" * 60_000, "a/setup.py": "install_requires=[\n" * 20_000, "b/pom.xml": "<dependency>\n" * 20_000,
-        PJ: json.dumps({"workspaces": ["**/" * 30 + "x", "*a*a*a*b", "*" * 50 + "b", "*a" * 13 + "*b"]}), "yarn.lock": yarn("4.1.5"), "/".join("a" * 60) + "/package.json": package("^4")})
+        PJ: json.dumps({"workspaces": ["**/" * 30 + "x", "*a*a*a*b", "*" * 50 + "b", "*a" * 13 + "*b"]}), "yarn.lock": yarn("4.1.5"), "/".join("a" * 60) + "/package.json": package("^4"),
+        "c/package.json": package("^4"), "c/pnpm-lock.yaml": "lockfileVersion: '9.0'\n\nimporters:\n" + " " * 40_000 + "\n"})
     start = time.process_time()
     held = reader.record(tmp_path, ".", ["lib"])
     assert time.process_time() - start < 5
-    assert {"go.mod", "/".join("a" * 60) + "/package.json"} == set(held["libraries"]["lib"]) and not held["unread"]
+    assert {"go.mod", "c/package.json", "/".join("a" * 60) + "/package.json"} == set(held["libraries"]["lib"]) and not held["unread"]
+
+
+def test_a_yarn_project_that_names_each_workspace_is_read_at_once(tmp_path):
+    """Each library of each package went through all the patterns: 11 s of processor time for these."""
+    names, libraries = [f"packages/p{n}" for n in range(300)], [f"lib{n}" for n in range(10)]
+    own = json.dumps({"dependencies": dict.fromkeys(libraries, "*")})
+    write(tmp_path, {PJ: json.dumps({"workspaces": names}), "yarn.lock": "# yarn lockfile v1\n\n\n" + "".join(
+        f'{name}@*:\n  version "4.1.5"\n\n' for name in libraries), **{f"{name}/package.json": own for name in names}})
+    start = time.process_time()
+    held = reader.record(tmp_path, ".", libraries)["libraries"]
+    assert time.process_time() - start < 5
+    assert all(place["locked"] == {"yarn.lock": ["4.1.5"]} for places in held.values() for place in places.values())
+    assert [len(places) for places in held.values()] == [300] * 10
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a named pipe")
+def test_a_pipe_is_never_opened(tmp_path):
+    """It would wait for a writer for ever."""
+    root, bundle = write(tmp_path / "proj", {PJ: package("^4"), "b/x": ""}), tmp_path / "bundle.json"
+    os.mkfifo(root / "b" / PJ)
+    os.mkfifo(root / LOCK)
+    bundle.write_text('{"per_library_extractions": [{"library": "lib"}]}', encoding="utf-8")
+    subprocess.run([sys.executable, str(SCRIPTS / "skf-stack-citations.py"), "versions", str(bundle), "--scan-root", ".", "--project-root",
+                    str(root), "-o", str(tmp_path / "out.json")], check=True, capture_output=True, timeout=60)
+    held = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
+    assert (held["files"], held["unread"], [*held["libraries"]["lib"]]) == ([PJ], {}, [PJ])
+
+
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="needs a folder that this user cannot open")
+@pytest.mark.parametrize("mode", [0, 0o444])
+def test_a_folder_that_cannot_be_opened_is_said_to_be_so(tmp_path, mode):
+    """No warning of its own: a database keeps such a folder in many a project."""
+    build(tmp_path, {PJ: package("^4"), "b/a/package.json": package("^4")})
+    shut = tmp_path / "proj" / "b"
+    shut.chmod(mode)
+    try:
+        assert reader.record(tmp_path / "proj", ".", ["lib"])["unread"] == {"b": None}
+        result = audit(tmp_path)
+    finally:
+        shut.chmod(0o755)
+    assert [row["why"] for row in result["libraries"]] == ["b/a/package.json cannot be read"]
+    assert result["warnings"] == ["library_versions_not_compared: 1 of 1"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs symbolic links")
+def test_a_junction_is_not_entered(tmp_path, monkeypatch):
+    """Windows gives a folder a second path with one, and os.path.islink does not know it."""
+    root = write(tmp_path / "proj", {PJ: package("^4"), "sub/x": ""})
+    (root / "sub" / "up").symlink_to(root, target_is_directory=True)
+    known, linked = os.path.islink, reader._custom._linked
+    monkeypatch.setattr(os.path, "islink", lambda path: not str(path).endswith("up") and known(path))
+    monkeypatch.setattr(reader._custom, "_linked", lambda path: str(path).endswith("up") or linked(path))
+    assert [*reader.record(root, ".", ["lib"])["libraries"]["lib"]] == [PJ]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows junctions")
+def test_a_real_junction_is_not_entered(tmp_path):
+    import _winapi  # Windows only
+
+    root = write(tmp_path / "proj", {PJ: package("^4"), "sub/x": ""})
+    _winapi.CreateJunction(str(root), str(root / "sub" / "up"))
+    assert reader._custom._linked(str(root / "sub" / "up")) and not reader._custom._linked(str(root / "sub"))
+    assert [*reader.record(root, ".", ["lib"])["libraries"]["lib"]] == [PJ]
+
+
+def test_the_lock_file_above_the_scan_root_counts_and_no_manifest_beside_it(tmp_path):
+    held = {"lockfileVersion": 3, "packages": {"app": {"dependencies": {"lib": "*"}}, "node_modules/lib": {"version": "4.1.5"}}}
+    files = {"app/package.json": package("*"), "other/package.json": package("^9"), LOCK: json.dumps(held)}
+    record = build(tmp_path, files, scan="app")["library_versions"]
+    assert record["scan_root"] == "app" and record["files"] == ["app/package.json", LOCK]
+    assert record["libraries"]["lib"] == {"app/package.json": {"declared": ["*"], "locked": {LOCK: ["4.1.5"]}}}
+    files[LOCK] = files[LOCK].replace("4.1.5", "5.0.0")
+    assert audit(tmp_path, files)["libraries"][0]["status"] == MOVED
+
+
+def test_a_file_in_utf_16_without_its_mark_is_not_read(tmp_path):
+    """Its parser finds nothing in it, and no fault."""
+    write(tmp_path, {"requirements.txt": "lib==4.1\n".encode("utf-16-le"), LOCK: package("^4").encode("utf-16-le"), PJ: package("^4")})
+    assert [*reader.record(tmp_path, ".", ["lib"])["unread"]] == [LOCK, "requirements.txt"]
+
+
+def test_a_go_module_whose_name_ends_in_its_major_version(tmp_path):
+    build(tmp_path, {"go.mod": go("gopkg.in/lib.v2 v2.4.0")}, ("gopkg.in/lib.v2",), cited="gopkg.in/lib.v2")
+    (row,) = audit(tmp_path, {"go.mod": go("gopkg.in/lib.v3 v3.0.1")})["libraries"]
+    assert (row["status"], row["why"]) == (MOVED, "go.mod: v2.4.0 to v3.0.1")
+
+
+def test_the_report_lists_the_moved_libraries_first_and_counts_each(tmp_path):
+    build(tmp_path, {PJ: package("^4"), "requirements.txt": "a==4.1\nb==4.1\nc==4.1\n"}, ("a", "b", "c", "lib"))
+    tables = audit(tmp_path, {PJ: package("^5"), "requirements.txt": "a==4.2\nb>=4\nc==4.1\n"})["tables"]
+    assert re.findall(r"^\| `(\w+)` \| (?!use)", tables, re.M) == ["lib", "b", "a"]
+    assert "Of 4 libraries, " in tables and "1 the same." in tables
+
+
+def test_a_library_with_many_places_names_three_and_counts_the_rest(tmp_path):
+    places = [f"{each}/package.json" for each in "abcde"]
+    build(tmp_path, dict.fromkeys(places, package("^4")))
+    (row,) = audit(tmp_path, dict.fromkeys(places, package("^5")))["libraries"]
+    assert row["why"] == "; ".join(f"{place}: ^4 to ^5" for place in places[:3]) + "; and 2 more"
+
+
+def test_a_citation_that_is_gone_is_graded_beside_a_moved_library(tmp_path):
+    build(tmp_path, {PJ: package("^4")})
+    assert audit(tmp_path, {PJ: package("^5"), "use.txt": "other()\n"})["found"] == [("MEDIUM", "lib.call"), ("MEDIUM", "lib")]
+    saved = tmp_path / "stack-citations.json"
+    held = json.loads(saved.read_text(encoding="utf-8"))
+    del held["libraries"]
+    saved.write_text(json.dumps(held), encoding="utf-8")
+    code, out = call(classify, "--citations", saved)
+    assert code == 0 and [each["name"] for each in json.loads(out)] == ["lib.call"]
+
+
+def test_an_unread_manifest_that_is_never_compared_gives_no_warning(tmp_path):
+    """An old pom.xml names its encoding, ISO-8859-1, and no pom.xml is compared."""
+    build(tmp_path, {PJ: package("^4"), "java/pom.xml": "<!-- lib caf\xe9 -->".encode("latin-1")})
+    result = audit(tmp_path, {PJ: package("^4"), "java/pom.xml": "<!-- lib caf\xe9s -->".encode("latin-1")})
+    assert (result["warnings"], result["library_notes"], result["beside_score"]) == ([], [], "")
+
+
+def test_a_note_cannot_break_the_report(tmp_path):
+    build(tmp_path, {PJ: package("^4")})
+    result = audit(tmp_path, {PJ: package("^4"), "[a](b)/package.json": "{"})
+    assert "[a](b)" in result["library_notes"][0] and "[a](b)" not in result["tables"]
 
 
 def test_the_docs_name_every_file_that_is_read():
