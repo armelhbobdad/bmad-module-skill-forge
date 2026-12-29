@@ -452,6 +452,29 @@ ROWS = {
     "uv, a constraint moves, the lock file stays": (
         UNSURE, {"pyproject.toml": python("lib>=4", more='[tool.uv]\nconstraint-dependencies = ["lib<5"]\n'), "uv.lock": uv("4.1.5")},
         {"pyproject.toml": python("lib>=4", more='[tool.uv]\nconstraint-dependencies = ["lib>=5"]\n'), "uv.lock": uv("4.1.5")}),
+    "uv, a constraint that stays": (
+        MOVED, *({"pyproject.toml": python("lib>=4", more='[tool.uv]\nconstraint-dependencies = ["lib<6"]\n'), "uv.lock": uv(version)}
+                 for version in ("4.1.5", "5.0"))),
+    # a lock file is read for each group of a package.json, and not at all beside one that is not read
+    **{f"npm, the lock file moves for an entry of {group}": (
+        status, {PJ: package("^4"), "b/package.json": package(">=4", group), "b/package-lock.json": npm("4.1.5").replace('"dependencies"', f'"{group}"')},
+        {PJ: package("^4"), "b/package.json": package(">=4", group), "b/package-lock.json": npm("5.0.0").replace('"dependencies"', f'"{group}"')})
+        for group, status in (("devDependencies", MOVED), ("optionalDependencies", UNSURE))},
+    **{f"{name} beside a lock file that moves": (
+        UNSURE, {PJ: package(">=4"), LOCK: npm("4.1.5"), name: "x"}, {PJ: package(">=4"), LOCK: npm("5.0.0"), name: "x"})
+        for name in ("bun.lockb", "npm-shrinkwrap.json")},
+    **{f"{name} beside a lock file that moves": (
+        UNSURE, {"pyproject.toml": python("lib>=4"), "uv.lock": uv("4.1.5"), name: "x"},
+        {"pyproject.toml": python("lib>=4"), "uv.lock": uv("5.0"), name: "x"}) for name in ("poetry.lock", "pdm.lock")},
+    **{f"yarn 1, the lock file above a package that `workspaces` {what}": (
+        status, *({PJ: json.dumps({"workspaces": globs}), "p/a/package.json": package(">=4"), "yarn.lock": yarn(version, ">=4")}
+                  for version in ("4.1.5", "5.0.0"))) for what, status, globs in (
+            ("take in", MOVED, ["p/*"]), ("take in, as a table", MOVED, {"packages": ["p/**"]}),
+            ("leave out", UNSURE, ["p/*", "!p/a"]), ("do not name", UNSURE, ["q/*"]))},
+    **{f"npm, no lock file, {a} to {b}": (status, {PJ: package(a)}, {PJ: package(b)}) for a, b, status in (
+        ("<1", "^5", UNSURE), ("<0.5", "^0.6", UNSURE), ("^4", ">=4 <5", CHANGED), ("^4.0.0-rc.1", "^5.0.0-rc.1", MOVED))},
+    "setup.py declares it only now": (
+        SAME, {"requirements.txt": "lib==4.1\n"}, {"requirements.txt": "lib==4.1\n", "setup.py": 'install_requires=["lib==5.0"]\n'}),
     # an entry that is never graded beside one that is
     **{f"Cargo.toml, {table} beside [dependencies] {what}": (
         status, {"Cargo.toml": cargo('"4"') + f'[{table}]\nlib = "4"\n'}, {"Cargo.toml": cargo('"4"') + f'[{table}]\nlib = "{now}"\n'})
@@ -836,6 +859,27 @@ def test_a_hash_names_the_source_and_the_text_before_it_the_version(tmp_path):
         (version, source), again, elsewhere = recorded(kind, one), recorded(kind, moved), recorded(kind, other)
         assert source and source == again[1] and version != again[0], one
         assert source != elsewhere[1] and version == elsewhere[0], one
+
+
+def test_every_field_that_names_a_source_is_in_the_hash_and_no_other(tmp_path):
+    for kind, others in (("rust", ("features", "default-features", "optional", "public", "artifact", "lib", "target")),
+                         ("python", ("marker", "markers", "extra", "extras", "group", "python", "platform", "editable", "develop", "lfs", "package"))):
+        base = {"path" if kind == "rust" else "url": "x"}
+        for field in reader.SOURCES[kind]:
+            texts = {reader._source(kind, {**base, "git": "g", field: value}) for value in ("a", "b")}
+            assert len(texts) == 2, field
+        for field in others:
+            assert field not in reader.SOURCES[kind] and reader._source(kind, {**base, field: "a"}) == reader._source(kind, {**base, field: "b"}), field
+
+
+def test_the_version_in_front_of_a_hash_is_the_same_in_every_run():
+    asked = {"git": "x", "branch": "v3.0", "rev": "v4.0", "tag": "v5.0", "version": "6"}
+    code = ("import importlib.util, sys; sys.dont_write_bytecode = True; "
+            "spec = importlib.util.spec_from_file_location('m', sys.argv[1]); m = importlib.util.module_from_spec(spec); "
+            f"spec.loader.exec_module(m); print(m._source('rust', {asked!r}))")
+    said = {subprocess.run([sys.executable, "-c", code, str(SCRIPTS / "skf-library-versions.py")], capture_output=True, text=True, check=True,
+                           env={**os.environ, "PYTHONHASHSEED": str(seed)}).stdout.split()[0] for seed in range(4)}
+    assert said == {"v5.0"}
 
 
 def test_an_entry_that_is_never_graded_is_recorded_beside_one_that_is(tmp_path):

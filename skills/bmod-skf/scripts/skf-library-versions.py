@@ -390,9 +390,10 @@ def _source(kind: str, spec) -> str:
     if named.keys() <= {"version", "package"}:
         return version
     front = version if re.fullmatch(RANGE + "{1,200}", version) else ""
-    for field in named.keys() & {"tag", "rev", "branch"}:
-        tag, named[field] = _cut(f"#{named[field]}")
-        front = tag or front
+    for field in ("branch", "rev", "tag"):  # in this order: the last one that names a version stands in front
+        if field in named:
+            tag, named[field] = _cut(f"#{named[field]}")
+            front = tag or front
     if front:
         named.pop("version", None)
     return _hashed(json.dumps(named, sort_keys=True, default=str), front)
