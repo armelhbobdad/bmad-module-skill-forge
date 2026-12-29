@@ -347,6 +347,7 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import contextlib
 import errno
 import importlib.util
 import json
@@ -1205,14 +1206,23 @@ def _new_run_dir(warnings: list[str]) -> Path | None:
         return None
 
 
-def _write_json(path: str | Path, obj: dict) -> None:
+def _write_run_file(run: Path, name: str, obj: dict) -> None:
+    """Write obj to a file of this call's run folder. A failed write removes the folder: nobody learns its path to close it."""
     # O_BINARY (Windows only; 0 elsewhere) suppresses the text-mode \n -> \r\n
     # translation that would otherwise corrupt verbatim writes on Windows.
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o644)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0)
     try:
-        os.write(fd, json.dumps(obj).encode("utf-8"))
-    finally:
-        os.close(fd)
+        fd = os.open(run / name, flags, 0o644)
+        try:
+            rest = memoryview(json.dumps(obj).encode("utf-8"))
+            while rest:
+                rest = rest[os.write(fd, rest):]  # os.write may write fewer bytes than asked
+        finally:
+            os.close(fd)
+    except OSError:
+        with contextlib.suppress(Exception):  # whatever the removal raises, the user reads the error of the write
+            _rmtree(run)
+        raise
 
 
 def _read_record(run: Path) -> dict | None:
@@ -1273,7 +1283,7 @@ def _make_tree(source_repo: str, repo: str, sha: str, clone: str | None, usable:
     tree = run / repo
     record = {"tool": TOOL, "created": datetime.now(timezone.utc).strftime(STAMP_FORMAT), "tree": str(tree),
               "source_repo": source_repo, "clone": clone}
-    _write_json(run / RUN_FILE, record)
+    _write_run_file(run, RUN_FILE, record)
     init = _git(run, "init", "--quiet", "--template=", repo)
     if _ok(init) and _seed(tree, sha, "target", clone, usable, url, remote_ref):
         return tree, record, None
@@ -1433,14 +1443,14 @@ def open_tree(args: argparse.Namespace) -> tuple[int, dict]:
                                    f"the {args.timeout:g}-second time limit")
         out.update(diff_status="unavailable", changed_files=None, changed_counts=None)
     else:
-        _write_json(run / CHANGED_FILE, {"base": base, "target": target_commit, "files": files})
+        _write_run_file(run, CHANGED_FILE, {"base": base, "target": target_commit, "files": files})
         counts = {"added": 0, "modified": 0, "deleted": 0}
         for entry in files:
             counts[{"A": "added", "M": "modified", "D": "deleted"}[entry["status"]]] += 1
         out.update(diff_status="ok", changed_files=str(run / CHANGED_FILE), changed_counts=counts)
 
     record["target_commit"] = target_commit
-    _write_json(run / RUN_FILE, record)
+    _write_run_file(run, RUN_FILE, record)
     out.update(status="offline" if offline_message else "ready", message=offline_message,
                tree=str(tree), ref_kind=kind, target_commit=target_commit, moved=moved)
     return 0, out
@@ -1585,7 +1595,7 @@ def resolve(args: argparse.Namespace) -> tuple[int, dict]:
         return _unavailable_or_late("checkout-failed",
                                     f"Could not check out {ref} of {source_repo}: {_err(checkout)}")
     record["target_commit"] = source_commit
-    _write_json(tree.parent / RUN_FILE, record)
+    _write_run_file(tree.parent, RUN_FILE, record)
     out.update(status="ready", tree=str(tree), source_commit=source_commit)
 
     if args.update_clone:
