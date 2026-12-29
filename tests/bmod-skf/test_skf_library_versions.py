@@ -818,8 +818,9 @@ ROWS = {
 
 # Forms that hold an `@`, a `%` or a `?` where a login or a key could stand: nothing is recorded of them.
 REFUSED = ("git+file:///x/m@v4.1.0", "https://h.io/x/m/releases/download/lib%404.1.0/lib-4.1.0.tgz", "https://h.io/x/m/releases/download/lib@4.1.0/lib-4.1.0.tgz",
-           "https://h.io/lib@4.1.0/x.tgz", "https://h/lib.tgz#a?b", "file:../lib?x", "x/lib?y", "git+ssh:git@h/x/lib#v4.1.0", "github:jane:s3cr3t@x/lib#v4.1.0", "jane:s3cr3t@h.io:x/lib.git",
-           "https:/jane:s3cr3t@h.io/lib-4.1.0.tgz", "https://jane:s3cr3t@h.io", "https://h.io/a https://s3cr3t@h.io/b", "patch:lib@https%3A//jane%3As3cr3t@h.io/lib-4.1.0.tgz#~/a.patch",
+           "https://h.io/lib@4.1.0/x.tgz", *(f"https://h.io/a%{code}b" for code in ("25", "2F", "2f", "3A", "40", "5C", "5c", "3F", "23")), "https://h/lib.tgz#a?b", "file:../lib?x", "x/lib?y", "git+ssh:git@h/x/lib#v4.1.0", "github:jane:s3cr3t@x/lib#v4.1.0", "jane:s3cr3t@h.io:x/lib.git",
+           "https:/jane:s3cr3t@h.io/lib-4.1.0.tgz", "https://jane:s3cr3t@h.io", "https://jane:s3", "HTTPS://s3", "https://h.io", "https://h.io/a:b.tgz", "https://h.io/a\\b.tgz", "https://h.io/x.git#a\\b", "https://h.io/x.git#a:b", "https://h.io/x.git#a#b",
+    "x/lib#ken@4.1.0/x", "https://h.io/a https://s3cr3t@h.io/b", "patch:lib@https%3A//jane%3As3cr3t@h.io/lib-4.1.0.tgz#~/a.patch",
            "patch:lib@https%3A//h.io/lib-4.1.0.tgz?token=s3cr3t#~/a.patch", "patch:lib@https://h.io/lib-4.1.0.tgz?k=#~/a.patch")
 # one declaration of `lib`: (the file, what is recorded of it, with `#` for a hash). A text the file does not have would be a loss
 # that no later release could make good.
@@ -905,7 +906,9 @@ DECLARED = {
     "lib @ https://h/whl/rocm5.4.2/lib-4.1.0%2Brocm5.4.2-cp310-cp310-linux_x86_64.whl": ("pip", ["4.1.0 #"]), "lib @ https://h/a.5.4.2/lib-4.1.0.zip": ("pip", ["#"]),
     "https://h/1.5x/lib-4.1.0.tgz": ("npm", ["4.1.0 #"]), "x/lib#v4.1.0&path:/a-1.2": ("npm", ["v4.1.0 #"]), "lib @ https://h/lib-4.1.0.zip#subdirectory=a-1.2": ("pip", ["4.1.0 #"]),
     "https://h/lib-4.1.0.tgz?for=v5": ("npm", ["#"]), "https://h/v4/lib-4.1.0.tgz": ("npm", ["#"]), "https://h/4/lib-4.1.0-node18.2.tgz": ("npm", ["4.1.0-node18.2 #"]),
-    "lib @ git+file:///a/lib": ("pip", ["#"]), "lib @ git+file:///a/lib@abc1234": ("pip", []), **{text: ("npm", []) for text in REFUSED},
+    "lib @ git+file:///a/lib": ("pip", ["#"]), "lib @ git+file:///a/lib@abc1234": ("pip", []),
+    **{f"lib @ git+https://jane:s3{cut}cr3t@h.io/x/lib.git@v4.1.0": ("pip", []) for cut in (";", "\\", " #", " --")},  # the reader ends the text there
+    **{text: ("npm", []) for text in REFUSED},
     '{ git = "https://h/x", tag = "https://s3cr3t@h" }': ("cargo", []), '{ url = "https://h/lib-4.1.0.zip?k=a", tag = "a%40b" }': ("poetry", []),
     # what npm calls a git source, and what it does not
     **{f"{place}#{ref}": ("npm", [f"{version} #"]) for ref, version in (("v4.1.0", "v4.1.0"), ("semver:^4.1", "^4.1")) for place in (
@@ -1491,7 +1494,8 @@ def test_no_edit_of_a_declaration_goes_unseen():
                 assert [each for each in edits(table[field]) if recorded({**table, field: each}) == recorded(table)] == [], (field, table)
 
 
-KEYS = ("token=s3cr3t", "s3cr3t", "X-Amz-Signature=0a1b&X-Amz-Expires=300", "sig=a%2Fb%3D", "private_token=a-1.b", "download=1", "a=b?c")
+KEYS = ("token=s3cr3t", "s3cr3t", "X-Amz-Signature=0a1b&X-Amz-Expires=300", "sig=a%2Fb%3D", "private_token=a-1.b", "download=1", "a=b?c", "url=https%3A%2F%2Fjane%3As3cr3t%40h.io%2Flib-4.1.0.tgz", "ref=main?token=s3cr3t",
+        "file=https://jane:s3cr3t@h.io/lib.tgz", "path=/home/jane/lib")
 
 
 def test_no_hash_is_taken_of_a_login_or_a_key():
@@ -1641,7 +1645,7 @@ def test_a_long_text_is_cut_at_once():
             for size in (980, 80000):
                 for end in ("", "/"):
                     text = front + unit * (size // len(unit)) + end
-                    assert shown(text).count("sha256:") in (1, 2) or shown(text) == "?" and "@" in text
+                    assert shown(text).count("sha256:") in (1, 2) or shown(text) == "?" and re.search("@|://", text)
                     assert reader._source("rust", {"git": "x", "tag": text}, "lib").count("sha256:") == (0 if shown(text) == "?" else 2)
                     reader._pnpm_workspace(f"catalog:\n  lib: {text}\n  {text}\n")
     assert time.process_time() - start < 5

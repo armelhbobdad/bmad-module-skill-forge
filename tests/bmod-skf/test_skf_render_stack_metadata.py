@@ -1637,7 +1637,8 @@ VERSION_FORMS = [
     ("C:\\Users\\jane\\lib", None), ("file:C:/Users/jane/lib", None), ("lib @ file:///home/jane/lib", None),
     ("lib@/home/jane/lib", None), ('{ path = "/home/jane/lib" }', None), ("v1.0.0 => /home/jane/lib", None),
     ("https://jane:s3cret@h.io/a.tgz /home/jane/lib", None),
-    ("//registry.npmjs.org/:_authToken=s3cret", None), ("path=/home/jane/lib", None), ("x/lib#/home/jane/lib", None), ("file:%2Fhome%2Fjane%2Flib", None),
+    ("//registry.npmjs.org/:_authToken=s3cret", None), ("path=/home/jane/lib", None), ("x/lib#/home/jane/lib", None), ("file:%2Fhome%2Fjane%2Flib", None), ("file:%5C%5Cnas%5CUsers%5Cjane", None), ("git+file://nas/Users/jane/lib", None),
+    ("lib[x,y] @ https://jane:s3cr3t@h.io/lib-4.1.0.tgz", "lib[x,y] @ https://h.io/lib-4.1.0.tgz"),
     ("patch:lib@npm%3A1.0.0#/home/jane/app/a.patch", None), ("patch:lib@/home/jane/lib#~/a.patch", None), ("https://h.io/a.tgz,/home/jane/lib", None),
     # Everything else stays byte for byte.
     *((text, text) for text in (

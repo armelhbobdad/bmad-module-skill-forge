@@ -399,18 +399,22 @@ def written(text: str, library: str) -> str | None:
 
 def _hashable(text, library: str, kind: str):
     """A text as its source is hashed: an ADDRESS `rebuilt`, but with the fields of its query that name the source, by
-    their name or with the version or the file they hold. So a renewed token is no other source, and no hash can give
-    one away. Raises for any other text that can hold one: nothing is recorded of it (_add)."""
+    their name or with the version or the file they hold, when their value is KNOWN. So a renewed token is no other
+    source, and no hash can give one away. Raises for any other text that can hold one, the start of an address that was
+    cut at a `;` too: nothing is recorded of it (_add)."""
     def names(field: str) -> bool:
         name, _, value = field.partition("=")
         value = unquote(value, "latin-1")
-        return name.lower() in SOURCE_FIELDS or bool(FILE.search(value) or _ref(value, library, kind)[0])
+        return bool(KNOWN.fullmatch(value) and (
+            name.lower() in SOURCE_FIELDS or FILE.search(value) or _ref(value, library, kind)[0]))
 
-    if not isinstance(text, str) or not re.search(r"(?s:.)@|[%?]", text) or KNOWN.fullmatch(text):
+    if not isinstance(text, str) or KNOWN.fullmatch(text):
         return text
     if address := ADDRESS.fullmatch(text):
         return rebuilt(address, "&".join(filter(names, (address["query"] or "").split("&"))))
-    raise ValueError("a text that can hold a login")
+    if re.search(r"(?s:.)@|[%?]|(?i:(?<!file)://)", text):
+        raise ValueError("a text that can hold a login")
+    return text
 
 
 def _hashed(text: str, front: str = "", ref: str = "") -> str:
