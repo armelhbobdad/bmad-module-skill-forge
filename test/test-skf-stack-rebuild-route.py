@@ -247,11 +247,14 @@ def test_the_release_note_says_when_the_offer_names_update_skill():
     for sentence in (
             "and after a failed test or a drift stop of a stack, the offer the pipeline leaves, and so `WS`, still names "
             "`US <name>`. Drop that offer and run `SS <name>` on its own, then `TS[<name>] EX`.",
-            "With any other name typed alone that it does not take for `skills` or `project_path`, the run takes the default "
-            "stack name, says so and records the warning `stack-name-not-used`.",
             "For any skill still in the flat layout, not only a stack, Rename Skill's message now names Test Skill, Audit "
             "Skill and Export Skill as the ways to move it, and Update Skill no longer.") if fragment.exists() else ():
         assert sentence in fragment.read_text(encoding="utf-8"), sentence
+    unused = REPO / "changes" / "stack-name-not-used.yaml"
+    assert not unused.exists() or (
+        "When the name does not end in `-stack`, is not the name of a stack SKF made and is not taken for `skills` or "
+        "`project_path`, the run takes the default stack name, says so and records the warning `stack-name-not-used`."
+    ) in unused.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("step", ["init.md", "generate-output.md"])
