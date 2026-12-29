@@ -1184,15 +1184,15 @@ def test_provenance_writes_the_records_as_the_map_entries(tmp_path):
 REPO, HELPERS = "https://github.com/acme/app", ("skf-source-root.py", "skf-source-tree.py", "skf-drift-sentinel.py")
 
 
-def _write_map(tmp_path, repos, commits, *flags, without=(), **more):
-    """(the map the code-mode call writes for these repositories, its stderr), from a home folder and a project of the test;
-    `without` names helpers that do not stand beside the script."""
+def _write_map(tmp_path, repos, commits, *flags, without=(), entries=(), **more):
+    """(the map the code-mode call writes for these repositories, its stderr), run from a project of the test, as a step
+    runs it, in a home folder of the test; `without` names helpers that do not stand beside the script."""
     home, scripts = tmp_path / "home" / "jane", tmp_path / "scripts"
     project = home / "work" / "app"
     (project / "packages" / "a").mkdir(parents=True)
     (home / "src" / "lib").mkdir(parents=True)
     records = tmp_path / "export-records.json"
-    records.write_bytes(b'{"entries": []}')
+    records.write_text(json.dumps({"entries": [*entries]}), encoding="utf-8")
     script, target = SCRIPT, tmp_path / "provenance-map.json"
     if without:
         scripts.mkdir()
@@ -1208,9 +1208,9 @@ def _write_map(tmp_path, repos, commits, *flags, without=(), **more):
     result = subprocess.run(
         [sys.executable, str(script), "provenance", "--records", str(records), "--bundle", str(_bundle(tmp_path)), "--pairs",
          str(_pairs(tmp_path)), *map(filled, flags), "--input", "-", "--target", str(target)], input=json.dumps(fields),
-        capture_output=True, text=True, encoding="utf-8", env={**os.environ, "HOME": str(home), "USERPROFILE": str(home)})
+        capture_output=True, text=True, encoding="utf-8", cwd=project, env={**os.environ, "HOME": str(home), "USERPROFILE": str(home)})
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout) == {"target": str(target), "entry_count": 0, "integration_count": 0}
+    assert json.loads(result.stdout) == {"target": str(target), "entry_count": len(entries), "integration_count": 0}
     return json.loads(target.read_bytes().decode("utf-8")), result.stderr.replace(str(home), "{home}")
 
 
@@ -1218,8 +1218,10 @@ def _write_map(tmp_path, repos, commits, *flags, without=(), **more):
     ("{project}", "."), (".", "."), ("{project}/packages/a", "./packages/a"), ("./packages/a", "./packages/a"),
     ("{home}/src/lib", "~/src/lib"), ("file://{home}/src/lib", "file://~/src/lib"),
     (REPO, REPO), ("git@github.com:acme/app.git", "git@github.com:acme/app.git"), ("ssh://git@github.com/acme/app", "ssh://git@github.com/acme/app"),
-    ("acme/app", "acme/app"), ("packages/a", "packages/a"), ("app", "app"), ("https://esm.sh/@me/lib", "https://esm.sh/@me/lib"),
+    ("acme/app", "acme/app"), ("packages/a", "./packages/a"), ("app", "app"), ("https://esm.sh/@me/lib", "https://esm.sh/@me/lib"),
     ("https://jane:s3cret@github.com/acme/app", REPO), ("https://ghp_s3cret@gitea/acme/app", "https://gitea/acme/app"),
+    ("HTTPS://jane:s3cret@github.com/acme/app", "HTTPS://github.com/acme/app"), ("jane@nas:/srv/app.git", "jane@nas:/srv/app.git"),
+    ("git+ssh://git@github.com/acme/app", "git+ssh://git@github.com/acme/app"),
 ], ids=lambda value: value)
 def test_a_code_mode_map_names_no_folder_of_this_machine_and_no_login(tmp_path, given, written):
     if os.name == "nt" and given.startswith("file:"):
@@ -1257,7 +1259,11 @@ def test_one_repository_a_ref_by_repository_and_no_repository_at_all(tmp_path):
     ("skf-source-root.py", "https://jane:s3cret@github.com/acme/app", REPO, f"the map holds the repository {REPO} as given"),
     ("skf-source-tree.py", "acme/app", "acme/app", "the map holds the repository acme/app as given"),
     ("skf-drift-sentinel.py", "https://jane:s3cret@github.com/acme/app", None, "the map leaves out a repository whose address holds a login"),
-], ids=["a path", "a file URL", "a URL", "a login", "a name", "a login that cannot be cut"])
+    ("skf-source-root.py", "C:\\Users\\jane\\app", None, "the map leaves out the repository C:\\Users\\jane\\app, a path of this machine"),
+    ("skf-source-root.py", "C:/Users/jane/app", None, "the map leaves out the repository C:/Users/jane/app, a path of this machine"),
+    ("skf-source-root.py", "git@github.com:acme/app.git", "git@github.com:acme/app.git", "the map holds a repository as given"),
+], ids=["a path", "a file URL", "a URL", "a login", "a name", "a login that cannot be cut", "a Windows path", "a Windows path with slashes",
+        "an ssh address"])
 def test_a_missing_helper_stops_no_build_and_lets_no_path_through(tmp_path, without, given, written, said):
     fields, stderr = _write_map(tmp_path, [given, "https://github.com/acme/other"], {given: "abc123"}, "--project-root", "{project}",
                                 without=(without,))
@@ -1266,6 +1272,61 @@ def test_a_missing_helper_stops_no_build_and_lets_no_path_through(tmp_path, with
     assert fields["source_commit"] == dict.fromkeys(kept, "abc123")
     assert f"warning: {said}" in stderr and f"{without} not found beside" in stderr.replace("cannot load skf-source-tree.py", f"{without} not found")
     assert "s3cret" not in stderr and "Traceback" not in stderr
+
+
+@pytest.mark.parametrize("given", [
+    "ssh://jane:s3cret@h.io/acme/app", "git+ssh://jane:s3cret@h.io/acme/app", "git+https://s3cret@github.com/acme/app", "git://s3cret@h.io/a/b",
+    "https://jane:s3cret'@h.io/a/b", "x-access-token:s3cret@github.com/acme/app", "ftp://s3cret@h.io/a", " GIT+HTTPS://jane:s3cret@h.io/a"])
+def test_an_address_that_still_holds_a_login_is_left_out(tmp_path, given):
+    fields, stderr = _write_map(tmp_path, [given, REPO], {given: "abc123", REPO: "fff"}, "--project-root", "{project}")
+    assert (fields["source_repo"], fields["source_commit"]) == ([REPO], {REPO: "fff"})
+    assert stderr.startswith("warning: the map leaves out a repository whose address holds a login: ") and "s3cret" not in stderr
+
+
+# Each a place in the map that holds an absolute path of the machine, which the call does not rewrite.
+HELD = {
+    "an entry's file": ({"entries": [{"export_name": "a", "source_file": "{project}/src/a.ts"}]}, "entries"),
+    "a field of the home folder": ({"note": "see {home}/notes"}, "note"),
+    "a form the repository rule does not know": ({"source_ref": {"git+file://{project}": "main"}}, "source_ref"),
+    "two fields": ({"a": "{project}", "b": ["{home}"]}, "a, b"),
+    "a folder inside the project, by its own name": ({"note": "./work/app"}, None),
+    "a folder beside the home folder": ({"note": "{home}2/a {home}-old"}, None),
+    "nothing": ({}, None),
+}
+
+
+@pytest.mark.parametrize("case", HELD)
+def test_a_path_of_this_machine_that_stays_in_the_map_is_named_by_its_field(tmp_path, case):
+    def filled(value):
+        home = tmp_path / "home" / "jane"
+        if isinstance(value, dict):
+            return {filled(key): filled(each) for key, each in value.items()}
+        if isinstance(value, list):
+            return list(map(filled, value))
+        return value.replace("{project}", str(home / "work" / "app")).replace("{home}", str(home))
+
+    given, fields = HELD[case]
+    given = filled(given)
+    entries = given.pop("entries", [])
+    written, stderr = _write_map(tmp_path, [REPO], {}, "--project-root", "{project}", entries=entries, **given)
+    said = f"warning: the map still holds the absolute path of your project or home folder, in: {fields}\n" if fields else ""
+    assert stderr == said and written["entries"] == entries, "named, not rewritten, and no path printed"
+    _, stderr = _write_map(tmp_path / "again", [REPO], {}, entries=entries, **given)
+    assert stderr == "", "nothing is looked at without --project-root"
+
+
+def test_a_windows_path_is_found_in_both_its_forms(monkeypatch, tmp_path):
+    folder = {"root": "C:\\work\\app", "home": "C:\\Users\\jane"}
+    monkeypatch.setattr(mod.os, "path", __import__("ntpath"))
+    monkeypatch.setattr(mod.os.path, "expanduser", lambda _path: folder["home"])
+    monkeypatch.setattr(mod.os.path, "abspath", lambda path: path)
+    prov = {"a": "C:\\work\\app\\a.ts", "b": "file:///C:/work/app", "c": ["C:/Users/jane"], "d": "C:\\Users\\janet", "e": "work/app"}
+    assert mod.fields_with_a_path_of_this_machine(prov, folder["root"]) == ["a", "b", "c"]
+
+
+def test_a_home_folder_that_is_the_root_of_the_disk_is_no_path_to_look_for(monkeypatch):
+    monkeypatch.setattr(mod.os.path, "expanduser", lambda _path: "/")
+    assert mod.fields_with_a_path_of_this_machine({"a": "https://h/a", "b": "/app/x", "c": "h/app"}, "/app") == ["b"]
 
 
 def test_an_address_with_no_login_needs_no_helper_to_cut_one(tmp_path):

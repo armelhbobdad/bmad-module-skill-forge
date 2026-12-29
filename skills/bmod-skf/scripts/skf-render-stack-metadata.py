@@ -261,12 +261,16 @@ Subcommands:
               records one: a folder is `.` for the project root, `./<path>`
               inside it, `~/<path>` under the home folder, else its absolute
               path. An http(s) URL loses its login, by the rule of
-              skf-drift-sentinel.py. Repositories that become the same are
+              skf-drift-sentinel.py; the user of an ssh address (`git@`)
+              belongs to it and stays. Repositories that become the same are
               kept once, with the first one's value. None of this stops the
-              call: a path or a login that no helper could change is left
-              out. A `warning:` line on stderr says so, and says when two that
-              became the same had different values. Without the flag the
-              input's fields are written as they stand.
+              call: a path that no helper could change is left out, and so is
+              any address that still holds a login. A `warning:` line on
+              stderr says so, and says when two that became the same had
+              different values, and when the map, an entry's file included,
+              still names the project root or the home folder by its absolute
+              path. No warning prints a login. Without the flag the input's
+              fields are written as they stand.
               compose mode takes --inventory, step 4's
               skf-enumerate-stack-skills.py result, --skills-root and
               --project-root. Each entry takes its constituent's tier, the
@@ -479,7 +483,9 @@ _LINES_HELPER = "skf-verify-provenance-completeness.py"
 # How a map records a repository (record_repositories): the form of a local folder, and an address without its login.
 _SOURCE_ROOT_HELPER = "skf-source-root.py"
 _LOGIN_HELPER = "skf-drift-sentinel.py"
-_LOGIN_RE = re.compile(r"\s*https?://[^\s/?#]*@", re.IGNORECASE)
+# What stands before the `@` of an address, ahead of its path: a login, but for the user of an ssh address.
+_USER_RE = re.compile(r"\s*(?:(?P<scheme>[a-z][a-z0-9+.-]*)://)?(?P<user>[^/\\?#]*)@", re.IGNORECASE)
+_SSH_SCHEMES = (None, "ssh", "git+ssh")
 # Whether a line names an export (cited_uses): the rule of the hashes that step 7 takes of the same lines.
 _CITATIONS_HELPER = "skf-stack-citations.py"
 # Folders of installed copies, test input, stand-ins and samples, beside the
@@ -1442,21 +1448,33 @@ def provenance_map(base, entries: list[dict], integrations: list[dict] | None = 
     return out
 
 
+def _holds_login(address: str) -> bool:
+    user = _USER_RE.match(address)
+    return user is not None and (":" in user["user"] or (user["scheme"] or "ssh").lower() not in _SSH_SCHEMES)
+
+
+def _named(repo: str) -> str:
+    """A repository as a warning may print it."""
+    return "a repository" if _USER_RE.match(repo) else f"the repository {repo.strip()}"
+
+
 def _repository_form(value: str, project_root: str) -> tuple[str | None, str | None]:
     """(`value`, a repository, as a map records it, or None when it must stay out; what to tell the user, or None)."""
+    why = "no rule of SKF cuts it"
     try:
-        if _LOGIN_RE.match(value):
+        if _holds_login(value) and value.strip().lower().startswith("http"):
             value = _load_sibling(_LOGIN_HELPER, "skf_login_rules", "no login can be cut")._without_user(value)
-        rules = _load_sibling(_SOURCE_ROOT_HELPER, "skf_source_root_rules", "no folder can be written in its form")
-        return rules.record_repo(value, project_root), None
+        if not _holds_login(value):
+            rules = _load_sibling(_SOURCE_ROOT_HELPER, "skf_source_root_rules", "no folder can be written in its form")
+            return rules.record_repo(value, project_root), None
     except Exception as exc:  # noqa: BLE001 - nothing about a repository's form stops a build
         why = " ".join(str(exc).split()) or type(exc).__name__
-        if _LOGIN_RE.match(value):
-            return None, f"the map leaves out a repository whose address holds a login: {why}"
-        path = value.strip()
-        if path.lower().startswith("file:") or PurePosixPath(path).is_absolute() or PureWindowsPath(path).is_absolute():
-            return None, f"the map leaves out the repository {path}, a path of this machine: {why}"
-        return value, f"the map holds the repository {path} as given: {why}"
+    path = value.strip()
+    if _holds_login(value):
+        return None, f"the map leaves out a repository whose address holds a login: {why}"
+    if path.lower().startswith("file:") or PurePosixPath(path).is_absolute() or PureWindowsPath(path).is_absolute():
+        return None, f"the map leaves out {_named(path)}, a path of this machine: {why}"
+    return value, f"the map holds {_named(path)} as given: {why}"
 
 
 def record_repositories(base: dict, project_root: str) -> list[str]:
@@ -1491,6 +1509,18 @@ def record_repositories(base: dict, project_root: str) -> list[str]:
                 notes.append(f"{field} holds {repo} twice: the map keeps {values[repo]}, not {value}")
         base[field] = values
     return notes
+
+
+def fields_with_a_path_of_this_machine(prov: dict, project_root: str) -> list[str]:
+    """The fields of the map whose JSON still holds the absolute path of the project root or the home folder, where a
+    path can start (`/app` is no part of `github.com/acme/app`) and as a whole folder."""
+    folders = {path for path in (os.path.abspath(project_root), os.path.expanduser("~"))
+               if os.path.isabs(path) and os.path.dirname(path) != path}
+    texts = {json.dumps(form, ensure_ascii=False)[1:-1] for path in folders for form in (path, path.replace("\\", "/"))}
+    if not texts:
+        return []
+    held = re.compile(rf"(?<![\w.~-])(?:{'|'.join(map(re.escape, sorted(texts)))})(?![\w-])")
+    return [field for field, value in prov.items() if held.search(json.dumps(value, ensure_ascii=False))]
 
 
 def pair_tiers(mode: str, libraries: list[dict], pairs: list[tuple[str, str]]) -> list[dict]:
@@ -2290,11 +2320,15 @@ def _cmd_provenance(args: argparse.Namespace) -> dict:
         constituents = compose_constituents(bundle, hashes, args.skills_root, args.project_root,
                                             base.get("generated_at"))
         entries = compose_entries(bundle, entries)
-    elif args.project_root is not None:
-        for note in record_repositories(base, args.project_root):
-            print(f"warning: {note}", file=sys.stderr)
+    notes = record_repositories(base, args.project_root) if mode == "code" and args.project_root is not None else []
+    prov = provenance_map(base, entries, integrations, constituents)
+    if mode == "code" and args.project_root is not None:
+        if fields := fields_with_a_path_of_this_machine(prov, args.project_root):
+            notes.append(f"the map still holds the absolute path of your project or home folder, in: {', '.join(fields)}")
+    for note in notes:
+        print(f"warning: {note}", file=sys.stderr)
     target = Path(args.target)
-    _write_atomic(target, provenance_map(base, entries, integrations, constituents))
+    _write_atomic(target, prov)
     result = {"target": str(target), "entry_count": len(entries), "integration_count": len(integrations)}
     if constituents is not None:
         result["constituent_count"] = len(constituents)
