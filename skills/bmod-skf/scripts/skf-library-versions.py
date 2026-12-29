@@ -58,6 +58,7 @@ import json
 import os
 import posixpath
 import re
+import stat
 import sys
 import tomllib
 from pathlib import Path
@@ -723,6 +724,15 @@ def _add(files: _Files, place: str, found: dict, submodule: bool) -> None:
                 places[place] = {"declared": [], "locked": {}}
 
 
+def _linked(path: str) -> bool:
+    """True for a link; for a Windows junction too, also on Python 3.11, which has no os.path.isjunction."""
+    try:
+        return _custom._linked(path) or getattr(os.lstat(path), "st_reparse_tag", 0) == getattr(
+            stat, "IO_REPARSE_TAG_MOUNT_POINT", -1)
+    except OSError:
+        return False
+
+
 def record(top, scan_root, libraries) -> dict:
     """What the files of the project `top`, from its folder `scan_root` down, say of each library today."""
     top = Path(os.path.realpath(top))
@@ -750,7 +760,7 @@ def record(top, scan_root, libraries) -> dict:
                 continue
             submodules += (f"{folder}/",)
         folders[:] = [each for each in folders if not (_scan._is_excluded_dir(each) or {each, each.lower()} & SKIPPED
-                                                       or _custom._linked(os.path.join(path, each)))]
+                                                       or _linked(os.path.join(path, each)))]
         for name in held:
             place = f"{folder}/{name}".lstrip("/")
             if (name in _scan.MANIFEST_ECOSYSTEMS or OTHER_REQUIREMENTS.search(place)) and os.path.isfile(top / place):

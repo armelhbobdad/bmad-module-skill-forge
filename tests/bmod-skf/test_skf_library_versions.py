@@ -18,6 +18,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -1563,10 +1564,21 @@ def test_a_junction_is_not_entered(tmp_path, monkeypatch):
     """Windows gives a folder a second path with one, and os.path.islink does not know it."""
     root = write(tmp_path / "proj", {PJ: package("^4"), "sub/x": ""})
     (root / "sub" / "up").symlink_to(root, target_is_directory=True)
-    known, linked = os.path.islink, reader._custom._linked
+    known, linked = os.path.islink, reader._linked
     monkeypatch.setattr(os.path, "islink", lambda path: not str(path).endswith("up") and known(path))
-    monkeypatch.setattr(reader._custom, "_linked", lambda path: str(path).endswith("up") or linked(path))
+    monkeypatch.setattr(reader, "_linked", lambda path: str(path).endswith("up") or linked(path))
     assert [*reader.record(root, ".", ["lib"])["libraries"]["lib"]] == [PJ]
+
+
+def test_a_junction_is_a_link_on_python_3_11_too(tmp_path, monkeypatch):
+    monkeypatch.delattr(os.path, "isjunction", raising=False)
+    monkeypatch.setattr(reader.stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003, raising=False)
+    known = os.stat(tmp_path)
+    for tag, linked in ((0xA0000003, True), (0xA000000C, False), (0, False)):
+        with monkeypatch.context() as patched:
+            patched.setattr(os, "lstat", lambda path, tag=tag: SimpleNamespace(st_mode=known.st_mode, st_reparse_tag=tag))
+            assert reader._linked(str(tmp_path)) is linked, tag
+    assert not reader._linked(str(tmp_path / "gone"))
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows junctions")
@@ -1575,7 +1587,7 @@ def test_a_real_junction_is_not_entered(tmp_path):
 
     root = write(tmp_path / "proj", {PJ: package("^4"), "sub/x": ""})
     _winapi.CreateJunction(str(root), str(root / "sub" / "up"))
-    assert reader._custom._linked(str(root / "sub" / "up")) and not reader._custom._linked(str(root / "sub"))
+    assert reader._linked(str(root / "sub" / "up")) and not reader._linked(str(root / "sub"))
     assert [*reader.record(root, ".", ["lib"])["libraries"]["lib"]] == [PJ]
 
 
