@@ -76,7 +76,8 @@ with 0 there is nothing to score, so step 1d stops the run and shows
 `status`: `moved` (another major version: a finding, step 5: MEDIUM),
 `not_compared`, `changed` or `same`; it is null when the map holds no
 versions this release can compare, or a helper is missing. `library_notes`
-says why, and names each manifest that cannot be read. `warnings` is what the
+says why, and names each manifest that cannot be read, or could not be at the
+build. `warnings` is what the
 run records when the score leaves some out (`citations_not_compared: 3 of 10`,
 `library_versions_not_compared: 1 of 4`, and one for each note, save for a
 manifest that could not be read when the stack was built either and has not
@@ -325,8 +326,9 @@ def compare(record: dict, line_hash, file_hash, file: File | None) -> dict:
     return {**row, "status": "same"}
 
 
-def _beside(stats: dict, unread: int) -> str:
-    """What the drift score leaves out, `unread` manifests included, for the line it stands on; "" for nothing."""
+def _beside(stats: dict, unread: tuple[int, int]) -> str:
+    """What the drift score leaves out, the manifests `unread` today and at the build only included, for the line it
+    stands on; "" for nothing."""
     changed, skipped, unseen, files = (stats[key] for key in ("changed", "not_compared", "not_found_today", "files_changed"))
     parts = [f"{changed} of {stats['total']} citations {'reads' if changed == 1 else 'read'} differently" if changed else "",
              f"{skipped} of {stats['total']} citations not compared" + (f" ({unseen} not found today)" if unseen else "")
@@ -340,7 +342,8 @@ def _beside(stats: dict, unread: int) -> str:
         inside, skipped, total = libraries["changed"], libraries["not_compared"], libraries["total"]
         parts += [f"{inside} of {total} libraries changed inside one major version" if inside else "",
                   f"{skipped} of {total} library versions not compared" if skipped else "",
-                  f"{unread} {'manifest' if unread == 1 else 'manifests'} not read" if unread else ""]
+                  *(f"{count} {'manifest' if count == 1 else 'manifests'} not read{when}" if count else ""
+                    for count, when in zip(unread, ("", " when the stack was built")))]
     return ", ".join(filter(None, parts))
 
 
@@ -358,7 +361,7 @@ def audit(provenance: dict, root: Path) -> dict:
              "files_compared": len(compared), "files_changed": len(changed)}
     named = {name for _, record in records if (name := record["source_library"]) and isinstance(name, str)}
     found, why = library_versions("compare", provenance.get("library_versions"), root, named)
-    libraries, notes, quiet, unread = found or (None, [why], [], 0)
+    libraries, notes, quiet, unread = found or (None, [why], [], (0, 0))
     # a name that is no UTF-8 would stop the emitter and the report's tables, which write these texts
     safe = lambda text: text.encode("utf-8", "backslashreplace").decode()
     notes, quiet = ([safe(note) for note in each] for each in (notes, quiet))
@@ -371,10 +374,11 @@ def audit(provenance: dict, root: Path) -> dict:
     if libraries and stats["libraries"]["not_compared"]:
         warnings.append(f"library_versions_not_compared: {stats['libraries']['not_compared']} of {len(libraries)}")
     warnings += [f"library_versions_not_compared: {note}" for note in notes]
-    return {"built": provenance.get("generated_at"), "compared": count, "not_compared": sorted(left_out),
-            "warnings": warnings, "stats": stats, "beside_score": _beside(stats, unread), "files_changed": sorted(changed),
-            "libraries": libraries, "library_notes": [*notes, *quiet],
-            "records": sorted(rows, key=lambda row: row["today"] not in (NOT_THERE, NOT_NAMED))}
+    return ({
+        "built": provenance.get("generated_at"), "compared": count, "not_compared": sorted(left_out),
+        "warnings": warnings, "stats": stats, "beside_score": _beside(stats, unread), "files_changed": sorted(changed),
+        "libraries": libraries, "library_notes": [*notes, *quiet],
+        "records": sorted(rows, key=lambda row: row["today"] not in (NOT_THERE, NOT_NAMED))})
 
 
 def _write_map(path: Path, provenance: dict) -> None:

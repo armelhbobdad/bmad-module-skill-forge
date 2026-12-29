@@ -520,6 +520,7 @@ ROWS = {
     # a file of the same source: its host, its checksum, its folder in an index and its tags may say a number too
     "npm, a host with the old version in it": (MOVED, {PJ: package("http://10.1.0.5/lib-1.0.tgz")}, {PJ: package("http://10.1.0.5/lib-2.0.tgz")}),
     **{f"pip, {what} moves": (MOVED, *({"requirements.txt": f"lib @ https://h/{path}\n"} for path in paths)) for what, *paths in (
+        ("a wheel with one number", "lib-308-cp310-cp310-win32.whl", "lib-310-cp311-cp311-win32.whl"),
         ("a tarball with a checksum", "x/lib/tarball/v4.1.0#sha256=aa", "x/lib/tarball/v5.0.0#sha256=bb"),
         ("a wheel of an index", f"packages/5c/2d/{'3d' * 30}/lib-4.1.0-cp310-cp310-win32.whl", f"packages/6a/11/{'0f' * 30}/lib-5.0.0-cp311-cp311-win32.whl"))},
     "npm, the second number of a file name moves": (UNSURE, {PJ: package("https://h/lib-cuda-12.1-4.1.0.tgz")}, {PJ: package("https://h/lib-cuda-12.1-5.0.0.tgz")}),
@@ -960,7 +961,9 @@ def test_a_manifest_that_cannot_be_read_is_a_warning_only_when_it_changed(tmp_pa
         assert result["libraries"][0]["status"] == SAME and BROKEN in result["tables"], what
         assert [each.split(": ")[0] for each in result["warnings"] if BROKEN in each] == ["library_versions_not_compared"] * warned, what
         assert len(result["warnings"]) == warned, what
-        assert (result["score"], result["beside_score"]) == ("CLEAN", "1 manifest not read" if warned else ""), what
+        beside = "" if not warned else f"1 manifest not read{'' if what == 'other bytes' else ' when the stack was built'}"
+        assert (result["score"], result["beside_score"]) == ("CLEAN", beside), what
+        assert ("build the stack again" in result["tables"]) == (what in ("it can be read now", "gone")), what
 
 
 def test_a_library_that_only_an_unread_manifest_declared_is_said_to_be_so(tmp_path):
@@ -972,9 +975,42 @@ def test_a_library_that_only_an_unread_manifest_declared_is_said_to_be_so(tmp_pa
             f"built: b/package.json, {BROKEN} could not be read then, and no other manifest declared it")
 
 
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="needs a folder that this user cannot open")
+@pytest.mark.parametrize("more", [{}, {BROKEN: "{"}])
+def test_a_library_that_only_a_shut_folder_declared_is_said_to_be_so(tmp_path, more):
+    root = write(tmp_path / "proj", {"b/package.json": package("^4"), "examples/a/x": ""})
+    folders = [root / "b", root / "examples" / "a"]
+    for folder in folders:
+        folder.chmod(0)
+    try:
+        build(tmp_path, more)
+    finally:
+        for folder in folders:
+            folder.chmod(0o755)
+    (row,) = audit(tmp_path)["libraries"]
+    names = f"{BROKEN}, b/ could not be read" if more else "b/ could not be opened"
+    assert row["status"] == UNSURE and row["why"].endswith(f"built: {names} then, and no other manifest declared it")
+
+
+def test_two_projects_of_one_repository_do_not_share_what_their_workspaces_take_in(tmp_path):
+    root = write(tmp_path, {f"{name}/{file}": text for name, folder, version in (("a", "packages", "4.1.5"), ("b", "other", "5.0.0")) for file, text in (
+        (PJ, json.dumps({"workspaces": [f"{folder}/*"]})), ("yarn.lock", yarn(version)), (f"packages/x/{PJ}", package("*")))})
+    held = reader.record(root, ".", ["lib"])["libraries"]["lib"]
+    assert {place: each["locked"] for place, each in held.items()} == {"a/packages/x/package.json": {"a/yarn.lock": ["4.1.5"]}, "b/packages/x/package.json": {}}
+
+
+def test_a_scan_root_that_is_gone_is_said_to_be_so(tmp_path):
+    build(tmp_path, {"app/package.json": package("^4")}, scan="app")
+    (tmp_path / "proj" / "app" / PJ).unlink()
+    assert audit(tmp_path)["libraries"][0]["why"] == "app/package.json no longer declares it"
+    (tmp_path / "proj" / "app").rmdir()
+    assert audit(tmp_path)["libraries"][0]["why"] == "app/package.json cannot be read"
+
+
 def test_a_manifest_that_breaks_after_the_build_is_a_warning(tmp_path):
     build(tmp_path, {PJ: package("^4")})
     assert audit(tmp_path, {PJ: package("^4"), BROKEN: "{", "b/package.json": "{"})["beside_score"] == "2 manifests not read"
+    assert "requirements-dev.txt cannot be read" in audit(tmp_path, {PJ: package("^4"), "requirements-dev.txt": "<<<<<<< HEAD"})["warnings"][0]
     result = audit(tmp_path, {PJ: package("^4"), BROKEN: "<<<<<<< HEAD", "templates/a/package.json": "{{x}}"})
     (warning,) = result["warnings"]
     assert BROKEN in warning and "templates" not in warning + result["tables"] and BROKEN in result["tables"]
@@ -1310,6 +1346,15 @@ def test_no_edit_of_a_declaration_goes_unseen():
                 assert [each for each in edits(table[field]) if recorded({**table, field: each}) == recorded(table)] == [], (field, table)
 
 
+def test_the_reason_says_what_a_declaration_does_not_tell():
+    said = lambda *texts: reader._judge(PJ, *({"declared": [text], "locked": {}} for text in texts), [])
+    one, other = (reader._shown(text, "lib", "npm") for text in ("x/m#v4.1.0", "x/m#lib-v5.0.0"))
+    for texts, reason in (((one, other), "names the package, the commit or the branch of its source on one side only"),
+                          ((">=4", ""), "does not fix one major version"), ((one, ">=4"), "does not fix one major version")):
+        status, why = said(*texts)
+        assert status == UNSURE and why.endswith(reason), why
+
+
 def test_a_long_text_is_cut_at_once():
     start = time.process_time()
     for unit in ("-1.1", "/-1.1", "@1.1", "&semver:4 ", "1.1.zip-", "1", "/releases/download/", "/releases/download/a", "/-/archive/", "/-/archive/a", "/zip/a", ".tar.a"):
@@ -1536,6 +1581,7 @@ def test_a_pipe_is_never_opened(tmp_path):
     root, bundle = write(tmp_path / "proj", {PJ: package("^4"), "b/x": ""}), tmp_path / "bundle.json"
     os.mkfifo(root / "b" / PJ)
     os.mkfifo(root / LOCK)
+    os.mkfifo(root / "b" / ".git")
     bundle.write_text('{"per_library_extractions": [{"library": "lib"}]}', encoding="utf-8")
     subprocess.run([sys.executable, str(SCRIPTS / "skf-stack-citations.py"), "versions", str(bundle), "--scan-root", ".", "--project-root",
                     str(root), "-o", str(tmp_path / "out.json")], check=True, capture_output=True, timeout=60)

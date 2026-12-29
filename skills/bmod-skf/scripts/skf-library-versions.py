@@ -15,7 +15,7 @@ Python environment, a clone or a linked worktree. `record` keeps for each place
 
   declared  every version text its runtime and development entries give. A text that can hold a URL, and an entry that
             names a source (SOURCES), is a sha256 behind each version that it, its tag or its file name gives; a
-            second sha256 stands for its commit or its branch, or for what its tag says beside the version
+            second sha256 stands for its commit, its branch or what stands beside the version in its tag
   locked    {lock file: [version]}, what a lock file beside the manifest or above it, up to the project root, gives
             the project's OWN package (LOCKS); none at all when one of them lies there and is not read
   rules     what another setting of the project says of its version: an override, a catalog, a uv constraint or source,
@@ -413,7 +413,9 @@ def _file(path: str) -> tuple[str, str, str]:
     name, ending = file.groups() if file else ("", "")
     if ending == ".whl":
         found = re.match(rf"[^-]+-(v?\d+(?:\.\d+)*{ENDINGS})(?=[-+%])", name)
-        return (path[:file.start() + found.end()] + path[file.end(1):], found[1], "") if found else (path, "", "")
+        if not found:
+            return path, "", ""
+        return f"{path[:file.start() + found.start(1)]}\0{path[file.end(1):]}", found[1], ""
     release = _below(base, RELEASE)
     archive = None if release else _below(base, GITLAB)
     if not (release or archive) and (folders := list(ARCHIVE.finditer(base))):
@@ -752,7 +754,9 @@ def record(top, scan_root, libraries) -> dict:
         if path != str(start) and _custom._marked(folders, held):
             # a clone, a linked worktree or a Python environment is not the project's; a submodule is
             try:
-                link = files.text(f"{folder}/.git").strip()  # not through `load`: it is no file of the record
+                link = "/worktrees/x"  # a pipe with that name would wait for ever; not `load`: it is not recorded
+                if os.path.isfile(top / folder / ".git"):
+                    link = files.text(f"{folder}/.git").strip()
             except (OSError, ValueError):
                 link = "/worktrees/x"
             if re.match(r"(?!.*/modules/).*/worktrees/[^/]+$", link):
@@ -790,13 +794,15 @@ def _step(then: list[str], now: list[str], major, place: str) -> str | None:
 
 
 def _edited(then: list[str], now: list[str], place: str) -> str | None:
-    """`_step` of a declaration; None too when only one side's tag names a package (`v4.1.0`, then `lib-v5.0.0`): the
-    releases of a repository and of a package in it have numbers of their own."""
-    return _step(then, now, _fixed, place) if _names(then) == _names(now) else None
+    """`_step` of a declaration; None too when they are `_apart`."""
+    return None if _apart(then, now) else _step(then, now, _fixed, place)
 
 
-def _names(texts: list[str]) -> set[bool]:
-    return {text.count("sha256:") > 1 for text in texts if _before_hash(text)}
+def _apart(then: list[str], now: list[str]) -> bool:
+    """Whether only one side's version stands beside a second hash (`v4.1.0`, then `lib-v5.0.0`): the releases of a
+    repository and of a package in it have numbers of their own."""
+    sides = [{text.count("sha256:") > 1 for text in texts if _before_hash(text)} for texts in (then, now)]
+    return all(sides) and sides[0] != sides[1]
 
 
 def _shut_out(declared: list[str], locked: list[str], place: str) -> bool:
@@ -837,7 +843,8 @@ def _by_declaration(place: str, then: dict, now: dict, unread: list[str]) -> tup
     folders, locks = _up(posixpath.dirname(place)), LOCKS.get(posixpath.basename(place), ())
     lost = [file for file in unread if posixpath.basename(file) in locks and posixpath.dirname(file) in folders]
     fixed = "names another package" if any(text.startswith(ALIASES) for text in old + new) else (
-        "does not fix one major version" if _names(old) == _names(new) else "names a package in only one of two tags")
+        "names the package, the commit or the branch of its source on one side only" if _apart(old, new) else
+        "does not fix one major version")
     return "not_compared", (
         f"{place}: " + (f"{lost[0]} is not read" if lost else "no lock file gave a version to compare both times")
         + (f", and {SETTLED} ({said})" if rules else f", and its declaration ({said}) {fixed}"))
@@ -965,10 +972,10 @@ def _row(library: str, built: dict, today: dict) -> dict:
             judged.append(("not_compared", f"{place} declares it only now ({_said(held['declared'])}), with a "
                            + ("major version no other manifest is known to have used" if told else
                               "version that cannot be told"), None))
-    broken = _few(unread_manifests(built), ", ", " and")
+    broken, shut = unread_manifests(built), _shut_folders(built)
     nowhere = "" if library not in built["libraries"] else (
-        f": {broken} could not be read then, and no other manifest declared it" if broken else
-        ": no manifest that Skill Forge compares declared it")
+        f": {_few(broken + shut, ', ', ' and')} could not be {'read' if broken else 'opened'} then, and no other "
+        "manifest declared it" if broken or shut else ": no manifest that Skill Forge compares declared it")
     said = judged or silent or [
         ("not_compared", f"no version of it was recorded when the stack was built{nowhere}", None)]
     status = next(status for status in STATUSES if any(status == each for each, *_ in said))
@@ -981,15 +988,24 @@ def _few(items: list[str], between: str, last: str) -> str:
 
 
 def unread_manifests(record: dict) -> list[str]:
-    """The manifests of a record that could not be read, without those never compared or graded."""
+    """The manifests of a record that could not be read, without those of kinds never compared and those in example or
+    vendored folders."""
     return [file for file in record["unread"] if not _aside(file, record) and (
         posixpath.basename(file) in MANIFESTS or OTHER_REQUIREMENTS.search(file))]
 
 
-def compare(built: dict, top, names=()) -> tuple[list[dict], list[str], list[str], int]:
+def _shut_folders(record: dict) -> list[str]:
+    """The folders of a record that could not be opened, without example and vendored ones: a null under no name of a
+    file that is read."""
+    return [f"{path}/" for path, data in record["unread"].items() if data is None and not (
+        posixpath.basename(path) in {*PARSERS, *_scan.MANIFEST_ECOSYSTEMS} or OTHER_REQUIREMENTS.search(path)
+        or _aside(f"{path}/x", record))]
+
+
+def compare(built: dict, top, names=()) -> tuple[list[dict], list[str], list[str], tuple[int, int]]:
     """(one row for each library of a `record`, and of `names`: its status, and why; what they leave out, a sentence
-    each; the same for what cannot be read and did not change; how many manifests the first of the two names). Raises
-    for what is no record."""
+    each; the same for what cannot be read and did not change; how many manifests the first of the two names: that
+    cannot be read today, that could not be at the build only). Raises for what is no record."""
     if not isinstance(built["reader"], dict):
         raise ValueError("no record that this release of Skill Forge can compare")
     rows, today = [], record(top, built["scan_root"] or ".", built["libraries"])
@@ -1000,12 +1016,15 @@ def compare(built: dict, top, names=()) -> tuple[list[dict], list[str], list[str
             rows.append({"library": library, "status": "not_compared",
                          "why": "what was recorded of it cannot be compared"})
     then, now = built["unread"], today["unread"]
-    broken = sorted({*unread_manifests(built), *unread_manifests(today)})
-    still = [file for file in broken if then.get(file) and then[file] == now.get(file)]
-    named = [_few(files, ", ", " and") for files in ([file for file in broken if file not in still], still)]
-    notes = [f"{named[0]} cannot be read, or could not be when the stack was built"] if named[0] else []
-    quiet = [f"{named[1]} cannot be read, and did not change since the stack was built"] if named[1] else []
+    broken = unread_manifests(today)
+    still = [file for file in broken if then.get(file) and then[file] == now[file]]
+    fresh = [file for file in broken if file not in still]
+    past = [file for file in unread_manifests(built) if file not in broken]
+    said = lambda files, rest: [f"{_few(files, ', ', ' and')} {rest}"] if files else []
+    notes = [*said(fresh, "cannot be read"),
+             *said(past, "could not be read when the stack was built: build the stack again")]
+    quiet = said(still, "cannot be read, and did not change since the stack was built")
     if any(built["reader"].get(kind) != number for places in built["libraries"].values()
            for kind, number in READER.items() if kind in map(_kind, places)):
         notes.append("another release of Skill Forge recorded some of the versions: build the stack again")
-    return rows, notes, quiet, len(broken) - len(still)
+    return rows, notes, quiet, (len(fresh), len(past))

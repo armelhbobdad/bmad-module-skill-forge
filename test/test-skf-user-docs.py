@@ -3921,7 +3921,7 @@ _STACK_COMMIT_WORDS = dict.fromkeys((
     '"source_commit": {"{repo_1}": "{hash_1}", "{repo_2}": "{hash_2}"}', '"source_commit": null', "(`source_repo` / `source_commit` / `source_ref`)",
     "`source_repo` and `source_commit` capture the upstream anchor(s)", "(`source_repo`, `source_commit`, `source_ref`) are `null`",
     "`source_repo`, `source_commit` and `generated_at`", "source_commit, source_ref and generated_at)", "which §9 commits whole",
-    "### 9. Commit Staging Directory", "a second sha256 of its commit or branch when it names one"), 1)
+    "### 9. Commit Staging Directory", "a second sha256 of its commit, its branch or what stands beside the version in its tag"), 1)
 # What Create Skill's extract step says of one, and how often: where the capture is described, the field of the run's record,
 # and the default branch.
 _EXTRACT_COMMIT_WORDS = {"source-commit capture, version reconciliation": 1, "Source Commit Capture and Version Reconciliation": 2,
