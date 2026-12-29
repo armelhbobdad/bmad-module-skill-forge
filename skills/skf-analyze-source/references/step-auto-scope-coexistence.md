@@ -16,7 +16,7 @@ Present the user with the coexistence decision, one bullet per `matches[]` entry
 
 Actions:
   [A]longside: Create a new wiki skill with "-wiki" suffix (existing skill untouched)
-  [M]erge:     Update the existing skill via US workflow (wiki data enriches it; SKF-generated skills only)
+  [M]erge:     Update the existing skill via US workflow (wiki data enriches it; SKF-generated skills only; US refuses a stack skill, which SS builds again)
   [S]kip:      Do not create or modify any skill for this library
 
 Choose [A/M/S]:
