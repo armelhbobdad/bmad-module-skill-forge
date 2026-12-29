@@ -866,7 +866,8 @@ def _judge(place: str, then: dict | None, now: dict | None, unread: list[str]) -
             or all(_major(version, place) for version in held[lock] + holds[lock])]
     if not both:
         return _by_declaration(place, then, now, unread)
-    why = f"{place}: " + "; ".join(f"{', '.join(held[lock])} to {', '.join(holds[lock])} in {lock}" for lock in both)
+    why = f"{place}: " + "; ".join(
+        f"{' to '.join(dict.fromkeys(', '.join(side[lock]) for side in (held, holds)))} in {lock}" for lock in both)
     steps = {"same" if held[lock] == holds[lock] else _step(held[lock], holds[lock], _major, place) for lock in both}
     agree = all(len({frozenset(_major(version, place) for version in versions) for versions in side.values()}) == 1
                 for side in (held, holds))

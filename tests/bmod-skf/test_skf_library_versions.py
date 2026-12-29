@@ -984,8 +984,8 @@ def test_what_an_audit_says(tmp_path, row):
     assert result["warnings"] == (["library_versions_not_compared: 1 of 1"] if status == UNSURE else [])
     assert result["beside_score"] == {UNSURE: "1 of 1 library versions not compared",
                                       CHANGED: "1 of 1 libraries changed inside one major version"}.get(status, "")
-    assert (library["why"] in result["tables"].replace("\\", "")) == (status != SAME)
-    assert (f"| `lib` | {TITLES[status]} | " in result["tables"]) == (status != SAME)
+    assert library["why"] in result["tables"].replace("\\", "")
+    assert f"| `lib` | {TITLES[status]} | " in result["tables"]
     assert "stack was built: " + ", ".join(f"{int(each == status)} {title}" for each, title in TITLES.items()) + "." in result["tables"]
     for finding in json.loads((tmp_path / "findings.json").read_text(encoding="utf-8")):
         assert finding["source_library"] == "lib" and finding["detail"].endswith(f"when the stack was built: {library['why']}")
@@ -1829,8 +1829,17 @@ def test_a_go_module_whose_name_ends_in_its_major_version(tmp_path):
 def test_the_report_lists_the_moved_libraries_first_and_counts_each(tmp_path):
     build(tmp_path, {PJ: package("^4"), "requirements.txt": "a==4.1\nb==4.1\nc==4.1\n"}, ("a", "b", "c", "lib"))
     tables = audit(tmp_path, {PJ: package("^5"), "requirements.txt": "a==4.2\nb>=4\nc==4.1\n"})["tables"]
-    assert re.findall(r"^\| `(\w+)` \| (?!use)", tables, re.M) == ["lib", "b", "a"]
+    assert re.findall(r"^\| `(\w+)` \| (?!use)", tables, re.M) == ["lib", "b", "a", "c"]
     assert "Of 4 libraries, " in tables and "1 the same." in tables
+
+
+def test_a_clean_report_names_each_library_with_its_version(tmp_path):
+    files = {PJ: json.dumps({"dependencies": {"lib": "^4", "ms": "^2.1.3"}}), LOCK: npm("4.1.0")}
+    build(tmp_path, files, ("lib", "ms"))
+    result = audit(tmp_path)
+    assert result["score"] == "CLEAN" and "0 changed inside one major version (not graded), 2 the same." in result["tables"]
+    assert f"| `lib` | the same | {PJ}: 4.1.0 in {LOCK} |" in result["tables"]
+    assert f"| `ms` | the same | {PJ}: ^2.1.3 |" in result["tables"]
 
 
 def test_a_library_with_many_places_names_three_and_counts_the_rest(tmp_path):
