@@ -193,7 +193,9 @@ def cmd_write(target: Path) -> None:
     try:
         fd = os.open(tmp, flags, 0o644)
         try:
-            os.write(fd, data)
+            rest = memoryview(data)
+            while rest:
+                rest = rest[os.write(fd, rest):]  # os.write may write fewer bytes than asked
             os.fsync(fd)
         finally:
             os.close(fd)
