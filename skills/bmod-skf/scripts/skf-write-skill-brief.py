@@ -782,7 +782,9 @@ def atomic_write(target: Path, content: str) -> int:
     try:
         fd = os.open(tmp, flags, 0o644)
         try:
-            os.write(fd, encoded)
+            rest = memoryview(encoded)
+            while rest:
+                rest = rest[os.write(fd, rest):]  # os.write may write fewer bytes than asked
             os.fsync(fd)
         finally:
             os.close(fd)
