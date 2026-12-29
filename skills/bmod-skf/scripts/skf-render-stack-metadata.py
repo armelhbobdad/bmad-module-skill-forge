@@ -1105,6 +1105,28 @@ def importer_check(entries: list[dict], imports_file: str, source_root: str,
     return None
 
 
+# An import statement in the code of a file, over all its lines, with what it binds: `import a, { b } from 'm'`,
+# `import 'm'`, `export { a } from 'm'`, `const { a } = require('m')`, `a: await import('m')`, and a member taken from
+# the module (`require('m').a`). A call in the middle of an expression is matched alone, less what stands around it.
+_JS_IMPORTED_RE = re.compile(
+    r"""(?:^|;)[ \t]*(?:
+          import(?:\s+type)?(?:\s+[\w$]+(?:\s*,)?)?(?:\s*\*\s*as\s+[\w$]+|\s*\{[^{}()=;]*\})?
+            \s*from\s*['"][^'"\n]*['"]
+        | import\s*['"][^'"\n]*['"]
+        | export(?:\s+type)?\s*(?:\*(?:\s*as\s+[\w$]+)?|\{[^{}()=;]*\})\s*from\s*['"][^'"\n]*['"]
+        )
+      | (?:(?:(?<![\w$.])[\w$.]+|\{[^{}()=;]*\})\s*[=:]\s*)?(?:await\s+)?
+        (?<![\w$.])(?:import|require)\s*\(\s*['"`][^'"`\n]*['"`]\s*\)?(?:\s*\??\.\s*[\w$]+)*""",
+    re.MULTILINE | re.VERBOSE,
+)
+_PY_IMPORTED_RE = re.compile(
+    r"""(?:^|[;:])[ \t]*(?:from[ \t]+[\w.]+(?:[ \t]|\\\n)+)?import(?!\w)(?:[ \t]*\([^()]*\)|(?:\\\n|[^\n;(])*)
+      | (?:(?<![\w.])[\w.]+\s*=\s*)?(?:(?<![\w.])importlib\s*\.\s*)?(?<!\w)(?:import_module|__import__)
+        \s*\(\s*['"][^'"\n]*['"]\s*\)?(?:\s*\.\s*\w+)*""",
+    re.MULTILINE | re.VERBOSE,
+)
+
+
 def _code_lines(path: str, text: list[str], imports, lines) -> list[str]:
     """The lines of a Python, TypeScript or JavaScript file without comments
     and strings. A string that holds a `{` stays: an f-string or a template
@@ -1119,18 +1141,38 @@ def _code_lines(path: str, text: list[str], imports, lines) -> list[str]:
     return [lines._JS_STRING_RE.sub(lambda m: m[0] if "{" in m[0] else "''", line) for line in code]
 
 
+def _split_imports(path: str, code: list[str],
+                   statements: dict[int, set[str]]) -> tuple[list[str], dict[int, set[str]]]:
+    """(the lines of `code` without their import statements and what these bind, the modules named by the statement on
+    each line), where `statements` names them on the one line of the statement that _import_statements gives."""
+    pattern = _PY_IMPORTED_RE if PurePosixPath(path).suffix in _PYTHON_SUFFIXES else _JS_IMPORTED_RE
+    text, modules = "\n".join(code), dict(statements)
+    line, at = 1, 0
+    for match in pattern.finditer(text):
+        line, at = line + text.count("\n", at, match.start()), match.start()
+        of = range(line, line + match[0].count("\n") + 1)
+        if len(of) > 1:
+            named = set().union(*(statements.get(number, ()) for number in of))
+            modules.update((number, modules.get(number, set()) | named) for number in of)
+    return pattern.sub(lambda match: " " + "\n" * match[0].count("\n"), text).split("\n"), modules
+
+
 def cited_uses(entries: list, imports_file: str, source_root: str) -> tuple[set[int], dict[int, set[int]]]:
     """For skf-verify-provenance-completeness.py's `verify --imports`: the
     records whose cited line uses their library, and of each record that cites
-    a file importing its library the lines of that file which import it.
+    a file the import counts list for its library the lines it may be moved
+    to: those that import the library, and none when its own line, comments
+    and strings included, names the export.
 
     Which files those are is relabel's rule (its docstring): a file that
     imports a library holds its imports and calls, unless the file is part of
-    the library itself. There a line uses the library when an import statement
-    of the library stands on it, or when its code names the export, with
-    neither a comment nor a string counted (_code_lines): a call, a member or
-    a type. The lines of an import that breaks its list of names over several
-    count as one statement. Python, TypeScript and JavaScript only.
+    the library itself. There a line uses the library when it belongs to an
+    import statement of the library, or when its code names the export, with
+    neither a comment nor a string counted (_code_lines), nor an import of
+    another module and what that binds (_split_imports): a call, a member or a
+    type. Of a dotted name only the last part is looked for. A statement
+    broken over several lines counts with each of them. Python, TypeScript
+    and JavaScript only.
 
     Raises InputError, ImportError or OSError as _importer_records does.
     """
@@ -1140,28 +1182,27 @@ def cited_uses(entries: list, imports_file: str, source_root: str) -> tuple[set[
         return set(), {}
     imports, lines = rules
     citations = _load_sibling(_CITATIONS_HELPER, "skf_stack_citations_rules", "no use of a library can be told")
-    root, cache, import_lines, code_of = Path(source_root), lines._SourceCache(), {}, {}
-    uses, importing = set(), {}
+    root, cache, import_lines, read = Path(source_root), lines._SourceCache(), {}, {}
+    uses, targets = set(), {}
     for index, library, path in cited:
         statements = _import_statements(path, root, imports, cache, import_lines)
         if statements is None or not lines.line_rule_applies(path, None):
             continue
-        if path not in code_of:
-            code_of[path] = code = _code_lines(path, cache.lines((root / path).resolve()), imports, lines)
-            if PurePosixPath(path).suffix not in _PYTHON_SUFFIXES:
-                # `import {`, the names, `} from 'lib'`: the module stands on the last line only
-                for number in sorted(lines._js_import_list_lines(code), reverse=True):
-                    if number not in statements and "}" not in code[number - 1]:
-                        statements[number] = statements.get(number + 1, set())
-        code, line = code_of[path], lines._coerce_line(entries[index].get("source_line"))
-        importing[index] = {number for number, modules in statements.items()
-                            if modules & names[library] and code[number - 1].strip()}
+        raw = cache.lines((root / path).resolve())
+        if path not in read:
+            code = _code_lines(path, raw, imports, lines)
+            read[path] = code, *_split_imports(path, code, statements)
+        code, left, modules = read[path]
+        importing = {number for number, named in modules.items() if named & names[library] and code[number - 1].strip()}
+        line, targets[index] = lines._coerce_line(entries[index].get("source_line")), importing
+        if not isinstance(line, int) or not 0 < line <= len(raw):
+            continue
         parts = citations.parts_of(entries[index].get("export_name"))
-        named = parts and isinstance(line, int) and 0 < line <= len(code) and line not in statements and (
-            citations._holds(code[line - 1], parts[-1]))
-        if named or line in importing[index]:
+        if line in importing or parts and citations._holds(left[line - 1], parts[-1]):
             uses.add(index)
-    return uses, importing
+        if parts and citations._holds(raw[line - 1], parts[-1]):
+            targets[index] = set()
+    return uses, targets
 
 
 def relabel(stats, entries: list[dict], changes: dict[int, list[dict]] | None = None) -> tuple[list[dict], dict, dict]:

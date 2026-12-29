@@ -216,18 +216,21 @@ an indented line, and the item carries `move_by_hand: true`.
 
 Uses (`--imports FILE`, the skf-count-imports.py `count` result, for a
 code-mode stack): a stack records an export it knows only from the project
-at a line that imports or calls it. So an entry passes too when its file
-imports its `source_library`, is no part of that library, and its line
-imports the library or names the export in its code, by `cited_uses` of
+at a line that imports or calls it. So an entry passes too when the import
+counts list its file for its `source_library`, the file is no part of that
+library, and its line imports the library or names the export in its code
+(of a dotted name only the last part is looked for), by `cited_uses` of
 skf-render-stack-metadata.py beside this script, whose `relabel` tells such
 files by the same rule. `summary.uses_count` counts them. In such a file the
-one line found can define a namesake of the project's own, so an item whose
-one `definition_lines` value does not import the library carries
-`move_by_hand: true`. When the import counts or a helper cannot be read,
-`summary.use_check` is `skipped: <why>`, no use passes, and every item with
-one line carries it. An export's alias (`import { config as load }`, then
-`load()`) and a default export's own name for it are not followed: such a
-line stays listed. Without the flag nothing of this is looked at.
+one line found can define a namesake of the project's own, and the comment
+and string rules can miss a call, so an item carries `move_by_hand: true`
+when its one `definition_lines` value does not import the library, and when
+its own line, comments and strings included, names the export. When the
+import counts or a helper cannot be read, `summary.use_check` is
+`skipped: <why>`, no use passes, and every item with one line carries it. An
+export's alias (`import { config as load }`, then `load()`) and a default
+export's own name for it are not followed: such a line stays listed. Without
+the flag nothing of this is looked at.
 
 Citation check (`--skill-dir DIR`, which must hold a `SKILL.md`): scans
 `DIR/SKILL.md` and `DIR/references/**/*.md` for `[AST:path:Ln]` /
@@ -5593,16 +5596,19 @@ def resolve_source_root(prov: dict, override: str | None) -> Path | None:
 def _cited_uses(
     entries: object, imports_file: str, source_root: Path
 ) -> tuple[set[int], dict[int, set[int]] | None, str]:
-    """(the entries whose line uses their library, the lines that import the
-    library in the file of each entry that cites a file importing it, the
+    """(the entries whose line uses their library, the lines a script may move
+    an entry to for each one that cites a file listed for its library, the
     `use_check` of the summary), by skf-render-stack-metadata.py's rule. When
     that cannot be told, (no entry, None, `skipped: <why>`): then no script
-    moves an entry."""
+    moves an entry. The reason names the counts file without its folder."""
     try:
         rules = _load_sibling_module(STACK_RULES_HELPER, "skf_render_stack_metadata_uses")
         return *rules.cited_uses(entries if isinstance(entries, list) else [], imports_file, str(source_root)), "checked"
     except (ImportError, OSError, SyntaxError, ValueError) as exc:
-        return set(), None, f"skipped: {' '.join(str(exc).split())}"
+        why = str(exc)
+        for given in (imports_file, repr(imports_file)[1:-1]):
+            why = why.replace(given, Path(imports_file).name)
+        return set(), None, f"skipped: {' '.join(why.split())}"
 
 
 def verify(
@@ -5639,7 +5645,7 @@ def verify(
     line_check_skipped = 0
     line_check_folded = 0
     uses: set[int] = set()
-    importing: dict[int, set[int]] | None = {}
+    targets: dict[int, set[int]] | None = {}
     use_summary: dict = {}
     if imports_file is not None:
         use_summary = {"use_check": "skipped-no-source-root", "uses_count": 0}
@@ -5647,7 +5653,7 @@ def verify(
         cache = _SourceCache()
         entries = prov.get("entries")
         if imports_file is not None:
-            uses, importing, use_summary["use_check"] = _cited_uses(entries, imports_file, source_root)
+            uses, targets, use_summary["use_check"] = _cited_uses(entries, imports_file, source_root)
         if isinstance(entries, list):
             for index, entry in enumerate(entries):
                 if not isinstance(entry, dict):
@@ -5706,10 +5712,10 @@ def verify(
                     if folded_to is not None:
                         item["folded_to"] = folded_to
                     # In a file that imports the library, the one line found can
-                    # define a namesake of the project's own: only an import of
-                    # the library is a line to move the entry to.
+                    # define a namesake of the project's own, and a line that names
+                    # the export can be right: `targets` holds the lines to move to.
                     found = item["definition_lines"]
-                    if len(found) == 1 and (importing is None or found[0] not in importing.get(index, found)):
+                    if len(found) == 1 and (targets is None or found[0] not in targets.get(index, found)):
                         by_hand = True
                     if by_hand:
                         item["move_by_hand"] = True
