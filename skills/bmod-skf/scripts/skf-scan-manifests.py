@@ -790,7 +790,7 @@ def parse_package_swift(text: str) -> tuple[list[Dep], list[str]]:
 
 
 # skf-library-versions.py stores what these and DEV_PARSERS give in each code-mode stack: when one of them comes to
-# give another name or version for the same file, raise the READER of that language there, and of no other.
+# give another name or version for the same file, see READER there.
 PARSERS = {
     "package.json": parse_package_json,
     "pyproject.toml": parse_pyproject_toml,

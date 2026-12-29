@@ -10,7 +10,7 @@ the cited line had when the stack was built with the text the file has now.
 
   uv run skf-stack-citations.py versions <extraction-bundle.json> --scan-root <dir> --project-root <dir>
                                          -o <library-versions.json>
-  uv run skf-stack-citations.py stamp <provenance-map.json> --project-root <dir> [--versions <library-versions.json>]
+  uv run skf-stack-citations.py stamp <provenance-map.json> --project-root <dir> [--versions-file <library-versions.json>]
   uv run skf-stack-citations.py compare <provenance-map.json> --project-root <dir>
                                         -o <stack-citations.json>
 
@@ -74,12 +74,13 @@ is nothing to add. `compared` counts the records that are not `not_compared`:
 with 0 there is nothing to score, so step 1d stops the run and shows
 `not_compared`, each file with its `why`. `libraries` gives each library one
 `status`: `moved` (another major version: a finding, step 5: MEDIUM),
-`not_compared`, `changed` or `same`; it is null when no version
-could be compared. `library_notes` says why, and names each manifest that
-cannot be read. `warnings` is what the run records when the score leaves some
-out (`citations_not_compared: 3 of 10`, `library_versions_not_compared: 1 of
-4`, and one for each note, save for a manifest that could not be read when the
-stack was built either and has not changed since).
+`not_compared`, `changed` or `same`; it is null when the map holds no
+versions this release can compare, or a helper is missing. `library_notes`
+says why, and names each manifest that cannot be read. `warnings` is what the
+run records when the score leaves some out (`citations_not_compared: 3 of 10`,
+`library_versions_not_compared: 1 of 4`, and one for each note, save for a
+manifest that could not be read when the stack was built either and has not
+changed since).
 A stack built before `stamp` never gets here: skf-load-provenance.py
 `baseline` stops its audit in step 1.
 
@@ -355,6 +356,8 @@ def audit(provenance: dict, root: Path) -> dict:
     named = {name for _, record in records if (name := record["source_library"]) and isinstance(name, str)}
     found, why = library_versions("compare", provenance.get("library_versions"), root, named)
     libraries, notes, quiet = found or (None, [why], [])
+    # a folder's name that is no UTF-8 would stop the emitter, which writes them into the result
+    notes, quiet = ([note.encode("utf-8", "backslashreplace").decode() for note in each] for each in (notes, quiet))
     stats["libraries"] = None if libraries is None else {"total": len(libraries), **{
         status: sum(row["status"] == status for row in libraries) for status in ("moved", "not_compared", "changed", "same")}}
     left_out = {f"{row['file'] or row['name']}: {row['why']}" for row in rows if row["status"] == "not_compared"}
@@ -410,7 +413,7 @@ def main(argv: list[str] | None = None) -> int:
             command.add_argument("--scan-root", required=True,
                                  help="the folder whose manifests the run scanned, relative to the project root")
         if name == "stamp":
-            command.add_argument("--versions", help="the file `versions` wrote, copied into the map")
+            command.add_argument("--versions-file", help="the file `versions` wrote, copied into the map")
         else:
             command.add_argument("-o", "--output", required=True, help="the JSON file to write")
     args = parser.parse_args(argv)
@@ -438,7 +441,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "stamp":
             result = stamp(given, root)
             try:
-                versions = _read(args.versions, "library versions") if args.versions else {}
+                versions = _read(args.versions_file, "library versions") if args.versions_file else {}
             except CitationError:
                 versions = {}
             if versions.get("reader") and versions.get("libraries"):

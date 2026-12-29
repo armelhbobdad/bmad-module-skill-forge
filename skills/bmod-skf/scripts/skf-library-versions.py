@@ -9,16 +9,19 @@ the project's files say: nothing is installed, run or fetched. `record` never ra
 compared.
 
 A place is a manifest that declares the library: package.json, pyproject.toml, requirements.txt, Cargo.toml or
-go.mod. No link to a folder is followed. A folder that is not the project's own code is skipped: SKIPPED, a Python
-environment, a clone or a linked worktree. `record` keeps for each place
+go.mod. No link to a folder is followed. A folder that is not the project's own code is skipped: SKIPPED, the scanner's
+EXCLUDED_DIRS (`build`, `dist`, `out` and `target` are among them, also when a package of the project has that name), a
+Python environment, a clone or a linked worktree. `record` keeps for each place
 
   declared  every version text its runtime and development entries give. A text that can hold a URL, and an entry that
             names a source (SOURCES), is a sha256, behind the version or the version tag it gives
   locked    {lock file: [version]}, what a lock file beside the manifest or above it, up to the project root, gives
             the project's OWN package (LOCKS); none at all when one of them lies there and is not read
-  rules     what another setting of the project says of its version: an override, a pnpm catalog, a uv source, a Go
-            `replace` (each its own text), `nested` for an override inside another package's, or `go.work`
+  rules     what another setting of the project says of its version: an override, a catalog, a uv constraint or source,
+            a Go `replace` (each its own text), `nested` for an override inside another package's, `go.work`, or
+            `unread` with a sha256 for settings that are there and are not read
   aside     one word of ASIDE, when the place is never graded
+  also      {word of ASIDE: [version text]}, the entries of the same manifest that are never graded, beside one that is
 
 and null for a manifest of any other kind. `files` names the manifests, lock files and settings files that were read;
 `unread` gives each one that is there and is not, with the sha256 of its bytes (null when they cannot be read
@@ -34,11 +37,13 @@ a thing better, and an unchanged project must still read the same.
   changed       it reads differently, in the same major version
   same
 
-A place that is never graded (`aside`, or a folder that EXAMPLES names) says nothing while it reads as it did.
+A place that is never graded (`aside`, or a folder that EXAMPLES or VENDORED names) says nothing while it reads as it
+did, and so does an entry of `also`.
 
-READER holds a number for each language. Raise one only when `record` writes something else for the same files of that
-language (skf-scan-manifests.py's parsers included), never for a better comparison: `compare` leaves out each place
-whose number differs, so every stack with such a library has to be built again.
+READER holds a number for each language. Raise one only when an older record, compared with what `record` reads now,
+could give a wrong status (skf-scan-manifests.py's parsers included): `compare` leaves out each place whose number
+differs, so every stack with such a library has to be built again. Reading one more setting or one more format of a lock
+file only adds to what is known today, and a better comparison changes no record: neither needs another number.
 """
 
 from __future__ import annotations
@@ -82,17 +87,24 @@ FORMATS = {  # the versions of a lock file's format that are read
     "bun.lock": r'"lockfileVersion":\s*[12]\b',
     "uv.lock": r"^version = 1$",
     "Cargo.lock": r"^version = [34]$|\A(?:#.*\n|\s)*\[\[package"}  # 1 and 2 say no number
-SKIPPED = frozenset({*_custom.INSTALL_FOLDERS, "dist-packages", "vendored", "third_party", "third-party", "thirdparty",
-                     "cdk.out"})
+SKIPPED = frozenset({*_custom.INSTALL_FOLDERS, "dist-packages", "cdk.out"})
 OTHER_REQUIREMENTS = re.compile(r"(?:^|/)(?:requirements[^/]*/[^/]+|[^/]*requirements[^/]*)\.txt$")
-EXAMPLES = re.compile(r"(?:^|/)(?:[^/]*[-_. ])?(?:examples?|demos?|samples?|playgrounds?|sandbox(?:es)?|starters?|"
-                      r"templates?|boilerplates?|fixtures?|testdata)(?:[-_. ][^/]*)?/|\{\{", re.I)
+# Folders whose places are recorded and never graded, so either list can change without another build of a stack: words
+# of a folder's name (`FabricExample`, `demo2`, `test_data`), and whole names of folders that hold other people's code.
+EXAMPLES = re.compile(r"\b(?:examples?|demos?|samples?|playgrounds?|sandbox(?:es)?|starters?|templates?|boilerplates?|"
+                      r"fixtures?|test ?data|quick ?starts?|tutorials?|getting started|scaffolds?|skeletons?|stubs?)\b")
+WORDS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
+VENDORED = re.compile(r"_vendor|vendored|(?:third|3rd)[-_. ]?party|externals?", re.I)
 ASIDE = {  # the recorded word, and how the report says it; a word that stands not here is never graded either
     "submodule": "a Git submodule", "optional": "an optional dependency", "build": "a build dependency",
     "target": "a [target] dependency", "indirect": "a requirement marked // indirect",
     "requirements": "a requirements file with another name than requirements.txt"}
 DATED = "a number of four or more digits is a date, not a major version"
 SETTLED = "a setting such as an override can decide its version"
+UNREAD = "unread"  # stands in `rules`, before the hash of the settings
+SETTINGS = {  # the files that hold them
+    "npm": ("package.json", "pnpm-workspace.yaml"), "catalog": ("package.json", "pnpm-workspace.yaml"),
+    "python": ("pyproject.toml",), "go": ("go.mod", "go.work"), "rust": ()}
 GROUPS = ("dependencies", "devDependencies", "optionalDependencies")
 # What names the source of a library, or the version taken from it, in an entry of Cargo.toml, of [tool.uv.sources] and
 # of Poetry's tables (`source` is its word for uv's `index`). The other fields say how it is built or when the entry
@@ -109,7 +121,7 @@ RANGE = r"[\w\s.,<>=~^|*!+-]"
 PLAIN = re.compile(rf"(?:workspace:|catalog:|(?:npm|package):(?:@[\w.-]{{1,214}}/)?[\w.-]{{1,214}}@?)?{RANGE}{{0,200}}|"
                    r"\$[\w@./-]{1,200}")
 HASHED = re.compile(rf"(?:{RANGE}{{1,200}} )?sha256:[0-9a-f]{{64}}")
-TAG = re.compile(r"[#@](?:semver:)?([\^~=]?(?:v\d+(?:\.\d+)*|\d+(?:\.\d+)+))(?:-[\w.-]+)?$")
+TAG = re.compile(r"[#@](?:semver:)?([\^~=]?(?:v\d+(?:\.\d+)*|\d+(?:\.\d+)+)(?:-[\w.-]{1,60})?)$")
 VERSION = re.compile(r"v?\d[\w.+!-]{0,99}")
 CLAUSE = re.compile(r"(>=|<=|~=|={1,3}|[<>^~]?)(v?(?!\d+-)\d[\w.*+-]*)")  # `5-latest` is a tag, not a version
 
@@ -119,7 +131,7 @@ def _requirement(line: str) -> dict:
     found = re.match(r"\s*([\w.-]+)(?:\s*\[[^\]]*\])?\s*(?=[(<>=!~@;#]|$)", line)
     if not found:
         return {"name": "<unparsable>", "version": None}
-    version = re.split(r"(?:^|\s)(?:#|--)|[;\\]", line[found.end():])[0]
+    version = re.split(r"(?:^|\s)(?:#|--|-[A-Za-z])|[;\\]", line[found.end():])[0]  # an option can hold a key
     return {"name": found[1], "version": "".join(version.split()).strip("()")}
 
 
@@ -175,8 +187,7 @@ def _fixed(declared: str, place: str) -> tuple | None:
     text = "" if declared.startswith(ALIASES) else _before_hash(declared)
     edges = {edge for bound in VERSION.findall(text) if (edge := _major(bound, place))}
     tried = edges | {(*edge[:-1], edge[-1] + step) for edge in edges for step in (-1, 1)} | {(10**9,)}
-    if _kind(place) in ("npm", "rust"):
-        tried |= {(0, 0), (0, 10**9)}
+    tried |= {(0, 0), (0, 10**9)} if _kind(place) in ("npm", "rust") else {(0,)}  # `<7` lets 0 to 6 in
     let_in = [major for major in tried if _lets_in(text, major, place)]
     return let_in[0] if edges and len(let_in) == 1 else None
 
@@ -282,17 +293,22 @@ def _asked(versions: dict, asked: list, kind: str) -> dict:
 
 
 def _pnpm_workspace(text: str) -> dict:
-    """The rows of its overrides, and those of all its catalogs."""
+    """The rows of its overrides, and those of all its catalogs; one for every library (`*`) when a part is not read:
+    `{lib: ^4}`, an anchor, or a body without a row."""
     found = {"overrides": [], "catalog": []}
-    for section, body in re.findall(r"^(overrides|catalog)s?:[^\n]*\n((?:[ \t#][^\n]*\n|\n)*)", text + "\n", re.M):
+    for _, section, inline, body in re.findall(
+            r"^(['\"]?)(overrides|catalog)s?\1:[ \t]*([^\n]*)\n((?:[ \t#][^\n]*\n|\n)*)", text + "\n", re.M):
         rows = re.findall(r"^[ \t]+(['\"]?)([^\s'\"#][^\n]*?)\1:[ \t]+([^\n#]+)", body, re.M)
         found[section] += [(name, value.strip(" '\"")) for _, name, value in rows]
+        if re.match(r"(?!\{\s*\}|null\b|~)[^#]", inline) or any(re.match(r"[{[&|>]|\*\w", row[2]) for row in rows) or (
+                not rows and re.search(r"^[ \t]+[^\s#]", body, re.M)):
+            found[section].append(("*", _hashed(inline + body, UNREAD)))
     return found
 
 
 def _replaced(text: str) -> list:
     """The `replace` rows of a go.mod or a go.work."""
-    return re.findall(r"^\s*(?:replace\s+)?([^\s/]\S*)(?:\s+v\S+)?\s+=>\s*(\S[^\n]*)", text, re.M)
+    return re.findall(r"^[ \t]*(?:replace\s+)?([^\s/]\S*)(?:\s+v\S+)?\s+=>\s*(\S[^\n]*)", text, re.M)
 
 
 PARSERS = {
@@ -310,12 +326,19 @@ def _hashed(text: str, front: str = "") -> str:
     return f"{front} sha256:{hashlib.sha256(text.encode()).hexdigest()}".lstrip()
 
 
+def _cut(text: str) -> tuple[str, str]:
+    """(the version tag a text ends with, or ""; the text before it)"""
+    tag = TAG.search(text[-200:])
+    return (tag[1], text[:-len(tag[1])]) if tag else ("", text)
+
+
 def _shown(text: str) -> str:
-    """What is recorded of a version text: itself, unless it can hold a URL or a key."""
+    """What is recorded of a version text: itself, unless it can hold a URL or a key. Then the hash names the source,
+    and the text before it the version."""
     if PLAIN.fullmatch(text) or HASHED.fullmatch(text):
         return text
-    tag = TAG.search(text[-200:])
-    return _hashed(text, tag[1] if tag else "")
+    tag, source = _cut(text)
+    return _hashed(source, tag)
 
 
 def _up(folder: str) -> list[str]:
@@ -332,8 +355,8 @@ class _Files:
 
     def text(self, file: str) -> str:
         text = (self.top / file).read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
-        if "\0" in text:  # UTF-16 without its mark
-            raise ValueError("no text")
+        if "\0" in text or re.search(r"^<<<<<<< ", text, re.M):  # UTF-16 without its mark; an unfinished merge
+            raise ValueError("no text, or two of them")
         return text
 
     def not_read(self, file: str) -> None:
@@ -358,16 +381,21 @@ class _Files:
 
 
 def _source(kind: str, spec) -> str:
-    """The version text of a table's entry; of one that names a source, a hash of its SOURCES behind its version."""
+    """The version text of a table's entry; of one that names a source, a hash of its SOURCES behind its version, which
+    is not in the hash: its version tag, else its `version`."""
     if isinstance(spec, str):
         return spec
     named = {field: spec[field] for field in SOURCES[kind] if field in spec}
     version = str(named.get("version", ""))
     if named.keys() <= {"version", "package"}:
         return version
-    tags = [tag[1] for field in ("tag", "rev", "branch") if (tag := TAG.search(f"#{named.get(field, '')}"))]
-    front = [text for text in (*tags, version) if re.fullmatch(RANGE + "{1,200}", text)]
-    return _hashed(json.dumps(named, sort_keys=True, default=str), front[0] if front else "")
+    front = version if re.fullmatch(RANGE + "{1,200}", version) else ""
+    for field in named.keys() & {"tag", "rev", "branch"}:
+        tag, named[field] = _cut(f"#{named[field]}")
+        front = tag or front
+    if front:
+        named.pop("version", None)
+    return _hashed(json.dumps(named, sort_keys=True, default=str), front)
 
 
 def _sources(table) -> list[tuple[str, str]]:
@@ -409,7 +437,7 @@ def _crate(files: _Files, folder: str, name: str, spec) -> str:
 
 
 def _given(files: _Files, place: str) -> dict:
-    """{key of a library: (its version texts in the manifest, a word of ASIDE or None)}"""
+    """{key of a library: (its version texts in the manifest, a word of ASIDE or None, {word: its other texts})}"""
     name, folder, kind, text = posixpath.basename(place), posixpath.dirname(place), _kind(place), files.text(place)
     if name == "Cargo.toml":
         crate = tomllib.loads(text)
@@ -429,19 +457,20 @@ def _given(files: _Files, place: str) -> dict:
         deps = _poetry(text, deps) if name == "pyproject.toml" else deps
         rows, other, whole = [], [], None if name in _scan.PARSERS else "requirements"
         if name == "go.mod":
-            other, word = _scan.parse_go_mod(text)[0], "indirect"
+            other, word = [dep for dep in _scan.parse_go_mod(text)[0] if dep not in deps], "indirect"
         elif name == "package.json":
             other, word = _scan._table_deps(json.loads(text).get("optionalDependencies")), "optional"
         elif name == "pyproject.toml":
             extras = tomllib.loads(text).get("project", {}).get("optional-dependencies", {})
-            other, word = [dep for entries in extras.values() for dep in _scan._requirement_list(entries)], "optional"
+            other = [dep for extra, entries in extras.items() if extra.lower() not in _scan.DEV_EXTRAS
+                     for dep in _scan._requirement_list(entries)]
+            word = "optional"
         rows = [(dep["name"], dep["version"] or "", whole) for dep in deps]
         rows += [(dep["name"], dep["version"] or "", word) for dep in other]
     given = {}
-    for library, version, word in rows:  # an entry that is never graded counts only when no other declares the library
-        texts, first = given.setdefault(_key(kind, library), (set(), word))
-        if word == first:
-            texts.add(version)
+    for library, version, word in rows:  # an entry that is never graded stands beside one that is
+        texts, first, also = given.setdefault(_key(kind, library), (set(), word, {}))
+        (texts if word == first else also.setdefault(word, set())).add(version)
     return given
 
 
@@ -468,16 +497,24 @@ def _settings(files: _Files, kind: str, folder: str) -> dict:
             own, shared = load("package.json"), load("pnpm-workspace.yaml")
             tables = own.get("overrides"), own.get("resolutions"), (own.get("pnpm") or {}).get("overrides")
             rows = [row for table in (*tables, dict(shared.get("overrides", ()))) for row in _overrides(table)]
-        elif kind == "catalog":
-            rows = load("pnpm-workspace.yaml").get("catalog", ())
+        elif kind == "catalog":  # pnpm's, and Bun's in package.json or in its `workspaces`
+            own, rows = load("package.json"), [*load("pnpm-workspace.yaml").get("catalog", ())]
+            for table in (own, own["workspaces"] if isinstance(own.get("workspaces"), dict) else {}):
+                rows += [(name, str(version)) for catalog in (
+                    table.get("catalog"), *(table.get("catalogs") or {}).values())
+                    for name, version in (catalog or {}).items()]
         elif kind == "python":
             tool = load("pyproject.toml").get("tool", {})
             uv, pdm = tool.get("uv", {}), tool.get("pdm", {}).get("resolution", {}).get("overrides", {})
             rows = [(dep["name"], dep["version"] or "")
-                    for dep in _scan._requirement_list(uv.get("override-dependencies"))]
+                    for asked in ("override-dependencies", "constraint-dependencies")
+                    for dep in _scan._requirement_list(uv.get(asked))]
             rows += _sources(uv.get("sources")) + _sources(pdm)
         elif kind == "go":
             rows = [*load("go.mod"), *load("go.work")]
+        for file in (f"{folder}/{name}".lstrip("/") for name in SETTINGS[kind]):
+            if file in files.unread:
+                rows = [*rows, ("*", f"{UNREAD} {files.unread[file] or ''}".rstrip())]
         for name, version in rows:
             said.setdefault(_key(kind, name), []).append(version)
         files.settings[kind, folder] = said
@@ -491,6 +528,7 @@ def _member(root: dict | None, below: str) -> bool | None:
     globs = globs.get("packages", []) if isinstance(globs, dict) else globs
     if any(re.search(r"[^\w@./*-]", glob) for glob in globs):
         return None
+    globs = [re.sub(r"(?:\*\*/)+", "**/", glob) for glob in globs]  # more of them say the same, and take long
     patterns = [re.escape(posixpath.normpath(glob)).replace(r"\*\*", ".*").replace(r"\*", "[^/]*") for glob in globs]
     return any(re.fullmatch(pattern, below) for pattern in patterns)
 
@@ -516,32 +554,43 @@ def _locked(files: _Files, place: str, library: str, texts: set) -> dict:
     return found
 
 
-def _place(files: _Files, place: str, library: str, texts: set, aside: str | None) -> dict:
+def _place(files: _Files, place: str, library: str, texts: set, aside: str | None, also: dict) -> dict:
     kind = _kind(place)
     tables = [kind, "catalog"] if any(text.startswith("catalog:") for text in texts) else [kind]
     rules = {text for up in _up(posixpath.dirname(place)) for table in tables for each in (library, "*")
              for text in _settings(files, table, up).get(each, ())}
-    alias = any(text.startswith(ALIASES) for text in texts | rules)  # another package fills the name
-    found = {"declared": sorted(map(_shown, texts)), "locked": {} if alias else _locked(files, place, library, texts)}
+    own = re.compile(rf"npm:{re.escape(library)}(?:@|$)")  # an alias of the library to itself: its range says it all
+    shown = lambda each: sorted(_shown(own.sub("", text, count=1)) for text in each)
+    alias = any(text.startswith(ALIASES) and not own.match(text) for text in texts | rules)  # another package fills it
+    found = {"declared": shown(texts), "locked": {} if alias else _locked(files, place, library, texts)}
     if rules:
-        found["rules"] = sorted(map(_shown, rules))
+        found["rules"] = shown(rules)
     if aside:
         found["aside"] = aside
+    if also:
+        found["also"] = {word: shown(others) for word, others in also.items()}
     return found
 
 
 def _add(files: _Files, place: str, found: dict, submodule: bool) -> None:
     """What one manifest declares, added to `found`."""
     kind, name = _kind(place), posixpath.basename(place)
+    compared = name in MANIFESTS or name not in _scan.MANIFEST_ECOSYSTEMS
+    if not compared:  # its parser runs only when the text names a library: some take long on odd texts
+        plain = lambda text: re.sub(r"[-_.]+", "-", text.lower())
+        text = plain(files.text(place))
+        if not any(plain(re.split("[/:]", library)[-1]) in text for library in found):
+            return
     given = _given(files, place)
     for library, places in found.items():
-        texts, word = given.get(_key(kind, library), (None, None))
+        texts, word, also = given.get(_key(kind, library), (None, None, None))
         if texts is None:
             continue
         places[place] = None
-        if name in MANIFESTS or name not in _scan.MANIFEST_ECOSYSTEMS:
+        if compared:
             try:
-                places[place] = _place(files, place, _key(kind, library), texts, "submodule" if submodule else word)
+                word = "submodule" if submodule else word
+                places[place] = _place(files, place, _key(kind, library), texts, word, also)
             except Exception:  # noqa: BLE001 (one odd entry is one place not compared)
                 places[place] = {"declared": [], "locked": {}}
 
@@ -559,7 +608,7 @@ def record(top, scan_root, libraries) -> dict:
         folder = "" if Path(path) == top else Path(path).relative_to(top).as_posix()
         if path != str(start) and _custom._marked(folders, held):
             # a clone, a linked worktree or a Python environment is not the project's; a submodule is
-            if re.search(r"/worktrees/[^/]+$", files.load(folder, ".git") or "/worktrees/x"):
+            if re.match(r"(?!.*/modules/).*/worktrees/[^/]+$", files.load(folder, ".git") or "/worktrees/x"):
                 folders.clear()
                 continue
             submodules += (f"{folder}/",)
@@ -602,8 +651,8 @@ def _shut_out(declared: list[str], locked: list[str], place: str) -> bool:
 def _said(*sides: list[str]) -> str:
     """Two sides of a comparison as the report shows them, equal ones once and no hash."""
     def text(each: str) -> str:
-        if each == "nested":
-            return "in another package"
+        if each == "nested" or each.startswith(UNREAD):
+            return "in another package" if each == "nested" else "settings that are not read"
         return _before_hash(each) or ("another source" if each else "no version")
     return " to ".join(dict.fromkeys(", ".join(map(text, texts)) or "no version" for texts in sides))
 
@@ -613,7 +662,11 @@ def _by_declaration(place: str, then: dict, now: dict, unread: list[str]) -> tup
     old, new, rules = then["declared"], now["declared"], then.get("rules") or now.get("rules")
     said = _said(old, new)
     if not rules and len({"sha256:" in text for text in old + new}) == 1:  # a git tag and a range are two things
-        stated = _step(old, new, _fixed, place)
+        # an alias is compared with itself only: another range may come with another package
+        same = [re.sub(r"^(?:npm|package):(?:@[^/@]*/)?[^@]*@?", "", text) for text in old] if old == new else None
+        stated = _step(same or old, same or new, _fixed, place)
+        if stated == "moved" and len({text.partition("sha256:")[2] for text in old + new}) > 1:
+            return "not_compared", f"{place}: {said}: its source changed too"  # two sources number their releases apart
         if stated:
             return ("not_compared", f"{place}: {said}: {DATED}") if stated == "dated" else (stated, f"{place}: {said}")
     folders, locks = _up(posixpath.dirname(place)), LOCKS.get(posixpath.basename(place), ())
@@ -644,7 +697,8 @@ def _judge(place: str, then: dict | None, now: dict | None, unread: list[str]) -
         return "not_compared", f"{why}: more than one major version is in use there, or its lock files do not agree"
     if "dated" in steps:
         return "not_compared", f"{why}: {DATED}"
-    fitted = not any(_shut_out(old, held[lock], place) for lock in both)
+    # a setting that spoke at the build explains a lock file that does not fit the declaration
+    fitted = any(rules[0]) or not any(_shut_out(old, held[lock], place) for lock in both)
     if "moved" in steps:
         return ("moved", why) if fitted else (
             "not_compared", f"{why}, but that lock file did not fit the declaration when the stack was built")
@@ -652,8 +706,10 @@ def _judge(place: str, then: dict | None, now: dict | None, unread: list[str]) -
         if before == after:
             continue
         changed = f"{what} changed ({_said(before, after)})"
-        if any("sha256:" in text for text in before + after) and _step(before, after, _fixed, place) not in (
-                "same", "changed"):
+        numbers = [_major(version, place) for lock in both for version in holds[lock]]
+        if None in numbers or max(map(max, numbers)) >= 1000 or any(
+                "sha256:" in text for text in before + after) and _step(before, after, _fixed, place) not in (
+                "same", "changed"):  # a lock file that gives no major version cannot show whether it still fits
             return "not_compared", f"{why}, while {changed}"
         if fitted and all(_shut_out(after, holds[lock], place) for lock in both):
             still = f"{place}: {changed}, while {both[0]} still holds {', '.join(holds[both[0]])}"
@@ -673,8 +729,11 @@ def _majors(place: str, held: dict | None) -> set:
 
 def _aside(place: str, record: dict, *sides) -> str | None:
     """What a place is when it is never graded."""
-    if EXAMPLES.search(posixpath.relpath(place, record["scan_root"] or ".")):
-        return "a folder of examples, templates or test data"
+    for name in posixpath.relpath(place, record["scan_root"] or ".").split("/")[:-1]:
+        if VENDORED.fullmatch(name):
+            return "a folder of other people's code"
+        if "{{" in name or EXAMPLES.search(" ".join(WORDS.findall(name)).lower()):
+            return "a folder of examples, templates or test data"
     word = next((side["aside"] for side in sides if side and side.get("aside")), None)
     return ASIDE.get(word, "a place of a kind that is not compared") if word else None
 
@@ -692,25 +751,39 @@ def _row(library: str, built: dict, today: dict) -> dict:
             continue
         status, why = _judge(place, then, held, unread)
         aside = _aside(place, built, then, held)
+        if status == "moved" and posixpath.basename(place) == "requirements.txt":
+            above = [places.get(f"{up}/pyproject.toml".lstrip("/")) for up in _up(posixpath.dirname(place))]
+            if _majors(place, held) <= {_major(version, place) for each in above if each
+                                        for versions in each["locked"].values() for version in versions}:
+                status, why = "not_compared", f"{why}, which a lock file held already when the stack was built"
         if aside and status == "moved":
             status, why = "not_compared", f"{why}: {aside} is not graded"
         as_it_was = held is None or then and all(
             held.get(part) == then.get(part) for part in ("declared", "locked", "rules"))
         (silent if aside and status == "not_compared" and as_it_was else judged).append((status, why, kind))
+        for word, before in ((then or {}).get("also") or {}).items():
+            after = ((held or {}).get("also") or {}).get(word, before)
+            if before != after and _step(before, after, _fixed, place) != "changed":
+                what = _aside(place, built, {"aside": word})
+                judged.append(("not_compared", f"{place}: {_said(before, after)}: {what} is not graded", kind))
     if any(status == "moved" for status, *_ in judged) and {
             kind for status, _, kind in judged if status == "moved"} != kinds:
         judged = [("not_compared", f"{why}, but the project declares that name in another language too", kind)
                   if status == "moved" else (status, why, kind) for status, why, kind in judged]
-    used = set().union(*(_majors(place, then) for place, then in places.items()))
+    used = set().union(*(_majors(place, then) for place, then in places.items() if not _aside(place, built, then)))
     for place, held in now.items():
         if place in places or not held or _kind(place) not in kinds - old or _aside(place, built, held):
             continue
         majors = _majors(place, held)
-        known = majors <= used if majors else not used or any(
-            "sha256:" in text or _lets_in(text, major, place) for text in held["declared"] for major in used)
-        if not known:
-            judged.append(("not_compared", f"{place} declares it only now ({_said(held['declared'])}), with a major "
-                           "version no other manifest is known to have used", None))
+        told = held["locked"] or not held.get("rules") and all(
+            _before_hash(text) and not text.startswith((*ALIASES, "catalog:", "workspace:", "$")) or not text
+            for text in held["declared"])
+        known = told and (majors <= used if majors else any(
+            _lets_in(text, major, place) for text in held["declared"] for major in used))
+        if used and not known:
+            judged.append(("not_compared", f"{place} declares it only now ({_said(held['declared'])}), with a "
+                           + ("major version no other manifest is known to have used" if told else
+                              "version that cannot be told"), None))
     nowhere = ": no manifest that Skill Forge compares declared it" if library in built["libraries"] else ""
     said = judged or silent or [
         ("not_compared", f"no version of it was recorded when the stack was built{nowhere}", None)]

@@ -98,7 +98,7 @@ RUN_FOLDER = ("_bmad-output", ".skf-run")
 # The folders package managers write dependencies into by default, each with the tools that do. The name alone decides,
 # compared as written: a project's own `vendor` folder is one of them, its own `pods` folder is not CocoaPods' `Pods`.
 # Names many projects use for their own files (`lib`, `local`, `packages`, `third_party`, `external`) are left out.
-# skf-library-versions.py skips these folders too: a name taken away here means raising every READER there.
+# skf-library-versions.py skips these folders too: for a name taken away, see READER there.
 INSTALL_FOLDERS = (
     "node_modules",  # npm, pnpm, Yarn
     "bower_components",  # Bower

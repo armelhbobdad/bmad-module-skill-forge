@@ -11,10 +11,12 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import re
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -98,15 +100,35 @@ def snapshot(tag, commit) -> dict:
         "node_modules/lib": {"version": "0.0.0-development", "resolved": f"git+ssh://x/lib.git#{commit * 40}"}}})}
 
 
+def merging(ours, theirs) -> str:
+    """A file with an unfinished merge: every row that differs, on both sides."""
+    rows = zip(ours.split("\n"), theirs.split("\n"), strict=True)
+    return "\n".join(a if a == b else f"<<<<<<< HEAD\n{a}\n=======\n{b}\n>>>>>>> x" for a, b in rows)
+
+
+def catalog(settings, locked="4.1.5") -> dict:
+    return {"pnpm-workspace.yaml": settings, "p/package.json": package("catalog:"), "pnpm-lock.yaml": pnpm(locked, "p")}
+
+
+def bun_catalog(**root) -> dict:
+    """A Bun workspace whose member takes the library from a catalog of the root package.json."""
+    lock = {"lockfileVersion": 1, "workspaces": {"": {"name": "r"}, "p": {"name": "p", "dependencies": {"lib": "catalog:"}}},
+            "packages": {"lib": ["lib@4.1.5", "", {}, "x"]}}
+    return {PJ: json.dumps(root), "p/package.json": package("catalog:"), "bun.lock": json.dumps(lock)}
+
+
 def go(*rows, more="") -> str:
     return "module a\n\ngo 1.22\n\nrequire (\n" + "".join(f"\t{row}\n" for row in rows) + f")\n{more}"
 
 
 PJ, LOCK, KEEP4 = "package.json", "package-lock.json", {"overrides": {"lib": "4.1.5"}}
 TARGET = "[package]\nname = 'b'\n[target.'cfg(unix)'.dependencies]\n"
-SKIPPED = ("third_party", "deps/phoenix", "env/lib/python3.12/site-packages", "ios/Pods", "rootfs/usr/lib/python3/dist-packages")
+SKIPPED = ("deps/phoenix", "build", "env/lib/python3.12/site-packages", "ios/Pods", "rootfs/usr/lib/python3/dist-packages")
 ASIDE = ("examples", "Templates", "playground", "packages/fixtures", "example-basic", "packages/create-x/template-react",
-         "{{cookiecutter.slug}}")
+         "{{cookiecutter.slug}}", "FabricExample", "exampleSite", "demo2", "HTMLSamples", "tests/test_data", "test/test-data",
+         "quickstart", "quick-starts", "tutorials", "getting-started", "scaffold", "skeleton", "stubs", "third_party", "3rdparty",
+         "3rd-party", "src/_vendor", "vendored", "External")
+OWN = ("cookbook", "recipes", "test/data", "democracy", "vendor-portal", "external-api", "contest-app")
 YARN_ROOT = {PJ: '{"private": true, "workspaces": ["p/*"]}'}
 UV_KEEPS_4 = '[tool.uv]\noverride-dependencies = ["Lib==4.1.5"]\n'
 # what happened: (status, the project at the build, the project now)
@@ -176,6 +198,7 @@ ROWS = {
         status, {PJ: package("^4"), f"sub/{name}": text, "sub/package.json": package("^4")},
         {PJ: package("^4"), f"sub/{name}": text, "sub/package.json": package("^5")}) for what, status, name, text in (
             ("a submodule", UNSURE, ".git", "gitdir: ../.git/modules/sub"),
+            ("a submodule named worktrees/x", UNSURE, ".git", "gitdir: ../.git/modules/worktrees/x"),
             ("a linked worktree", SAME, ".git", "gitdir: /r/.git/worktrees/sub"),
             ("a clone", SAME, ".git/config", ""), ("Mercurial", SAME, ".hg/x", ""))},
     "a Python environment moves": (
@@ -352,6 +375,131 @@ ROWS = {
         UNSURE, {PJ: package("^4"), "requirements.txt": "lib==1.0\n"},
         {PJ: package("^5"), "requirements.txt": "lib==1.0\n"}),
     "a manifest that is not compared": (UNSURE, {"Gemfile": "gem 'lib', '4.0'\n"}, {"Gemfile": "gem 'lib', '5.0'\n"}),
+    **{f"npm, a folder of the project moves: {each}": (
+        MOVED, {PJ: package("^4"), f"{each}/x/package.json": package("^4")},
+        {PJ: package("^4"), f"{each}/x/package.json": package("^5")}) for each in OWN},
+    # an upper bound alone lets every lower major version in
+    **{f"requirements.txt, lib{a} to lib{b}": (
+        status, {"requirements.txt": f"lib{a}\n"}, {"requirements.txt": f"lib{b}\n"}) for status, a, b in (
+            (UNSURE, "<7", "<8"), (UNSURE, "<7", "==5.29.3"), (UNSURE, "<5", "==3.2"), (UNSURE, "<=5", "<=6"), (UNSURE, "<5.0", "<6.0"),
+            (UNSURE, "!=5", "!=6"), (UNSURE, "==3.2", "<5"), (UNSURE, "<1", "<2"), (MOVED, "~=5.0", "~=6.0"), (MOVED, ">=4,<5", ">=5,<6"))},
+    "pyproject.toml, an upper bound alone": (UNSURE, {"pyproject.toml": python("lib<7")}, {"pyproject.toml": python("lib<8")}),
+    # an unfinished merge
+    **{f"{file}, an unfinished merge": (UNSURE, {PJ: package(">=4"), file: text("4.1.5")}, {PJ: package(">=4"), file: merging(
+        text("4.1.5"), text("5.0.0"))}) for file, text in ((LOCK, npm), ("pnpm-lock.yaml", pnpm), ("bun.lock", bun))},
+    "yarn.lock, an unfinished merge": (
+        UNSURE, {PJ: package(">=4"), "yarn.lock": yarn("4.1.5", ">=4")},
+        {PJ: package(">=4"), "yarn.lock": merging(yarn("4.1.5", ">=4"), yarn("5.0.0", ">=4"))}),
+    "pnpm-lock.yaml, a merge that was unfinished at the build": (
+        UNSURE, {PJ: package(">=4"), "pnpm-lock.yaml": merging(pnpm("4.1.5"), pnpm("5.0.0"))},
+        {PJ: package(">=4"), "pnpm-lock.yaml": pnpm("4.1.5")}),
+    "uv.lock, an unfinished merge": (
+        UNSURE, {"pyproject.toml": python("lib>=4"), "uv.lock": uv("4.1.5")},
+        {"pyproject.toml": python("lib>=4"), "uv.lock": merging(uv("4.1.5"), uv("5.0.0"))}),
+    "pnpm-workspace.yaml, an unfinished merge": (
+        UNSURE, {PJ: package("^4"), "pnpm-workspace.yaml": "packages: [x]\n"},
+        {PJ: package("^5"), "pnpm-workspace.yaml": merging("packages: [x]\n", "packages: [y]\n")}),
+    # an alias is another package, but for one of the library itself
+    "npm, the alias of one package becomes the alias of another, by ranges": (
+        UNSURE, {PJ: package("npm:lib-a@^4.1.0")}, {PJ: package("npm:lib-b@^5.1.0")}),
+    "npm, the alias of a package moves": (UNSURE, {PJ: package("npm:lib-a@^4")}, {PJ: package("npm:lib-a@^5")}),
+    "npm, an alias becomes the library": (UNSURE, {PJ: package("npm:lib-a@^4")}, {PJ: package("^5")}),
+    "npm, the library becomes an alias": (UNSURE, {PJ: package("^4")}, {PJ: package("npm:lib-a@^5")}),
+    "npm, an override becomes an alias": (
+        UNSURE, {PJ: package("^4", overrides={"lib": "npm:lib-a@4.1.0"}), LOCK: npm("4.1.0")},
+        {PJ: package("^4", overrides={"lib": "npm:lib-b@5.1.0"}), LOCK: npm("5.1.0")}),
+    "npm, an alias of the library to itself moves": (MOVED, {PJ: package("npm:lib@4.1.5")}, {PJ: package("npm:lib@5.0.0")}),
+    "npm, an alias of the library to itself, by the lock file": (
+        MOVED, {PJ: package("npm:lib@>=4"), LOCK: npm("4.1.5")}, {PJ: package("npm:lib@>=4"), LOCK: npm("5.0.0")}),
+    "npm, an alias that stays": (SAME, {PJ: package("npm:@a/lib-ng@^5")}, {PJ: package("npm:@a/lib-ng@^5")}),
+    "npm, an alias with an open range that stays": (UNSURE, {PJ: package("npm:lib-ng@>=5")}, {PJ: package("npm:lib-ng@>=5")}),
+    "npm, an alias with no version that stays": (UNSURE, {PJ: package("npm:lib-ng")}, {PJ: package("npm:lib-ng")}),
+    "Cargo.toml, an alias that stays": (
+        SAME, {"Cargo.toml": cargo('{ package = "lib-ng", version = "4" }')},
+        {"Cargo.toml": cargo('{ package = "lib-ng", version = "4" }')}),
+    "Cargo.toml, the alias of a crate moves": (
+        UNSURE, {"Cargo.toml": cargo('{ package = "lib-ng", version = "4" }')},
+        {"Cargo.toml": cargo('{ package = "lib-ng", version = "5" }')}),
+    # another source numbers its releases on its own
+    "npm, a git tag moves": (MOVED, {PJ: package("github:x/lib#v4.1.0")}, {PJ: package("github:x/lib#v5.0.0")}),
+    "npm, a git tag of another repository": (UNSURE, {PJ: package("github:x/lib#v4.1.0")}, {PJ: package("github:y/lib-lite#v1.0.0")}),
+    "npm, the next pre-release of a git tag": (
+        CHANGED, {PJ: package("github:x/lib#v5.0.0-beta.1")}, {PJ: package("github:x/lib#v5.0.0-beta.2")}),
+    "Cargo.toml, a git tag with its version": (
+        MOVED, {"Cargo.toml": cargo('{ git = "x", tag = "v4.1.0", version = "4" }')},
+        {"Cargo.toml": cargo('{ git = "x", tag = "v5.0.0", version = "5" }')}),
+    "Cargo.toml, a git tag of another repository": (
+        UNSURE, {"Cargo.toml": cargo('{ git = "x", tag = "v4.1.0" }')}, {"Cargo.toml": cargo('{ git = "y", tag = "v1.0.0" }')}),
+    "Cargo.toml, the version of a path": (
+        MOVED, {"Cargo.toml": cargo('{ path = "x", version = "4" }')}, {"Cargo.toml": cargo('{ path = "x", version = "5" }')}),
+    # catalogs that are not installed yet, and settings that are not read
+    **{f"Bun, {what} is edited": (UNSURE, bun_catalog(**root("^4")), bun_catalog(**root("^5"))) for what, root in (
+        ("a catalog of the workspaces", lambda asked: {"workspaces": {"packages": ["p"], "catalog": {"lib": asked}}}),
+        ("a named catalog of the workspaces", lambda asked: {"workspaces": {"packages": ["p"], "catalogs": {"a": {"lib": asked}}}}),
+        ("a catalog", lambda asked: {"workspaces": ["p"], "catalog": {"lib": asked}}),
+        ("a named catalog", lambda asked: {"workspaces": ["p"], "catalogs": {"a": {"lib": asked}}}))},
+    "Bun, a catalog that stays": (SAME, bun_catalog(catalog={"lib": "^4"}), bun_catalog(catalog={"lib": "^4", "o": "1"})),
+    **{f"pnpm-workspace.yaml, {what}": (status, catalog(text), catalog(text.replace("^4", now))) for what, status, now, text in (
+        ("a catalog in braces is edited", UNSURE, "^5", "catalog: {lib: ^4}\n"),
+        ("a catalog in braces stays", SAME, "^4", "catalog: {lib: ^4}\n"),
+        ("a named catalog in braces is edited", UNSURE, "^5", "catalogs:\n  a: {lib: ^4}\n"),
+        ("a quoted key", UNSURE, "^5", '"catalog":\n  lib: ^4\n'), ("an anchor", UNSURE, "^5", "catalog:\n  o: &v ^4\n  lib: *v\n"),
+        ("a key on a row of its own", UNSURE, "^5", "catalog:\n  ? lib\n  : ^4\n"),
+        ("overrides in braces", UNSURE, "^5", "overrides: {lib: ^4}\n"))},
+    "pnpm-workspace.yaml, an empty catalog says nothing": (
+        MOVED, {PJ: package("^4"), "pnpm-workspace.yaml": "overrides: {}  # none\ncatalog:\n  # none\ncatalogs: ~\n"},
+        {PJ: package("^5"), "pnpm-workspace.yaml": "overrides: {}\ncatalog:\n"}),
+    "uv, a constraint moves, the lock file stays": (
+        UNSURE, {"pyproject.toml": python("lib>=4", more='[tool.uv]\nconstraint-dependencies = ["lib<5"]\n'), "uv.lock": uv("4.1.5")},
+        {"pyproject.toml": python("lib>=4", more='[tool.uv]\nconstraint-dependencies = ["lib>=5"]\n'), "uv.lock": uv("4.1.5")}),
+    # an entry that is never graded beside one that is
+    **{f"Cargo.toml, {table} beside [dependencies] {what}": (
+        status, {"Cargo.toml": cargo('"4"') + f'[{table}]\nlib = "4"\n'}, {"Cargo.toml": cargo('"4"') + f'[{table}]\nlib = "{now}"\n'})
+        for table in ("build-dependencies", "target.'cfg(windows)'.dependencies")
+        for what, status, now in (("moves", UNSURE, "5"), ("stays", SAME, "4"), ("moves inside 4", SAME, "4.2"))},
+    "Cargo.toml, a build dependency is new beside [dependencies]": (
+        SAME, {"Cargo.toml": cargo('"4"')}, {"Cargo.toml": cargo('"4"') + '[build-dependencies]\nlib = "5"\n'}),
+    "Cargo.toml, [dependencies] moves beside a build dependency": (
+        MOVED, {"Cargo.toml": cargo('"4"') + '[build-dependencies]\nlib = "4"\n'},
+        {"Cargo.toml": cargo('"5"') + '[build-dependencies]\nlib = "5"\n'}),
+    "Cargo.toml, optional = true is a dependency like another": (
+        MOVED, {"Cargo.toml": cargo('{ version = "4", optional = true }')}, {"Cargo.toml": cargo('{ version = "5", optional = true }')}),
+    "Poetry, optional = true too": (
+        MOVED, poetry('{ version = "^4", optional = true }'), poetry('{ version = "^5", optional = true }')),
+    "npm, an optional entry beside another moves": (
+        UNSURE, {PJ: package("^4", optionalDependencies={"lib": "^4"})}, {PJ: package("^4", optionalDependencies={"lib": "^5"})}),
+    "pyproject.toml, an extra beside the project's own entry moves": (
+        UNSURE, {"pyproject.toml": python("lib>=4,<5", more='[project.optional-dependencies]\nweb = ["lib==4.1"]\n')},
+        {"pyproject.toml": python("lib>=4,<5", more='[project.optional-dependencies]\nweb = ["lib==5.1"]\n')}),
+    "pyproject.toml, the extra named docs is graded": (
+        MOVED, {"pyproject.toml": python(more='[project.optional-dependencies]\ndocs = ["lib==4.1"]\n')},
+        {"pyproject.toml": python(more='[project.optional-dependencies]\ndocs = ["lib==5.1"]\n')}),
+    # a manifest that declares it only now
+    "npm, a new package on the major version of an example": (
+        UNSURE, {PJ: package("^4"), "demo/package.json": package("^5")},
+        {PJ: package("^4"), "demo/package.json": package("^5"), "b/package.json": package("^5")}),
+    **{f"npm, a new package on {asked}": (status, {PJ: package("^4")}, {PJ: package("^4"), "b/package.json": package(asked), **more})
+       for status, asked, more in (
+           (UNSURE, "npm:lib-ng@^4", {}), (UNSURE, "catalog:", {"pnpm-workspace.yaml": "catalog:\n  lib: ^5\n"}), (UNSURE, "x/lib", {}),
+           (UNSURE, "x/lib#v5.0.0", {}), (SAME, "x/lib#v4.2.0", {}), (SAME, "^4.2", {}), (SAME, "*", {}), (SAME, "npm:lib@^4", {}))},
+    "npm, a new optional entry is not mentioned": (
+        SAME, {PJ: package("^4")}, {PJ: package("^4"), "b/package.json": package("^5", "optionalDependencies")}),
+    # what the lock file cannot show
+    "uv.lock, a date stays while its declaration moves": (
+        UNSURE, {"pyproject.toml": python("lib==2024.8.30"), "uv.lock": uv("2024.8.30")},
+        {"pyproject.toml": python("lib==5.0"), "uv.lock": uv("2024.8.30")}),
+    "npm, a snapshot stays while its declaration moves": (
+        UNSURE, {PJ: package("0.0.0-canary-1"), LOCK: npm("0.0.0-canary-1")}, {PJ: package("^5"), LOCK: npm("0.0.0-canary-1")}),
+    "yarn 1, a resolution that explained the lock file goes": (
+        MOVED, {PJ: package("^5", resolutions={"**/lib": "4.9.9"}), "yarn.lock": yarn("4.9.9", "^5")},
+        {PJ: package("^5"), "yarn.lock": yarn("5.0.0", "^5")}),
+    **{f"requirements.txt, an old export of the uv.lock {where} is renewed": (
+        UNSURE, {"pyproject.toml": python("lib>=4"), "uv.lock": uv("5.0"), f"{folder}requirements.txt": "lib==4.1\n"},
+        {"pyproject.toml": python("lib>=4"), "uv.lock": uv("5.0"), f"{folder}requirements.txt": "lib==5.0\n"})
+       for where, folder in (("beside it", ""), ("above it", "deploy/"))},
+    "requirements.txt moves with the uv.lock beside it": (
+        MOVED, {"pyproject.toml": python("lib>=4"), "uv.lock": uv("4.1"), "requirements.txt": "lib==4.1\n"},
+        {"pyproject.toml": python("lib>=4"), "uv.lock": uv("5.0"), "requirements.txt": "lib==5.0\n"}),
 }
 
 
@@ -369,6 +517,8 @@ DECLARED = {
     '{ package = "lib-ng", git = "x" }': ("cargo", ["package:lib-ng"]), '{ package = "lib", version = "4" }': ("cargo", ["4"]),
     "npm:lib-ng@5.0.0": ("npm", ["npm:lib-ng@5.0.0"]), "npm:@a/lib@^5": ("npm", ["npm:@a/lib@^5"]), "npm:lib-ng": ("npm", ["npm:lib-ng"]),
     '{ git = "x", tag = 2024-01-01 }': ("poetry", ["#"]), "lib>=4, \\\n  <5": ("pip", [">=4,<5"]),
+    '{ git = "x", tag = "v4.0.0-rc.1", version = "4" }': ("cargo", ["v4.0.0-rc.1 #"]), "npm:lib@^5": ("npm", ["^5"]), "npm:lib": ("npm", [""]),
+    "x/mono#lib@4.1.0-beta.2": ("npm", ["4.1.0-beta.2 #"]), "lib==4.1 -C key=s3cr3t": ("pip", ["==4.1"]), "lib==4.1 --hash=x": ("pip", ["==4.1"]),
     "github:x/lib#v4": ("npm", ["v4 #"]), "file:../lib": ("npm", ["#"]), "workspace:^": ("npm", ["workspace:^"]), "$lib": ("npm", ["$lib"]),
 }
 
@@ -395,8 +545,12 @@ def assert_the_record_quotes_the_project(versions: dict, files: dict) -> None:
     held = re.sub(r"[\s()]", "", "".join(text if isinstance(text, str) else "" for text in files.values()))
     assert all(value is None or citations._is_hash(value) for value in versions["unread"].values())
     for place in filter(None, (place for places in versions["libraries"].values() for place in places.values())):
-        assert place.keys() <= {"declared", "locked", "rules", "aside"} and place.get("aside") in {None, *reader.ASIDE}
-        for text in (*place["declared"], *place.get("rules", ())):
+        assert place.keys() <= {"declared", "locked", "rules", "aside", "also"} and place.get("aside") in {None, *reader.ASIDE}
+        also = place.get("also", {})
+        assert also.keys() <= reader.ASIDE.keys()
+        for text in (*place["declared"], *place.get("rules", ()), *(text for texts in also.values() for text in texts)):
+            if re.fullmatch("unread sha256:[0-9a-f]{64}", text):
+                continue
             plain = re.sub(r"(?:^| )sha256:[0-9a-f]{64}$", "", text).removeprefix("package:").split("@")[-1]
             assert plain in PLAIN_WORDS or re.sub(r"[\s()]", "", plain) in held, text
 
@@ -408,10 +562,11 @@ def call(module, *args) -> tuple[int, str]:
     return code, out.getvalue()
 
 
-def write(root: Path, files: dict) -> None:
+def write(root: Path, files: dict) -> Path:
     for name, text in files.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_bytes(text if isinstance(text, bytes) else text.encode())
+    return root
 
 
 def build(tmp_path: Path, files: dict, libraries=("lib",), scan=".", cited="lib") -> dict:
@@ -424,7 +579,7 @@ def build(tmp_path: Path, files: dict, libraries=("lib",), scan=".", cited="lib"
     path.write_text(json.dumps({"entries": [entry]}), encoding="utf-8")
     code, out = call(citations, "versions", bundle, "--scan-root", scan, "--project-root", root, "-o", saved)
     assert code == 0, out
-    assert call(citations, "stamp", path, "--project-root", root, "--versions", saved)[0] == 0
+    assert call(citations, "stamp", path, "--project-root", root, "--versions-file", saved)[0] == 0
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -562,12 +717,12 @@ def test_a_map_without_versions_and_a_library_the_record_lacks(tmp_path):
 def test_stamp_takes_a_record_only_and_keeps_the_one_it_has(tmp_path):
     first = build(tmp_path, {PJ: package("^4")})["library_versions"]
     path, saved = tmp_path / "provenance-map.json", tmp_path / "library-versions.json"
-    for given in ([], ["--versions", saved]):
+    for given in ([], ["--versions-file", saved]):
         saved.write_text("{}", encoding="utf-8")
         assert json.loads(call(citations, "stamp", path, "--project-root", tmp_path / "proj", *given)[1])["library_versions"] is True
         assert json.loads(path.read_text(encoding="utf-8"))["library_versions"] == first
     path.write_text('{"entries": []}', encoding="utf-8")
-    assert json.loads(call(citations, "stamp", path, "--project-root", tmp_path / "proj", "--versions", saved)[1])["library_versions"] is False
+    assert json.loads(call(citations, "stamp", path, "--project-root", tmp_path / "proj", "--versions-file", saved)[1])["library_versions"] is False
     saved.write_text(json.dumps(first), encoding="utf-8")
     assert call(citations, "versions", tmp_path / "gone.json", "--scan-root", ".", "--project-root", tmp_path / "proj", "-o", saved)[0] == 1
     assert not saved.exists(), "what an earlier call left would be copied into the map"
@@ -585,9 +740,11 @@ def test_links_to_folders_are_not_followed(tmp_path):
 
 def test_the_skipped_folders_hold_the_repository_s_own_lists():
     detect = _load(SCRIPTS / "skf-detect-language.py")
-    assert detect._VENDORED_SEGMENTS | set(_load(SCRIPTS / "skf-resolve-customization.py").INSTALL_FOLDERS) <= reader.SKIPPED | reader._scan.EXCLUDED_DIRS
+    skipped = reader.SKIPPED | reader._scan.EXCLUDED_DIRS
+    assert set(_load(SCRIPTS / "skf-resolve-customization.py").INSTALL_FOLDERS) <= skipped
+    assert all(name in skipped or reader.VENDORED.fullmatch(name) for name in detect._VENDORED_SEGMENTS)
     for name in detect._CONTENT_SEGMENTS - {"docs", "doc", "website", "websites", "www"}:
-        assert reader.EXAMPLES.search(f"{name}/package.json"), name
+        assert reader._aside(f"{name}/package.json", {"scan_root": "."}), name
 
 
 def test_the_record_names_its_reader_and_files(tmp_path):
@@ -663,6 +820,87 @@ def test_step_1d_records_a_warning_that_a_shell_would_read(tmp_path):
     subprocess.run(["sh", "-c", script], cwd=tmp_path, check=True, capture_output=True)
     held = [json.loads(line) for line in (tmp_path / "warnings.jsonl").read_text(encoding="utf-8").splitlines()]
     assert warning in json.dumps(held).encode().decode("unicode_escape") and not (tmp_path / "ran").exists()
+
+
+def test_a_hash_names_the_source_and_the_text_before_it_the_version(tmp_path):
+    def recorded(kind, asked):
+        write(tmp_path, {PJ: package(asked)} if kind == "npm" else {"Cargo.toml": cargo(asked)})
+        (place,) = reader.record(tmp_path, ".", ["lib"])["libraries"]["lib"].values()
+        (tmp_path / (PJ if kind == "npm" else "Cargo.toml")).unlink()
+        return place["declared"][0].partition("sha256:")[::2]
+    for kind, one, moved, other in (
+            ("npm", "x/lib#v4", "x/lib#v5.0.0-beta.1", "y/lib#v4"), ("npm", "x/m#lib@4.0", "x/m#lib@5.0", "x/m#lib-lite@4.0"),
+            ("rust", '{ git = "x", tag = "v4" }', '{ git = "x", tag = "v5" }', '{ git = "y", tag = "v4" }'),
+            ("rust", '{ path = "x", version = "4" }', '{ path = "x", version = "5" }', '{ path = "y", version = "4" }'),
+            ("rust", '{ git = "x", rev = "abc", version = "4" }', '{ git = "x", rev = "abc", version = "5" }', '{ git = "x", rev = "abd", version = "4" }')):
+        (version, source), again, elsewhere = recorded(kind, one), recorded(kind, moved), recorded(kind, other)
+        assert source and source == again[1] and version != again[0], one
+        assert source != elsewhere[1] and version == elsewhere[0], one
+
+
+def test_an_entry_that_is_never_graded_is_recorded_beside_one_that_is(tmp_path):
+    more = '[build-dependencies]\nlib = "5"\n[target.x.dependencies]\nlib = { git = "https://s3cr3t@x", tag = "v3" }\n'
+    write(tmp_path, {"Cargo.toml": cargo('"4"') + more, "go.mod": go("lib v1.4.0", "o v1.0.0 // indirect"), "pyproject.toml": python(
+        "lib>=4,<5", more='[project.optional-dependencies]\ntest = ["lib==4.1"]\nweb = ["lib==5.0"]\n')})
+    places = reader.record(tmp_path, ".", ["lib"])["libraries"]["lib"]
+    assert places["Cargo.toml"]["also"]["build"] == ["5"] and re.fullmatch("v3 sha256:[0-9a-f]{64}", places["Cargo.toml"]["also"]["target"][0])
+    assert places["pyproject.toml"] == {"also": {"optional": ["==5.0"]}, "declared": ["==4.1", ">=4,<5"], "locked": {}}
+    assert places["go.mod"] == {"declared": ["v1.4.0"], "locked": {}}  # a direct entry is recorded once
+
+
+def test_settings_that_are_not_read_are_recorded_by_their_hash(tmp_path):
+    write(tmp_path, {"pnpm-workspace.yaml": "<<<<<<< a\n", "m/package.json": package("catalog:")})
+    held = reader.record(tmp_path, ".", ["lib"])
+    assert held["libraries"]["lib"]["m/package.json"]["rules"] == [f"unread {held['unread']['pnpm-workspace.yaml']}"]
+    write(tmp_path, {"pnpm-workspace.yaml": "catalog: {lib: https://s3cr3t@x/lib.tgz}\n"})
+    (rule,) = reader.record(tmp_path, ".", ["lib"])["libraries"]["lib"]["m/package.json"]["rules"]
+    assert re.fullmatch("unread sha256:[0-9a-f]{64}", rule)
+
+
+@pytest.mark.parametrize("name, then, now", [
+    (PJ, package("^4"), package("^5")), ("requirements.txt", "lib==4.1\n", "lib==5.0\n"),
+    ("pyproject.toml", python("lib==4.1"), python("lib==5.0")), ("Cargo.toml", cargo('"4"'), cargo('"5"')),
+    ("go.mod", go("lib v1.4.0"), go("lib v2.0.0"))])
+def test_a_manifest_with_an_unfinished_merge_is_not_read(tmp_path, name, then, now):
+    build(tmp_path, {name: then})
+    result = audit(tmp_path, {name: merging(then, now)})
+    assert [(library["status"], library["why"]) for library in result["libraries"]] == [(UNSURE, f"{name} cannot be read")]
+    assert sum(name in warning for warning in result["warnings"]) == 1
+
+
+def test_a_reader_that_reads_one_more_setting_needs_no_new_number(tmp_path):
+    """A record made before a setting was read, compared by a release that reads it: no wrong status either way."""
+    held = json.loads(json.dumps(reader.record(write(tmp_path / "then", bun_catalog(catalog={"lib": "^4"})), ".", ["lib"])))
+    del held["libraries"]["lib"]["p/package.json"]["rules"]  # as an older reader would have recorded it
+    moved = bun_catalog(catalog={"lib": "^5"})
+    moved["bun.lock"] = moved["bun.lock"].replace("lib@4.1.5", "lib@5.0.0")
+    for name, now, status in (("unchanged", bun_catalog(catalog={"lib": "^4"}), SAME),
+                              ("edited", bun_catalog(catalog={"lib": "^5"}), UNSURE), ("installed", moved, MOVED)):
+        (row,), *_ = reader.compare(held, write(tmp_path / name, now))
+        assert row["status"] == status, row["why"]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="the file system refuses such a name")
+def test_a_folder_whose_name_is_no_utf_8_leaves_warnings_that_can_be_written(tmp_path):
+    build(tmp_path, {PJ: package("^4")})
+    root, path = tmp_path / "proj", tmp_path / "provenance-map.json"
+    broken = root / os.fsdecode(b"caf\xe9")
+    broken.mkdir()
+    (broken / PJ).write_text("{", encoding="utf-8")
+    found = json.loads(call(citations, "compare", path, "--project-root", root, "-o", tmp_path / "out.json")[1])
+    assert any("caf\\udce9" in warning for warning in found["warnings"])
+    "".join(found["warnings"]).encode("utf-8")
+
+
+def test_texts_that_took_minutes_are_read_at_once(tmp_path):
+    """Each took over 20 s of processor time before."""
+    write(tmp_path, {
+        "go.mod": go("lib v1.4.0") + "\n" * 60_000, "a/setup.py": "install_requires=[\n" * 20_000, "b/pom.xml": "<dependency>\n" * 20_000,
+        PJ: json.dumps({"workspaces": ["**/" * 30 + "x"]}), "yarn.lock": yarn("4.1.5"), "/".join("a" * 60) + "/package.json": package("^4")})
+    start = time.process_time()
+    held = reader.record(tmp_path, ".", ["lib"])
+    assert time.process_time() - start < 5
+    assert {"go.mod", "/".join("a" * 60) + "/package.json"} == set(held["libraries"]["lib"]) and not held["unread"]
 
 
 def test_the_docs_name_every_file_that_is_read():
