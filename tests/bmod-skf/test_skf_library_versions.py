@@ -518,7 +518,10 @@ ROWS = {
     "npm, a stale lock file, and another major version is asked for": (UNSURE, {PJ: package("^5"), LOCK: npm("4.1.0")}, {PJ: package("^6"), LOCK: npm("4.1.0")}),
     "npm, a stale lock file, and the same major version is asked for": (SAME, {PJ: package("^5"), LOCK: npm("4.1.0")}, {PJ: package("^5.1"), LOCK: npm("4.1.0")}),
     # a file of the same source: its host, its checksum, its folder in an index and its tags may say a number too
-    "npm, a host with the old version in it": (MOVED, {PJ: package("http://10.1.0.5/lib-1.0.tgz")}, {PJ: package("http://10.1.0.5/lib-2.0.tgz")}),
+    **{f"npm, {what} with the old version in it": (MOVED, *({PJ: package(f"http://{folder}/lib-{version}.tgz")} for version in ("1.0", "2.0"))) for what, folder in (
+        ("an address", "10.1.0.5"), ("a host", "v1.0.h"), ("a longer number", "h/11.0"), ("a longer version", "h/1.0.7"))},
+    "npm, GitLab's archive of another branch, its lock file moves too": (MOVED, *(
+        {PJ: package(f"https://h/x/m/-/archive/{branch}/a/m-{branch}-a.tar.gz"), LOCK: npm(version)} for branch, version in (("feature", "4.1.0"), ("release", "5.0.0")))),
     **{f"pip, {what} moves": (MOVED, *({"requirements.txt": f"lib @ https://h/{path}\n"} for path in paths)) for what, *paths in (
         ("a wheel with one number", "lib-308-cp310-cp310-win32.whl", "lib-310-cp311-cp311-win32.whl"),
         ("a tarball with a checksum", "x/lib/tarball/v4.1.0#sha256=aa", "x/lib/tarball/v5.0.0#sha256=bb"),
@@ -800,7 +803,8 @@ DECLARED = {
        for ref in ("", "@abc1234", "@refs/pull/1/head", "@feature/a#subdirectory=py")},
     # what stands below a tag, a commit or a branch; what a file name says goes before the folder of a release
     **{f"https://h/x/m/{path}": ("npm", [recorded]) for path, recorded in (
-        ("archive/refs/tags/lib-v4.1.0.zip", "v4.1.0 # #"), ("archive/refs/tags/other-v4.1.0.zip", "# #"), ("archive/abc1234.tar.gz", "# #"), ("tarball/main", "# #"),
+        ("archive/refs/tags/lib-v4.1.0.zip", "v4.1.0 # #"), ("archive/refs/tags/other-v4.1.0.zip", "# #"), ("archive/abc1234.tar.gz", "# #"),
+        ("archive/v4.1.0.zip.asc", "# #"), ("archive/x/archive/v4.1.0.zip", "v4.1.0 #"), ("releases/download/v4.1.0/", "#"), ("tarball/main", "# #"),
         ("archive/refs/tags/lib%404.1.0.zip", "4.1.0 # #"), ("-/archive/lib-v4.1.0/m-lib-v4.1.0.tar.gz?path=lib", "v4.1.0 # #"), ("-/archive/other-v4.1.0/m-other-v4.1.0.tar.gz", "# #"),
         ("releases/download/v4.1.0/lib.tgz", "v4.1.0 #"), ("releases/download/%40me%2Flib%404.1.0/lib.tgz", "4.1.0 # #"), ("releases/download/nightly/lib-4.1.0.tgz", "4.1.0 #"),
         ("releases/download/v4.1.0/lib-cuda-12.1-4.1.0.tgz", "v4.1.0 #"), ("releases/download/other@4.1.0/lib.tgz", "# #"), ("archive/lib-4.1.0-py3-none-any.whl", "4.1.0 #"))},
@@ -990,6 +994,11 @@ def test_a_library_that_only_a_shut_folder_declared_is_said_to_be_so(tmp_path, m
     (row,) = audit(tmp_path)["libraries"]
     names = f"{BROKEN}, b/ could not be read" if more else "b/ could not be opened"
     assert row["status"] == UNSURE and row["why"].endswith(f"built: {names} then, and no other manifest declared it")
+
+
+def test_a_null_under_the_name_of_a_file_is_no_folder():
+    files = ("a/package.json", "uv.lock", "pnpm-workspace.yaml", "go.work", "setup.py", "requirements-dev.txt", "requirements/a.txt")
+    assert reader._shut_folders({"scan_root": ".", "unread": dict.fromkeys((*files, "b", "c/d", "examples/x"))}) == ["b/", "c/d/"]
 
 
 def test_two_projects_of_one_repository_do_not_share_what_their_workspaces_take_in(tmp_path):
@@ -1348,9 +1357,10 @@ def test_no_edit_of_a_declaration_goes_unseen():
 
 def test_the_reason_says_what_a_declaration_does_not_tell():
     said = lambda *texts: reader._judge(PJ, *({"declared": [text], "locked": {}} for text in texts), [])
-    one, other = (reader._shown(text, "lib", "npm") for text in ("x/m#v4.1.0", "x/m#lib-v5.0.0"))
+    one, other, branch = (reader._shown(text, "lib", "npm") for text in ("x/m#v4.1.0", "x/m#lib-v5.0.0", "x/m#main"))
     for texts, reason in (((one, other), "names the package, the commit or the branch of its source on one side only"),
-                          ((">=4", ""), "does not fix one major version"), ((one, ">=4"), "does not fix one major version")):
+                          ((">=4", ""), "does not fix one major version"), ((one, ">=4"), "does not fix one major version"),
+                          ((one, branch), "does not fix one major version"), ((branch, one), "does not fix one major version")):
         status, why = said(*texts)
         assert status == UNSURE and why.endswith(reason), why
 
@@ -1370,6 +1380,7 @@ def test_a_hash_names_the_source_without_its_version(tmp_path):
     release = "https://h/lib/releases/download/{0}/lib-{0}-py3-none-any.whl#sha256={1}"
     assert shown(release.format("4.1.0", "ab12"))[1] == shown(release.format("5.0.0", "cd34"))[1] != shown(release.format("4.1.0", "ab12").replace("//h", "//i"))[1]
     assert shown("x/lib#v4&path:/a")[1] == shown("x/lib#v5&path:/a")[1] != shown("x/lib#v4&path:/b")[1]
+    assert shown("x/lib#tag=a&commit=bc") != shown("x/lib#tag=ab&commit=c")
 
 
 def test_what_a_version_text_says():
