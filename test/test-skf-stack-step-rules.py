@@ -1060,7 +1060,7 @@ def _sha256(text: str) -> str:
 def _stamp(values: dict[str, str]) -> None:
     """Run step 7 §7's `stamp` call as written."""
     call = _call(_sections(_body(_read(GENERATE)))["7"], "stackCitationsHelper", "stamp")
-    stamped = subprocess.run([sys.executable, str(CITATIONS), *_argv(call, "stackCitationsHelper", values)],
+    stamped = subprocess.run([sys.executable, str(CITATIONS), *_argv(call, "stackCitationsHelper", {"{run_dir}": "no-run-folder", **values})],
                              capture_output=True, text=True)
     assert stamped.returncode == 0, stamped.stdout + stamped.stderr
 
@@ -1077,7 +1077,7 @@ def test_step_7_records_the_cited_text_once_the_lines_are_final():
     assert "They are the hashes of the project at this moment, not when step 4 read it." in part
     assert "Never write a hash by hand, and run it again after any later change to the map" in part
     # What the printed counts mean. No count stops a build: a project that built before still builds.
-    none, some, failed, crashed = (line for line in part.splitlines() if line.startswith("- **"))
+    none, some, versions, failed, crashed = (line for line in part.splitlines() if line.startswith("- **"))
     assert none == ("- **`recorded` is 0 and `entries` is not:** check `{project_root}` and that each entry's `source_file` is relative "
                     "to it, correct what is wrong and run the call again.")
     assert some.startswith("- **`recorded` is lower than `entries`, also when it is still 0:** record a `workflow_warnings[]` entry")
@@ -1086,6 +1086,8 @@ def test_step_7_records_the_cited_text_once_the_lines_are_final():
     assert 'at 0 also "No audit can compare this stack until it is built again with files that can be read."' in some
     for counted in (none, some):
         assert "HALT" not in counted and "rollback" not in counted and "do not publish" not in counted, counted
+    assert versions.startswith("- **`library_versions` is false:**") and '`code: "library-versions-not-recorded"`' in versions
+    assert "HALT" not in versions and versions.endswith(" and go on.")
     assert failed.startswith("- **Exit `1`:**") and "is not a folder (fill in `{project_root}` and run it again)" in failed
     assert "invoke the rollback contract from §1" in failed
     assert crashed.startswith("- **Any other exit, or no JSON:**") and crashed.endswith("showing its first stderr line.")
@@ -1228,8 +1230,11 @@ def test_a_full_disk_never_leaves_a_map_cut_by_the_stamp(tmp_path):
     entries = [{"export_name": "make_widget", "source_library": "liba", "source_file": "api.py", "source_line": 1}] * 200
     staged = json.dumps({"provenance_version": "2.0", "skill_type": "stack", "entries": entries})
     (folder / STAGED_MAP).write_text(staged, encoding="utf-8")
+    versions = {"reader": {"python": 1}, "libraries": {"liba": {}}}
+    (project / "library-versions.json").write_text(json.dumps(versions), encoding="utf-8")
     call = _call(_sections(_body(_read(GENERATE)))["7"], "stackCitationsHelper", "stamp")
-    argv = _argv(call, "stackCitationsHelper", {"{forge_version}": str(folder), "{project_root}": str(project)})
+    argv = _argv(call, "stackCitationsHelper",
+                 {"{forge_version}": str(folder), "{project_root}": str(project), "{run_dir}": str(project)})
     for limit, code in (("ulimit -f 4 && ", 1), ("", 0)):  # 4 blocks of the map, then all of it
         done = subprocess.run(["bash", "-c", limit + shlex.join([sys.executable, str(CITATIONS), *argv])],
                               capture_output=True, text=True, timeout=60)
@@ -1238,7 +1243,8 @@ def test_a_full_disk_never_leaves_a_map_cut_by_the_stamp(tmp_path):
             assert json.loads(done.stdout)["error"].startswith("Cannot write output")
             assert (folder / STAGED_MAP).read_text(encoding="utf-8") == staged
         assert [path.name for path in folder.iterdir()] == [STAGED_MAP]
-    assert all(entry["source_line_hash"] for entry in json.loads((folder / STAGED_MAP).read_text(encoding="utf-8"))["entries"])
+    written = json.loads((folder / STAGED_MAP).read_text(encoding="utf-8"))
+    assert all(entry["source_line_hash"] for entry in written["entries"]) and written["library_versions"] == versions
 
 
 def _provenance_call(mode: str = "code") -> str:

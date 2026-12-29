@@ -101,8 +101,14 @@ def stack(tmp_path: Path, files: dict, entries: list, end: str = "\n", stamped: 
         hashes = [entry["source_line_hash"] for entry in written["entries"] or [] if isinstance(entry, dict)] \
             if isinstance(written["entries"], list) else []
         assert json.loads(out) == {"status": "ok", "entries": len(hashes), "recorded": sum(value is not None for value in hashes),
-                                   "cited_files": len(written["cited_files"])}
+                                   "cited_files": len(written["cited_files"]), "library_versions": False}
     return path
+
+
+@pytest.fixture(autouse=True)
+def no_libraries(monkeypatch):
+    """What a stack's libraries say is test_skf_library_versions.py's."""
+    monkeypatch.setattr(citations, "library_versions", lambda *_args: (([], [], [], (0, 0)), None))
 
 
 def audit(tmp_path: Path) -> dict:
@@ -113,11 +119,12 @@ def audit(tmp_path: Path) -> dict:
     assert code == 0, out
     result = json.loads(saved.read_text(encoding="utf-8"))
     printed = json.loads(out)  # the line step 1d reads
-    for key in ("compared", "not_compared", "warning", "stats", "beside_score"):
+    for key in ("compared", "not_compared", "warnings", "stats", "beside_score"):
         assert printed[key] == result[key], key
     left, total = result["stats"]["not_compared"], result["stats"]["total"]
     assert result["compared"] == total - left and bool(result["not_compared"]) == bool(left)
-    assert result["warning"] == (f"citations_not_compared: {left} of {total}" if left else None)
+    assert [each for each in result["warnings"] if each.startswith("citations")] == (
+        [f"citations_not_compared: {left} of {total}"] if left else [])
     code, tables = call(render, "citations", saved)
     assert code == 0, tables
     code, out = call(classify, "--citations", saved, "-o", findings)
@@ -129,6 +136,16 @@ def audit(tmp_path: Path) -> dict:
     assert code == 0, out
     graded = json.loads(severity.read_text(encoding="utf-8"))
     return {**result, "score": graded["drift_score"], "findings": graded["findings"], "tables": tables}
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="needs a file name that is no UTF-8")
+def test_a_path_that_is_no_utf_8_stops_no_table(tmp_path):
+    file = os.fsdecode(b"src\xe9/u.js")
+    stack(tmp_path, {file: JS}, [record("kleur.cyan", file, 4)])
+    write(tmp_path / "proj", {file: COMMENTED.replace("cyan", "red")})
+    result = audit(tmp_path)
+    assert (result["score"], result["files_changed"]) == ("SIGNIFICANT", ["src\\udce9/u.js"]) and "udce9/u.js" in result["tables"]
+    (tmp_path / "stack-citations.json").read_text(encoding="utf-8").encode("utf-8")
 
 
 def in_tables(tables: str) -> dict[str, int]:
@@ -381,8 +398,8 @@ def test_the_report_says_what_the_comparison_leaves_out(tmp_path):
     assert (result["score"], result["beside_score"], result["stats"]["files_compared"]) == ("CLEAN", "", 1)
     note = result["tables"].split("**What this does not say:**")[1]
     for said in ("A name counts wherever it stands in its file, comments included", "a longer hyphenated name counts too (`react-dom` "
-                 "for `react`)", "its signature, new exports, the files that show the integrations (`co_import_files`) and the versions "
-                 "of the libraries were not checked."):
+                 "for `react`)", "its signature, new exports and the files that show the integrations (`co_import_files`) were not "
+                 "checked."):
         assert said in note, said
 
 
@@ -395,7 +412,8 @@ def test_the_text_beside_the_score_counts_what_the_score_leaves_out(tmp_path):
     assert result["beside_score"] == ("2 of 6 citations read differently, 3 of 6 citations not compared (2 not found today), "
                                       "2 of 3 cited files have changed since the build")
     assert result["stats"] == {"total": 6, "missing": 0, "changed": 2, "not_compared": 3, "same": 1, "not_found_today": 2,
-                               "files_compared": 3, "files_changed": 2}
+                               "files_compared": 3, "files_changed": 2,
+                               "libraries": {"total": 0, "moved": 0, "not_compared": 0, "changed": 0, "same": 0}}
     skipped = result["tables"].split("### Not Compared (not graded) (3)")[1].split("###")[0]
     assert max(map(skipped.index, ("absent", "gone.js"))) < skipped.index("kleur.blue"), "not found today come first"
     assert "| Export | Cited At | Why | Today |" in skipped
@@ -529,10 +547,14 @@ SPELLINGS = {
     "Foo(a)::bar": ("bar", "Foo(a)::bar", "Foo(a)::baz"),
     "obj():send()": ("send", "obj():send()", "obj():post()"),
     "Foo::<T>::bar": ("bar", "Foo::<u8>::bar();", "Foo::<u8>::baz();"),
+    "Foo::<T>::bar::<U>()": ("bar", "Foo::<u8>::bar::<u16>();", "Foo::<u8>::baz::<u16>();"),
     "foo::<T>()": ("foo", "foo::<u8>();", "food::<u8>();"),
     "foo(Bar).baz": ("baz", "foo(Bar).baz", "foo(Bar).bat"),
     "dataclass": ("dataclass", "@dataclass", "class A:"),
     "operator.itemgetter": ("itemgetter", "operator.itemgetter(1)", "operator.attrgetter(1)"),
+    "kopf.operator": ("operator", "kopf.operator(ns)", "kopf.operators(ns)"),
+    "rxjs.operators": ("operators", "import { map } from 'rxjs/operators'", "import { operator } from 'rxjs'"),
+    "default!": ("default!", "default!(a)", "default(a)"),
     "Foo.class": ("class", "load(Foo.class)", "load(Foo)"),
     "Enum.map/2": ("map", "Enum.map(all, f)", "Enum.each(all, f)"),
     "frame(width:height:)": ("frame", ".frame(width: 1, height: 2)", ".padding(width: 1)"),
@@ -571,16 +593,24 @@ def test_each_spelling_of_a_name_is_looked_for(tmp_path, name):
 
 @pytest.mark.parametrize("name", ["default", "lib.default", "default()", "color helpers", "helpers (kleur)", "GET /users", "/users", "v1.2",
                                   "example.com/api/2", "size()I", "NewClient(ctx)error", "use<Endpoint>Query", "Nullable<T>?", "f(x) -> T",
-                                  "(a)b", "<T as Into<U>>::into", "get(): (a) => b", "App\\Models\\User::class", "Foo<T>::class", "\u2764\ufe0fkleur", "operator<", "operator()", "Foo::operator[]",
+                                  "(a)b", "<T as Into<U>>::into", "get(): (a) => b", "App\\Models\\User::class", "Foo<T>::class", "\u2764\ufe0fkleur", "operator<",
+                                  "V.operator[]", "operator []", "operator==", "operator()", "operator!", "V.operator [](int i)",
                                   "<T as Trait>::method", "::<T>", "Foo.<init>", "[Symbol.iterator]", "(x)", "@", ".", "a.", "", None, 7])
-def test_a_label_names_nothing(tmp_path, name):
+def test_a_label_names_nothing(tmp_path, name, file="a.x"):
     """Its record is compared by its line alone: never graded while the file is there, and the report says why."""
-    assert citations.parts_of(name) == []
-    stack(tmp_path, {"a.x": "first\nsecond\n"}, [record(name, "a.x", 2)])
+    assert citations.parts_of(name, file != "a.x") == []
+    stack(tmp_path, {file: "first\nsecond\n"}, [record(name, file, 2)])
     for text, status, today in (("second\n", "same", "line 1 reads the same"), ("", "changed", NO_NAME)):
-        write(tmp_path / "proj", {"a.x": text})
+        write(tmp_path / "proj", {file: text})
         result = audit(tmp_path)
         assert [(row["status"], row["today"]) for row in result["records"]] == [(status, today)] and result["score"] == "CLEAN"
+
+
+@pytest.mark.parametrize("file", ["a.cpp", "a.H", "lib/a.hpp", "a.mm", "a.cu", "a.inl"])
+@pytest.mark.parametrize("name", ["operator()", "Foo::operator[]", "operator!", "Foo::operator!()", "Foo::operator"])
+def test_an_operator_of_c_names_nothing(tmp_path, name, file):
+    """The word `operator` stands before each of them there; elsewhere it is a name when nothing follows it (SPELLINGS)."""
+    test_a_label_names_nothing(tmp_path, name, file)
 
 
 def test_many_names_in_a_long_file_take_no_search_each(tmp_path, monkeypatch):
@@ -694,7 +724,7 @@ def test_the_steps_route_these_stacks_and_say_what_was_not_compared():
     assert "| 1d | Stack Citations (code-mode stacks only) | references/stack-citations.md | Yes |" in skill
     assert "its `beside_score` is not empty, write that text after the score, as it stands" in report
     assert "with the text §1 wrote after it" in report, "the closing message gives the score alone"
-    assert "**No cited export went missing**, among the lines that could be compared." in report
+    assert "**No cited export went missing and no library moved to another major version**, among those that could be compared." in report
 
 
 # What a file must say of these stacks for a run, or a reader, to act right: (the file, its words).
@@ -702,7 +732,7 @@ SAID = {
     "the route": ("skf-audit-skill/references/init.md", "If `{code_mode_stack}` is true (a v2 stack built from this project), its provenance "
                   "entries mostly cite"),
     "the plan shown": ("skf-audit-skill/references/init.md", "- {Code-mode stack, at any tier: the project lines the stack cites, compared as "
-                       "text with what they held when the stack was built (step 1d), with no source re-index}"),
+                       "text with what they held when the stack was built, and the versions of its libraries (step 1d), with no source re-index}"),
     "why there is no baseline, in the order of its two causes": (
         "skf-audit-skill/references/init.md", "{was built before Skill Forge recorded the lines a stack cites / cites no line of this project}"),
     "step 1d as done": ("skf-audit-skill/references/stack-citations.md", "append `'stack-citations'` to `stepsCompleted`"),
@@ -727,7 +757,8 @@ SAID = {
     "the file of the comparison": ("bmod-skf/scripts/knowledge/version-paths.md", "or, for a stack built from the project, "
                                    "`stack-citations.json`,"),
     "a stack is built again": ("skf-update-skill/references/init.md", "the drift report says what changed: which constituent skills, or, for a "
-                               "stack built from your project's code, which of the lines it cites."),
+                               "stack built from your project's code, which of the lines it cites and which libraries moved to "
+                               "another major version."),
     "the map's two fields": ("../docs/architecture.md", "For a stack built from your project's code, each entry has a `source_line_hash` and the "
                              "map a `cited_files` table: hashes of the lines and files of your project the stack cites"),
     "when a hash is null": ("skf-create-stack-skill/assets/provenance-map-schema.md", "null when the file could not be read, when no line there "
@@ -739,7 +770,7 @@ SAID = {
     "a hash, never the text": ("skf-create-stack-skill/assets/provenance-map-schema.md", "the sha256 of the cited line"),
     "the field of an entry": ("skf-create-stack-skill/assets/provenance-map-schema.md", '"source_line_hash": "sha256:{hash of the cited line}"'),
     "what is checked": ("../docs/concepts.md", "A stack built from your project's code is checked by the lines of your project it cites: does each "
-                        "still read as it did when the stack was built?"),
+                        "still read as it did when the stack was built, and does the project still use the same major version of each library?"),
 }
 
 
@@ -839,7 +870,7 @@ def step_1d_rules() -> list[str]:
     """Step 1d's two rules on a saved comparison: nothing compared, and something left out."""
     text = STEP_1D.read_text(encoding="utf-8").split("**Once the comparison is saved,**")[1].split("### 2.")[0]
     nothing, some = text.split("- **Otherwise,**")
-    assert "- **`compared` is 0:**" in nothing and "when `warning` is not null, record it" in some
+    assert "- **`compared` is 0:**" in nothing and "record its `warnings`" in some
     return [nothing, some]
 
 
@@ -862,11 +893,32 @@ def test_a_stack_built_with_no_text_recorded_is_only_ever_told_to_build_again(tm
     write(tmp_path / "proj", {"a.js": JS})  # readable now
     result = audit(tmp_path)
     assert result["compared"] == 0 and len(result["not_compared"]) == 3
-    build_again, otherwise = step_1d_rules()[0].split("`{advice}` is ")[1].split(" Otherwise it is ")
-    start = re.search(r"when every reason begins with `([^`]+)`", build_again)[1]
-    assert all(item.split(": ", 1)[1].startswith(start) for item in result["not_compared"])
-    assert build_again.startswith('"Build the stack again with `[SS] Create Stack Skill`."') and "Run the audit again" not in build_again
-    assert "Run the audit again once those files can be read" in otherwise and "or build the stack again" in otherwise
+    assert advice_for(result["not_compared"]) == "Build the stack again with `[SS] Create Stack Skill`."
+
+
+def advice_for(items: list[str]) -> str:
+    """What the halt of step 1d says last, by the rule as it is written."""
+    message, rule = step_1d_rules()[0].split(" `{advice}` is ")
+    assert message.endswith(' {advice}"')
+    build_again, rerun = re.findall(r'"((?:Build|Run)[^"]+)"', rule.split("When `stats.libraries`")[0])
+    assert rule.startswith(f'"{build_again}"') and "Run the audit again" not in build_again
+    said, folder = re.search(r"Only when an item says `([^`]+)` or names (a folder that package managers fill), it is ", rule).groups()
+    assert (said, folder in NOT_INSTALLED) == (NO_TEXT_NOW, True)
+    return rerun if any(item.endswith(said) or folder in item for item in items) else build_again
+
+
+def test_the_halt_offers_another_audit_only_where_one_can_read_more(tmp_path):
+    """A path out of the project, and a record without a file, are the stack's: no file read tomorrow changes them."""
+    entries = [record("a", "../x.js", 1), record("a", None, 1), record("absent", "b.js", 1)]
+    path = stack(tmp_path, {"b.js": JS, "c.js": JS, VENV: PY}, [*entries, record("kleur", "c.js", 1), record("yaml", VENV, 1)])
+    write(tmp_path / "proj", {"c.js": b"\0", VENV: None})
+    whole = json.loads(path.read_text(encoding="utf-8"))
+    for keep, again in (([0, 1, 2], False), ([0, 3], True), ([1, 4], True), ([3], True), ([4], True)):
+        path.write_text(json.dumps({**whole, "entries": [whole["entries"][n] for n in keep]}), encoding="utf-8")
+        result = audit(tmp_path)
+        assert result["compared"] == 0 and len(result["not_compared"]) == len(keep)
+        advice = advice_for(result["not_compared"])
+        assert ("Run the audit again once those files can be read" in advice) == again and "uild the stack again" in advice
 
 
 def test_a_stack_of_installed_copies_only_stops_until_they_are_installed(tmp_path):
@@ -885,17 +937,16 @@ def test_a_stack_of_installed_copies_only_stops_until_they_are_installed(tmp_pat
 def test_a_score_that_leaves_lines_out_goes_on_with_a_warning(tmp_path, left):
     stack(tmp_path, {"a.js": JS}, [record("kleur.cyan", "a.js", 4), record("kleur", "a.js", 1), *[record("absent", "a.js", 1)] * left])
     result = audit(tmp_path)
-    assert (result["score"], result["warning"]) == ("CLEAN", "citations_not_compared: 1 of 3" if left else None)
+    assert (result["score"], result["warnings"]) == ("CLEAN", ["citations_not_compared: 1 of 3"] * left)
     run, report = tmp_path / "run", tmp_path / "drift-report.md"
-    if left:
-        (command,) = re.findall(r"`uv run \{emitEnvelopeHelper\} (record [^`]+)`", step_1d_rules()[1])
-        assert shlex.split(command) == ["record", "--run-dir", "{run_dir}", "--warning", "{warning}"]
-        emitter(run, "record", "--warning", result["warning"])
-    run.mkdir(exist_ok=True)
+    run.mkdir()
+    (command,) = re.findall(r"`uv run \{emitEnvelopeHelper\} (record [^`]+)`", step_1d_rules()[1])
+    assert shlex.split(command) == ["record", "--run-dir", "{run_dir}", "--warnings-file", "{auditDataFolder}/stack-citations.json"]
+    emitter(run, "record", "--warnings-file", tmp_path / "stack-citations.json")
     report.write_text("---\nskill_name: s\nupstream_moved: null\n---\n", encoding="utf-8")
     payload = context.build(str(report), str(tmp_path / "severity.json"))
     line = emitter(run, "emit", "--workflow", "skf-audit-skill", "--result-dir", tmp_path, payload=payload)
-    assert json.loads(line.partition(": ")[2]).get("warnings") == ([result["warning"]] if left else None)
+    assert json.loads(line.partition(": ")[2]).get("warnings", []) == result["warnings"]
     answer = piped(tmp_path, line)
     assert (answer["decision"], answer["reason"], answer["skipped"]) == ("skip", "CLEAN", ["US"])
 

@@ -117,7 +117,7 @@ Append to {outputFile}:
 **Optional:** Minor drift detected. Manual updates sufficient, or run `[US] Update Skill` for automated remediation.
 
 {IF CLEAN, with `stack-citations.json`:}
-**No cited export went missing**, among the lines that could be compared. This audit compared only the text of the lines the stack cites: it does not say that the stack matches the libraries, or that the code around those lines is unchanged.
+**No cited export went missing and no library moved to another major version**, among those that could be compared. This audit compared only the text of the lines the stack cites and the versions the project's files give: it does not say that the stack matches the libraries, or that the code around those lines is unchanged.
 
 {IF CLEAN, with no `stack-citations.json`:}
 **No drift against `{audit_ref}`.** The skill matches the source at `{audit_ref}` (`{audit_commit_short}`){; upstream has not moved past `{baseline_ref}`, when `upstream_moved` is false; upstream was not checked ({upstream_fetch}), when it is null; and when it is true, the Upstream moved recommendation above applies}.{ The skill is ready for `[EX] Export Skill`, when `upstream_moved` is not true.}

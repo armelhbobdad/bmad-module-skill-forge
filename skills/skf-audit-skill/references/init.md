@@ -179,7 +179,7 @@ Load the provenance map at `{provenanceMap}`, the path §1 bound: the audited ve
 
 If `{compose_mode_stack}` is true (a stack whose map holds `constituents[]`: a compose-mode stack), the audit takes the compose route. Its provenance entries record the constituent skills it was composed from, not a source tree, so §5 and §5b skip, and §7 then loads `{composeStepFile}` (step 1c), which checks each constituent's freshness in place of steps 2 to 4. Comparing hashes is analysis, which this step does not do.
 
-If `{code_mode_stack}` is true (a v2 stack built from this project), its provenance entries mostly cite the lines of the project that use each library, not the library's definitions, so §7 loads `{codeStackStepFile}` (step 1d), which compares the text of those lines with the hashes the map recorded of them, in place of steps 2 to 4.
+If `{code_mode_stack}` is true (a v2 stack built from this project), its provenance entries mostly cite the lines of the project that use each library, not the library's definitions, so §7 loads `{codeStackStepFile}` (step 1d), which compares the text of those lines with the hashes the map recorded of them, and the versions of the stack's libraries with those it recorded, in place of steps 2 to 4.
 
 If `{legacy_stack_provenance}` is true: log a note that this stack uses the v1 provenance format, whose entries name no library, so step 3 diffs its exports as one list; re-compose it with `[SS]` for per-library results.
 
@@ -245,7 +245,7 @@ Show `n/a` for a value the run does not have (a docs-only skill reads no provena
 - {Forge+: AST structural comparison + CCC-assisted rename detection → the same labels as Forge}
 - {Deep: AST structural + a semantic comparison → the same labels as Forge, plus `T2` from QMD or `T1-low-fallback` from the skill's files}
 - {Compose-mode stack, at any tier: constituent freshness by metadata hash (step 1c), with no source re-index}
-- {Code-mode stack, at any tier: the project lines the stack cites, compared as text with what they held when the stack was built (step 1d), with no source re-index}
+- {Code-mode stack, at any tier: the project lines the stack cites, compared as text with what they held when the stack was built, and the versions of its libraries (step 1d), with no source re-index}
 - {Docs-only skill, at any tier: each tracked document's content hash against the one recorded at compile time (step 5a), each changed document graded by step 5, with no source re-index}"
 
 Display the summary and the plan. When neither doubt below holds, go straight on: load, read the entire file, and execute `{nextStepFile}`, or `{composeStepFile}` when `{compose_mode_stack}` is true, or `{codeStackStepFile}` when `{code_mode_stack}` is true, or `{docsOnlyStepFile}` when `{docs_only_skill}` is true (§6 already wrote the baseline and `stepsCompleted`). Read the three flags from {outputFile}'s frontmatter, not from memory, so a session compacted at the question below still takes the right route. Either of these doubts stops the run here:

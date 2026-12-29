@@ -2230,7 +2230,7 @@ def test_audit_section_documents_upstream_the_baseline_and_label_differences():
                   "A stack built before SKF recorded these hashes stops with `no-baseline` (exit `3`)",
                   "A stack with a version 1 provenance map is still audited as before, its exports as one list, since that map names no "
                   "library: build it again with `@Ferris SS` to have its cited lines compared",
-                  "library versions or the files that show how two libraries work together (`co_import_files`)"):
+                  "signatures, new exports or the files that show how two libraries work together (`co_import_files`)"):
         assert token in stack, token
     report = _read(SRC / "skf-audit-skill" / "references" / "report.md")
     assert "The skill matches the source at `{audit_ref}`" in report
@@ -2241,7 +2241,7 @@ def test_audit_section_documents_upstream_the_baseline_and_label_differences():
     assert "`@Ferris US <name> --target-ref <upstream_ref>`" in output and "whatever the drift score" in output
     assert "CLEAN means the skill matches the source at the ref the audit read: the ref it was built from, or the " \
            "newer ref `[C]` audits" in output
-    assert "For a code-mode stack it means only that no cited export went missing among the lines that could be compared" in output
+    assert "For a code-mode stack it means only that no cited export went missing and no library moved to another major version, among those that could be compared" in output
     assert "the source it was built from;" not in output
     assert "ready to export" not in output
     [row] = [line for line in _read(WORKFLOWS).splitlines() if line.startswith("| AS | `SKF_AUDIT_RESULT_JSON`")]
@@ -3915,12 +3915,13 @@ _READS_A_COMMIT = re.compile(r"source_commit|(?<!pre-)\bcommits?\b(?!-dir)|rev-p
                              r"|commit_sha|branches/|git/refs?/|\b(?-i:HEAD)\b|\bgit\b[^\n`]*\b(?:log|show|describe)\b", re.I)
 _CHECKS_THE_TREE = re.compile(r"uncommitted|not (?:yet )?committed|local(?:ly)? modif|--porcelain|update-index|\bdirty\b|\bworking[- ]tree\b"
                               r"|\bgit\b[^\n`]*\b(?:status|diff|stash|ls-files)\b", re.I)
-# What Stack Skill and its render script say of a commit today, each once: a field that no step fills, and the folder swap.
+# What Stack Skill and its render script say of a commit today, each once: a field that no step fills, the folder swap, and the
+# commit that a project's manifest pins a library to, which is none of the project's own.
 _STACK_COMMIT_WORDS = dict.fromkeys((
     '"source_commit": {"{repo_1}": "{hash_1}", "{repo_2}": "{hash_2}"}', '"source_commit": null', "(`source_repo` / `source_commit` / `source_ref`)",
     "`source_repo` and `source_commit` capture the upstream anchor(s)", "(`source_repo`, `source_commit`, `source_ref`) are `null`",
     "`source_repo`, `source_commit` and `generated_at`", "source_commit, source_ref and generated_at)", "which §9 commits whole",
-    "### 9. Commit Staging Directory"), 1)
+    "### 9. Commit Staging Directory", "a second sha256 of its commit, its branch or what stands beside the version in its tag"), 1)
 # What Create Skill's extract step says of one, and how often: where the capture is described, the field of the run's record,
 # and the default branch.
 _EXTRACT_COMMIT_WORDS = {"source-commit capture, version reconciliation": 1, "Source Commit Capture and Version Reconciliation": 2,
