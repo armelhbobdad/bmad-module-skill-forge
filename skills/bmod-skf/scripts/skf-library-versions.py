@@ -672,9 +672,11 @@ def _by_declaration(place: str, then: dict, now: dict, unread: list[str]) -> tup
             return ("not_compared", f"{place}: {said}: {DATED}") if stated == "dated" else (stated, f"{place}: {said}")
     folders, locks = _up(posixpath.dirname(place)), LOCKS.get(posixpath.basename(place), ())
     lost = [file for file in unread if posixpath.basename(file) in locks and posixpath.dirname(file) in folders]
+    fixed = "names another package" if any(text.startswith(ALIASES) for text in old + new) else (
+        "does not fix one major version")
     return "not_compared", (
         f"{place}: " + (f"{lost[0]} is not read" if lost else "no lock file gave a version to compare both times")
-        + (f", and {SETTLED} ({said})" if rules else f", and its declaration ({said}) does not fix one major version"))
+        + (f", and {SETTLED} ({said})" if rules else f", and its declaration ({said}) {fixed}"))
 
 
 def _judge(place: str, then: dict | None, now: dict | None, unread: list[str]) -> tuple[str, str]:
@@ -779,9 +781,9 @@ def _row(library: str, built: dict, today: dict) -> dict:
         told = held["locked"] or not held.get("rules") and all(
             _before_hash(text) and not text.startswith((*ALIASES, "catalog:", "workspace:", "$")) or not text
             for text in held["declared"])
-        known = told and (majors <= used if majors else any(
+        known = told and (majors <= used if majors else not used or any(
             _lets_in(text, major, place) for text in held["declared"] for major in used))
-        if used and not known:
+        if not known:
             judged.append(("not_compared", f"{place} declares it only now ({_said(held['declared'])}), with a "
                            + ("major version no other manifest is known to have used" if told else
                               "version that cannot be told"), None))

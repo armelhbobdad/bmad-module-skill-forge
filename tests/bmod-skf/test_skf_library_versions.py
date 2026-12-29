@@ -505,6 +505,14 @@ ROWS = {
        for status, asked, more in (
            (UNSURE, "npm:lib-ng@^4", {}), (UNSURE, "catalog:", {"pnpm-workspace.yaml": "catalog:\n  lib: ^5\n"}), (UNSURE, "x/lib", {}),
            (UNSURE, "x/lib#v5.0.0", {}), (SAME, "x/lib#v4.2.0", {}), (SAME, "^4.2", {}), (SAME, "*", {}), (SAME, "npm:lib@^4", {}))},
+    "npm, a new package on 5 beside one on a snapshot": (
+        UNSURE, {PJ: package("canary"), LOCK: npm("0.0.0-canary-1")},
+        {PJ: package("canary"), LOCK: npm("0.0.0-canary-1"), "b/package.json": package("^5"), "b/pnpm-lock.yaml": pnpm("5.0.0")}),
+    "npm, a new package beside an example": (
+        UNSURE, {"demo/package.json": package("^4")}, {"demo/package.json": package("^4"), PJ: package("^4")}),
+    "npm, a new package that takes any version, beside one on a snapshot": (
+        SAME, {PJ: package("canary"), LOCK: npm("0.0.0-canary-1")},
+        {PJ: package("canary"), LOCK: npm("0.0.0-canary-1"), "b/package.json": package("*"), "b/yarn.lock": yarn("x", "x")}),
     "npm, a new optional entry is not mentioned": (
         SAME, {PJ: package("^4")}, {PJ: package("^4"), "b/package.json": package("^5", "optionalDependencies")}),
     # what the lock file cannot show
