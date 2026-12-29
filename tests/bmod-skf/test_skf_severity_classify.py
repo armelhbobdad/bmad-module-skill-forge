@@ -1165,6 +1165,6 @@ class TestCli:
         res = _run_cli("--help")
         assert res.returncode == 0, res.stderr
         for section in ("--from-diff DIFF:",
-                        "--file-drift FILE, --constituents FILE, --semantic FILE, --doc-drift FILE:",
+                        "--file-drift FILE, --constituents FILE, --semantic FILE, --doc-drift FILE,\n--citations FILE:",
                         "category_choices", "ambiguous_name", "--rules:", "Exit codes:"):
             assert section in res.stdout, section

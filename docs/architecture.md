@@ -148,7 +148,7 @@ forge-data/{skill-name}/
     └── {workflow}-result-latest.json          # Machine-readable result of the last run whose emitter wrote this copy
 ```
 
-The `provenance-map.json` includes per-export `entries` with a `source_library` field naming the library each export belongs to. For stack skills, it also includes an `integrations` array (cross-library patterns) and, in compose mode only, a `constituents` array. That array records a fingerprint (hash) of each source skill's `metadata.json` at compose time, so Audit Skill can tell when a source skill has changed since. The `file_entries` array tracks copied scripts and assets file by file (SHA-256 hashes, source paths).
+The `provenance-map.json` includes per-export `entries` with a `source_library` field naming the library each export belongs to. For stack skills, it also includes an `integrations` array (cross-library patterns) and, in compose mode only, a `constituents` array. That array records a fingerprint (hash) of each source skill's `metadata.json` at compose time, so Audit Skill can tell when a source skill has changed since. For a stack built from your project's code, each entry has a `source_line_hash` and the map a `cited_files` table: hashes of the lines and files of your project the stack cites, so Audit Skill can tell when they have changed. The `file_entries` array tracks copied scripts and assets file by file (SHA-256 hashes, source paths).
 
 ### Pipeline Result Contracts
 

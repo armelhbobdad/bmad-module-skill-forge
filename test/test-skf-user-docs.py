@@ -2167,13 +2167,30 @@ def test_audit_section_documents_upstream_the_baseline_and_label_differences():
     for token in ("stops with `no-baseline` (exit `3`) in every mode", "`@Ferris TS`", "`@Ferris CS`",
                   "a changed document is graded HIGH", "`source-unreadable` (exit `3`)", "`doc_fetch_failed`",
                   "`doc_not_hashed`", "`helper-missing` (exit `3`)",
+                  "a compose-mode stack, a stack built from your project's code or a docs-only skill re-reads no source and never "
+                  "stops for this, except a stack with a version 1 provenance map, which is still audited as before",
+                  "follows the same rule, unless its provenance map is version 1: with no recorded hash of the lines it cites it "
+                  "stops with `no-baseline`", "with no line that could be compared it stops with `source-unreadable`",
+                  "`citations_not_compared`",
                   "The `degraded` input and the `severity_rules_path` setting are gone"):
         assert token in baseline, token
     labels = _paragraph(section, "**Provenance labels:**")
     for token in ("follow the tool that read it", "T1 to T1-low", "**Provenance label differences (not drift)**",
                   "not counted in Total Drift Items"):
         assert token in labels, token
-    assert "Code-mode stacks are audited library by library" in section
+    stack = _paragraph(section, "**Stack skill support:**")
+    for token in ("records a hash of each cited line, and of each cited file inside the project (never their text)",
+                  "is MEDIUM drift", "is listed but not graded",
+                  "(`CLEAN, 1 of 10 citations reads differently, 1 of 4 cited files has changed since the build`)",
+                  "such as `default`, a label, or a name with an operator in it, is compared by its line alone and is never MEDIUM "
+                  "while its file exists",
+                  "A record whose file is gone is listed as not compared when that file lay in a folder that package managers fill, "
+                  "such as `.venv` or `node_modules`",
+                  "A stack built before SKF recorded these hashes stops with `no-baseline` (exit `3`)",
+                  "A stack with a version 1 provenance map is still audited as before, its exports as one list, since that map names no "
+                  "library: build it again with `@Ferris SS` to have its cited lines compared",
+                  "library versions or the files that show how two libraries work together (`co_import_files`)"):
+        assert token in stack, token
     report = _read(SRC / "skf-audit-skill" / "references" / "report.md")
     assert "The skill matches the source at `{audit_ref}`" in report
     context = " ".join(_read(SRC / "skf-audit-skill" / "scripts" / "build-result-context.py").split())
@@ -2183,6 +2200,7 @@ def test_audit_section_documents_upstream_the_baseline_and_label_differences():
     assert "`@Ferris US <name> --target-ref <upstream_ref>`" in output and "whatever the drift score" in output
     assert "CLEAN means the skill matches the source at the ref the audit read: the ref it was built from, or the " \
            "newer ref `[C]` audits" in output
+    assert "For a code-mode stack it means only that no cited export went missing among the lines that could be compared" in output
     assert "the source it was built from;" not in output
     assert "ready to export" not in output
     [row] = [line for line in _read(WORKFLOWS).splitlines() if line.startswith("| AS | `SKF_AUDIT_RESULT_JSON`")]

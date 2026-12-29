@@ -385,7 +385,8 @@ def test_the_stages_read_the_route_and_state_no_rule():
     assert ("{IF {next_workflow} is update-skill:}\n**Recommended:** Run `[US] Update Skill`{ with `--target-ref "
             "{upstream_ref}`, when the frontmatter's `upstream_moved` is true}{ to apply the Priority Actions above, "
             "when that table has rows}.") in recommendation
-    assert "{IF only MEDIUM or LOW findings, and {next_workflow} is null:}\n**Optional:**" in recommendation
+    assert ("{IF only MEDIUM or LOW findings, and {next_workflow} is null, and no `stack-citations.json`:}\n"
+            "**Optional:**") in recommendation
     assert "{IF any CRITICAL or HIGH findings:}" not in report
     assert "- Set `nextWorkflow` to `{next_workflow}`, the route §1b bound (empty when it is null)" in report
     for path in sorted((AUDIT / "references").glob("*.md")) + [SKILL]:
