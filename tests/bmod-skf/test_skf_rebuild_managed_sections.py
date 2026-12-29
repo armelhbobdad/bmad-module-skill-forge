@@ -1608,7 +1608,7 @@ class TestAssemble:
         "1.0.0,", "1.0.0, ", "1.0.0,,", "1.0.0,other@2.0.0", "1.0.0, other@2.0.0,",
         "", None, 1.4, b"{", b"[]", b"{}", b"\xff"])
     def test_include_takes_each_version_it_could_hold(self, forge, stated):
-        """--include names the folder, and the export then records the `version` of its metadata.json. Up to 14.4.0 the
+        """--include names the folder, and the export then records the `version` of its metadata.json. Up to 14.6.0 the
         --include held that version: what went through then goes through now, one that ends in a `,` or whose `,` starts
         another NAME@VERSION too. The export gate answers for a package that states none."""
         code, result = self._include(forge, stated)
@@ -1650,7 +1650,7 @@ class TestAssemble:
         (None, False, False, {}),
         (None, True, True, {"rows": ["2.0.0"], "orphan_rows": ["2.0.0"]})])
     def test_the_skill_a_version_names_after_its_comma_goes_by_the_manifest(self, forge, listed, package, row, gives):
-        """`fresh` states `1.0.0,other@2.0.0`. Up to 14.4.0 the --include held that, so `other` was one of the skills being
+        """`fresh` states `1.0.0,other@2.0.0`. Up to 14.6.0 the --include held that, so `other` was one of the skills being
         exported, at 2.0.0. Now the manifest answers for it: its row and the warnings are for the version active there, a
         deprecated one is skipped, and for a skill the manifest does not list there is no warning, and the row a context
         file has stays as it is."""

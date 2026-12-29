@@ -1030,7 +1030,7 @@ def _find_snippet(skills_folder, name, version, given):
 def _stated_version_error(skills_folder, includes):
     """An error for a package whose metadata.json states a `version` that --include could not hold, else None.
 
-    Export's --include names the version folder, and the export then records that `version`. Up to Skill Forge 14.4.0
+    Export's --include names the version folder, and the export then records that `version`. Up to Skill Forge 14.6.0
     the --include held the version itself, so this puts it through the same parse and the same check for a name given
     twice, and refuses no other: `1.0.0,` and `1.0.0,other@2.0.0` go through, as they did.
     """
