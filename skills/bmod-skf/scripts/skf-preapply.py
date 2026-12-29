@@ -38,9 +38,11 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
+import stat
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, NoReturn
@@ -80,6 +82,41 @@ def _merge_registries(
     return list(by_fp.values()), version
 
 
+# One function, held by campaign-report.py, skf-preapply.py and skf-write-skill-brief.py: keep the three identical
+# (tests/bmod-skf/test_skf_in_place_writes.py pins them).
+def _write_whole(path: Path, data: bytes) -> None:
+    """Write `data` to `path`. When that fails, put the earlier text back, or leave no file when there was none.
+
+    The write itself is the plain one, in place, so the file keeps its owner, mode and links. It empties the file first,
+    which usually gives its room back, so the earlier text fits again. When it does not (another process took the room,
+    or a snapshot or an image layer still holds it), the file is left cut.
+    """
+    there, opened, earlier = True, False, None
+    try:
+        if stat.S_ISREG(os.stat(path).st_mode):  # reading a device or a pipe can wait for ever
+            earlier = path.read_bytes()
+    except FileNotFoundError:
+        there = False
+    except (OSError, MemoryError):  # a file this user may only write
+        pass
+    try:
+        with path.open("wb") as file:
+            opened = True
+            file.write(data)
+    except OSError:
+        if opened:  # a file that could not be opened is untouched
+            with contextlib.suppress(OSError):  # the user reads the error of the write
+                if not there:
+                    os.unlink(os.path.realpath(path))
+                elif earlier is not None:
+                    path.write_bytes(earlier)
+        raise
+
+
+def _write_text(path: Path, text: str) -> None:
+    _write_whole(path, text.replace("\n", os.linesep).encode("utf-8"))
+
+
 def _match_and_apply(
     workarounds: List[Dict[str, Any]], target_dir: Path
 ) -> tuple[List[Dict[str, Any]], int]:
@@ -106,7 +143,7 @@ def _match_and_apply(
                     )
                 if pattern.search(content):
                     new_content = pattern.sub(fix, content)
-                    md_file.write_text(new_content, encoding="utf-8")
+                    _write_text(md_file, new_content)
                     applied.append({
                         "fingerprint": fp,
                         "fix": fix,
@@ -117,7 +154,7 @@ def _match_and_apply(
             else:
                 if fp in content:
                     new_content = content.replace(fp, fix)
-                    md_file.write_text(new_content, encoding="utf-8")
+                    _write_text(md_file, new_content)
                     applied.append({
                         "fingerprint": fp,
                         "fix": fix,

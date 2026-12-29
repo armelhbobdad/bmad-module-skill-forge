@@ -83,6 +83,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib.util
 import json
 import socket
@@ -256,10 +257,16 @@ def fetch(owner: str, repo: str, ref: str, paths: list[str], dest: Path) -> dict
             continue
         if reader == "gh" and not gh_first:
             gh_first = True
+        opened = False
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(body)
+            with open(target, "wb") as file:
+                opened = True
+                file.write(body)
         except OSError as e:
+            if opened:  # a cut copy, which a later step could read as the whole file
+                with contextlib.suppress(OSError):
+                    target.unlink()
             failed.append({"path": path, "detail": f"cannot write {target.as_posix()}: {e.strerror or e}"})
             continue
         fetched.append(path)
