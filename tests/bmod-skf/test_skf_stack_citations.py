@@ -138,6 +138,16 @@ def audit(tmp_path: Path) -> dict:
     return {**result, "score": graded["drift_score"], "findings": graded["findings"], "tables": tables}
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="needs a file name that is no UTF-8")
+def test_a_path_that_is_no_utf_8_stops_no_table(tmp_path):
+    file = os.fsdecode(b"src\xe9/u.js")
+    stack(tmp_path, {file: JS}, [record("kleur.cyan", file, 4)])
+    write(tmp_path / "proj", {file: COMMENTED.replace("cyan", "red")})
+    result = audit(tmp_path)
+    assert (result["score"], result["files_changed"]) == ("SIGNIFICANT", ["src\\udce9/u.js"]) and "udce9/u.js" in result["tables"]
+    (tmp_path / "stack-citations.json").read_text(encoding="utf-8").encode("utf-8")
+
+
 def in_tables(tables: str) -> dict[str, int]:
     """How many rows each status's table shows."""
     shown = dict.fromkeys(HEADINGS, 0)
