@@ -38,7 +38,8 @@ a thing better, and an unchanged project must still read the same.
   same
 
 A place that is never graded (`aside`, or a folder that EXAMPLES or VENDORED names) says nothing while it reads as it
-did, and so does an entry of `also`.
+did, and so does an entry of `also`. An `indirect` one there never says anything: the direct row beside it is what the
+project uses.
 
 READER holds a number for each language. Raise one only when an older record, compared with what `record` reads now,
 could give a wrong status (skf-scan-manifests.py's parsers included): `compare` leaves out each place whose number
@@ -766,7 +767,8 @@ def _row(library: str, built: dict, today: dict) -> dict:
         (silent if aside and status == "not_compared" and as_it_was else judged).append((status, why, kind))
         for word, before in ((then or {}).get("also") or {}).items():
             after = ((held or {}).get("also") or {}).get(word, before)
-            if before != after and _step(before, after, _fixed, place) != "changed":
+            # beside a direct row of go.mod, which is what the project uses, an indirect one says nothing
+            if word != "indirect" and before != after and _step(before, after, _fixed, place) != "changed":
                 what = _aside(place, built, {"aside": word})
                 judged.append(("not_compared", f"{place}: {_said(before, after)}: {what} is not graded", kind))
     if any(status == "moved" for status, *_ in judged) and {

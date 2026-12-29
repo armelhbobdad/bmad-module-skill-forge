@@ -480,6 +480,10 @@ ROWS = {
         status, {"Cargo.toml": cargo('"4"') + f'[{table}]\nlib = "4"\n'}, {"Cargo.toml": cargo('"4"') + f'[{table}]\nlib = "{now}"\n'})
         for table in ("build-dependencies", "target.'cfg(windows)'.dependencies")
         for what, status, now in (("moves", UNSURE, "5"), ("stays", SAME, "4"), ("moves inside 4", SAME, "4.2"))},
+    **{f"go.mod, the indirect row beside a direct one {what}": (
+        status, {"go.mod": go("lib/v4 v4.1.0", "lib v1.0.0 // indirect")}, {"go.mod": go(*rows)}) for what, status, rows in (
+            ("moves", SAME, ("lib/v4 v4.1.0", "lib/v3 v3.0.0 // indirect")), ("goes", SAME, ("lib/v4 v4.1.0",)),
+            ("stays, and the direct one moves", MOVED, ("lib/v5 v5.0.0", "lib v1.0.0 // indirect")))},
     "Cargo.toml, a build dependency is new beside [dependencies]": (
         SAME, {"Cargo.toml": cargo('"4"')}, {"Cargo.toml": cargo('"4"') + '[build-dependencies]\nlib = "5"\n'}),
     "Cargo.toml, [dependencies] moves beside a build dependency": (
@@ -898,6 +902,9 @@ def test_an_entry_that_is_never_graded_is_recorded_beside_one_that_is(tmp_path):
     assert places["Cargo.toml"]["also"]["build"] == ["5"] and re.fullmatch("v3 sha256:[0-9a-f]{64}", places["Cargo.toml"]["also"]["target"][0])
     assert places["pyproject.toml"] == {"also": {"optional": ["==5.0"]}, "declared": ["==4.1", ">=4,<5"], "locked": {}}
     assert places["go.mod"] == {"declared": ["v1.4.0"], "locked": {}}  # a direct entry is recorded once
+    write(tmp_path, {"go.mod": go("lib/v4 v4.1.0", "lib v1.0.0 // indirect")})
+    held = reader.record(tmp_path, ".", ["lib"])["libraries"]["lib"]["go.mod"]
+    assert held == {"also": {"indirect": ["v1.0.0"]}, "declared": ["v4.1.0"], "locked": {}}
 
 
 def test_settings_that_are_not_read_are_recorded_by_their_hash(tmp_path):
