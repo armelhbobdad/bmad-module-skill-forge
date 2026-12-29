@@ -193,7 +193,7 @@ def test_the_name_of_a_stack_without_the_ending_is_taken_as_it_stands(tmp_path):
     init = _read("skills/skf-create-stack-skill/references/init.md")
     rule = ("A bare name without that ending, given in either way, is `{stack_name}` as it stands, with no `-stack` "
             "appended, when a stack skill SKF made has it (Rename Skill can leave one): `uv run "
-            "{skillInventoryHelper} {skills_output_folder} --skill {the name}` (the helper Ownership, phase 1 below "
+            "{skillInventoryHelper} \"{skills_output_folder}\" --skill '{the name}'` (the helper Ownership, phase 1 below "
             "names) lists it under `skills` with `skf_skill` true, and the `metadata.json` in its `active_path` has "
             "`skill_type` `\"stack\"`. Any other bare name that the run does not take for `skills` or "
             "`project_path` (`SS hono` can name a library, `SS apps/web` a folder), such as one the helper fails on or does "

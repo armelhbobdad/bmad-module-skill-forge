@@ -1200,7 +1200,7 @@ class TestScript:
 
     def test_script_header(self):
         head = HELPER.read_text(encoding="utf-8").splitlines()[:4]
-        assert head == ["# /// script", '# requires-python = ">=3.11"', "# dependencies = []", "# ///"]
+        assert head == ["# /// script", '# requires-python = ">=3.11"', '# dependencies = ["pyyaml"]', "# ///"]
 
     def test_git_runs_from_the_temp_folder_without_hooks(self, tmp_path, monkeypatch):
         """git never runs in the caller's repository, whose config it would read."""

@@ -1188,7 +1188,7 @@ def test_only_the_publish_names_the_published_map():
     named = {number: [line for line in _fence_lines(section) if PUBLISHED_MAP in line] for number, section in sections.items()}
     (publish,) = named.pop("9")
     assert not any(named.values()), named
-    assert publish == ('uv run {atomicWriteHelper} commit-dir --target {skill_package} && '
+    assert publish == ('uv run {atomicWriteHelper} commit-dir --target "{skill_package}" && '
                        f'mv -f "{{forge_version}}/{STAGED_MAP}" "{{forge_version}}/{PUBLISHED_MAP}"')
     after = sections["9"].split(publish)[1]
     assert "When it printed `committed` and only the `mv` failed, the new package stands, so never invoke that contract" in after
