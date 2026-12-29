@@ -5027,7 +5027,11 @@ async function testUninstallWithSkillsCliInstall() {
  * Write a preload for the CLI that loads the registry stand-in `registry`,
  * then makes fs-extra fail on cue: `move` from a source path ending in
  * SKF_TEST_FAIL_MOVE (EBUSY, as an editor holding a file open on Windows
- * gives), `appendFile` to a path ending in SKF_TEST_FAIL_APPEND (EACCES),
+ * gives), `open` of a path ending in SKF_TEST_FAIL_APPEND (EACCES), `write` to
+ * one ending in SKF_TEST_CUT_APPEND (as a full disk does it: SKF_TEST_ROOM bytes
+ * are taken, 7 when unset, then ENOSPC; another process has added
+ * SKF_TEST_OTHER_LINE by then), `truncate` of one ending in
+ * SKF_TEST_FAIL_TRUNCATE (EPERM),
  * `readdir` of one ending in SKF_TEST_FAIL_READDIR (EACCES, or the code in
  * SKF_TEST_FAIL_READDIR_CODE) and `writeFile` to one ending in
  * SKF_TEST_FAIL_WRITE (EACCES), and `remove` of one whose last name starts
@@ -5048,10 +5052,24 @@ async function writeFaultPreload(file, registry) {
       "  if (ends(source, process.env.SKF_TEST_FAIL_MOVE)) throw fault('EBUSY');",
       '  return move.call(fs, source, ...rest);',
       '};',
-      'const appendFile = fs.appendFile;',
-      'fs.appendFile = async (target, ...rest) => {',
+      'const [open, write, opened] = [fs.open, fs.write, new Map()];',
+      'fs.open = async (target, ...rest) => {',
       "  if (ends(target, process.env.SKF_TEST_FAIL_APPEND)) throw fault('EACCES');",
-      '  return appendFile.call(fs, target, ...rest);',
+      '  const fd = await open.call(fs, target, ...rest);',
+      '  opened.set(fd, target);',
+      '  return fd;',
+      '};',
+      'fs.write = async (fd, data, offset, ...rest) => {',
+      '  if (!ends(opened.get(fd), process.env.SKF_TEST_CUT_APPEND)) return write.call(fs, fd, data, offset, ...rest);',
+      "  const room = Number(process.env.SKF_TEST_ROOM || '7');",
+      '  if (offset < room) return write.call(fs, fd, data, offset, room - offset);',
+      "  await fs.appendFile(opened.get(fd), process.env.SKF_TEST_OTHER_LINE || '');",
+      "  throw fault('ENOSPC');",
+      '};',
+      'const truncate = fs.truncate;',
+      'fs.truncate = async (target, ...rest) => {',
+      "  if (ends(target, process.env.SKF_TEST_FAIL_TRUNCATE)) throw fault('EPERM');",
+      '  return truncate.call(fs, target, ...rest);',
       '};',
       'const readdir = fs.readdir;',
       'fs.readdir = async (target, ...rest) => {',
@@ -5647,6 +5665,54 @@ async function testMigrateFailures() {
       ignoreText.status === 0 && !ignoreText.output.includes('failed before moving any file'),
       'run again: only the .gitignore line was left, and it is added',
       ignoreText.output,
+    );
+
+    // The disk fills inside that line: cut to `_bmad/`, it would keep the whole install out of git.
+    const cut = path.join(root, 'gitignore-cut');
+    await makeV13Project(cut);
+    await fs.writeFile(path.join(cut, '.gitignore'), 'node_modules/');
+    const cutRun = runCli(preload, ['migrate', '--yes', '--json'], cut, { ...process.env, SKF_TEST_CUT_APPEND: '.gitignore' });
+    const cutJson = migrateJson(cutRun);
+    assert(
+      cutRun.status === 1 && cutJson?.failed?.path === '.gitignore' && cutJson.failed.error.endsWith('ENOSPC: injected by the test'),
+      'the disk fills inside the .gitignore line: exit 1, and failed names .gitignore with the error of the write',
+      cutRun.output,
+    );
+    assert(
+      (await fs.readFile(path.join(cut, '.gitignore'), 'utf8')) === 'node_modules/',
+      'the disk fills inside the .gitignore line: what was written of it is taken off again',
+    );
+    // Its part stays when another process wrote after it, or when the file cannot be cut: the error names the line.
+    const kept = '; the line `_bmad/_memory/` may be left cut in the file';
+    for (const [what, env, left, note] of [
+      ['another process wrote after it', { SKF_TEST_OTHER_LINE: '\nsecrets.env\n' }, 'node_modules/\n_bmad/\nsecrets.env\n', kept],
+      ['another process wrote less than its rest', { SKF_TEST_OTHER_LINE: '\nx\n' }, 'node_modules/\n_bmad/\nx\n', kept],
+      ['the file cannot be cut', { SKF_TEST_FAIL_TRUNCATE: '.gitignore' }, 'node_modules/\n_bmad/', kept],
+      [
+        'another run wrote it whole, this one nothing',
+        { SKF_TEST_ROOM: '0', SKF_TEST_OTHER_LINE: '\n_bmad/_memory/\n' },
+        'node_modules/\n_bmad/_memory/\n',
+        '',
+      ],
+    ]) {
+      await fs.writeFile(path.join(cut, '.gitignore'), 'node_modules/');
+      const run = runCli(preload, ['migrate', '--yes', '--json'], cut, { ...process.env, SKF_TEST_CUT_APPEND: '.gitignore', ...env });
+      assert(
+        run.status === 1 && migrateJson(run)?.failed?.error.endsWith(`ENOSPC: injected by the test${note}`),
+        `the disk fills inside the .gitignore line, ${what}: the error ${note ? 'names the line that may be cut' : 'is the one of the write'}`,
+        run.output,
+      );
+      assert(
+        (await fs.readFile(path.join(cut, '.gitignore'), 'utf8')) === left,
+        `the disk fills inside the .gitignore line, ${what}: nothing is taken off`,
+      );
+    }
+    await fs.writeFile(path.join(cut, '.gitignore'), 'node_modules/');
+    const cutAgain = runCli(preload, ['migrate', '--yes', '--json'], cut);
+    assert(
+      cutAgain.status === 0 && (await fs.readFile(path.join(cut, '.gitignore'), 'utf8')) === 'node_modules/\n_bmad/_memory/\n',
+      'run again with room on the disk: the .gitignore line is added whole',
+      cutAgain.output,
     );
   } catch (error) {
     assert(false, 'migrate failures complete without error', error.stack);

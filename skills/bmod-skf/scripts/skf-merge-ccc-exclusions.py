@@ -864,7 +864,9 @@ def _atomic_write(target: Path, content: str, unique: bool = False) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(tmp, flags, 0o644)
         try:
-            os.write(fd, content.encode("utf-8"))
+            rest = memoryview(content.encode("utf-8"))
+            while rest:
+                rest = rest[os.write(fd, rest):]  # os.write may write fewer bytes than asked
             os.fsync(fd)
         finally:
             os.close(fd)
