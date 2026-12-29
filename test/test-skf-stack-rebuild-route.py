@@ -257,6 +257,15 @@ def test_the_release_note_says_when_the_offer_names_update_skill():
     ) in unused.read_text(encoding="utf-8")
 
 
+def test_a_resumed_draft_keeps_the_warning_of_an_unused_name():
+    """[Y] deletes the run folder that holds it."""
+    resume = next(line for line in _read("skills/skf-create-stack-skill/references/init.md").splitlines()
+                  if line.startswith("- **[Y]:** delete this run's new folder"))
+    assert "(it holds at most the resolver warning and `stack-name-not-used`)" in resume
+    assert "When this run appended `stack-name-not-used`, record that entry in that folder too" in resume
+    assert resume.index("bind `{run_dir}` to the found folder") < resume.index("When this run appended")
+
+
 @pytest.mark.parametrize("step", ["init.md", "generate-output.md"])
 def test_create_stack_skills_own_layout_message_names_no_us(step):
     """US would move the flat stack to the versioned layout and then refuse it."""
