@@ -7,14 +7,19 @@ tests/skf-forger/test_forge_status.py and test_pipeline_gate.py; this file
 holds the texts an agent reads:
   - each step that names Update Skill as the next workflow for a skill that
     exists says what to run for a stack
-  - Create Stack Skill takes the code those places print, `SS <name>`
+  - Create Stack Skill takes the code those places print, `SS <name>`, and
+    the texts say which inputs it does not read from the published stack
   - its own flat-layout message names no US
 """
 
 from __future__ import annotations
 
 import importlib.util
+import json
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -25,6 +30,25 @@ SKILLS = REPO / "skills"
 
 def _read(path: str) -> str:
     return (REPO / path).read_text(encoding="utf-8")
+
+
+def _link_active(link: Path, version: str) -> None:
+    """active -> version, with the Windows junction fallback test-skf-skill-inventory.py uses."""
+    try:
+        link.symlink_to(version, target_is_directory=True)
+    except OSError as e:
+        if os.name != "nt" or getattr(e, "winerror", None) not in (1314, 5):
+            raise
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str((link.parent / version).resolve())], check=True,
+                       capture_output=True, timeout=30)
+
+
+def _parser():
+    path = SKILLS / "skf-forger" / "scripts" / "parse-pipeline.py"
+    spec = importlib.util.spec_from_file_location("skf_parse_pipeline_for_stacks", path)
+    parser = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(parser)
+    return parser
 
 
 def test_update_skill_refuses_every_stack():
@@ -41,9 +65,13 @@ TEST_SKILL = "Update Skill refuses every stack"
     pytest.param("skills/skf-test-skill/references/report.md",
                  ("For a stack skill (`skill_type` is `stack` in its metadata.json)", TEST_SKILL,
                   "`@Ferris SS {skill_name}`, with `mode=compose` after it when the provenance map holds a "
-                  "`constituents` list"), id="test-report"),
+                  "`constituents` list", "a gap that a new build does not close needs a person",
+                  "the run does not read the `project_path`, `skills` or `architecture_doc_path` the stack was built with from the "
+                  "published stack, so the user passes them again; for a composed stack, the skills are the "
+                  "`skill_name` values in `constituents`."), id="test-report"),
     pytest.param("skills/skf-test-skill/references/score.md",
                  ("**A stack skill** (`skill_type` is `stack` in its metadata.json)", TEST_SKILL,
+                  "recommend create-stack-skill, which builds the stack again",
                   "The `nextWorkflow` stays the one settle writes."), id="test-score"),
     pytest.param("skills/skf-test-skill/references/step-hard-gate.md",
                  ("show `@Ferris SS {skill_name}` as the recommended next step instead", TEST_SKILL,
@@ -55,7 +83,14 @@ TEST_SKILL = "Update Skill refuses every stack"
     pytest.param("skills/skf-audit-skill/references/report.md",
                  ("**A stack skill** (the frontmatter's `is_stack_skill` is true). Update Skill refuses every stack",
                   "write `[SS] Create Stack Skill` there, without `--target-ref`",
-                  "with `mode=compose` after it when `compose_mode_stack` is true"), id="audit-report"),
+                  "with `mode=compose` after it when `compose_mode_stack` is true",
+                  "it does not apply the Priority Actions one by one",
+                  "the run does not read the `project_path`, `skills` or `architecture_doc_path` the stack was built with from the "
+                  "published stack, so the user passes them again; for a composed stack, the skills are the "
+                  "`skill_name` values in the provenance map's `constituents`",
+                  "Under **New public API outside the scope**, write \"Create Stack Skill picks its scope anew when it "
+                  "builds the stack again.\" in place of the sentence there: a stack has no brief, so name neither "
+                  "`skf-brief-skill` nor update-skill."), id="audit-report"),
     pytest.param("skills/skf-analyze-source/references/step-auto-scope-coexistence.md",
                  ("US refuses a stack skill, which SS builds again",), id="analyze-merge"),
     pytest.param("skills/skf-analyze-source/references/recommend.md",
@@ -79,19 +114,38 @@ TEST_SKILL = "Update Skill refuses every stack"
     pytest.param("skills/skf-analyze-source/references/generate-briefs.md",
                  ("(create-stack-skill when it is a stack skill)",), id="analyze-briefs"),
     pytest.param("skills/skf-forger/references/pipeline-mode.md",
-                 ("report a `message` that names `SS`: the skill is a stack, which Update Skill refuses",),
+                 ("report a `message` that names `SS`: the skill is a stack, which Update Skill refuses, so a US step "
+                  "for it halts `blocked`",),
                  id="pipeline-mode"),
     pytest.param("skills/bmod-skf/scripts/knowledge/skill-lifecycle.md",
-                 ("| User has a stack skill that may be outdated | AS, then SS with the stack's name when it found "
-                  "drift |", "A stack skill has no US step, since Update Skill refuses every stack"), id="lifecycle"),
+                 ("| User has a stack skill that may be outdated | AS, then SS with the stack's name (and "
+                  "`mode=compose` for a composed stack) when it found drift |",
+                  "A stack skill has no US step, since Update Skill refuses every stack: after an AS that found "
+                  "drift, run **SS** with the stack's name (and `mode=compose` for a composed stack, and the "
+                  "inputs the stack was built with), then TS \u2192 EX. A chain takes no `mode`, so SS runs on its own, "
+                  "then `TS[<skill>] EX`."), id="lifecycle"),
     pytest.param("skills/bmod-skf/scripts/shared/references/pipeline-contracts.md",
                  ("run `US` on the skill the target already has, or `SS` when it is a stack skill",), id="contracts"),
     pytest.param("docs/workflows.md",
                  ("To build a stack again, run `@Ferris SS <name>`, and add `mode=compose` for a stack that was "
-                  "composed from other skills",
-                  "then run `@Ferris US <name>` yourself (for a stack skill, `@Ferris SS <name>`)"), id="docs"),
+                  "composed from other skills, since a project with dependency manifests otherwise gets a code-mode "
+                  "stack. Pass the `project_path`, `skills` and `architecture_doc_path` the stack was built with "
+                  "again: the run does not read them from the published stack. For a composed stack, the skills are "
+                  "listed under `constituents` in its `provenance-map.json`",
+                  "A chain takes neither `mode` nor these inputs, so run SS on its own, then `TS[<name>] EX`.",
+                  "a name that ends in `-stack` typed alone, as in `@Ferris SS acme-web-stack`, is this input; so is "
+                  "the name of a stack SKF made that lacks the ending, and nothing is appended to it",
+                  "fail routes to Update Skill (Create Stack Skill for a stack) with a gap report",
+                  "then run `@Ferris US <name>` yourself (for a stack skill, `@Ferris SS <name>`, with "
+                  "`mode=compose` for a composed one)",
+                  "For a stack skill the offer still names `US`, which refuses it: drop the offer, run "
+                  "`@Ferris SS <name>`"), id="docs"),
     pytest.param("docs/verifying-a-skill.md",
-                 ("or `@Ferris SS <name>` for a stack skill, which Update Skill does not take",), id="docs-gate"),
+                 ("or `@Ferris SS <name>` for a stack skill, which Update Skill does not take (with `mode=compose` "
+                  "for a stack composed from other skills)",
+                  "Recommend update-skill (create-stack-skill for a stack)"), id="docs-gate"),
+    pytest.param("skills/skf-rename-skill/references/select.md",
+                 ("run `@Ferris TS {old_name}` (or AS or EX) once to move it into that layout",), id="rename-flat"),
 ])
 def test_each_text_that_names_update_skill_says_what_a_stack_takes(path, tokens):
     text = _read(path)
@@ -106,7 +160,11 @@ def test_the_rule_stands_before_the_branches_it_changes():
     score = _read("skills/skf-test-skill/references/score.md")
     stack = score.index("**A stack skill**")
     assert "recommend" in score[stack:].lower() and score.index("### 5.") < stack < score.index("### 6.")
+    hard = _read("skills/skf-test-skill/references/step-hard-gate.md")
+    assert (hard.index("**Recommended next step:** `@Ferris US") < hard.index("For a stack skill")
+            < hard.index("Then load and execute `{blockedStepFile}`"))
     audit = _read("skills/skf-audit-skill/references/report.md")
+    assert audit.index("**A stack skill**") < audit.index("**New public API outside the scope.** update-skill's")
     assert audit.index("**A stack skill**") < audit.index("[US] Update Skill` with")
 
 
@@ -114,15 +172,59 @@ def test_create_stack_skill_takes_the_code_the_places_above_print():
     """`SS acme-stack` gives the name with no input name, and a Ferris bracket hands it on as `target`."""
     init = _read("skills/skf-create-stack-skill/references/init.md")
     assert ("A bare name that ends in `-stack`, given with no input name (`SS acme-web-stack`) or as the `target` a "
-            "Ferris bracket hands on (`SS[acme-web-stack]`), is the `stack_name` input.") in init
+            "Ferris bracket hands on (`SS[acme-web-stack]`), is the `stack_name` input; a folder of that name is not "
+            "read (`project_path` scans one).") in init
     contract = _read("skills/skf-create-stack-skill/references/invocation-contract.md")
     assert "a bare name that ends in `-stack`, or such a name as a Ferris bracket's `target`, is this input" in contract
-    path = SKILLS / "skf-forger" / "scripts" / "parse-pipeline.py"
-    spec = importlib.util.spec_from_file_location("skf_parse_pipeline_for_stacks", path)
-    parser = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(parser)
-    [step] = parser.parse_pipeline("SS[acme-web-stack]")["plan"]
+    [step] = _parser().parse_pipeline("SS[acme-web-stack]")["plan"]
     assert (step["code"], step["target"]) == ("SS", "acme-web-stack")
+
+
+def test_the_name_of_a_stack_without_the_ending_is_taken_as_it_stands(tmp_path):
+    """Rename Skill can leave such a name, and WS prints it. The step reads two values, and the helper's own answer
+    holds them, in both layouts; a stack SKF did not make, and a skill of another type, do not pass."""
+    init = _read("skills/skf-create-stack-skill/references/init.md")
+    rule = ("A bare name without that ending, given in either way, is `{stack_name}` as it stands, with no `-stack` "
+            "appended, when a stack skill SKF made has it (Rename Skill can leave one): `uv run "
+            "{skillInventoryHelper} {skills_output_folder} --skill {the name}` (the helper Ownership, phase 1 below "
+            "names) lists it under `skills` with `skf_skill` true, and the `metadata.json` in its `active_path` has "
+            "`skill_type` `\"stack\"`.")
+    assert rule in init and "with `-stack` appended when it does not already end in it" in init
+    assert ("and one without that ending that names a stack skill SKF made is that stack's name as it stands") in _read(
+        "skills/skf-create-stack-skill/references/invocation-contract.md")
+
+    made = {"generated_by": "create-stack-skill", "skill_type": "stack"}
+    packages = {"acme-web": ("1.0.0", made), "flat-web": (None, made), "foreign": ("1.0.0", {"skill_type": "stack"}),
+                "single": ("1.0.0", {**made, "skill_type": "single"})}
+    for name, (version, fields) in packages.items():
+        package = tmp_path / name / version / name if version else tmp_path / name
+        package.mkdir(parents=True)
+        metadata = {"name": name, "version": "1.0.0", **fields}
+        (package / "metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
+        (package / "SKILL.md").write_text(f"---\nname: {name}\n---\n# {name}\n", encoding="utf-8")
+        if version:
+            _link_active(tmp_path / name / "active", version)
+    helper = SKILLS / "bmod-skf" / "scripts" / "skf-skill-inventory.py"
+
+    def taken(name: str) -> bool:
+        out = json.loads(subprocess.run([sys.executable, str(helper), str(tmp_path), "--skill", name],
+                                        capture_output=True, encoding="utf-8").stdout)
+        entry = next((s for s in out.get("skills", []) if s["name"] == name), {})
+        if entry.get("skf_skill") is not True:
+            return False
+        metadata = json.loads(Path(entry["active_path"], "metadata.json").read_text(encoding="utf-8"))
+        return metadata.get("skill_type") == "stack"
+
+    assert {name: taken(name) for name in (*packages, "missing")} == {
+        "acme-web": True, "flat-web": True, "single": False, "foreign": False, "missing": False}
+
+
+def test_a_chain_takes_a_stacks_name_and_no_mode():
+    """What the lifecycle guide and the docs say of `mode=compose`."""
+    parser = _parser()
+    assert parser.parse_pipeline("SS[acme-web] TS EX")["valid"] is True
+    for text in ("SS[acme-web] mode=compose TS EX", "SS[acme-web mode=compose] TS EX"):
+        assert parser.parse_pipeline(text)["valid"] is False
 
 
 @pytest.mark.parametrize("step", ["init.md", "generate-output.md"])

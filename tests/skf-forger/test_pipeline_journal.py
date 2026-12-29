@@ -1544,6 +1544,56 @@ def test_a_warning_is_kept_once_and_a_blank_one_not_at_all(chain):
     assert chain.data()["warnings"] == ["AS[cocoindex]: w one", "AS[cocoindex]: w three"]
 
 
+def test_many_warnings_are_all_kept_in_their_order(chain):
+    texts = [f"file {n} was not read" for n in range(3000)]
+    chain.start("maintain cocoindex")
+    chain.envelope("AS", _warned("AS", *texts, *texts[:5], drift_score="CRITICAL", next_workflow="update-skill"))
+    assert chain.data()["warnings"] == [f"AS[cocoindex]: {text}" for text in texts] == chain.finish()["warnings"]
+
+
+def test_a_warning_that_utf_8_cannot_hold_stops_nothing(chain):
+    """The shared emitter prints a file name that is not UTF-8 as an unpaired surrogate: the step completes, and the
+    journal and the result hold its escape."""
+    emitter = SRC / "bmod-skf" / "scripts" / "skf-emit-result-envelope.py"
+    payload = {"status": "success", "brief_path": "/fd/hono/skill-brief.yaml", "skill_name": "hono",
+               "warnings": ["docs/caf\udce9.md could not be read"]}
+    line = subprocess.run([sys.executable, str(emitter), "emit", "--workflow", "skf-brief-skill"], check=True,
+                          input=json.dumps(payload), capture_output=True, encoding="utf-8").stdout
+    assert "caf\\udce9.md" in line
+    chain.start(f"forge {HONO} hono")
+    out = chain.envelope("BS", line)
+    assert (out["recorded"]["status"], out["next"]["code"]) == ("completed", "CS")
+    kept = ["BS[hono]: docs/caf\\udce9.md could not be read"]
+    assert chain.data()["warnings"] == kept
+    for code in ("CS", "TS", "EX"):
+        chain.envelope(code, envelope(code))
+    assert chain.finish()["warnings"] == kept
+    assert json.loads(_read(chain.sidecar / "pipeline-result-latest.json"))["warnings"] == kept
+
+
+def test_a_write_that_fails_on_its_text_leaves_no_temporary_file(tmp_path):
+    path = tmp_path / "pipeline-journal.json"
+    path.write_text("{}\n", encoding="utf-8")
+    with pytest.raises(UnicodeEncodeError):
+        mod._write_json(path, {"text": "\udce9"})
+    assert [p.name for p in tmp_path.iterdir()] == [path.name] and _read(path) == "{}\n"
+
+
+@pytest.mark.parametrize("code,fields,lead", [
+    pytest.param("RS", {"old_name": "a", "new_name": "b"}, "RS[a]", id="rename"),
+    pytest.param("RS", {"old_name": None, "new_name": "b"}, "RS[b]", id="rename-with-no-old-name"),
+    pytest.param("DS", {"skill": "a"}, "DS[a]", id="drop"),
+    pytest.param("BS", {"skill_name": "unknown"}, "BS", id="brief-with-no-name-yet"),
+    pytest.param("AN", {"skill_name": None}, "AN", id="no-name"),
+])
+def test_the_label_is_the_skill_the_line_names(code, fields, lead):
+    journal = {"data": {"skill_name": "other"}, "args": {}, "steps": []}
+    line = {**fields, "warnings": ["w"]}
+    assert mod.step_warnings(journal, {"code": code, "target": None}, [line]) == [f"{lead}: w"]
+    assert mod.step_warnings(journal, {"code": "AN", "target": HONO}, [{"skill_name": "unknown", "warnings": ["w"]}]) == [
+        f"AN[{HONO}]: w"]
+
+
 @pytest.mark.parametrize("held", ["one text", {"a": "b"}, None, 3])
 def test_warnings_of_another_shape_stop_nothing(chain, held):
     chain.start("maintain cocoindex")
@@ -1648,6 +1698,10 @@ def test_a_line_that_names_no_skill_takes_the_journals(chain):
 def test_the_texts_say_that_the_result_holds_the_steps_warnings():
     [row] = [row for row in _table(_section(_read(CONTRACTS), "## Pipeline State")) if row[0] == "`warnings`"]
     assert "each warning a workflow's envelope line carried, once, led by its code and the skill" in row[1]
+    assert ("the one the line names, else what the step's bracket holds, which for `AN` or `QS` is the source it was "
+            "given, else, for `TS`, `EX`, `US` and `AS`, the chain's skill; the code alone when there is none of "
+            "these") in row[1]
+    assert mod.SKILL_TARGET_CODES == {"TS", "EX", "US", "AS"}
     assert "none of them changes a `status` or a `halt_reason`" in _read(CONTRACTS)
     assert "each other entry of them in one line (one led by a code, such as `AS[hono]: ...`" in _read(PIPELINE_MODE)
     assert "Its `warnings` also hold what each workflow of the chain warned of" in _read(REPO / "docs" / "workflows.md")
@@ -1670,13 +1724,13 @@ def test_the_step_call_names_create_stack_skill_for_a_stack(chain, provenance, c
     chain.start("maintain acme-stack")
     out = chain.envelope("AS", envelope("AS", skill_name="acme-stack", drift_score="MINOR"), *folders)
     assert (out["gate"]["decision"], out["next"]["code"]) == ("continue", "US")
-    assert out["gate"]["message"].endswith(f": run {code} in place of US.")
+    assert out["gate"]["message"].endswith(f": run {code} in place of US, with the inputs the stack was built with.")
     chain.start(FORGE_AUTO)
     line = _merged(envelope_payload("AN"), {"status": "redirect", "redirect_to": "US", "skill_name": "acme-stack",
                                             "skill_path": str(package), "brief_paths": []})
     out = chain.envelope("AN", f"{mod.ENVELOPES['AN']}: {json.dumps(line)}", *folders)
     assert (out["recorded"]["reason"], out["next"]) == ("redirect", None)
-    assert out["gate"]["message"].endswith(f": run {code}.")
+    assert out["gate"]["message"].endswith(f": run {code}, with the inputs the stack was built with.")
     assert chain.finish()["user_action"].endswith("or SS when it is a stack skill")
 
 

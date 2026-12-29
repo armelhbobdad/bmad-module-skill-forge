@@ -109,9 +109,10 @@ Output (stdout, one object):
 An AS that stops at CRITICAL, or goes on to a US step, and an AN redirect name
 the workflow that can act on the skill: for a stack skill (forge-status.py's
 stack_rebuild, from the two folders and the skill) the `message` names
-`SS <name>`, since Update Skill refuses every stack. The decision is the same,
-and with a value missing or nothing to read the message names US, as for any
-other skill.
+`SS <name>`, since Update Skill refuses every stack. An AS whose skill is given
+as a path is looked up by the `skill_name` of its result. The decision is the
+same, and with a value missing or nothing to read the message names US, as for
+any other skill.
 
 `handoff` is set only after an AS whose result says upstream moved
 (`upstream_moved` true) and names the new ref (`upstream_ref`): a continue,
@@ -162,6 +163,8 @@ EXPORT_ROUTE = "export-skill"
 UPDATE_ROUTE = "update-skill"
 # Why a message names SS and not US.
 STACK_NOTE = "a stack skill, which Update Skill refuses and Create Stack Skill builds again"
+# Create Stack Skill reads none of them from the published stack.
+STACK_INPUTS = "with the inputs the stack was built with"
 # forge-status.py, beside this script: whether an audited skill is current is its rule.
 FORGE_STATUS = Path(__file__).resolve().parent / "forge-status.py"
 # In the sidecar: SF writes the tier there, and BS and CS rewrite it when they update its qmd and ccc
@@ -316,7 +319,7 @@ def _gate_an(result: dict, minimum: int, folders: dict | None = None) -> dict:
     if status == "redirect":
         name = result.get("skill_name") or "the existing skill"
         rebuild = _stack_rebuild(**{**(folders or {}), "skill": name})
-        what = f"{name}, {STACK_NOTE}: run {rebuild}" if rebuild else f"{name}: run US {name}"
+        what = f"{name}, {STACK_NOTE}: run {rebuild}, {STACK_INPUTS}" if rebuild else f"{name}: run US {name}"
         return _halt("AN", "redirect", f"AN routed the target to an update of {what}.")
     if status == "skipped":
         why = result.get("skipped_reason") or "AN skipped the target"
@@ -393,10 +396,21 @@ def _stack_rebuild(forge_data_folder=None, skills_output_folder=None, sidecar=No
         return None
 
 
-def _to_update(message: str, next_code: str | None, folders: dict | None) -> str:
+def _audited(result: dict, folders: dict | None) -> dict:
+    """`folders` for _stack_rebuild: a `skill` that is no folder name (the path an audit was given) gives way to the
+    skill the audit's result names."""
+    folders = folders or {}
+    if not folders.get("skill") or _one_folder(folders["skill"]):
+        return folders
+    return {**folders, "skill": _field(result, "skill_name", "skill_name")}
+
+
+def _to_update(message: str, next_code: str | None, folders: dict) -> str:
     """`message` of an AS that goes on, and, before a US step on a stack skill, what to run in its place."""
-    rebuild = _stack_rebuild(**(folders or {})) if next_code == "US" else None
-    return f"{message} {folders['skill']} is {STACK_NOTE}: run {rebuild} in place of US." if rebuild else message
+    rebuild = _stack_rebuild(**folders) if next_code == "US" else None
+    if not rebuild:
+        return message
+    return f"{message} {folders['skill']} is {STACK_NOTE}: run {rebuild} in place of US, {STACK_INPUTS}."
 
 
 def _gate_as(result: dict, next_code: str | None, folders: dict | None = None) -> dict:
@@ -410,14 +424,15 @@ def _gate_as(result: dict, next_code: str | None, folders: dict | None = None) -
     moved = _field(result, "upstream_moved", "upstream_moved") is True
     ref = _field(result, "upstream_ref", "upstream_ref")
     handoff = {"target_ref": ref.strip()} if moved and isinstance(ref, str) and ref.strip() else None
+    audited = _audited(result, folders)
     if severity == "CRITICAL":
-        rebuild = _stack_rebuild(**(folders or {}))
-        then = f"run {rebuild}: it is {STACK_NOTE}" if rebuild else "run US on the skill"
+        rebuild = _stack_rebuild(**audited)
+        then = f"run {rebuild}, {STACK_INPUTS}: it is {STACK_NOTE}" if rebuild else "run US on the skill"
         return _halt("AS", "CRITICAL", f"AS found CRITICAL drift: review the drift report, then {then}.", handoff)
     if severity == "CLEAN" and next_code == "US":
         if _field(result, "next_workflow", "next_workflow") == UPDATE_ROUTE:
             where = f" to {ref.strip()}" if isinstance(ref, str) and ref.strip() else ""
-            message = _to_update(f"AS found no drift, but upstream moved{where}: updating.", next_code, folders)
+            message = _to_update(f"AS found no drift, but upstream moved{where}: updating.", next_code, audited)
             return _go("AS", message, handoff)
         entry = None if moved else current_skill(**(folders or {}))
         if entry is not None:
@@ -427,7 +442,7 @@ def _gate_as(result: dict, next_code: str | None, folders: dict | None = None) -
                        f"US, and TS and EX where they come right after it. Run TS {name} to test it again.")
             return _decision("AS", "skip", "current", message, skip=CURRENT_SKIP)
         return _decision("AS", "skip", "CLEAN", "No drift detected: skipping update.", skip="US")
-    return _go("AS", _to_update(f"AS drift severity {severity}.", next_code, folders), handoff)
+    return _go("AS", _to_update(f"AS drift severity {severity}.", next_code, audited), handoff)
 
 
 def _gate_vs(result: dict) -> dict:

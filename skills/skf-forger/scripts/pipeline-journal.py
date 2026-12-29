@@ -68,9 +68,12 @@ Subcommands:
            line's `result_path` and `report_path` as outputs; a completed
            step whose line names no such value halts `handoff-missing`.
            Each of the line's `warnings` joins the journal's, once, led by
-           the step's code and the skill it worked on (`AS[hono]: ...`), or
-           the code alone when neither the line, the step's bracket nor the
-           journal names one. They decide nothing.
+           the step's code and the skill it worked on (`AS[hono]: ...`): the
+           one the line names, else what the step's bracket holds (for AN or
+           QS the source it was given), else, for TS, EX, US and AS, the
+           journal's skill; the code alone when there is none of these. A
+           character UTF-8 cannot hold is kept as its escape (`\\udce9`).
+           They decide nothing.
            --gate reads the JSON pipeline-gate.py printed on stdin:
            `continue` records the step `completed`, `skip` also records
            `skipped`, with the gate's reason, each step it passes over, and
@@ -484,6 +487,9 @@ ENVELOPES = {
 # The object an envelope holds its fields in, as SF's and US's schemas wrap
 # them; every other envelope holds them at its top.
 PAYLOADS = {"SF": "skf_setup", "US": "skf_update"}
+# Where an envelope names the skill it worked on: a rename's old name comes
+# before its new one.
+SKILL_FIELDS = (("skill_name",), ("summary", "skill_name"), ("old_name",), ("new_name",), ("skill",))
 # The `status` values that complete a step with no gate, by code: `success`,
 # and the successful exits the US schema names. Mirrors the Circuit Breakers
 # intro in pipeline-contracts.md.
@@ -649,7 +655,7 @@ def _read_json(path: Path):
 def _write_json(path: Path, value) -> None:
     """Write `value` as indented JSON through a temporary file and one rename.
 
-    newline="\\n" keeps LF endings on Windows too.
+    newline="\\n" keeps LF endings on Windows too. ValueError: a text UTF-8 cannot hold.
     """
     tmp = path.with_name(f".{path.name}.{os.getpid()}-{secrets.token_hex(2)}.tmp")
     try:
@@ -659,7 +665,7 @@ def _write_json(path: Path, value) -> None:
             fh.flush()
             os.fsync(fh.fileno())
         os.replace(tmp, path)
-    except OSError:
+    except (OSError, ValueError):
         try:
             tmp.unlink()
         except OSError:
@@ -1405,22 +1411,24 @@ def envelope_values(code: str, results: list[dict]) -> tuple[dict, list[str]]:
 def step_warnings(journal: dict, step: dict, results: list[dict]) -> list[str]:
     """What the `step`'s envelope lines warn of, each led by its code and the skill it worked on (`AS[hono]: ...`).
 
-    The line names the skill (EX's names each in `skills`), else the step's bracket, else the journal for a code that
-    works on its skill; a journal that holds several (a CS batch) names none.
+    The line names the skill (SKILL_FIELDS, or EX's each in `skills`), else the step's bracket, else the journal for a
+    code that works on its skill; a journal that holds several (a CS batch) names none. BS prints `unknown` for a
+    brief that has no name yet. The journal is UTF-8, so what that cannot hold (an unpaired surrogate) is escaped.
     """
     code, found = step["code"], []
     several = isinstance(journal["data"].get("skill_name"), list)
     for result in results:
         payload = _payload(code, result)
         skills = payload.get("skills")
-        skill = (_text(payload.get("skill_name")) or _text(_at(payload, ("summary", "skill_name")))
+        named = filter(None, (_text(_at(payload, keys)) for keys in SKILL_FIELDS))
+        skill = (next((name for name in named if name != "unknown"), None)
                  or ", ".join(filter(None, map(_text, skills if isinstance(skills, list) else [])))
                  or _text(step.get("target"))
                  or (_skill_name(journal) if code in SKILL_TARGET_CODES and not several else None))
         held = payload.get("warnings")
         found += [f"{code}[{skill}]: {text}" if skill else f"{code}: {text}"
                   for text in map(_text, held if isinstance(held, list) else []) if text]
-    return found
+    return [text.encode("utf-8", "backslashreplace").decode("utf-8") for text in found]
 
 
 def _decided(decision: dict, steps: list, index: int, code: str,
@@ -1585,9 +1593,9 @@ def cmd_step(args) -> dict:
     journal["data"].update(values)
     paths = list(dict.fromkeys([*outputs, *(args.output or [])]))
     journal["outputs"].extend({"code": args.code, "path": p} for p in paths)
-    for warning in step_warnings(journal, steps[index], results):
-        if warning not in journal["warnings"]:
-            journal["warnings"].append(warning)
+    kept = {text for text in journal["warnings"] if isinstance(text, str)}
+    journal["warnings"] += [text for text in dict.fromkeys(step_warnings(journal, steps[index], results))
+                            if text not in kept]
     if status == "halted":
         journal["status"] = "halted"
     now = _now()

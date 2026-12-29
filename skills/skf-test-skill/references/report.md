@@ -355,7 +355,7 @@ First, when init.md §2's `resolve` object names `{resolved_version}` as its `sy
 
 **Recommended next step:**
 
-{For a stack skill (`skill_type` is `stack` in its metadata.json), where the branch below that applies names update-skill, name create-stack-skill in its place, since Update Skill refuses every stack: `@Ferris SS {skill_name}`, with `mode=compose` after it when the provenance map holds a `constituents` list. It builds the stack again; a gap that a new build does not close needs a person.}
+{For a stack skill (`skill_type` is `stack` in its metadata.json), where the branch below that applies names update-skill, name create-stack-skill in its place, since Update Skill refuses every stack: `@Ferris SS {skill_name}`, with `mode=compose` after it when the provenance map holds a `constituents` list. It builds the stack again; a gap that a new build does not close needs a person. Say too that the run does not read the `project_path`, `skills` or `architecture_doc_path` the stack was built with from the published stack, so the user passes them again; for a composed stack, the skills are the `skill_name` values in `constituents`.}
 
 {IF PASS:}
 **export-skill**: This skill passed the checks its Checked line names, so it is ready for export. Run the export-skill workflow to package it for distribution.

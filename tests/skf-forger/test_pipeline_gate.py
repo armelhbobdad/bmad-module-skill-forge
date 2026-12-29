@@ -506,6 +506,7 @@ def test_a_value_missing_keeps_the_rule_of_today(tmp_path, missing):
 
 
 STACK = "a stack skill, which Update Skill refuses and Create Stack Skill builds again"
+INPUTS = "with the inputs the stack was built with"
 
 
 def _stack(folders: dict, *, composed: bool = False) -> str:
@@ -536,9 +537,10 @@ def test_an_audit_of_a_stack_names_create_stack_skill(tmp_path, severity, fields
     assert {**after, "message": None} == {**before, "message": None}
     if severity == "CRITICAL":
         assert before["message"] == "AS found CRITICAL drift: review the drift report, then run US on the skill."
-        assert after["message"] == f"AS found CRITICAL drift: review the drift report, then run {code}: it is {STACK}."
+        assert after["message"] == (f"AS found CRITICAL drift: review the drift report, then run {code}, {INPUTS}: it is "
+                                    f"{STACK}.")
     else:
-        assert after["message"] == f"{before['message']} demo is {STACK}: run {code} in place of US."
+        assert after["message"] == f"{before['message']} demo is {STACK}: run {code} in place of US, {INPUTS}."
 
 
 def test_a_stack_with_no_us_step_ahead_gets_the_message_of_any_other_skill(tmp_path):
@@ -546,6 +548,36 @@ def test_a_stack_with_no_us_step_ahead_gets_the_message_of_any_other_skill(tmp_p
     _stack(folders)
     assert decide("AS", as_envelope("MINOR"), next_code="TS", **folders)["message"] == "AS drift severity MINOR."
     assert decide("AS", as_envelope("CLEAN"), next_code="US", **folders)["message"] == CURRENT_MESSAGE
+
+
+def test_the_message_needs_no_sidecar(tmp_path):
+    """The sidecar says whether a skill is current, never whether it is a stack."""
+    folders = {**current_project(tmp_path), "sidecar": None}
+    _stack(folders)
+    assert "then run SS demo, " in decide("AS", as_envelope("CRITICAL"), next_code="US", **folders)["message"]
+
+
+def test_an_audit_given_a_path_names_the_stack_its_result_names(tmp_path):
+    """The chain's bracket holds the path; only the look-up of the stack takes the name from the audit's line."""
+    folders = current_project(tmp_path)
+    by_path = {**folders, "skill": f"{folders['skills_output_folder']}/demo/1.0.0/demo"}
+    _today(decide("AS", as_envelope("CLEAN", skill_name="demo"), next_code="US", **by_path))
+    assert "then run US on the skill." in decide("AS", as_envelope("CRITICAL", skill_name="demo"), next_code="US",
+                                                 **by_path)["message"]
+    code = _stack(folders)
+    moved = {"next_workflow": "update-skill", "upstream_moved": True, "upstream_ref": "v2.0.0"}
+    for severity, fields in (("CRITICAL", {}), ("MINOR", {}), ("CLEAN", moved)):
+        line = as_envelope(severity, skill_name="demo", **fields)
+        assert decide("AS", line, next_code="US", **by_path) == decide("AS", line, next_code="US", **folders)
+        assert f"run {code}" in decide("AS", line, next_code="US", **by_path)["message"]
+    for unnamed in (None, "a/b", 3):
+        line = as_envelope("CRITICAL", skill_name=unnamed)
+        assert decide("AS", line, next_code="US", **by_path)["message"].endswith("then run US on the skill.")
+    # A bracket that names a skill wins over the line, and with no skill given nothing is looked up.
+    for skill in ("other", None):
+        given = {**folders, "skill": skill}
+        assert decide("AS", as_envelope("CRITICAL", skill_name="demo"), next_code="US", **given)["message"].endswith(
+            "then run US on the skill.")
 
 
 @pytest.mark.parametrize("missing", ["forge_data_folder", "skills_output_folder", "skill"])
@@ -568,7 +600,7 @@ def test_an_redirect_to_a_stack_names_create_stack_skill(tmp_path, composed):
     assert (before["reason"], before["message"]) == ("redirect", "AN routed the target to an update of demo: run US demo.")
     code = _stack(folders, composed=composed)
     after = decide("AN", line, **values)
-    assert after == {**before, "message": f"AN routed the target to an update of demo, {STACK}: run {code}."}
+    assert after == {**before, "message": f"AN routed the target to an update of demo, {STACK}: run {code}, {INPUTS}."}
     assert decide("AN", line) == before
     unnamed = decide("AN", envelope("AN", status="redirect"), **values)
     assert unnamed["message"] == "AN routed the target to an update of the existing skill: run US the existing skill."

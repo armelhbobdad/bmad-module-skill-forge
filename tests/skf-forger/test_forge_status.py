@@ -522,6 +522,25 @@ def test_a_file_that_cannot_be_read_stops_nothing(exported_skill, text):
     assert mod._rebuild({**skill, "active_version": None}, forge) is None
 
 
+@pytest.mark.parametrize("provenance,rebuild", [({"entries": []}, "SS iota"), (CONSTITUENTS, "SS iota mode=compose")])
+def test_a_flat_stacks_map_is_read_in_its_forge_folder(tmp_path, provenance, rebuild):
+    """The flat layout has no version folder: the map lies beside the skill's other forge files."""
+    make_flat_skill(tmp_path / "skills", "iota")
+    metadata = tmp_path / "skills" / "iota" / "metadata.json"
+    _write_json(metadata, {**json.loads(_read(metadata)), "skill_type": "stack"})
+    _write_json(tmp_path / "forge" / "iota" / mod.PROVENANCE_MAP, provenance)
+    _write_json(tmp_path / "forge" / "iota" / "flat" / mod.PROVENANCE_MAP, {"constituents": "not this one"})
+    verdict(tmp_path / "forge", "iota", None, "FAIL")
+    assert by_name(run(tmp_path))["iota"]["next"] == rebuild
+    assert mod.stack_rebuild(tmp_path / "skills", tmp_path / "forge", "iota") == rebuild
+
+
+def test_the_docstrings_table_has_a_row_for_a_stack():
+    assert "FAIL                                       US <name> --from-test-report,\n" + " " * 45 + (
+        "SS <name> for a stack skill") in mod.__doc__
+    assert "US <name> [--target-ref <upstream_ref>],\n" + " " * 40 + "SS <name> for a stack skill" in mod.__doc__
+
+
 def test_stack_rebuild_is_none_when_there_is_no_skill_to_read(exported_skill, tmp_path):
     make_stack(exported_skill)
     skills, forge = exported_skill / "skills", exported_skill / "forge"
