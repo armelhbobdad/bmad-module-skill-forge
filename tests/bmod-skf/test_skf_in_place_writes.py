@@ -218,6 +218,15 @@ def test_a_shorter_text_needs_no_room_and_leaves_no_rest_of_the_longer_one(case,
     assert case.file.read_bytes() == expected
 
 
+def test_an_empty_file_stays_an_empty_file_when_the_disk_is_full(case):
+    if hasattr(case, "entry"):
+        pytest.skip("it writes over files that hold a word it looks for")
+    case.file.write_bytes(b"")
+    code, said = case.run(room=200)
+    assert code == case.code and NO_SPACE in said
+    assert case.file.read_bytes() == b""
+
+
 @pytest.mark.parametrize("mode, room", [("", 200), ("", 0), ("late", 200)])
 def test_a_first_file_that_does_not_fit_is_not_left_cut(case, mode, room):
     _first(case)
