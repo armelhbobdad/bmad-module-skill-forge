@@ -284,6 +284,10 @@ ROWS = {
         UNSURE, {"requirements.txt": "lib==4.1\n", "requirements/dev.txt": "lib==4.1\n"},
         {"requirements.txt": "lib==4.1\n", "requirements/dev.txt": "lib==5.0\n"}),
     "requirements.txt": (MOVED, {"requirements.txt": "lib==4.1  # x\n"}, {"requirements.txt": "lib==5.0\n"}),
+    "requirements.txt, a pin on the next line": (
+        MOVED, {"requirements.txt": "lib \\\n  ==4.1 \\\n  --hash=sha256:aa\n"}, {"requirements.txt": "lib \\\n  ==5.0\n"}),
+    "requirements.txt, a comment that ends with a backslash": (
+        MOVED, {"requirements.txt": "# x \\\nlib==4.1\n"}, {"requirements.txt": "# x \\\nlib==5.0\n"}),
     "requirements.txt, beside a uv.lock that moves": (
         SAME, {"requirements.txt": "lib==4.1\n", "pyproject.toml": python(), "uv.lock": uv("4.1.5")},
         {"requirements.txt": "lib==4.1\n", "pyproject.toml": python(), "uv.lock": uv("5.0.0")}),
@@ -364,6 +368,7 @@ DECLARED = {
     '{ package = "lib-ng", version = "4" }': ("cargo", ["package:lib-ng@4"]),
     '{ package = "lib-ng", git = "x" }': ("cargo", ["package:lib-ng"]), '{ package = "lib", version = "4" }': ("cargo", ["4"]),
     "npm:lib-ng@5.0.0": ("npm", ["npm:lib-ng@5.0.0"]), "npm:@a/lib@^5": ("npm", ["npm:@a/lib@^5"]), "npm:lib-ng": ("npm", ["npm:lib-ng"]),
+    '{ git = "x", tag = 2024-01-01 }': ("poetry", ["#"]), "lib>=4, \\\n  <5": ("pip", [">=4,<5"]),
     "github:x/lib#v4": ("npm", ["v4 #"]), "file:../lib": ("npm", ["#"]), "workspace:^": ("npm", ["workspace:^"]), "$lib": ("npm", ["$lib"]),
 }
 
@@ -374,7 +379,7 @@ DECLARED = {
 def test_what_is_recorded_of_a_declaration(tmp_path, table, asked):
     kind, recorded = DECLARED[asked]
     write(tmp_path, {"poetry": {"pyproject.toml": poetry(asked)["pyproject.toml"].replace("poetry.dependencies", f"poetry.{table}")},
-                     "cargo": {"Cargo.toml": cargo(asked)}, "npm": {PJ: package(asked)}}[kind])
+                     "cargo": {"Cargo.toml": cargo(asked)}, "npm": {PJ: package(asked)}, "pip": {"requirements.txt": asked}}[kind])
     libraries = reader.record(tmp_path, ".", ["lib", "python"])["libraries"]
     (place,) = libraries["lib"].values()
     assert libraries["python"] == {}

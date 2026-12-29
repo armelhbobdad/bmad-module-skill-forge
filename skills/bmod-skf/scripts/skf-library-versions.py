@@ -367,7 +367,7 @@ def _source(kind: str, spec) -> str:
         return version
     tags = [tag[1] for field in ("tag", "rev", "branch") if (tag := TAG.search(f"#{named.get(field, '')}"))]
     front = [text for text in (*tags, version) if re.fullmatch(RANGE + "{1,200}", text)]
-    return _hashed(json.dumps(named, sort_keys=True), front[0] if front else "")
+    return _hashed(json.dumps(named, sort_keys=True, default=str), front[0] if front else "")
 
 
 def _sources(table) -> list[tuple[str, str]]:
@@ -420,6 +420,8 @@ def _given(files: _Files, place: str) -> dict:
                 for table, word in tables for library, spec in table.items()]
     else:
         own = re.sub(r"(?m)^.*//\s*indirect\s*(?:;.*)?$|//.*", "", text) if kind == "go" else text
+        if name.endswith(".txt"):  # pip joins a line that ends with a backslash to the next one, a comment excepted
+            own = re.sub(r"(?m)^([ \t]*#.*)$|\\\n", lambda found: found[1] or " ", text)
         deps, warnings = _scan.PARSERS.get(name, _scan.parse_requirements_txt)(own)
         if warnings:
             raise ValueError(warnings[0])
