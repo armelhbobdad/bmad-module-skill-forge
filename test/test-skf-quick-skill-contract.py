@@ -1555,14 +1555,17 @@ def test_the_tag_check_reads_the_github_probe_listing():
                      "--name='{package_name or repo_name}' --limit 5 [--want='{each of version_tags}' ...]\n")
     assert ("\nPass one `--want` for each of the `version_tags` §2's `ask-module-host` gave, in their order: the tags of a Go module "
             "that lies in a folder, the nearest folder first, such as `service/s3/types/v1.50.0` and `service/s3/v1.50.0`, which come "
-            "before the repository's own `v1.50.0`. When a `version_tag`, the first of them, was given and `match` is another tag, go "
-            "by `version_tag_required`:\n") in check
+            "before the repository's own `v1.50.0`. The probe's `found` names those the repository has, and its `version_match` the "
+            "repository's own; §4 checks a tag that `needs_go_mod` holds and can take another of them. When a `version_tag`, the first of "
+            "them, was given and `match` is another tag, go by `version_tag_required`:\n") in check
     probe = _load(GITHUB_PROBE, "skf_github_probe_for_quick_contract")
     args = probe._build_parser().parse_args(["tags", "--repo", "o/r", "--version=v1.50.0", "--name=s3", "--limit", "5",
                                              "--want=service/s3/types/v1.50.0", "--want=service/s3/v1.50.0"])
     assert args.want == ["service/s3/types/v1.50.0", "service/s3/v1.50.0"]
-    for field in ("match", "tags", "nearest"):
+    for field in ("match", "version_match", "found", "tags", "nearest"):
         assert field in probe._EMPTY["tags"], field
+    assert "A version that ends in `+incompatible`, Go's mark for a module without a go.mod, is looked for without it when no tag has it." in (
+        " ".join(probe.__doc__.split()))
     assert ('- **`status: "ok"` with `match` set**: set `source_ref` ← `match`, which replaces a `/tree/` URL\'s ref. Step 3\'s '
             "ref-aware source reading uses this value to fetch from the tagged commit. Drop a `+incompatible` at the end of "
             "`target_version`: it is a mark of Go's, and no part of the version. Proceed to §4.\n") in check

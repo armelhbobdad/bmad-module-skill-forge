@@ -154,7 +154,7 @@ List the repository's tags once, looking for every form a tag gives the version:
 uv run {githubProbe} tags --repo {owner}/{repo} --version='{target_version}' --name='{package_name or repo_name}' --limit 5 [--want='{each of version_tags}' ...]
 ```
 
-Pass one `--want` for each of the `version_tags` §2's `ask-module-host` gave, in their order: the tags of a Go module that lies in a folder, the nearest folder first, such as `service/s3/types/v1.50.0` and `service/s3/v1.50.0`, which come before the repository's own `v1.50.0`. When a `version_tag`, the first of them, was given and `match` is another tag, go by `version_tag_required`:
+Pass one `--want` for each of the `version_tags` §2's `ask-module-host` gave, in their order: the tags of a Go module that lies in a folder, the nearest folder first, such as `service/s3/types/v1.50.0` and `service/s3/v1.50.0`, which come before the repository's own `v1.50.0`. The probe's `found` names those the repository has, and its `version_match` the repository's own; §4 checks a tag that `needs_go_mod` holds and can take another of them. When a `version_tag`, the first of them, was given and `match` is another tag, go by `version_tag_required`:
 
 - `true`: the page names the module, so no other tag is its version. Go on as for `match` null below, but name `{version_tag}` in place of `{target_version}` in the message's first line and in the halt it stages, write "the repository has no tag `{version_tag}`" in place of "no tag of the resolved repository names it", and leave the tag in `match` out of the tags shown. When no other is left, show "(none but `{match}`, which is not this module's)".
 - `false`: log "`{owner}/{repo}` has no tag `{version_tag}`; reading `{match}`" and go on with `match`.
@@ -192,6 +192,12 @@ uv run {githubProbe} tree --repo {owner}/{repo} --ref='{source_ref or HEAD}' > "
 The probe reads the tree through gh, and through GitHub's unauthenticated API when gh is missing or logged out, so a public repository needs no login. A `truncated` listing (GitHub cut a very large tree short) is still read.
 
 - **`status: "unavailable"`, any other exit, or a missing `{githubProbe}`**: nothing could list the repository. HARD HALT with **exit code 3 (resolution-failure)**: "**Could not list the files of `{owner}/{repo}`.** {the probe's `message` (on stderr after another exit), or with the helper missing: SKF's GitHub probe (`skf-github-probe.py`) is missing from {project-root}/_bmad/skf/scripts/, so ask the bmad skill to run `bmad setup skf` from the project root.}" Stage `{"phase": "resolve-target", "halt_reason": "resolution-failure", "reason": "Could not list the files of {owner}/{repo}.", "skill_package": null, "details": {"ref": "{source_ref or HEAD}", "cause": "<the probe's cause, probe-error after another exit, or github-probe-missing>"}}` as `{run_dir}/halt.json`.
+
+**The tag of a folder above the package:** a repository can tag a folder that is no Go module, or one whose module does not hold the package, and such a tag is not the package's version. So while `target_version` is set and `source_ref` is a key of §2's `needs_go_mod` other than §3a's `version_match`, look in `{run_dir}/tree.json`, without printing the listing, for one of the files that key lists and for the package: a file below `subdir`, or below the `subdir` of one of `fallbacks`. When it holds both, go on below. Else take the first of these that applies:
+
+- Another tag of §3a's answer is left: the next key of `found` after `source_ref`, else `version_match`. A `truncated` listing proves nothing, so after one take `version_match` alone. Log "`{source_ref}` is not known to be the tag of the package's module; reading `{that tag}`", set `source_ref` ← that tag, list the files again with the command above, and do this check again.
+- The listing holds the package: keep the tag.
+- Otherwise the repository has no tag for the package's version: clear `source_ref` and go on as for `match` null in §3a.
 
 **The folder of a module path:** when `scope_hint` came from the `subdir` of `ask-module-host` (§2), look in `{run_dir}/tree.json` whether a file lies below that folder. Search the file for it, and do not print the listing. When none does, take the first of these that applies:
 

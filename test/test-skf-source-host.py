@@ -824,13 +824,35 @@ def test_quick_skill_takes_the_module_s_own_tag():
     assert rule == (
         "Pass one `--want` for each of the `version_tags` §2's `ask-module-host` gave, in their order: the tags of a Go module that "
         "lies in a folder, the nearest folder first, such as `service/s3/types/v1.50.0` and `service/s3/v1.50.0`, which come before the "
-        "repository's own `v1.50.0`. When a `version_tag`, the first of them, was given and `match` is another tag, go by "
+        "repository's own `v1.50.0`. The probe's `found` names those the repository has, and its `version_match` the repository's own; "
+        "§4 checks a tag that `needs_go_mod` holds and can take another of them. When a `version_tag`, the first of them, was given and "
+        "`match` is another tag, go by "
         "`version_tag_required`:\n\n"
         "- `true`: the page names the module, so no other tag is its version. Go on as for `match` null below, but name `{version_tag}` in "
         "place of `{target_version}` in the message's first line and in the halt it stages, write \"the repository has no tag "
         "`{version_tag}`\" in place of \"no tag of the resolved repository names it\", and leave the tag in `match` out of the tags "
         "shown. When no other is left, show \"(none but `{match}`, which is not this module's)\".\n"
         "- `false`: log \"`{owner}/{repo}` has no tag `{version_tag}`; reading `{match}`\" and go on with `match`.\n\n")
+
+
+def test_quick_skill_checks_the_tag_of_a_folder_above_the_package():
+    """Only while the target's version stands: a tag the user picks at §3a's prompt, which clears it, is read as it is."""
+    text = _read("skf-quick-skill/references/resolve-target.md")
+    assert text.count("**The tag of a folder above the package:**") == 1
+    rule = text[text.index("**The tag of a folder above the package:**"):text.index("**The folder of a module path:**")]
+    assert text.index('--ref=\'{source_ref or HEAD}\' > "{run_dir}/tree.json"') < text.index(rule)
+    assert rule == (
+        "**The tag of a folder above the package:** a repository can tag a folder that is no Go module, or one whose module does not hold "
+        "the package, and such a tag is not the package's version. So while `target_version` is set and `source_ref` is a key of §2's "
+        "`needs_go_mod` other than §3a's `version_match`, look in `{run_dir}/tree.json`, without printing the listing, for one of the files "
+        "that key lists and for the package: a file below `subdir`, or below the `subdir` of one of `fallbacks`. When it holds both, go on "
+        "below. Else take the first of these that applies:\n\n"
+        "- Another tag of §3a's answer is left: the next key of `found` after `source_ref`, else `version_match`. A `truncated` listing "
+        "proves nothing, so after one take `version_match` alone. Log \"`{source_ref}` is not known to be the tag of the package's module; "
+        "reading `{that tag}`\", set `source_ref` ← that tag, list the files again with the command above, and do this check again.\n"
+        "- The listing holds the package: keep the tag.\n"
+        "- Otherwise the repository has no tag for the package's version: clear `source_ref` and go on as for `match` null in §3a.\n\n")
+    assert "- **IF 1 to n**: set `source_ref` ← that tag, which replaces a `/tree/` URL's ref, and clear `target_version`:" in text
 
 
 def test_quick_skill_looks_the_folder_of_a_module_path_up():

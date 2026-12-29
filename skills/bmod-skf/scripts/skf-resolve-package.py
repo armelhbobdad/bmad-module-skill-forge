@@ -177,8 +177,10 @@ resolve output (stdout JSON):
   `ssh+git`) do not count. One on a host of GitHub's own, on a package registry
   or on docs.rs names none. `url` is the address as the entry gives it, less
   `git+` and any login before its own host (the `git@` of `git@<host>:<path>`
-  stays), and less a `<user>:<secret>@` in its path, behind a scheme or not; a
-  user without a secret stays in a path. Its query and fragment stay only when
+  stays), and less a `<user>:<secret>@` in its path. In an address with a login
+  too, that is one before a host, behind a scheme or within one part of the
+  path; any other `:` with an `@` in a later part (`main:packages/@acme/ui`)
+  stays, as does a user without a secret. Its query and fragment stay only when
   every parameter is one of PAGE_PARAMETERS, no value holds a `?`, `&` or `=`,
   nor that of `root` a `:`, the fragment is a bare word such as `#readme`, and
   neither holds an `@`; else both go. Every character but ASCII letters, digits
@@ -239,13 +241,21 @@ it. The output (stdout JSON; every key is always present):
                   Where the target does not name its module, the path up to
                   the last part `fallbacks` leaves out stands for it, and
                   without one the whole path
-  version_tags:   ok: version_tag, then that version's tags for the modules
-                  above it that can hold the package, the nearest first:
+  version_tags:   ok: version_tag, then that version's tags for the folders
+                  above the package that can be its module, the nearest first:
                   `service/s3/types/v1.50.0`, `service/s3/v1.50.0`,
                   `service/v1.50.0`. With `fallbacks`, one for each part they
-                  leave out; without, one for each folder of the path, but for
-                  those named for a major version. version_tag alone where the
-                  target names its module; empty where version_tag is null
+                  leave out. Without, one for each folder of the path, but for
+                  those named for a major version; and none from version 2 on,
+                  whose module's path would end in `/v<N>`. version_tag alone
+                  where the target names its module and for gopkg.in, whose
+                  modules lie at the root; empty where version_tag is null
+  needs_go_mod:   ok: {tag: [file, ...]} for each of version_tags after the
+                  first: a repository can tag a folder that is no module, so
+                  such a tag is the module's only when one of these files, the
+                  folder's `go.mod`, is in the repository at that tag, and the
+                  package too. Two for a major version, which can have a folder
+                  of its own (`y/go.mod`, `y/v2/go.mod`). Else empty
   version_tag_required:  ok: true when the target is a page that names its
                   module, `<module>@<version>/<package>`, and version_tag is
                   set: no other tag is that version. Else false
@@ -739,19 +749,35 @@ def _asked_host(host: str) -> str:
 
 
 def _without_secret(address: str) -> str:
-    """An address less the login before its own host and less `<user>:<secret>@` after it.
+    """An address less the login before its own host, else less the `<user>:<secret>@` that stands after it.
 
     A secret can hold a `/` and an `@`, so the latter ends at the last `@` before a host, else at the last `@`.
     """
     login = _LOGIN_RE.match(address)
     if login and _asked_host(login.group(2)):
-        address = login.group(1) + address[login.start(2):]
+        return login.group(1) + address[login.start(2):]
     ends = [match.start() for match in re.finditer(r"@([^/:@]*)", address) if _asked_host(match.group(1))]
     end = ends[-1] if ends else address.rfind("@")
     colon = re.search(r":(?!//|[0-9]+/)", address[:max(end, 0)])  # not a scheme's, nor a port's
     if not colon:
         return address
     return address[:address.rfind("/", 0, colon.start()) + 1] + address[end + 1:]
+
+
+def _without_second_login(address: str) -> str:
+    """An address less a `<user>:<secret>@` behind its host and port: up to the last `@` before a host, else behind a
+    scheme or within one part of the path. Else the `:` belongs to a path (`src/main:packages/@acme/ui`)."""
+    authority = re.match(r"(?:[a-z][a-z0-9+.-]*://)?[^/]*/", address, re.IGNORECASE)
+    if not authority:
+        return address
+    own, path = authority.group(), address[authority.end():]
+    ends = [match.start() for match in re.finditer(r"@([^/:@]*)", path) if _asked_host(match.group(1))]
+    colon = re.search(r":(?![0-9]*/)", path[:ends[-1]]) if ends else None  # not a scheme's, nor a port's
+    if colon:
+        path = path[:path.rfind("/", 0, colon.start()) + 1] + path[ends[-1] + 1:]
+    last = path.rfind("@") + 1  # no pattern looks for an `@` behind the last one, which would take long
+    path = re.sub(r"(?<=://)[^/:@]*:(?![0-9]*/)[^@]*@(?:[^/@]*@)*", "", path[:last]) + path[last:]
+    return own + re.sub(r"(^|/)[^/:]*:[^/]*@", r"\1", path)
 
 
 def _page_part(tail: str) -> str:
@@ -791,6 +817,8 @@ def _other_host(address, homepage: bool = False) -> Optional[OtherHost]:
             or not asked or any(f".{asked}".endswith(f".{domain}") for domain in _NO_OTHER_HOST)
             or len(parts) < (2 if on_code_host else 1) or (homepage and not on_code_host)):
         return None
+    # Which host and repository it names is settled: only what is shown loses a second login.
+    bare = _without_second_login(bare)
     return OtherHost(urllib.parse.quote(bare + page, safe="%/:?#@+=,~&;", errors="replace"), host.removesuffix("."))
 
 
@@ -1149,9 +1177,9 @@ def ask_module_host(text: str) -> dict:
     """Take a target's GitHub repository from the host of its module path (see the module docstring)."""
     asked = _module_path(parse_target(text))
     out = dict.fromkeys(("status", "module_path", "resolved_url", "repo_owner", "repo_name", "subdir", "skill_name",
-                         "fallbacks", "target_version", "version_tag", "version_tags", "version_tag_required",
-                         "version_query", "warning", "reason"))
-    out.update(status="none", fallbacks=[], version_tags=[], version_tag_required=False)
+                         "fallbacks", "target_version", "version_tag", "version_tags", "needs_go_mod",
+                         "version_tag_required", "version_query", "warning", "reason"))
+    out.update(status="none", fallbacks=[], version_tags=[], needs_go_mod={}, version_tag_required=False)
     if asked is None:
         out["reason"] = "not-a-module-path"
         return out
@@ -1182,26 +1210,32 @@ def ask_module_host(text: str) -> dict:
     out.update(status="ok", resolved_url=url, repo_owner=owner, repo_name=repo, subdir=subdir,
                skill_name=_folder_skill_name(subdir, repo))
 
-    def tag_in(parts: list[str]) -> Optional[str]:
-        """The tag of the version for a module in this folder below the prefix; None at the root, or with no version."""
-        place = _clean_subdir("/".join((folder, *parts))) if asked.version and not asked.incompatible else None
-        return f"{place}/v{asked.version.lstrip('vV')}" if place else None
-
-    if subdir:
-        for n in majors:
-            other = _clean_subdir("/".join((folder, *below[:n], *below[n + 1:])))
-            out["fallbacks"].append({"subdir": other, "skill_name": _folder_skill_name(other, repo),
-                                     "version_tag": tag_in(below[:n]), "module": "/".join((prefix, *below[:n + 1]))})
+    # The folders below the prefix that can be the module, each with its major version's part when the path has one.
     if majors:
-        modules = [below[:n] for n in reversed(majors)]
+        modules = [(below[:n], below[n]) for n in reversed(majors)]
     elif asked.module:
-        modules = [of_module]
-    else:  # the path, then each folder above it that is not named for another major version
-        modules = [below[:n] for n in range(len(below), -1, -1)
-                   if n in (0, len(below)) or not _GO_MAJOR_RE.fullmatch(below[n - 1])]
-    out["version_tags"] = list(dict.fromkeys(tag for parts in modules if (tag := tag_in(parts))))
+        modules = [(of_module, None)]
+    else:  # the path, then each folder above it: from version 2 on none of them, as its path would end in `/v<N>`
+        above = range(len(below) - 1, 0, -1) if number and int(number[1:]) < 2 else ()
+        modules = [(below, None), *((below[:n], None) for n in above if not _GO_MAJOR_RE.fullmatch(below[n - 1]))]
+    if parts[0] == "gopkg.in":
+        del modules[1:]  # its modules lie at the root
+    if asked.version and not asked.incompatible:
+        for inside, major in modules:
+            place = _clean_subdir("/".join((folder, *inside)))
+            tag = f"{place}/v{asked.version.lstrip('vV')}"
+            if place and tag not in out["version_tags"]:  # a module at the root has the version as its tag
+                out["version_tags"].append(tag)
+                out["needs_go_mod"][tag] = [f"{place}/go.mod", *([f"{place}/{major}/go.mod"] if major else [])]
     if out["version_tags"]:
         out.update(version_tag=out["version_tags"][0], version_tag_required=asked.module is not None)
+        del out["needs_go_mod"][out["version_tag"]]
+    for n in majors if subdir else ():
+        other = _clean_subdir("/".join((folder, *below[:n], *below[n + 1:])))
+        place = _clean_subdir("/".join((folder, *below[:n])))
+        tag = next((tag for tag in out["version_tags"] if place and tag.rpartition("/")[0] == place), None)
+        out["fallbacks"].append({"subdir": other, "skill_name": _folder_skill_name(other, repo), "version_tag": tag,
+                                 "module": "/".join((prefix, *below[:n + 1]))})
     if asked.query and _GO_COMMIT_RE.fullmatch(asked.query):
         out["warning"] = (f"version_not_used: {asked.query} is the version of a commit and has no tag; "
                           "read the default branch")

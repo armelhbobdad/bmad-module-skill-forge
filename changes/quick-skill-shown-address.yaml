@@ -1,4 +1,4 @@
 type: fixed
 scope: skf-quick-skill
 summary: |
-  When a package's own registry entry names a repository on another host, the address Quick Skill shows no longer holds a user and password that stand in its path behind a login before its host, as they already did not without one. A query whose `root` holds a `:` is left out too.
+  When a package's own registry entry names a repository on another host, the address Quick Skill shows no longer holds a user and password that stand in its path before a host, behind a scheme or within one part of the path, also when a login stands before its own host. A query whose `root` holds a `:` is left out too.

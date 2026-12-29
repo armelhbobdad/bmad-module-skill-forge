@@ -124,7 +124,7 @@ GH = "https://github.com/acme/"
 
 NONE = {**dict.fromkeys(("module_path", "resolved_url", "repo_owner", "repo_name", "subdir", "skill_name",
                          "target_version", "version_tag", "version_query", "warning", "reason")),
-        "fallbacks": [], "version_tags": [], "version_tag_required": False}
+        "fallbacks": [], "version_tags": [], "needs_go_mod": {}, "version_tag_required": False}
 
 
 def _others(*folders) -> list[dict]:
@@ -458,7 +458,9 @@ def test_the_folder_a_tag_names_stays_in_both(host):
     assert (out["subdir"], _named_folders(out)) == ("sdk/v4/v2/y", _others(("sdk/v4/y", "y")))
     assert (out["version_tag"], out["version_tags"]) == ("sdk/v4/v2.0.0", ["sdk/v4/v2.0.0"])
     # The folder is the module's own when the path is the tag's prefix, and it is above every package.
-    assert mod.ask_module_host("a.example/x/y/z@v1.2.0")["version_tags"] == ["sdk/v4/y/z/v1.2.0", "sdk/v4/y/v1.2.0", "sdk/v4/v1.2.0"]
+    out = mod.ask_module_host("a.example/x/y/z@v1.2.0")
+    assert out["version_tags"] == ["sdk/v4/y/z/v1.2.0", "sdk/v4/y/v1.2.0"]
+    assert out["needs_go_mod"] == {"sdk/v4/y/v1.2.0": ["sdk/v4/y/go.mod"]}
     assert mod.ask_module_host("a.example/x@v1.2.0")["version_tags"] == ["sdk/v4/v1.2.0"]
     # A mirror's too, and one that leaves the repository gives neither.
     host.answer = _page(_import("golang.org/x/net", GO + "net", more=" sub"))
@@ -558,14 +560,28 @@ MAJOR_VERSIONS = [
 ]
 
 
-def _tag_of_the_step(probe, monkeypatch, out, tags):
-    """What §3a of resolve-target.md does with the listing: (the tag it reads, the line it logs), or None for its halt."""
+def _tag_of_the_step(probe, monkeypatch, out, tags, truncated=False):
+    """What §3a of resolve-target.md does with the tags and §4 with the files at each: (the tag it reads, the lines it logs), or None
+    for its halt. `tags` maps each tag to its files; a list of tags stands for a repository that holds every file."""
     monkeypatch.setattr(probe, "_gh", lambda *args: ("ok", json.dumps([{"name": tag, "commit": {"sha": "0" * 40}} for tag in tags]), ""))
     own = out["version_tag"]
-    match = probe.probe_tags("acme", "one", out["version_tags"], 5, out["target_version"], out["skill_name"])["match"]
-    if match is None or (own and match != own and out["version_tag_required"]):
+    listing = probe.probe_tags("acme", "one", out["version_tags"], 5, out["target_version"], out["skill_name"])
+    tag, found = listing["match"], list(listing["found"])
+    if tag is None or (own and tag != own and out["version_tag_required"]):
         return None
-    return match, f"no tag {own}; reading {match}" if own and match != own else None
+    lines = [f"no tag {own}; reading {tag}"] if own and tag != own else []
+    while isinstance(tags, dict) and tag in out["needs_go_mod"] and tag != listing["version_match"]:
+        package = any(name.startswith(f"{entry['subdir']}/") for entry in (out, *out["fallbacks"]) for name in tags[tag])
+        if package and set(out["needs_go_mod"][tag]) & set(tags[tag]):
+            break
+        left = next(iter([] if truncated else found[found.index(tag) + 1:]), listing["version_match"])
+        if left is None and not package:
+            return None
+        if left is None:
+            break
+        lines.append(f"{tag} is not known; reading {left}")
+        tag = left
+    return tag, "\n".join(lines) or None
 
 
 @pytest.mark.parametrize("target, subdir, folders, tag, others", MAJOR_VERSIONS)
@@ -601,7 +617,13 @@ FOLDER_TAGS = [
     ("a.example/x/y@v1.2.0", ["y/v1.2.0"]),
     ("a.example/x@v1.2.0", []),
     ("a.example/x/y/z/w@v1.2.0", ["y/z/w/v1.2.0", "y/z/v1.2.0", "y/v1.2.0"]),
-    ("a.example/x/y/z@2.0.0-rc.1", ["y/z/v2.0.0-rc.1", "y/v2.0.0-rc.1"]),
+    ("a.example/x/y/z@1.0.0-rc.1", ["y/z/v1.0.0-rc.1", "y/v1.0.0-rc.1"]),
+    ("a.example/x/y/z/w@v0.2.0", ["y/z/w/v0.2.0", "y/z/v0.2.0", "y/v0.2.0"]),
+    # From version 2 on a module's path ends in its number, so a folder above that has none is not the module.
+    ("a.example/x/y/z@2.0.0-rc.1", ["y/z/v2.0.0-rc.1"]),
+    ("a.example/x/y/z/w@v2.1.0", ["y/z/w/v2.1.0"]),
+    ("a.example/x/y/z/w@v10.0.0", ["y/z/w/v10.0.0"]),
+    ("a.example/x/y/v3/z/w@v2.1.0", ["y/v3/z/w/v2.1.0"]),
     # A folder named for another major version ends no module's path at this one, but the package's own may.
     ("a.example/x/y/v2@v1.0.0", ["y/v2/v1.0.0", "y/v1.0.0"]),
     ("a.example/x/y/v2/z@v1.0.0", ["y/v2/z/v1.0.0", "y/v1.0.0"]),
@@ -626,7 +648,80 @@ FOLDER_TAGS = [
 @pytest.mark.parametrize("target, tags", FOLDER_TAGS)
 def test_the_tags_of_the_modules_above_the_package(host, target, tags):
     host.answer = _page(_import("a.example/x", GH + "one"))
-    assert mod.ask_module_host(target)["version_tags"] == tags
+    out = mod.ask_module_host(target)
+    assert out["version_tags"] == tags
+    assert list(out["needs_go_mod"]) == tags[1:]
+
+
+@pytest.mark.parametrize("target, needs", [
+    ("a.example/x/y/z/w@v1.2.0", {"y/z/v1.2.0": ["y/z/go.mod"], "y/v1.2.0": ["y/go.mod"]}),
+    # A module of version 2 on lies in the folder its path names less `/v<N>`, or in one named for it below.
+    ("a.example/x/y/v2/z/v2/w@v2.1.0", {"y/v2.1.0": ["y/go.mod", "y/v2/go.mod"]}),
+    ("a.example/x/y/v2/v2@v2.1.0", {"y/v2.1.0": ["y/go.mod", "y/v2/go.mod"]}),
+    ("a.example/x/y/v2/z@v2.1.0", {}),
+    ("pkg.go.dev/a.example/x/y/z@v1.2.0/w", {}),
+    ("a.example/x/y/z", {}),
+])
+def test_the_files_that_prove_a_folder_s_tag(host, target, needs):
+    host.answer = _page(_import("a.example/x", GH + "one"))
+    assert mod.ask_module_host(target)["needs_go_mod"] == needs
+
+
+def test_a_gopkg_in_module_has_no_tag_of_a_folder_above_the_package(host):
+    """Such a module lies at the root of its repository."""
+    host.answer = _page(_import("gopkg.in/acme/x.v1", GH + "one"))
+    out = mod.ask_module_host("gopkg.in/acme/x.v1/foo/bar@v1.2.0")
+    assert (out["subdir"], out["version_tags"], out["needs_go_mod"]) == ("foo/bar", ["foo/bar/v1.2.0"], {})
+
+
+ONE_MODULE = ["go.mod", "op-node/rollup/a.go", "op-node/a.go", "docs/gen/a.go"]
+IN_A_FOLDER = ["go.mod", "y/go.mod", "y/z/w/a.go"]
+
+
+@pytest.mark.parametrize("path, tags, read", [
+    # One module at the root, and a tag for each component: main's tag, whether the folder's tag holds the package or not.
+    ("op-node/rollup@v1.10.0", {"v1.10.0": ONE_MODULE, "op-node/v1.10.0": ONE_MODULE}, "v1.10.0"),
+    ("docs/gen@v1.0.0", {"v1.0.0": ONE_MODULE, "docs/v1.0.0": ["go.mod", "docs/x.md"]}, "v1.0.0"),
+    ("foo/bar@v2.1.0", {"v2.1.0": ONE_MODULE, "foo/v2.1.0": ["foo/go.mod", "foo/bar/a.go"]}, "v2.1.0"),
+    # The folder is a module and holds the package: its tag. One that no longer holds the package is not the package's module.
+    ("y/z/w@v1.2.0", {"v1.2.0": IN_A_FOLDER, "y/v1.2.0": IN_A_FOLDER}, "y/v1.2.0"),
+    ("y/z/w@v1.2.0", {"v1.2.0": ONE_MODULE, "y/v1.2.0": ["y/go.mod", "y/a.go"]}, "v1.2.0"),
+    # Two folders have the tag, and the nearer one is no module: the next one is asked too.
+    ("y/z/w@v1.2.0", {"v1.2.0": [], "y/z/v1.2.0": IN_A_FOLDER, "y/v1.2.0": IN_A_FOLDER}, "y/v1.2.0"),
+    ("y/z/w@v1.2.0", {"v1.2.0": [], "y/z/v1.2.0": ["y/z/w/a.go"], "y/v1.2.0": ["y/z/w/a.go"]}, "v1.2.0"),
+    # No other tag: that run stopped before, and it goes on when the package is there.
+    ("op-node/rollup@v1.10.0", {"op-node/v1.10.0": ONE_MODULE}, "op-node/v1.10.0"),
+    ("y/z/w@v1.2.0", {"y/z/v1.2.0": ["y/z/w/a.go"], "y/v1.2.0": ["y/z/w/a.go"]}, "y/v1.2.0"),
+    ("docs/gen@v1.0.0", {"docs/v1.0.0": ["go.mod", "docs/x.md"]}, None),
+    ("docs/gen@v1.0.0", {"docs/v1.0.0": ["docs/go.mod", "docs/x.md"]}, None),
+    # A module of version 2 on, in a folder named for it or not, and the package in a folder that leaves the number out.
+    ("y/v2/z/v2@v2.1.0", {"v2.1.0": [], "y/v2.1.0": ["y/v2/go.mod", "y/v2/z/v2/a.go"]}, "y/v2.1.0"),
+    ("y/v2/z/v2@v2.1.0", {"v2.1.0": [], "y/v2.1.0": ["y/go.mod", "y/z/v2/a.go"]}, "y/v2.1.0"),
+    ("y/v2/z/v2@v2.1.0", {"v2.1.0": [], "y/v2.1.0": ["go.mod", "y/z/v2/a.go"]}, "v2.1.0"),
+    # The folder's tag is the one the version alone finds, by the package's name: read as ever.
+    ("foo/foo@v1.0.0", {"foo/v1.0.0": ["foo/x.go"]}, "foo/v1.0.0"),
+    # The tag of the whole path is read as ever, whatever its files.
+    ("op-node@v1.10.0", {"v1.10.0": ONE_MODULE, "op-node/v1.10.0": ONE_MODULE}, "op-node/v1.10.0"),
+])
+def test_a_folder_s_tag_needs_its_go_mod_and_the_package(probe, monkeypatch, path, tags, read):
+    out = mod.ask_module_host(f"pkg.go.dev/github.com/acme/x/{path}")
+    got = _tag_of_the_step(probe, monkeypatch, out, tags)
+    assert (got and got[0]) == read
+    if read == "v1.10.0":
+        assert got[1] == "no tag op-node/rollup/v1.10.0; reading op-node/v1.10.0\nop-node/v1.10.0 is not known; reading v1.10.0"
+
+
+@pytest.mark.parametrize("tags, read", [
+    ({"v1.2.0": [], "y/z/v1.2.0": [], "y/v1.2.0": IN_A_FOLDER}, "v1.2.0"),
+    ({"v1.2.0": [], "y/v1.2.0": IN_A_FOLDER}, "y/v1.2.0"),
+    ({"y/z/v1.2.0": ["y/z/w/a.go"], "y/v1.2.0": IN_A_FOLDER}, "y/z/v1.2.0"),
+    ({"y/v1.2.0": ["y/a.go"]}, None),
+])
+def test_a_listing_cut_short_proves_nothing(probe, monkeypatch, tags, read):
+    """Without the file or the package in it, the repository's own tag is read, and no other folder's."""
+    out = mod.ask_module_host("pkg.go.dev/github.com/acme/x/y/z/w@v1.2.0")
+    got = _tag_of_the_step(probe, monkeypatch, out, tags, truncated=True)
+    assert (got and got[0]) == read
 
 
 @pytest.mark.parametrize("target, tags, read", [
@@ -1090,8 +1185,8 @@ def test_the_command(host, tmp_path, capsys, page, code, status):
     out = json.loads(capsys.readouterr().out)
     assert (out["status"], out["module_path"]) == (status, "go.uber.org/zap")
     assert list(out) == ["status", "module_path", "resolved_url", "repo_owner", "repo_name", "subdir", "skill_name",
-                         "fallbacks", "target_version", "version_tag", "version_tags", "version_tag_required", "version_query",
-                         "warning", "reason"]
+                         "fallbacks", "target_version", "version_tag", "version_tags", "needs_go_mod", "version_tag_required",
+                         "version_query", "warning", "reason"]
 
 
 def test_the_command_reads_the_target_from_a_file_alone(tmp_path, monkeypatch, capsys):
@@ -1120,12 +1215,17 @@ def test_the_docstring_says_what_the_fields_hold():
         "`+incompatible` dropped",
         "null for a module at the root, whose tag is the version, as is that of any version with `+incompatible`. Where the target does "
         "not name its module, the path up to the last part `fallbacks` leaves out stands for it, and without one the whole path",
-        "ok: version_tag, then that version's tags for the modules above it that can hold the package, the nearest first: "
-        "`service/s3/types/v1.50.0`, `service/s3/v1.50.0`, `service/v1.50.0`. With `fallbacks`, one for each part they leave out; "
-        "without, one for each folder of the path, but for those named for a major version. version_tag alone where the target names its "
-        "module; empty where version_tag is null",
+        "ok: version_tag, then that version's tags for the folders above the package that can be its module, the nearest first: "
+        "`service/s3/types/v1.50.0`, `service/s3/v1.50.0`, `service/v1.50.0`. With `fallbacks`, one for each part they leave out. "
+        "Without, one for each folder of the path, but for those named for a major version; and none from version 2 on, whose module's "
+        "path would end in `/v<N>`. version_tag alone where the target names its module and for gopkg.in, whose modules lie at the root; "
+        "empty where version_tag is null",
+        "ok: {tag: [file, ...]} for each of version_tags after the first: a repository can tag a folder that is no module, so such a tag "
+        "is the module's only when one of these files, the folder's `go.mod`, is in the repository at that tag, and the package too. Two "
+        "for a major version, which can have a folder of its own (`y/go.mod`, `y/v2/go.mod`). Else empty",
         "less `git+` and any login before its own host (the `git@` of `git@<host>:<path>` stays), and less a `<user>:<secret>@` in its "
-        "path, behind a scheme or not; a user without a secret stays in a path.",
+        "path. In an address with a login too, that is one before a host, behind a scheme or within one part of the path; any other `:` "
+        "with an `@` in a later part (`main:packages/@acme/ui`) stays, as does a user without a secret.",
         "no value holds a `?`, `&` or `=`, nor that of `root` a `:`,",
     ):
         assert doc.count(sentence) == 1, sentence
