@@ -875,10 +875,12 @@ DECLARED = {
     **{f"{text}{ref}": ("npm", ["4.1.0 #"]) for text in ("https://h/lib-4.1.0.tgz", "patch:lib@4.1.0") for ref in ("#main", "#~/lib-npm-4.1.0-1a2b3c4d5e.patch", "#a.patch&version=4.1.0")},
     "lib @ https://h/1.0/lib-4.1.0-py3-none-any.whl": ("pip", ["#"]), "lib @ https://h/lib-1.0/lib-4.1.0.tar.gz": ("pip", ["#"]), "lib @ https://h/cu118/py3.11/lib-4.1.0.zip": ("pip", ["4.1.0 #"]),
     "lib @ https://h/whl/rocm5.4.2/lib-4.1.0%2Brocm5.4.2-cp310-cp310-linux_x86_64.whl": ("pip", ["4.1.0 #"]), "lib @ https://h/a.5.4.2/lib-4.1.0.zip": ("pip", ["#"]),
+    "https://h/1.5x/lib-4.1.0.tgz": ("npm", ["4.1.0 #"]), "x/lib#v4.1.0&path:/a-1.2": ("npm", ["v4.1.0 #"]), "lib @ https://h/lib-4.1.0.zip#subdirectory=a-1.2": ("pip", ["4.1.0 #"]),
     "https://h/lib-4.1.0.tgz?for=v5": ("npm", ["#"]), "https://h/v4/lib-4.1.0.tgz": ("npm", ["#"]), "https://h/4/lib-4.1.0-node18.2.tgz": ("npm", ["4.1.0-node18.2 #"]),
     # what npm calls a git source, and what it does not
     **{f"{place}#{ref}": ("npm", [f"{version} #"]) for ref, version in (("v4.1.0", "v4.1.0"), ("semver:^4.1", "^4.1")) for place in (
-        "git://h/x/lib", "git+https://h/x/lib", "git+file:///x/lib", "ssh://git@h/x/lib", "git@h:x/lib", "github:x/lib", "gitlab:x/y/lib", "bitbucket:x/lib", "gist:1a2b", "x/lib", "x/lib.js",
+        "git://h/x/lib", "git+https://h/x/lib", "git+file:///x/lib", "git+ssh:git@h/x/lib", "ssh://git@h/x/lib", "git@h:x/lib", "github:x/lib", "gitlab:x/y/lib",
+        "bitbucket:x/lib", "gist:1a2b", "x/lib", "x/lib.js",
         "https://h/x/lib.git", "http://u:k@h/lib.git", "https://github.com/x/lib", "https://www.github.com/x/lib", "https://u:k@gitlab.com/x/y/lib", "https://bitbucket.org/x/lib",
         "https://gist.github.com/x/1a2b", "https://GitHub.com/x/lib")},
     **{f"{place}#{ref}": ("npm", ["#"]) for ref in ("v4.1.0", "semver:^4.1", "main") for place in (
@@ -1493,6 +1495,8 @@ def test_the_reason_says_what_a_declaration_does_not_tell():
                           ((one, branch), "does not fix one major version"), ((branch, one), "does not fix one major version")):
         status, why = said(*texts)
         assert status == UNSURE and why.endswith(reason), why
+    status, why = reader._judge(PJ, *({"declared": [text], "locked": {}, "rules": ["^4"]} for text in (other, archive)), [])
+    assert status == UNSURE and "a setting such as an override can decide its version" in why, why
 
 
 def test_no_two_bytes_of_a_path_fall_together():
