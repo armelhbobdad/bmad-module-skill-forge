@@ -1783,7 +1783,7 @@ class TestLifecycleFragment:
             [form] = re.findall(rf"`({re.escape(alias)}(?: <[^>`]+>)*)`", pipelines)
             assert re.search(rf"^{re.escape(form)}\s+#", invocation, re.M), form
         chain = ("A chain of codes whose first workflow lacks its input, such as `QS TS EX`, asks for that input "
-                 "before any workflow runs (`SF` and `SS` take none), and a headless one halts there instead.")
+                 "before any workflow runs (`SF` and `SS` need none), and a headless one halts there instead.")
         assert chain in invocation
         # The codes no bracket completes, as parse-pipeline.py's first_input reports them.
         for token in ("only as `forge <repo-url-or-path> <skill-name>`", "`RS` and `DS` need more than one bracket",

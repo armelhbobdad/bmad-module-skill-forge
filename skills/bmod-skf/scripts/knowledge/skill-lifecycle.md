@@ -94,6 +94,8 @@ AS → US → TS → EX
 3. **TS** re-verifies the updated skill
 4. **EX** re-exports the updated package
 
+A stack skill has no US step, since Update Skill refuses every stack: after an AS that found drift, run **SS** with the stack's name (and `mode=compose` for a composed stack, and the inputs the stack was built with), then TS → EX. A chain takes no `mode`, so SS runs on its own, then `TS[<skill>] EX`.
+
 ### Management
 
 ```
@@ -120,6 +122,7 @@ RS or DS → EX
 | User has a package name, wants fast results | QS |
 | User wants to skill their entire project | AN → CS (batch) |
 | User has an existing skill that may be outdated | AS → US |
+| User has a stack skill that may be outdated | AS, then SS with the stack's name (and `mode=compose` for a composed stack) when it found drift |
 | User wants to verify tech stack before building | CS×N → VS → RA → SS (compose) |
 | User needs many skills built in dependency order across sessions | CA |
 
@@ -183,7 +186,7 @@ maintain <skill>                        # alias for AS US TS EX
 CS[cocoindex] TS[min:80] EX             # a target argument and a circuit-breaker override
 ```
 
-A chain of codes whose first workflow lacks its input, such as `QS TS EX`, asks for that input before any workflow runs (`SF` and `SS` take none), and a headless one halts there instead. A leading `SF` is passed over, so `SF QS TS EX` asks for QS's target. A chain led by `BS` gets its target and skill name only as `forge <repo-url-or-path> <skill-name>`, `RS` and `DS` need more than one bracket and run on their own, a first code other than `CS` whose bracket already holds `auto`, or an AN or TS whose bracket holds `min:N` (such as `TS[min:80] EX`), is named as a conflict instead of asked, since a bracket holds one value, and a headless chain led by `CS` leaves the brief to create-skill, which compiles the only one and halts naming them when there are several.
+A chain of codes whose first workflow lacks its input, such as `QS TS EX`, asks for that input before any workflow runs (`SF` and `SS` need none), and a headless one halts there instead. A leading `SF` is passed over, so `SF QS TS EX` asks for QS's target. A chain led by `BS` gets its target and skill name only as `forge <repo-url-or-path> <skill-name>`, `RS` and `DS` need more than one bracket and run on their own, a first code other than `CS` whose bracket already holds `auto`, or an AN or TS whose bracket holds `min:N` (such as `TS[min:80] EX`), is named as a conflict instead of asked, since a bracket holds one value, and a headless chain led by `CS` leaves the brief to create-skill, which compiles the only one and halts naming them when there are several.
 
 `forge-auto` is the one-command verified path: it needs no brief, and its test step is stricter than the other pipelines'. `CA` (campaign) is not an alias and does not chain with other codes: it is a workflow of its own that drives many skills through this pipeline in dependency order and can resume across sessions.
 

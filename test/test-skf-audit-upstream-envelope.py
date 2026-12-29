@@ -73,6 +73,7 @@ STRUCTURAL = REFS / "structural-diff.md"
 SEVERITY = REFS / "severity-classify.md"
 COMPOSE = REFS / "constituent-freshness.md"
 DOC_DRIFT = REFS / "doc-drift.md"
+STACK_CITATIONS = REFS / "stack-citations.md"
 CHECKOUT = REFS / "upstream-checkout.md"
 REPORT = REFS / "report.md"
 SCRIPTS = SRC / "bmod-skf" / "scripts"
@@ -470,11 +471,11 @@ def test_skill_md_points_at_the_carved_contract():
 def test_the_overview_claims_only_what_the_stages_do():
     """A code-mode stack's map records no single source root (create-stack's
     provenance-map-schema.md), so step 1 §5 binds the project root it was
-    scanned from, and step 3 diffs it library by library (BMad Builder
-    architecture-2, Part of #589). A docs-only skill and a skill with no map
-    take the routes step 1 gives them."""
+    scanned from (BMad Builder architecture-2, Part of #589), and step 1d
+    compares the lines it cites (#1496). A docs-only skill and a skill with
+    no map take the routes step 1 gives them."""
     overview = _flow(_slice(_read(SKILL), "## Overview", "## Conventions"))
-    assert "a code-mode stack is diffed library by library" in overview
+    assert "a code-mode stack is checked by the project lines it cites" in overview
     assert ("A docs-only skill is audited by its documents' hashes; a skill with no provenance map has no "
             "baseline, so step 1 stops it.") in overview
     stack = _flow(_slice(_read(STRUCTURAL), "### Stack-Specific Structural Diff", "### 5."))
@@ -635,6 +636,21 @@ def test_activation_checks_uv_and_the_shared_helpers():
     assert "uv probe, config load" not in toml
     assert ("Steps SKILL.md On Activation step 3 runs once this file resolves: after the config load and the "
             "headless flag, before step 4's pre-flight") in toml
+
+
+def test_the_helper_only_a_code_mode_stack_uses_is_checked_for_one_alone():
+    """#1496: an audit of any other skill runs without skf-stack-citations.py, so its absence must not stop it at
+    activation. Step 1 looks for it once the map shows such a stack, before section 7 can ask anything."""
+    script = "skf-stack-citations.py"
+    assert script not in _read(SKILL)
+    init = _read(INIT)
+    (check,) = [line for line in init.splitlines() if script in line]
+    assert init.index("### 4. Load Provenance Map") < init.index(check) < init.index("### Stack Skill Detection") < init.index("### 7. ")
+    assert check.startswith("- When `{code_mode_stack}` is true, check that {project-root}/_bmad/skf/scripts/skf-stack-citations.py exists:")
+    assert 'If it is missing, HALT with **exit 3**, `halt_reason: "helper-missing"`, phase `init:provenance`:' in check
+    assert _frontmatter(STACK_CITATIONS)["stackCitationsHelper"] == f"{{project-root}}/_bmad/skf/scripts/{script}"
+    assert "helper under the module root (step 1 §4 checked that one exists)." in _read(STACK_CITATIONS)
+    assert (SCRIPTS / script).is_file()
 
 
 def test_the_customize_surface_reaches_what_it_overrides():

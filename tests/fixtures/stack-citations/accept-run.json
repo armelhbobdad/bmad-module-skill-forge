@@ -1,0 +1,184 @@
+{
+  "files": {
+    "package.json": "{\n  \"name\": \"skf-accept-app\",\n  \"version\": \"0.1.0\",\n  \"private\": true,\n  \"description\": \"A tiny job runner used to try Skill Forge's stack workflows.\",\n  \"type\": \"module\",\n  \"main\": \"src/run.js\",\n  \"scripts\": {\n    \"start\": \"node src/run.js\"\n  },\n  \"dependencies\": {\n    \"dotenv\": \"16.4.5\",\n    \"kleur\": \"4.1.5\",\n    \"ms\": \"2.1.3\"\n  }\n}\n",
+    "src/config.js": "import dotenv from 'dotenv';\nimport ms from 'ms';\n\ndotenv.config();\n\nexport function loadConfig() {\n  return {\n    interval: ms(process.env.JOB_INTERVAL || '5m'),\n    timeout: ms(process.env.JOB_TIMEOUT || '30s'),\n    name: process.env.JOB_NAME || 'demo',\n  };\n}\n",
+    "src/log.js": "import kleur from 'kleur';\nimport ms from 'ms';\n\nexport function logStart(name) {\n  console.log(kleur.cyan(`start ${name}`));\n}\n\nexport function logDone(name, elapsedMs) {\n  console.log(kleur.green(`done ${name} in ${ms(elapsedMs, { long: true })}`));\n}\n\nexport function logError(name, err) {\n  console.error(kleur.red().bold(`fail ${name}: ${err.message}`));\n}\n",
+    "src/retry.js": "import kleur from 'kleur';\nimport ms from 'ms';\n\nexport async function retry(fn, { attempts = 3, delay = '1s' } = {}) {\n  const wait = ms(delay);\n  for (let i = 1; i <= attempts; i += 1) {\n    try {\n      return await fn();\n    } catch (err) {\n      if (i === attempts) throw err;\n      console.warn(kleur.yellow(`attempt ${i} failed, retrying in ${ms(wait)}`));\n      await new Promise((r) => setTimeout(r, wait));\n    }\n  }\n  return undefined;\n}\n",
+    "src/run.js": "import dotenv from 'dotenv';\nimport kleur from 'kleur';\nimport ms from 'ms';\n\nimport { loadConfig } from './config.js';\nimport { logDone, logError, logStart } from './log.js';\nimport { retry } from './retry.js';\n\ndotenv.config({ path: '.env.local', override: true });\n\nasync function job() {\n  return 'ok';\n}\n\nexport async function main() {\n  const cfg = loadConfig();\n  logStart(cfg.name);\n  const t0 = Date.now();\n  try {\n    await retry(job, { attempts: 2, delay: '500ms' });\n    logDone(cfg.name, Date.now() - t0);\n  } catch (err) {\n    logError(cfg.name, err);\n    process.exitCode = 1;\n  }\n  console.log(kleur.dim(`next run in ${ms(cfg.interval)}`));\n}\n\nmain();\n"
+  },
+  "provenance": {
+    "provenance_version": "2.0",
+    "skill_name": "skf-accept-131-stack",
+    "skill_type": "stack",
+    "source_repo": ["skf-accept-131"],
+    "source_commit": {
+      "skf-accept-131": "63997e147f3a03dda3f3779e8d083a77ca1f08f8"
+    },
+    "generated_at": "2026-12-14T15:04:00Z",
+    "entries": [
+      {
+        "export_name": "ms",
+        "export_type": "function",
+        "params": ["value: string | number", "options?: { long: boolean }"],
+        "return_type": "number | string (number when value is a duration string; string when value is a number of milliseconds)",
+        "source_file": "src/config.js",
+        "source_line": 2,
+        "extraction_method": "ast_bridge",
+        "confidence": "T1",
+        "signature_source": "T1",
+        "source_library": "ms"
+      },
+      {
+        "export_name": "kleur",
+        "export_type": "constant",
+        "params": [],
+        "return_type": "Kleur (chainable color/modifier object; default export)",
+        "source_file": "src/log.js",
+        "source_line": 1,
+        "extraction_method": "ast_bridge",
+        "confidence": "T1",
+        "signature_source": "T1",
+        "source_library": "kleur"
+      },
+      {
+        "export_name": "kleur.cyan",
+        "export_type": "function",
+        "params": ["text: string"],
+        "return_type": "string",
+        "source_file": "src/log.js",
+        "source_line": 5,
+        "extraction_method": "ast_bridge",
+        "confidence": "T1",
+        "signature_source": "T1",
+        "source_library": "kleur"
+      },
+      {
+        "export_name": "kleur.green",
+        "export_type": "function",
+        "params": ["text: string"],
+        "return_type": "string",
+        "source_file": "src/log.js",
+        "source_line": 9,
+        "extraction_method": "ast_bridge",
+        "confidence": "T1",
+        "signature_source": "T1",
+        "source_library": "kleur"
+      },
+      {
+        "export_name": "kleur.red",
+        "export_type": "function",
+        "params": [],
+        "return_type": "Kleur (chainable kleur object)",
+        "source_file": "src/log.js",
+        "source_line": 13,
+        "extraction_method": "ast_bridge",
+        "confidence": "T1",
+        "signature_source": "T1",
+        "source_library": "kleur"
+      },
+      {
+        "export_name": "kleur.bold",
+        "export_type": "function",
+        "params": ["text: string"],
+        "return_type": "string",
+        "source_file": "src/log.js",
+        "source_line": 13,
+        "extraction_method": "ast_bridge",
+        "confidence": "T1",
+        "signature_source": "T1",
+        "source_library": "kleur"
+      },
+      {
+        "export_name": "kleur.yellow",
+        "export_type": "function",
+        "params": ["text: string"],
+        "return_type": "string",
+        "source_file": "src/retry.js",
+        "source_line": 11,
+        "extraction_method": "ast_bridge",
+        "confidence": "T1",
+        "signature_source": "T1",
+        "source_library": "kleur"
+      },
+      {
+        "export_name": "kleur.dim",
+        "export_type": "function",
+        "params": ["text: string"],
+        "return_type": "string",
+        "source_file": "src/run.js",
+        "source_line": 26,
+        "extraction_method": "ast_bridge",
+        "confidence": "T1",
+        "signature_source": "T1",
+        "source_library": "kleur"
+      },
+      {
+        "export_name": "dotenv",
+        "export_type": "constant",
+        "params": [],
+        "return_type": "object (default export namespace; only its config method is used by the project)",
+        "source_file": "src/config.js",
+        "source_line": 1,
+        "extraction_method": "ast_bridge",
+        "confidence": "T1",
+        "signature_source": "T1",
+        "source_library": "dotenv"
+      },
+      {
+        "export_name": "dotenv.config",
+        "export_type": "function",
+        "params": ["options?: { path?: string, override?: boolean }"],
+        "return_type": "not observed (return value discarded at both call sites); called for its side effect of populating process.env",
+        "source_file": "src/config.js",
+        "source_line": 4,
+        "extraction_method": "ast_bridge",
+        "confidence": "T1",
+        "signature_source": "T1",
+        "source_library": "dotenv"
+      }
+    ],
+    "integrations": [
+      {
+        "libraries": ["kleur", "ms"],
+        "pattern_type": "Middleware Chain",
+        "detection_method": "co-import grep",
+        "co_import_files": [
+          {
+            "path": "src/log.js",
+            "line_a": 1,
+            "line_b": 2
+          },
+          {
+            "path": "src/retry.js",
+            "line_a": 1,
+            "line_b": 2
+          },
+          {
+            "path": "src/run.js",
+            "line_a": 2,
+            "line_b": 3
+          }
+        ],
+        "confidence": "T1"
+      },
+      {
+        "libraries": ["dotenv", "ms"],
+        "pattern_type": "Configuration Bridge",
+        "detection_method": "co-import grep",
+        "co_import_files": [
+          {
+            "path": "src/config.js",
+            "line_a": 1,
+            "line_b": 2
+          },
+          {
+            "path": "src/run.js",
+            "line_a": 1,
+            "line_b": 3
+          }
+        ],
+        "confidence": "T1"
+      }
+    ]
+  }
+}

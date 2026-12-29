@@ -30,7 +30,8 @@ Payload (written to --output, UTF-8 JSON):
      "outputs": [{"type": "report", "path": REPORT}],
      "summary": {"drift_count" (total_findings), "severity" (drift_score),
                  "next_workflow", "audit_ref", "upstream_moved",
-                 "upstream_ref"}},
+                 "upstream_ref", "citations" (only for a code-mode stack: the
+                 stats of the stack-citations.json beside the classification)}},
    "customization_resolver_unavailable" (only when --resolver-unavailable
    is not blank: the emitter turns it into a warning)}
 
@@ -184,6 +185,10 @@ def build(report: str, classification: str, resolver_unavailable: str | None = N
                         "upstream_moved": moved, "upstream_ref": upstream_ref},
         },
     }
+    citations = Path(classification).parent / "stack-citations.json"
+    if citations.is_file():
+        result = _read_json(str(citations), "the stack citations")
+        payload["result_contract"]["summary"]["citations"] = result.get("stats") if isinstance(result, dict) else None
     reason = (resolver_unavailable or "").strip()
     if reason:
         payload["customization_resolver_unavailable"] = reason

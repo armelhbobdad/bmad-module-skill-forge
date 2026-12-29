@@ -289,8 +289,9 @@ def test_producers_write_both_files_to_the_version_folder():
     stack = _read(STACK_OUTPUT)
     for name in (PROVENANCE, EVIDENCE):
         assert _versioned(name) in create
-        # The provenance call quotes its target, the evidence report write does not.
-        assert any(f"--target {quote}{{forge_version}}/{name}" in stack for quote in ("", '"')), name
+    assert f'--target "{{forge_version}}/{EVIDENCE}"' in stack
+    # Create Stack Skill writes its map under a staging name, which its publish command moves here (#1496).
+    assert f'commit-dir --target {{skill_package}} && mv -f "{{forge_version}}/provenance-map.skf-tmp" "{{forge_version}}/{PROVENANCE}"' in stack
     migration = _slice(_read(VERSION_PATHS), "## Migration: Flat to Versioned", "**Migration preserves all content**")
     assert "Move provenance-map.json, evidence-report.md, extraction-rules.yaml, test-report into `{forge_version}`" \
         in migration

@@ -189,7 +189,7 @@ For each generated brief, recommend the appropriate next workflow:
 | Brief has `scope.type: public-api` or complex interface | brief-skill: detailed scoping needed |
 | Brief has `scope.type: reference-app` | brief-skill: refine the pattern surface and capture `tier_a_include` before creating skill |
 | Unit flagged as stack skill candidate | create-stack-skill: after individual skills exist |
-| Unit flagged as already-skilled | update-skill: refresh existing skill |
+| Unit flagged as already-skilled | update-skill: refresh existing skill (create-stack-skill when it is a stack skill) |
 
 ### 7. Append to Report
 

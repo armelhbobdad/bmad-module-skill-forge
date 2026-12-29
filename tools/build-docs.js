@@ -32,6 +32,12 @@ const LLM_WARN_CHARS = 500_000;
 
 const LLM_EXCLUDE_PATTERNS = ['changelog', 'downloads/'];
 
+// Pages under docs/, by exact path, that llms-full.txt leaves out to stay below
+// the limit: an agent that works with Skill Forge today needs neither. The
+// file's header names them, and llms.txt links the upgrade guide.
+const LLM_EXCLUDE_PAGES = new Set(['404.md', 'upgrading-to-13.md']);
+const UPGRADE_GUIDE_URL = `${SITE_URL}/upgrading-to-13/`;
+
 // =============================================================================
 // Main Entry Point
 // =============================================================================
@@ -81,10 +87,12 @@ function writeBuildInputsManifest() {
   console.log(`  \u2192 Wrote build-inputs manifest (${Object.keys(inputs).length} inputs)`);
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}
 
 // =============================================================================
 // Pipeline Stages
@@ -125,21 +133,20 @@ function buildAstroSite() {
 // LLM File Generation
 // =============================================================================
 
-function generateLlmsTxt(outputDir) {
-  console.log('  → Generating llms.txt...');
-
-  const content = [
+function llmsText() {
+  return [
     '# Skill Forge (SKF) Documentation',
     '',
     '> Turn code and docs into instructions AI agents can actually follow.',
     '',
     `Documentation: ${SITE_URL}`,
     `Repository: ${REPO_URL}`,
-    `Full docs: ${SITE_URL}/llms-full.txt`,
+    `Docs in one file: ${SITE_URL}/llms-full.txt`,
     '',
     '## Quick Start',
     '',
     `- **[Getting Started](${SITE_URL}/getting-started/)** - Installation and first steps`,
+    `- **[Upgrading to SKF 13](${UPGRADE_GUIDE_URL})** - Move a project from SKF 12 or 13 to the newest release`,
     '',
     '## Core Workflows',
     '',
@@ -158,27 +165,32 @@ function generateLlmsTxt(outputDir) {
     '',
     '## Quick Links',
     '',
-    `- [Full Documentation (llms-full.txt)](${SITE_URL}/llms-full.txt) - Complete docs for AI context`,
+    `- [Documentation in One File (llms-full.txt)](${SITE_URL}/llms-full.txt) - Every page but the upgrade guide, for AI context`,
     `- [Source Bundle](${SITE_URL}/downloads/skf-sources.zip) - Complete source code`,
     `- [Prompts Bundle](${SITE_URL}/downloads/skf-prompts.zip) - Agent prompts and workflows`,
     '',
   ].join('\n');
+}
 
+function generateLlmsTxt(outputDir) {
+  console.log('  → Generating llms.txt...');
+
+  const content = llmsText();
   const outputPath = path.join(outputDir, 'llms.txt');
   fs.writeFileSync(outputPath, content, 'utf-8');
   console.log(`    Generated llms.txt (${content.length.toLocaleString()} chars)`);
 }
 
-function generateLlmsFullTxt(docsDir, outputDir) {
-  console.log('  → Generating llms-full.txt...');
-
+/** The text of llms-full.txt over the pages in `docsDir`, with how many it holds and leaves out. */
+function llmsFullText(docsDir) {
   const date = new Date().toISOString().split('T')[0];
   const files = getAllMarkdownFiles(docsDir);
 
   const output = [
-    '# Skill Forge (SKF) Documentation (Full)',
+    '# Skill Forge (SKF) Documentation in One File',
     '',
-    '> Complete documentation for AI consumption',
+    '> The documentation pages for AI consumption, all but two',
+    `> Left out: the upgrade guide, which is at ${UPGRADE_GUIDE_URL}, and the 404 page`,
     `> Generated: ${date}`,
     `> Repository: ${REPO_URL}`,
     '',
@@ -203,7 +215,13 @@ function generateLlmsFullTxt(docsDir, outputDir) {
     }
   }
 
-  const result = output.join('\n');
+  return { text: output.join('\n'), fileCount, skippedCount };
+}
+
+function generateLlmsFullTxt(docsDir, outputDir) {
+  console.log('  → Generating llms-full.txt...');
+
+  const { text: result, fileCount, skippedCount } = llmsFullText(docsDir);
   validateLlmSize(result);
 
   const outputPath = path.join(outputDir, 'llms-full.txt');
@@ -233,6 +251,8 @@ function getAllMarkdownFiles(dir, baseDir = dir) {
 }
 
 function shouldExcludeFromLlm(filePath) {
+  if (LLM_EXCLUDE_PAGES.has(filePath)) return true;
+
   const pathParts = filePath.split(path.sep);
   if (pathParts.some((part) => part.startsWith('_'))) return true;
 
@@ -466,3 +486,5 @@ function checkDocLinks() {
     process.exit(1);
   }
 }
+
+module.exports = { LLM_MAX_CHARS, llmsFullText, llmsText };
