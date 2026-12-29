@@ -1017,6 +1017,8 @@ class TestResolvePackage:
         ("https://me@git.example.com/https://bob:sec@ret@acme/widgets/@acme/ui",
          "https://git.example.com/https://acme/widgets/@acme/ui", "git.example.com"),
         ("https://me@git.example.com/x/bob:sec@ret@acme/widgets@v1", "https://git.example.com/x/acme/widgets@v1", "git.example.com"),
+        ("https://me@git.example.com/x@a.example/bob:sec/ret@gitlab.com/w", "https://git.example.com/x@a.example/gitlab.com/w",
+         "git.example.com"),
         ("me@git.example.com:22/x/bob:secret@acme/widgets", "git.example.com:22/x/acme/widgets", "git.example.com"),
         # No port behind the `:` of the host, and a path that holds a `:` before a later part's `@`: whole, but for the login.
         ("ssh://git@gitlab.com:/acme/widgets@v1.2", "ssh://gitlab.com:/acme/widgets@v1.2", "gitlab.com"),
@@ -1025,6 +1027,8 @@ class TestResolvePackage:
         ("ssh://git@gitlab.com:/acme/widgets/@acme.io/ui", "ssh://gitlab.com:/acme/widgets/@acme.io/ui", "gitlab.com"),
         ("ssh://me@git.example.com:29418/acme/widgets/@acme.io/ui", "ssh://git.example.com:29418/acme/widgets/@acme.io/ui",
          "git.example.com"),
+        ("https://me@git.example.com/mirror/gitlab.com:/acme/@acme.io/ui",
+         "https://git.example.com/mirror/gitlab.com:/acme/@acme.io/ui", "git.example.com"),
         ("https://me@gitlab.com/acme:x/w@y", "https://gitlab.com/acme:x/w@y", "gitlab.com"),
         ("https://me@bitbucket.org/acme/widgets/src/main:packages/@acme/ui",
          "https://bitbucket.org/acme/widgets/src/main:packages/@acme/ui", "bitbucket.org"),
@@ -1070,7 +1074,7 @@ class TestResolvePackage:
     @pytest.mark.parametrize("address", [
         "https://gitlab.com/a/b?" + "token" * 20_000, "https://gitlab.com/a/b?" + "p&" * 50_000, "https://" + "a:" * 50_000 + "@b/c",
         "https://gitlab.com/" + "a@" * 50_000, "https://" + "a." * 50_000 + "/b", "a" * 100_000, "https://" + "a.io:x@" * 14_000 + "/b",
-        "https://me@gitlab.com/" + "://a:b" * 17_000, "https://me@gitlab.com/" + "://a:b/c@" * 11_000,
+        "https://me@gitlab.com/" + "://a:b" * 50_000, "https://me@gitlab.com/" + "://a:b/c@" * 11_000,
         "https://me@gitlab.com/" + "a:" * 50_000 + "/@b", "https://me@gitlab.com/" + "a:b/" * 25_000 + "@c.io"],
         ids=["one-word", "parameters", "colons", "ats", "labels", "bare", "logins", "schemes", "second-logins", "path-colons",
              "path-parts"])

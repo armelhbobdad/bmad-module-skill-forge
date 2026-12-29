@@ -404,6 +404,9 @@ class TestTags:
         # A tag named after the package is one the version finds by itself.
         (["y/lib/v1.2.0", "lib/v1.2.0"], ["lib/v1.2.0"], "lib/v1.2.0", "lib/v1.2.0"),
         ([], ["v1.3.0"], None, None),
+        # Several tags name the version: the first form, as for `match`.
+        (["y/v1.2.0"], ["lib@1.2.0", "y/v1.2.0", "v1.2.0"], "y/v1.2.0", "v1.2.0"),
+        ([], ["lib-v1.2.0", "lib@1.2.0", "v1.2.0"], "v1.2.0", "v1.2.0"),
     ])
     def test_the_version_s_own_tag_stands_beside_a_wanted_one(self, script, wants, tags, match, own):
         script.gh[TAGS] = ("ok", _gh_tags([(tag, SHA_A) for tag in tags]))

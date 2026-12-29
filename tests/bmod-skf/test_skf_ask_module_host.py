@@ -457,6 +457,7 @@ def test_the_folder_a_tag_names_stays_in_both(host):
     out = mod.ask_module_host("a.example/x/v2/y@v2.0.0")
     assert (out["subdir"], _named_folders(out)) == ("sdk/v4/v2/y", _others(("sdk/v4/y", "y")))
     assert (out["version_tag"], out["version_tags"]) == ("sdk/v4/v2.0.0", ["sdk/v4/v2.0.0"])
+    assert [entry["version_tag"] for entry in out["fallbacks"]] == ["sdk/v4/v2.0.0"]
     # The folder is the module's own when the path is the tag's prefix, and it is above every package.
     out = mod.ask_module_host("a.example/x/y/z@v1.2.0")
     assert out["version_tags"] == ["sdk/v4/y/z/v1.2.0", "sdk/v4/y/v1.2.0"]
