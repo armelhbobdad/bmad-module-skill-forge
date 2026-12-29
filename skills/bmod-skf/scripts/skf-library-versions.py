@@ -14,7 +14,7 @@ EXCLUDED_DIRS (`build`, `dist`, `out` and `target` are among them, also when a p
 Python environment, a clone or a linked worktree. `record` keeps for each place
 
   declared  every version text its runtime and development entries give. A text that can hold a URL, and an entry that
-            names a source (SOURCES), is a sha256, behind the version or the version tag it gives
+            names a source (SOURCES), is a sha256, behind the version that it, its tag or its file name gives
   locked    {lock file: [version]}, what a lock file beside the manifest or above it, up to the project root, gives
             the project's OWN package (LOCKS); none at all when one of them lies there and is not read
   rules     what another setting of the project says of its version: an override, a catalog, a uv constraint or source,
@@ -34,7 +34,8 @@ the same.
   moved         its major version (in npm and Cargo the minor of a 0.x) was one thing at the build and is another
                 now: by the same lock file; when none gave it both times, by a declaration that lets one major version
                 in; or because its declaration was edited and shuts out the major version the lock file still holds
-  not_compared  that cannot be told, or it moved in a place that is never graded: `why` says which
+  not_compared  that cannot be told, its source changed too, or it moved in a place that is never graded: `why`
+                says which
   changed       it reads differently, in the same major version
   same
 
@@ -103,6 +104,7 @@ ASIDE = {  # the recorded word, and how the report says it; a word that stands n
     "requirements": "a requirements file with another name than requirements.txt"}
 DATED = "a number of four or more digits is a date, not a major version"
 SETTLED = "a setting such as an override can decide its version"
+OTHER_SOURCE = "its source changed too"  # two sources number their releases apart
 UNREAD = "unread"  # stands in `rules`, before the hash of the settings
 SETTINGS = {  # the files that hold them
     "npm": ("package.json", "pnpm-workspace.yaml"), "catalog": ("package.json", "pnpm-workspace.yaml"),
@@ -123,7 +125,16 @@ RANGE = r"[\w\s.,<>=~^|*!+-]"
 PLAIN = re.compile(rf"(?:workspace:|catalog:|(?:npm|package):(?:@[\w.-]{{1,214}}/)?[\w.-]{{1,214}}@?)?{RANGE}{{0,200}}|"
                    r"\$[\w@./-]{1,200}")
 HASHED = re.compile(rf"(?:{RANGE}{{1,200}} )?sha256:[0-9a-f]{{64}}")
-TAG = re.compile(r"[#@](?:semver:)?([\^~=]?(?:v\d+(?:\.\d+)*|\d+(?:\.\d+)+)(?:-[\w.-]{1,60})?)$")
+# A version as a tag or a file name gives it, with PEP 440's endings; a commit such as `4512890` or `4e12f` is none.
+NUMBER = r"(?:v\d+(?:\.\d+)*|\d+(?:\.\d+)+)(?:\.?(?:a|b|rc|post|dev)\d+)*"
+TAGS = (  # `#semver:^4`; `#v4`, `@refs/tags/v4`, `#tag=v4`, `/tarball/v4`, `jsr:^4.1.0`; `#egg=`, `&path:` can follow
+    re.compile(rf"[#&]semver[:=]({RANGE}{{1,200}})(?=$|&|::)"),
+    re.compile(r"(?:^[a-z][\w-]*:|[#&]tag=|(?:[#@]|/(?:tarball|zipball|tar\.gz|zip)/)(?:(?:refs/)?tags/)?)"
+               rf"([\^~=]?{NUMBER}(?:[-+][\w.+-]{{1,60}})?)(?=$|[#&?]|::)"))
+FILE = re.compile(  # `lib-4.1.0-py3-none-any.whl`; `lib-4.1.0-beta.1.tgz`, `archive/v4.1.0.tar.gz`
+    rf"-({NUMBER})(?:[-+%][^/\\]*)?\.whl(?=$|[?#&])|(?:^|[/\\])(?:[^/\\]*?-)?({NUMBER}(?:-[\w.-]{{1,60}}?)?)"
+    r"(?:[+%][^/\\]*?)?\.(?:tgz|zip|tar(?:\.\w+)?)(?=$|[?#&])")
+CHECKSUM = re.compile(r"[#&](?:sha\d+|md5)=[0-9a-f]+")
 VERSION = re.compile(r"v?\d[\w.+!-]{0,99}")
 CLAUSE = re.compile(r"(>=|<=|~=|={1,3}|[<>^~]?)(v?(?!\d+-)\d[\w.*+-]*)")  # `5-latest` is a tag, not a version
 
@@ -164,16 +175,19 @@ def _major(version: str, place: str) -> tuple | None:
 
 def _lets_in(declared: str, major: tuple, place: str) -> bool:
     """Whether a version text lets a major version in, as far as its clauses say (`latest` and `*` let every one in)."""
-    start = re.compile(re.escape(".".join(map(str, major))) + r"(\.0)*(-0)?")  # `<5`, `<5.0.0`, `<5.0.0-0`: below 5
+    number = ".".join(map(str, major))
+    start = re.compile(re.escape(number) + r"(\.0)*(-0)?")  # `<5`, `<5.0.0`, `<5.0.0-0`: below 5
 
     def shuts(clause: str) -> bool:
         found = CLAUSE.fullmatch(clause)
         edge = _major(found[2], place) if found else None
         if not edge:
             return False
-        sign = found[1]
-        return (edge > major and sign not in ("<", "<=") or edge < major and sign not in (">", ">=")
-                or edge == major and sign == "<" and bool(start.fullmatch(found[2].removeprefix("v"))))
+        sign, text = found[1], found[2].removeprefix("v")
+        if edge == major:  # to npm and Cargo `>4` and `>4.x` are `>=5.0.0`
+            return bool(start.fullmatch(text)) if sign == "<" else (
+                sign == ">" and _kind(place) in ("npm", "rust") and re.sub(r"(\.[xX*])+$", "", text) == number)
+        return sign not in ("<", "<=") if edge > major else sign not in (">", ">=")
 
     options = re.sub(r"(\S+)\s+-\s+(\S+)", r">=\1 <=\2", declared).split("||")
     return any(not any(map(shuts, re.split(r"[\s,]+", re.sub(r"([<>=~^])\s+", r"\1", option)))) for option in options)
@@ -260,9 +274,10 @@ def _yarn_lock(text: str) -> dict:
 
 
 def _uv_lock(text: str) -> dict:
-    """The project's own packages by their folder: those a uv.lock takes from one."""
-    versions, asked = {}, []
-    for row in tomllib.loads(text)["package"]:
+    """The project's own packages by their folder: those a uv.lock takes from one, and a root without a [project]."""
+    versions, asked, data = {}, [], tomllib.loads(text)
+    root = {"source": {"virtual": "."}, "dev-dependencies": data.get("manifest", {}).get("dependency-groups", {})}
+    for row in (*data["package"], root):
         source = row.get("source") or {}
         folder = next((source[kind] for kind in ("virtual", "editable", "directory") if kind in source), None)
         if folder is None:
@@ -309,8 +324,9 @@ def _pnpm_workspace(text: str) -> dict:
 
 
 def _replaced(text: str) -> list:
-    """The `replace` rows of a go.mod or a go.work."""
-    return re.findall(r"^[ \t]*(?:replace\s+)?([^\s/]\S*)(?:\s+v\S+)?\s+=>\s*(\S[^\n]*)", text, re.M)
+    """The `replace` rows of a go.mod or a go.work: the module, and `path` or `path@version` in its place."""
+    return [(name, "@".join(filter(None, (path, version)))) for name, path, version in re.findall(
+        r"^[ \t]*(?:replace\s+)?([^\s/]\S*)(?:\s+v\S+)?\s+=>\s*(\S+)(?:[ \t]+(v\S+))?", text, re.M)]
 
 
 PARSERS = {
@@ -329,9 +345,14 @@ def _hashed(text: str, front: str = "") -> str:
 
 
 def _cut(text: str) -> tuple[str, str]:
-    """(the version tag a text ends with, or ""; the text before it)"""
-    tag = TAG.search(text[-200:])
-    return (tag[1], text[:-len(tag[1])]) if tag else ("", text)
+    """(the version that a tag or a file name in a text gives, or ""; the text without it)"""
+    for pattern in TAGS:
+        if tag := pattern.search(text):
+            return tag[1], text[:tag.start(1)] + text[tag.end(1):]
+    if not (file := FILE.search(text[-400:])):
+        return "", text
+    version = file[1] or file[2]  # it often names a folder of the URL too; a checksum is another one for each version
+    return version, CHECKSUM.sub("", text.replace(version, ""))
 
 
 def _shown(text: str) -> str:
@@ -385,7 +406,7 @@ class _Files:
 
 def _source(kind: str, spec) -> str:
     """The version text of a table's entry; of one that names a source, a hash of its SOURCES behind its version, which
-    is not in the hash: its version tag, else its `version`."""
+    is not in the hash: that of its tag or its file, else its `version`."""
     if isinstance(spec, str):
         return spec
     named = {field: spec[field] for field in SOURCES[kind] if field in spec}
@@ -393,9 +414,9 @@ def _source(kind: str, spec) -> str:
     if named.keys() <= {"version", "package"}:
         return version
     front = version if re.fullmatch(RANGE + "{1,200}", version) else ""
-    for field in ("branch", "rev", "tag"):  # in this order: the last one that names a version stands in front
+    for field in ("path", "url", "branch", "rev", "tag"):  # the last one that names a version stands in front
         if field in named:
-            tag, named[field] = _cut(f"#{named[field]}")
+            tag, named[field] = _cut(f"{'' if field in ('path', 'url') else '#'}{named[field]}")
             front = tag or front
     if front:
         named.pop("version", None)
@@ -675,6 +696,12 @@ def _said(*sides: list[str]) -> str:
     return " to ".join(dict.fromkeys(", ".join(map(text, texts)) or "no version" for texts in sides))
 
 
+def _origins(held: dict) -> set:
+    """The hashes that name the sources of a place's versions; "" stands for the registry."""
+    return {text.partition("sha256:")[2] for text in (*held["declared"], *held.get("rules", ()))
+            if text != "nested" and not text.startswith(UNREAD)}
+
+
 def _by_declaration(place: str, then: dict, now: dict, unread: list[str]) -> tuple[str, str]:
     """(status, why) of a place for which no lock file gave a version both times."""
     old, new, rules = then["declared"], now["declared"], then.get("rules") or now.get("rules")
@@ -683,8 +710,8 @@ def _by_declaration(place: str, then: dict, now: dict, unread: list[str]) -> tup
         # an alias is compared with itself only: another range may come with another package
         same = [re.sub(r"^(?:npm|package):(?:@[^/@]*/)?[^@]*@?", "", text) for text in old] if old == new else None
         stated = _step(same or old, same or new, _fixed, place)
-        if stated == "moved" and len({text.partition("sha256:")[2] for text in old + new}) > 1:
-            return "not_compared", f"{place}: {said}: its source changed too"  # two sources number their releases apart
+        if stated == "moved" and _origins(then) != _origins(now):
+            return "not_compared", f"{place}: {said}: {OTHER_SOURCE}"
         if stated:
             return ("not_compared", f"{place}: {said}: {DATED}") if stated == "dated" else (stated, f"{place}: {said}")
     folders, locks = _up(posixpath.dirname(place)), LOCKS.get(posixpath.basename(place), ())
@@ -718,8 +745,10 @@ def _judge(place: str, then: dict | None, now: dict | None, unread: list[str]) -
         return "not_compared", f"{why}: more than one major version is in use there, or its lock files do not agree"
     if "dated" in steps:
         return "not_compared", f"{why}: {DATED}"
+    if "moved" in steps and _origins(then) != _origins(now):
+        return "not_compared", f"{why}: {OTHER_SOURCE}"
     # a setting that spoke at the build explains a lock file that does not fit the declaration
-    fitted = any(rules[0]) or not any(_shut_out(old, held[lock], place) for lock in both)
+    fitted = any(rule != "nested" for rule in rules[0]) or not any(_shut_out(old, held[lock], place) for lock in both)
     if "moved" in steps:
         return ("moved", why) if fitted else (
             "not_compared", f"{why}, but that lock file did not fit the declaration when the stack was built")
@@ -732,6 +761,9 @@ def _judge(place: str, then: dict | None, now: dict | None, unread: list[str]) -
                 "sha256:" in text for text in before + after) and _step(before, after, _fixed, place) not in (
                 "same", "changed"):  # a lock file that gives no major version cannot show whether it still fits
             return "not_compared", f"{why}, while {changed}"
+        if after is new and any(text.startswith("catalog:") for text in new) and any(  # which catalog is not recorded
+                _shut_out([rule], holds[lock], place) for rule in rules[1] for lock in both):
+            return "not_compared", f"{why}, while {changed}, and {SETTLED}"
         if fitted and all(_shut_out(after, holds[lock], place) for lock in both):
             still = f"{place}: {changed}, while {both[0]} still holds {', '.join(holds[both[0]])}"
             if after is new and any(rules):

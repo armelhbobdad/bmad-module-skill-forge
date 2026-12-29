@@ -432,6 +432,51 @@ ROWS = {
         UNSURE, {"Cargo.toml": cargo('{ git = "x", tag = "v4.1.0" }')}, {"Cargo.toml": cargo('{ git = "y", tag = "v1.0.0" }')}),
     "Cargo.toml, the version of a path": (
         MOVED, {"Cargo.toml": cargo('{ path = "x", version = "4" }')}, {"Cargo.toml": cargo('{ path = "x", version = "5" }')}),
+    # the same when a lock file shows the move
+    **{f"{what}, and a lock file that shows it": (
+        UNSURE, *({manifest: text, lock: held(version)} for text, version in ((then, "4.1.5"), (now, "1.0.0"))))
+       for what, manifest, then, now, lock, held in (
+           ("npm, a fork", PJ, package("^4"), package("github:me/lib#v1.0.0"), LOCK, npm),
+           ("npm, a branch of a fork", PJ, package("^4"), package("me/lib#main"), LOCK, npm),
+           ("npm, a local tarball", PJ, package("^4"), package("file:../lib-1.0.0.tgz"), LOCK, npm),
+           ("npm, back from a fork", PJ, package("me/lib#main"), package("^1"), LOCK, npm),
+           ("npm, one fork to another", PJ, package("a/lib#v4.1.0"), package("b/lib#v1.0.0"), LOCK, npm),
+           ("npm, an override with a fork", PJ, package("^4"), package("^4", overrides={"lib": "me/lib#v1.0.0"}), LOCK, npm),
+           ("uv, a fork", "pyproject.toml", python("lib"), sourced('{ git = "https://x/lib" }'), "uv.lock", uv),
+           ("uv, one fork to another", "pyproject.toml", sourced('{ git = "a" }'), sourced('{ git = "b" }'), "uv.lock", uv),
+           ("Cargo, a fork", "Cargo.toml", cargo('"4"'), cargo('{ git = "https://x/lib" }'), "Cargo.lock", crates))},
+    "yarn 1, a fork, and a lock file that shows it": (
+        UNSURE, {PJ: package("^4"), "yarn.lock": yarn("4.1.5", "^4")}, {PJ: package("me/lib#main"), "yarn.lock": yarn("1.0.0", "me/lib#main")}),
+    "npm, a git tag moves, and a lock file that shows it": (
+        MOVED, {PJ: package("x/lib#v4.1.0"), LOCK: npm("4.1.0")}, {PJ: package("x/lib#v5.0.0"), LOCK: npm("5.0.0")}),
+    "npm, an override of another package's copy is no source": (
+        MOVED, {PJ: package("x/lib#v4.1.0"), LOCK: npm("4.1.0")}, {PJ: package("x/lib#v5.0.0", overrides={"o": {"lib": "3"}}), LOCK: npm("5.0.0")}),
+    "npm, settings that are not read are no source": (
+        MOVED, {PJ: package("^4"), "pnpm-workspace.yaml": "<<<<<<< a\n", LOCK: npm("4.1.0")},
+        {PJ: package("^5"), "pnpm-workspace.yaml": "<<<<<<< b\n", LOCK: npm("5.0.0")}),
+    # a file name
+    "pip, a wheel moves": (
+        MOVED, *({"requirements.txt": f"lib @ https://x/releases/lib-{v}/lib-{v}-py3-none-any.whl#sha256={sha}\n"} for v, sha in (("4.1.0", "ab"), ("5.0.0", "cd")))),
+    "pip, a wheel of another host": (
+        UNSURE, {"requirements.txt": "lib @ https://x/lib-4.1.0-py3-none-any.whl\n"}, {"requirements.txt": "lib @ https://y/lib-5.0.0-py3-none-any.whl\n"}),
+    "npm, a tarball moves": (MOVED, *({PJ: package(f"https://x/lib-{v}/lib-{v}.tgz")} for v in ("0.20.3", "0.21.0"))),
+    "pip, a tag with a folder behind it": (
+        MOVED, *({"requirements.txt": f"lib @ git+https://x/lib@{v}#subdirectory=py\n"} for v in ("v4.1.0", "v5.0.0rc1"))),
+    "pip, a tag with a folder behind it that stays": (SAME, *({"requirements.txt": "lib @ git+https://x/lib@v4.1.0#subdirectory=py\n"},) * 2),
+    # an edit that is not installed yet
+    **{f"pnpm, {a} to {b}, not installed, with a catalog on 4 and one on {other}": (status, *(
+        {**catalog(f"catalogs:\n  r4:\n    lib: ^4\n  b:\n    lib: ^{other}\n"), "p/package.json": package(asked)} for asked in (a, b)))
+       for a, b, other, status in (
+           ("catalog:r4", "catalog:b", "5", UNSURE), ("^4", "catalog:b", "5", UNSURE), ("catalog:r4", "catalog:b", "4.1", SAME), ("^4", "catalog:r4", "4.1", SAME))},
+    "pnpm, another catalog, installed": (MOVED, *(
+        {**catalog("catalogs:\n  r4:\n    lib: ^4\n  r5:\n    lib: ^5\n", v), "p/package.json": package(f"catalog:r{v[0]}")} for v in ("4.1.5", "5.0.0"))),
+    **{f"{manifest}, {b} instead of {a}, not installed": (
+        status, *({manifest: text(asked), lock: held("4.1.5")} for asked in (a, b))) for manifest, a, b, status, text, lock, held in (
+            (PJ, "^4", ">4", MOVED, package, LOCK, npm), (PJ, "^4", ">4.x", MOVED, package, LOCK, npm), (PJ, "^4", ">4.0.0", SAME, package, LOCK, npm),
+            ("Cargo.toml", "4", ">4", MOVED, lambda asked: cargo(f'"{asked}"'), "Cargo.lock", crates),
+            ("pyproject.toml", "==4.1.5", ">4", SAME, lambda asked: python(f"lib{asked}"), "uv.lock", uv))},
+    "npm, a stale lock file and an override of another package's copy": (
+        UNSURE, *({PJ: package("^5", overrides={"o": {"lib": "3"}}), LOCK: npm(v)} for v in ("4.1.5", "5.0.1"))),
     # catalogs that are not installed yet, and settings that are not read
     **{f"Bun, {what} is edited": (UNSURE, bun_catalog(**root("^4")), bun_catalog(**root("^5"))) for what, root in (
         ("a catalog of the workspaces", lambda asked: {"workspaces": {"packages": ["p"], "catalog": {"lib": asked}}}),
@@ -502,6 +547,8 @@ ROWS = {
             lambda v: uv(v).replace("dependencies = [", "[package.dev-dependencies]\ndev = [")),
            ("uv, an extra", "pyproject.toml", python(more='[project.optional-dependencies]\ntest = ["lib>=4"]\n'), "uv.lock",
             lambda v: uv(v).replace("dependencies = [", "[package.optional-dependencies]\ntest = [")),
+           ("uv, a group of a root without a [project]", "pyproject.toml", '[tool.uv.workspace]\nmembers = ["p"]\n[dependency-groups]\ndev = ["lib>=4"]\n',
+            "uv.lock", lambda v: uv(v).replace('[[package]]\nname = "a"\nsource = { virtual = "." }\ndependencies', '[manifest.dependency-groups]\ndev')),
            ("Cargo.lock 1 or 2", "Cargo.toml", cargo('">=4"'), "Cargo.lock", lambda v: crates(v).replace("version = 4", "# by Cargo", 1)))},
     "Cargo.lock, a crate's own beside its workspace's": (
         MOVED, {**shared('">=4"'), "Cargo.lock": crates("4.1.5"), "a/Cargo.lock": crates("4.1.5")},
@@ -631,6 +678,26 @@ DECLARED = {
     '{ git = "x", tag = 2024-01-01 }': ("poetry", ["#"]), "lib>=4, \\\n  <5": ("pip", [">=4,<5"]),
     '{ git = "x", tag = "v4.0.0-rc.1", version = "4" }': ("cargo", ["v4.0.0-rc.1 #"]), "npm:lib@^5": ("npm", ["^5"]), "npm:lib": ("npm", [""]),
     "x/mono#lib@4.1.0-beta.2": ("npm", ["4.1.0-beta.2 #"]), "lib==4.1 -C key=s3cr3t": ("pip", ["==4.1"]), "lib==4.1 --hash=x": ("pip", ["==4.1"]),
+    # the version that a text gives in another place than at its end, or as Python writes it
+    **{f"x/lib#{ref}": ("npm", [f"{version} #"]) for ref, version in (
+        ("semver:4", "4"), ("semver:>=4.1.0 <5", ">=4.1.0 <5"), ("semver:^4.1&path:/p", "^4.1"), ("v4.1.0&path:/p", "v4.1.0"), ("v4.1.0::path:p", "v4.1.0"),
+        ("refs/tags/v4.1.0", "v4.1.0"), ("tag=v4.1.0", "v4.1.0"), ("v4.1.0+build.5", "v4.1.0+build.5"))},
+    **{f"lib @ git+https://h/lib@{ref}": ("pip", [f"{version} #"]) for ref, version in (
+        ("v4.1.0#subdirectory=py", "v4.1.0"), ("v4.1.0#egg=lib", "v4.1.0"), ("v4.1.0rc1", "v4.1.0rc1"), ("4.1.0b2", "4.1.0b2"), ("4.1.0.post1", "4.1.0.post1"),
+        ("v4.1.0.dev1", "v4.1.0.dev1"), ("refs/tags/v4.1.0", "v4.1.0"))},
+    '{ git = "x", tag = "v4.1.0rc1" }': ("poetry", ["v4.1.0rc1 #"]), '{ git = "x", rev = "refs/tags/v4.1.0" }': ("cargo", ["v4.1.0 #"]),
+    # the file name of a wheel, an sdist or a tarball
+    **{f"lib @ https://h/{file}": ("pip", [f"{version} #"]) for file, version in (
+        ("lib-4.1.0-py3-none-any.whl", "4.1.0"), ("lib-4.1.0-py3-none-any.whl#sha256=ab12", "4.1.0"), ("cu118/lib-4.1.0%2Bcu118-cp311-cp311-linux_x86_64.whl", "4.1.0"),
+        ("lib-4.1.0+cu118-cp311-cp311-manylinux_2_17_x86_64.whl", "4.1.0"), ("lib-4.1.0rc1-1-py3-none-any.whl", "4.1.0rc1"), ("lib-4.1.0.tar.gz", "4.1.0"),
+        ("lib/archive/4.1.0.zip", "4.1.0"), ("lib/archive/refs/tags/v4.1.0.tar.gz", "v4.1.0"))},
+    **{text: ("npm", [f"{version} #"]) for text, version in (
+        ("file:../lib-4.1.0.tgz", "4.1.0"), ("file:lib-4.1.0-beta.1.tgz", "4.1.0-beta.1"), ("https://h/lib-x64-4.1.0.tgz?raw=1", "4.1.0"),
+        ("https://h/x/lib/tarball/v4.1.0", "v4.1.0"), ("https://h/x/lib/tar.gz/refs/tags/v4.1.0", "v4.1.0"), ("jsr:^4.1.0", "^4.1.0"))},
+    '{ url = "https://h/lib-4.1.0-py3-none-any.whl" }': ("poetry", ["4.1.0 #"]), '{ path = "../dist/lib-4.1.0.tar.gz" }': ("poetry", ["4.1.0 #"]),
+    # what gives none
+    **{text: ("npm", ["#"]) for text in ("x/lib#4512890", "x/lib#4e12f", "x/lib#main", "https://h/python-3.11/lib.zip", "https://h/lib.tgz", "https://h:8080/lib",
+                                         "https://10.0.0.1/lib", "git+ssh://git@10.0.0.1/lib")},
     "github:x/lib#v4": ("npm", ["v4 #"]), "file:../lib": ("npm", ["#"]), "workspace:^": ("npm", ["workspace:^"]), "$lib": ("npm", ["$lib"]),
 }
 
@@ -1000,6 +1067,24 @@ def test_a_hash_names_the_source_and_the_text_before_it_the_version(tmp_path):
         (version, source), again, elsewhere = recorded(kind, one), recorded(kind, moved), recorded(kind, other)
         assert source and source == again[1] and version != again[0], one
         assert source != elsewhere[1] and version == elsewhere[0], one
+
+
+def test_a_replace_keeps_the_version_on_its_right(tmp_path):
+    rows = {"h.io/lib => h.io/lib v0.28.0": "v0.28.0 #", "h.io/lib v1.0.0 => h.io/fork/lib v1.4.5 // why": "v1.4.5 #", "h.io/lib => ../lib v2": "v2 #",
+            "h.io/lib => ../lib": "#", "h.io/lib => h.io/lib v0.0.0-20240101000000-abcdefabcdef": "v0.0.0-20240101000000-abcdefabcdef #"}
+    for row, recorded in rows.items():
+        for more in (f"replace {row}\n", f"replace (\n\t{row}\n)\n"):
+            write(tmp_path, {"go.mod": go("h.io/lib v1.0.0", more=more)})
+            (place,) = reader.record(tmp_path, ".", ["h.io/lib"])["libraries"]["h.io/lib"].values()
+            assert [re.sub("sha256:[0-9a-f]{64}$", "#", text) for text in place["rules"]] == [recorded], row
+
+
+def test_a_hash_names_the_source_without_its_version(tmp_path):
+    """The version stands in the folder of a release too, and a checksum is another one for each version."""
+    shown = lambda text: reader._shown(text).partition("sha256:")[::2]
+    release = "https://h/lib/releases/download/{0}/lib-{0}-py3-none-any.whl#sha256={1}"
+    assert shown(release.format("4.1.0", "ab12"))[1] == shown(release.format("5.0.0", "cd34"))[1] != shown(release.format("4.1.0", "ab12").replace("//h", "//i"))[1]
+    assert shown("x/lib#v4&path:/a")[1] == shown("x/lib#v5&path:/a")[1] != shown("x/lib#v4&path:/b")[1]
 
 
 def test_what_a_version_text_says():
