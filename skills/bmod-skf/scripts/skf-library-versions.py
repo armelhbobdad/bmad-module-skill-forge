@@ -14,8 +14,8 @@ EXCLUDED_DIRS (`build`, `dist`, `out` and `target` are among them, also when a p
 Python environment, a clone or a linked worktree. `record` keeps for each place
 
   declared  every version text its runtime and development entries give. A text that can hold a URL, and an entry that
-            names a source (SOURCES), is a sha256 behind the version that it, its tag or its file name gives; a
-            second sha256 stands for its commit or its branch
+            names a source (SOURCES), is a sha256 behind each version that it, its tag or its file name gives; a
+            second sha256 stands for its commit or its branch, or for what its tag says beside the version
   locked    {lock file: [version]}, what a lock file beside the manifest or above it, up to the project root, gives
             the project's OWN package (LOCKS); none at all when one of them lies there and is not read
   rules     what another setting of the project says of its version: an override, a catalog, a uv constraint or source,
@@ -61,6 +61,7 @@ import re
 import sys
 import tomllib
 from pathlib import Path
+from urllib.parse import unquote
 
 sys.dont_write_bytecode = True
 
@@ -125,18 +126,21 @@ ALIASES = ("npm:", "package:")  # npm's `npm:<package>@<range>`; our `package:` 
 RANGE = r"[\w\s.,<>=~^|*!+-]"
 PLAIN = re.compile(rf"(?:workspace:|catalog:|(?:npm|package):(?:@[\w.-]{{1,214}}/)?[\w.-]{{1,214}}@?)?{RANGE}{{0,200}}|"
                    r"\$[\w@./-]{1,200}")
-HASHED = re.compile(rf"(?:{RANGE}{{1,200}} )?sha256:[0-9a-f]{{64}}(?: sha256:[0-9a-f]{{64}})?")
+HASHED = re.compile(rf"(?:(?:{RANGE}{{1,200}}|package:[\w.-]{{1,214}}(?:@{RANGE}{{1,200}})?) )?"
+                    r"sha256:[0-9a-f]{64}(?: sha256:[0-9a-f]{64})?")
 # A version as a tag or a file name gives it, with PEP 440's endings; a commit such as `4512890` or `4e12f` is none.
-NUMBER = r"(?:v\d+(?:\.\d+)*|\d+(?:\.\d+)+)(?:\.?(?:a|b|rc|post|dev)\d+)*"
+ENDINGS = r"(?:\.?(?:alpha|beta|preview|pre|post|rev|dev|rc|[abcr])\d+)*"
+NUMBER = rf"(?:v\d+(?:\.\d+)*|\d+(?:\.\d+)+){ENDINGS}"
 TAG = rf"[\^~=]?{NUMBER}(?:[-+][\w.+-]{{1,60}})?"
-# `git+https://<user>@<host>/<path>@<ref>`, where the first `@` is no ref, nor the one pip writes in front of all that;
-# `workspace:lib@^4.1.0`
-AT = re.compile(rf"(@?[\w.+-]+://[^/]*/.*[^/])@([^@]+)|(.*)@({TAG})")
-PLACED = re.compile(rf"(?:^[a-z][\w-]*:|/(?:tarball|zipball|tar\.gz|zip)/(?:refs/tags/)?)({TAG})$")  # `jsr:^4.1.0`
-FILE = re.compile(  # `lib-4.1.0-py3-none-any.whl`; `lib-4.1.0-beta.1.tgz`, `archive/v4.1.0.tar.gz`
-    rf"-({NUMBER})(?:[-+%][^/\\]*)?\.whl(?=$|[?#&])|(?:^|[/\\])(?:[^/\\]*?-)?({NUMBER}(?:-[\w.-]{{1,60}}?)?)"
-    r"(?:[+%][^/\\]*?)?\.(?:tgz|zip|tar(?:\.\w+)?)(?=$|[?#&])")
-CHECKSUM = re.compile(r"[#&](?:sha\d+|md5)=[0-9a-f]+")
+PACKED = r"\.(?:tgz|zip|tar(?:\.\w+)?)"
+FILE = re.compile(rf"(?<![^/\\?&=])([^/\\?&=]+)(\.whl|{PACKED})(?=$|[?&])")
+# The folders in which a forge keeps what belongs to a tag, a commit or a branch: a file below its name, or it itself.
+RELEASE, GITLAB = "/releases/download/", "/-/archive/"
+ARCHIVE = re.compile(r"/(?:archive|tarball|zipball|tar\.gz|zip)(?=/.)", re.S)
+# Two parts of a URL that are others for each file, so an edit of one alone goes unseen: a checksum, and the folders of
+# a package index.
+CHECKSUM = re.compile(r"(?:sha\d+|md5)=[0-9a-fA-F]+")
+DIGEST = re.compile(r"/[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f]{60}(?=/)")
 VERSION = re.compile(r"v?\d[\w.+!-]{0,99}")
 CLAUSE = re.compile(r"(>=|<=|~=|={1,3}|[<>^~]?)(v?(?!\d+-)\d[\w.*+-]*)")  # `5-latest` is a tag, not a version
 
@@ -353,7 +357,7 @@ def _ref(ref: str, library: str, kind: str) -> tuple[str, str]:
     library only when it has that name, alone or behind the last `/`: `my-lib-v4.1.0` is one of another package. The tag
     of a scoped npm package can leave the scope out, but one that it has is the same: `@you/lib` is not `@me/lib`."""
     ref, mine = re.sub(r"^(?:refs/)?tags/", "", ref), (library, re.sub("^@[^/]+/", "", library))
-    for cut in re.finditer(r"^|[-_/@]", ref) if len(ref) < 400 else ():  # no tag is longer, and each cut copies it
+    for cut in re.finditer(r"^|==|[-_/@]", ref) if len(ref) < 400 else ():  # no tag is longer, and each cut copies it
         name, version = ref[:cut.start()], ref[cut.end():]
         scope, last = re.search("(@[^/]+/)?([^/]*)$", name).groups("")
         if re.fullmatch(TAG, version) and (
@@ -363,29 +367,81 @@ def _ref(ref: str, library: str, kind: str) -> tuple[str, str]:
 
 
 def _cut(text: str, library: str, kind: str) -> tuple[str, str, str]:
-    """(the version that a tag or a file name in a text gives, or ""; its source; its commit or branch, or "")"""
-    if file := FILE.search(text[-400:]):
-        version = file[1] or file[2]  # it often names a folder of the URL too; a checksum is one of that version
-        return version, CHECKSUM.sub("", text.replace(version, "")), ""
-    source, _, tail = text.partition("#")
-    if placed := PLACED.search(source):
-        return placed[1], source[:placed.start(1)] + text[placed.end(1):], ""
-    front, refs, more = "", [], []
-    if at := AT.fullmatch(source):
-        source, refs = at[1] or at[3], [at[2] or at[4]]
+    """(the version that a tag or a file name in a text gives, or ""; its source; its commit or branch, or "").
+
+    The source is all that is left of the text: what is taken out of it is in the version or in the commit, or is one of
+    the parts that are others for each file (CHECKSUM, DIGEST, what follows the version of a wheel)."""
+    place, _, tail = text.partition("#")
+    host = re.match(r"(?:@?[\w.+-]+://[^/]*)?", place)[0]
+    path, fronts, refs, rest = place[len(host):], [], [], []
     for each in filter(None, re.split("&|::", tail)):  # `#semver:^4`, `#v4&path:/a`, `#subdirectory=a`, `#tag=v4`
-        word, value = re.fullmatch(r"(?:(\w+)[:=])?(.*)", each, re.S).groups()
-        if word == "semver" and re.fullmatch(RANGE + "{1,200}", value):
-            front = value
-        else:
-            (more if word and word not in ("tag", "commit", "head", "branch") else refs).append(value if word in (
-                "tag", "commit", "head", "branch") else each)
+        word, value = re.fullmatch(r"(?:(\w+)[:=](?!=))?(.*)", each, re.S).groups()
+        if kind == "npm" and word == "semver" and re.fullmatch(RANGE + "{1,200}", value):
+            fronts.append(value)
+        elif kind == "npm" and word in (None, "tag", "commit", "head", "branch") and value[:1] not in (".", "~"):
+            refs.append(value)  # `#./x.patch` and `#~/x.patch` name a patch
+        elif not CHECKSUM.fullmatch(each):
+            rest.append(each)
+    if re.match(r"@?(?:git|hg|svn|bzr|ssh)\b", host):
+        # pip's `git+https://<user>@<host>/<path>@<ref>`: the `@` of a user or of a scope is no ref
+        if kind == "python" and "+" in host and (at := re.fullmatch(r"(.*[^/])@([^@]+)", path, re.S)):
+            path, refs = at[1], [at[2]]
+    elif not host and (at := re.fullmatch(rf"(.*@|[a-z][\w-]*:)({TAG})", path, re.S)):  # `workspace:lib@^4.1.0`
+        path, refs = at[1], [at[2], *refs]
+    else:
+        path, version, ref = _file(path)
+        fronts += filter(None, [version])
+        refs = [*filter(None, [ref]), *refs]
+        found = version or _ref(ref, library, kind)[0]
+        path = _without(found, path)
     left = []
     for ref in refs:
-        version, rest = _ref(ref, library, kind)
-        front = version or front
-        left += [rest] if rest else []
-    return front, "#".join([source, *more]), "#".join(left)
+        version, more = _ref(ref, library, kind)
+        fronts += filter(None, [version])
+        left += filter(None, [more])
+    for front in fronts:
+        rest = [_without(front, each) for each in rest]
+    return " ".join(dict.fromkeys(fronts)), "#".join([host + path, *filter(None, ["&".join(rest)])]), "&".join(left)
+
+
+def _file(path: str) -> tuple[str, str, str]:
+    """(a path without what is another for each file; the version its file name gives, or ""; else the tag, the commit
+    or the branch it lies below, or ""). A name with two numbers gives none: `lib-cuda-12.1-4.1.0.tgz`."""
+    path = DIGEST.sub("", path)
+    file, base = FILE.search(path), path.partition("?")[0]
+    name, ending = file.groups() if file else ("", "")
+    if ending == ".whl":
+        found = re.match(rf"[^-]+-(v?\d+(?:\.\d+)*{ENDINGS})(?=[-+%])", name)
+        return (path[:file.start() + found.end()] + path[file.end(1):], found[1], "") if found else (path, "", "")
+    release = _below(base, RELEASE)
+    archive = None if release else _below(base, GITLAB)
+    if not (release or archive) and (folders := list(ARCHIVE.finditer(base))):
+        start = folders[-1].end() + 1
+        packed = re.compile(rf"{PACKED}\Z").search(base, start + 1)
+        end = packed.start() if packed else len(base)
+        archive = base[:start], base[start:end], base[end:]
+    if not archive and len(re.findall(rf"(?:^|-){NUMBER}(?=$|[-+%])", name)) == 1:
+        if found := re.search(rf"(?:^|-)({NUMBER}(?:-[\w.-]{{1,60}})?)(?:$|[+%])", name):
+            return path, found[1], ""
+    if not (release or archive):
+        return path, "", ""
+    before, ref, after = release or archive
+    return f"{before}\0{after.replace(ref.replace('/', '-'), chr(0))}{path[len(base):]}", "", unquote(ref)
+
+
+def _below(path: str, folder: str) -> tuple[str, str, str] | None:
+    """(what stands before the name of a tag, the name, the file below it) for a path with such a folder."""
+    before, found, rest = path.rpartition(folder)
+    ref, _, file = rest.rpartition("/")
+    return (before + found, ref, f"/{file}") if found and ref and file else None
+
+
+def _without(version: str, text: str) -> str:
+    """A text with a mark in each place where it says a version that is recorded: a URL often says it twice."""
+    number = re.sub(r"^[\^~=]?(?:v(?=.*\.))?", "", version)  # `4.1.0` of `v4.1.0`, but `v4`: any path can hold a 4
+    if not re.fullmatch(TAG, version) or number.isdigit():
+        return text
+    return re.sub(rf"(?<![\d.]){re.escape(number)}(?!\.?\d)", "\0", text)
 
 
 def _shown(text: str, library: str, kind: str) -> str:
@@ -438,26 +494,29 @@ class _Files:
 
 
 def _source(kind: str, spec, library: str) -> str:
-    """The version text of a table's entry; of one that names a source, a hash of its SOURCES behind its version, which
-    is not in the hash (that of its tag or its file, else its `version`), and a second one of its commit or branch."""
+    """The version text of a table's entry; of one that names a source, a hash of its SOURCES behind each version it
+    gives (its `version`, that of its file, that of its tag), and a second one of its commit or branch."""
     if isinstance(spec, str):
         return spec
     named = {field: spec[field] for field in SOURCES[kind] if field in spec}
     version = str(named.get("version", ""))
     if named.keys() <= {"version", "package"}:
         return version
-    front, refs = version if re.fullmatch(RANGE + "{1,200}", version) else "", []
+    fronts, refs = [], []
+    if re.fullmatch(RANGE + "{1,200}", version):
+        fronts.append(named.pop("version"))
     for field in ("path", "url"):
         if field in named:
-            found, named[field], _ = _cut(str(named[field]), library, kind)
-            front = found or front
-    for field in ("branch", "rev", "tag"):  # in this order: the last one that names a version stands in front
+            found, source, left = _cut(str(named[field]), library, kind)
+            fronts.append(found)
+            named[field] = [source, left] if left else source
+    for field in ("branch", "rev", "tag"):
         if field in named:
             found, left = _ref(str(named.pop(field)), library, kind)
-            front, refs = found or front, [*refs, *filter(None, [left])]
-    if front:
-        named.pop("version", None)
-    return _hashed(json.dumps(named, sort_keys=True, default=str), front, "#".join(refs))
+            fronts.append(found)
+            refs.append(left)
+    return _hashed(json.dumps(named, sort_keys=True, default=str), " ".join(dict.fromkeys(filter(None, fronts))),
+                   "#".join(filter(None, refs)))
 
 
 def _sources(table) -> list[tuple[str, str]]:
@@ -489,13 +548,16 @@ def _cargo_root(files: _Files, folder: str) -> str:
 
 
 def _crate(files: _Files, folder: str, name: str, spec) -> str:
-    """The version text of a crate, `package:<crate>@<version>` when the name stands for another one."""
+    """The version text of a crate, with `package:<crate>@` in front when the name stands for another one."""
     if isinstance(spec, dict) and spec.get("workspace"):
         space = (files.load(_cargo_root(files, folder), "Cargo.toml") or {}).get("workspace", {})
         spec = space.get("dependencies", {}).get(name, "workspace = true")
     crate = spec.get("package", name) if isinstance(spec, dict) else name
     text = _source("rust", spec, _key("rust", crate))
-    return text if _key("rust", crate) == _key("rust", name) else f"package:{crate}@{_before_hash(text)}".rstrip("@")
+    if _key("rust", crate) == _key("rust", name):
+        return text
+    version = _before_hash(text)
+    return f"package:{crate}@{version}".rstrip("@") + (f" {text[len(version):].strip()}" if "sha256:" in text else "")
 
 
 def _given(files: _Files, place: str) -> dict:
