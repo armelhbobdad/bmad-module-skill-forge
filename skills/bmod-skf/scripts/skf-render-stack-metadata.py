@@ -1560,7 +1560,8 @@ def record_repositories(base: dict, project_root: str) -> list[str]:
 def _folders_of_this_machine(project_root: str) -> re.Pattern | None:
     """What finds the absolute path of the project root or the home folder in a text or its JSON, where a path can start
     (`/app` is no part of `github.com/acme/app`) and as a whole folder. None when neither has one."""
-    folders = {path for path in (os.path.abspath(project_root), os.path.expanduser("~"))
+    given = (os.path.abspath(project_root), os.path.expanduser("~"))
+    folders = {path for path in (*given, *map(os.path.realpath, given))  # an error names a helper through no link
                if os.path.isabs(path) and os.path.dirname(path) != path}
     forms = {form for path in folders for form in (path, path.replace("\\", "/"))}
     texts = forms | {json.dumps(form, ensure_ascii=False)[1:-1] for form in forms}

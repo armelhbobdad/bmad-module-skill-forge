@@ -1363,8 +1363,23 @@ def test_no_warning_holds_the_project_root_the_home_folder_or_a_login(tmp_path, 
              "https://jane:s3cret@github.com/acme/app", "ssh://jane:s3cret@h.io/a", REPO]
     _fields, stderr = _write_map(tmp_path, given, dict.fromkeys(given, "abc123"), "--project-root", "{project}", **{how: (helper,)})
     assert "warning: " in stderr and "Traceback" not in stderr
-    for held in ("{home}", str(tmp_path), tmp_path.as_posix(), "s3cret"):
+    for held in ("{home}", str(tmp_path), json.dumps(str(tmp_path))[1:-1], tmp_path.as_posix(), "s3cret"):
         assert held not in stderr
+
+
+def test_a_folder_behind_a_link_is_found_by_both_of_its_paths(tmp_path, monkeypatch):
+    real, link = tmp_path / "disk" / "jane", tmp_path / "home"
+    (real / "app").mkdir(parents=True)
+    try:
+        link.symlink_to(real, target_is_directory=True)
+    except OSError:
+        pytest.skip("no link can be made here")
+    monkeypatch.setenv("HOME", str(link))
+    monkeypatch.setenv("USERPROFILE", str(link))
+    fields = {"a": str(real / "app" / "x"), "b": str(link / "app"), "c": str(tmp_path / "disk")}
+    assert mod.fields_with_a_path_of_this_machine(fields, str(link / "app")) == ["a", "b"]
+    (tmp_path / "other").mkdir()
+    assert mod.fields_with_a_path_of_this_machine({"a": str(real / "x"), "b": str(tmp_path)}, str(tmp_path / "other")) == ["a"]
 
 
 def test_the_map_integrations_are_the_bundle_pairs():
