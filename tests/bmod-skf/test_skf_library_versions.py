@@ -507,6 +507,38 @@ ROWS = {
         MOVED, {**shared('">=4"'), "Cargo.lock": crates("4.1.5"), "a/Cargo.lock": crates("4.1.5")},
         {**shared('">=4"'), "Cargo.lock": crates("5.0.0"), "a/Cargo.lock": crates("4.1.5")}),
     "python, an extra of the library": (MOVED, {"requirements.txt": "lib[x] ==4.1\n"}, {"requirements.txt": "lib[x] ==5.0\n"}),
+    # what keeps a place from being graded, or from being left out
+    "npm, a note in the overrides says nothing": (
+        SAME, {PJ: package("^4", overrides={"//": "lib 5 breaks", "o": "1"})}, {PJ: package("^4", overrides={"//": "lib 5 breaks", "o": "1"})}),
+    "npm, no lock file, an override goes along with the move": (UNSURE, {PJ: package("^4", **KEEP4)}, {PJ: package("^5")}),
+    "npm, a git tag becomes a range": (UNSURE, {PJ: package("x/lib#v4.0.0")}, {PJ: package("^5")}),
+    "npm, an example that changed inside its major version": (
+        CHANGED, {PJ: package("^4"), "demo/package.json": package("^4.1")}, {PJ: package("^4"), "demo/package.json": package("^4.2")}),
+    "npm, a new package on 4 beside an open range that the lock file holds at 4": (
+        SAME, {PJ: package(">=4"), LOCK: npm("4.1.5")}, {PJ: package(">=4"), LOCK: npm("4.1.5"), "b/package.json": package("^4")}),
+    "npm, the name turns up in another language on another major version": (
+        SAME, {PJ: package("^4")}, {PJ: package("^4"), "requirements.txt": "lib==5.0\n"}),
+    "two lock files that never agreed, one moves": (
+        UNSURE, {PJ: package("*"), LOCK: npm("4.1.5"), "pnpm-lock.yaml": pnpm("3.1.0")},
+        {PJ: package("*"), LOCK: npm("5.0.0"), "pnpm-lock.yaml": pnpm("3.1.0")}),
+    "pnpm, the lock file of a folder below the project's": (
+        MOVED, {"a/p/package.json": package("*"), "a/pnpm-lock.yaml": pnpm("4.1.5", "p")},
+        {"a/p/package.json": package("*"), "a/pnpm-lock.yaml": pnpm("5.0.0", "p")}),
+    "pnpm, a link to a package of the project gives no version": (
+        UNSURE, {PJ: package("*"), "pnpm-lock.yaml": pnpm("link:../lib-4")}, {PJ: package("*"), "pnpm-lock.yaml": pnpm("link:../lib-5")}),
+    "bun, a package that has the root's own name": (
+        MOVED, *({PJ: package("*"), "bun.lock": bun(v).replace('"packages": {', '"packages": {\n    "a/lib": ["lib@4.0.0", "", {}, "x"],')}
+                 for v in ("4.1.5", "5.0.0"))),
+    "yarn 1, the lock file above a package when no `workspaces` stand there": (
+        MOVED, {PJ: "{}", "yarn.lock": yarn("4.1.5", "^4"), "p/package.json": package("^4")},
+        {PJ: "{}", "yarn.lock": yarn("4.1.5", "^4"), "p/package.json": package("^5")}),
+    "yarn 1, `workspaces` that are not read beside a stale package-lock.json": (
+        UNSURE, *({PJ: '{"workspaces": ["p/*", "{q,r}/*"]}', "p/a/package.json": package("*"), "yarn.lock": yarn("5.0.0"),
+                   "p/a/package-lock.json": npm(v)} for v in ("4.1.5", "5.0.0"))),
+    "uv.lock, a date": (
+        UNSURE, {"pyproject.toml": python("lib"), "uv.lock": uv("2024.8.30")}, {"pyproject.toml": python("lib"), "uv.lock": uv("2025.1.31")}),
+    "Cargo.lock, one of two versions goes": (
+        UNSURE, {"Cargo.toml": cargo('"*"'), "Cargo.lock": crates("4.1.0", "5.0.0")}, {"Cargo.toml": cargo('"*"'), "Cargo.lock": crates("5.0.0")}),
     "setup.py declares it only now": (
         SAME, {"requirements.txt": "lib==4.1\n"}, {"requirements.txt": "lib==4.1\n", "setup.py": 'install_requires=["lib==5.0"]\n'}),
     # an entry that is never graded beside one that is
@@ -970,7 +1002,72 @@ def test_a_hash_names_the_source_and_the_text_before_it_the_version(tmp_path):
         assert source != elsewhere[1] and version == elsewhere[0], one
 
 
+def test_what_a_version_text_says():
+    major, lets_in, fixed = reader._major, reader._lets_in, reader._fixed
+    req, crate, mod = "requirements.txt", "Cargo.toml", "go.mod"
+    assert [major(*each) for each in (("4.1.5", PJ), ("0.4.1", PJ), ("0.4.1", crate), ("0.4.1", req), ("v0.4.1", mod))] == [
+        (4,), (0, 4), (0, 4), (0,), (0,)]
+    assert [major(*each) for each in (("0", PJ), ("0.0.0-canary", PJ), ("canary", PJ), ("1!4", req))] == [None] * 4
+    assert lets_in("<5.1", (5,), PJ) and not lets_in("<5.0.0-0", (5,), PJ) and not lets_in("<5", (5,), PJ)
+    assert [fixed(*each) for each in (("^4", PJ), (">=4,<5", req), ("<1", req), ("^0.4", PJ), ("4.1 sha256:x", crate))] == [
+        (4,), (4,), (0,), (0, 4), (4,)]
+    assert [fixed(*each) for each in ((">=4", PJ), ("<7", req), ("latest", PJ), ("", PJ), ("npm:other@^4", PJ), ("^4 || ^5", PJ))] == [None] * 6
+
+
+def test_nothing_recorded_on_one_side_is_never_a_move():
+    assert reader._step([], ["^5"], reader._fixed, PJ) is None and reader._step(["^4"], [], reader._fixed, PJ) is None
+    for declared, locked, out in ((["^5"], ["4.1.5"], True), (["^5"], ["4.1.5", "5.1.0"], False), (["^5", "^4"], ["4.1.5"], False),
+                                  ([], ["4.1.5"], False), (["sha256:x"], ["4.1.5"], False), (["^5"], ["2024.8.30"], False),
+                                  (["^5"], ["4.1.5", "2024.8.30"], False)):
+        assert reader._shut_out(declared, locked, PJ) is out, (declared, locked)
+
+
+def test_the_report_says_a_recorded_word_in_plain_words():
+    said = {("nested",): "in another package", (f"unread sha256:{'0' * 64}",): "settings that are not read", ("sha256:x",): "another source",
+            ("",): "no version", (): "no version", ("^4 sha256:x", "^5"): "^4, ^5"}
+    for texts, words in said.items():
+        assert reader._said([*texts], ["9"]) == f"{words} to 9", texts
+
+
+@pytest.mark.parametrize("file, manifest, text", [
+    (PJ, PJ, package("^4")), ("pnpm-workspace.yaml", PJ, package("^4")), ("pyproject.toml", "pyproject.toml", python("lib>=4,<5")),
+    ("go.mod", "go.mod", go("lib v1.4.0")), ("go.work", "go.mod", go("lib v1.4.0"))])
+def test_a_settings_file_that_is_not_read_is_a_rule_of_what_lies_below_it(tmp_path, file, manifest, text):
+    write(tmp_path, {file: "<<<<<<< HEAD\n", f"p/{manifest}": text})
+    held = reader.record(tmp_path, ".", ["lib"])
+    assert held["libraries"]["lib"][f"p/{manifest}"]["rules"] == [f"unread {held['unread'][file]}"]
+
+
+@pytest.mark.parametrize("lock, held", [
+    (LOCK, lambda v: npm(v).replace('"lib"', '"@s/lib"').replace("node_modules/lib", "node_modules/@s/lib")),
+    ("pnpm-lock.yaml", lambda v: pnpm(v).replace("      lib:", "      '@s/lib':")), ("bun.lock", lambda v: bun(v).replace('"lib', '"@s/lib')),
+    ("yarn.lock", lambda v: yarn(v).replace("lib@*, lib@^1.0.0", '"@s/lib@*", "@s/lib@^1.0.0"'))])
+def test_the_name_of_a_scoped_package_is_found_in_each_lock_file(tmp_path, lock, held):
+    own = json.dumps({"dependencies": {"@s/lib": "*"}})
+    build(tmp_path, {PJ: own, lock: held("4.1.5")}, ("@s/lib",), cited="@s/lib")
+    (row,) = audit(tmp_path, {PJ: own, lock: held("5.0.0")})["libraries"]
+    assert (row["library"], row["status"], row["why"]) == ("@s/lib", MOVED, f"{PJ}: 4.1.5 to 5.0.0 in {lock}")
+
+
+def test_only_the_libraries_a_text_names_are_looked_for_in_a_manifest_that_is_not_compared(tmp_path):
+    write(tmp_path, {"Gemfile": "gem 'lib', '4.0'\n", PJ: package("^4")})
+    held = reader.record(tmp_path, ".", ["lib", "other", "", None])["libraries"]
+    assert held == {"lib": {"Gemfile": None, PJ: {"declared": ["^4"], "locked": {}}}, "other": {}}
+
+
+def test_a_library_that_only_an_example_declares_says_so(tmp_path):
+    build(tmp_path, {"demo/package.json": package("latest")}, ("lib", "other"))
+    lib, other = audit(tmp_path)["libraries"]
+    assert lib["status"] == other["status"] == UNSURE and lib["why"].startswith("demo/package.json: no lock file")
+    assert other["why"].endswith("when the stack was built: no manifest that Skill Forge compares declared it")
+
+
 def test_every_field_that_names_a_source_is_in_the_hash_and_no_other(tmp_path):
+    assert reader.SOURCES == {  # part of the record: a field more or less is another hash for a project that stays as it is
+        "rust": ("git", "path", "base", "registry", "registry-index", "branch", "tag", "rev", "version", "package"),
+        "python": ("git", "path", "url", "index", "source", "workspace", "subdirectory", "branch", "tag", "rev", "version")}
+    odd = [reader._source("rust", {"path": "x", "version": version}) for version in ("https://s3cr3t@a", "https://s3cr3t@b")]
+    assert odd[0] != odd[1] and all(citations._is_hash(each) for each in odd)
     for kind, others in (("rust", ("features", "default-features", "optional", "public", "artifact", "lib", "target")),
                          ("python", ("marker", "markers", "extra", "extras", "group", "python", "platform", "editable", "develop", "lfs", "package"))):
         base = {"path" if kind == "rust" else "url": "x"}
@@ -979,6 +1076,21 @@ def test_every_field_that_names_a_source_is_in_the_hash_and_no_other(tmp_path):
             assert len(texts) == 2, field
         for field in others:
             assert field not in reader.SOURCES[kind] and reader._source(kind, {**base, field: "a"}) == reader._source(kind, {**base, field: "b"}), field
+
+
+def test_a_record_and_what_is_said_of_it_are_the_same_in_every_run(tmp_path):
+    """A set of texts has another order in each process."""
+    one = write(tmp_path / "one", {
+        "Cargo.toml": cargo('"*"') + '[build-dependencies]\nlib = "4"\n[target.x.dependencies]\nlib = "3"\n', "Cargo.lock": crates("4.1.0", "5.0.0", "3.0.0"),
+        "pyproject.toml": python("lib>=4", "lib<9", "a>=1", more=UV_KEEPS_4), "poetry.lock": "x", "p/package.json": "{", "q/package.json": "{"})
+    two = write(tmp_path / "two", {"Cargo.toml": cargo('"6"'), "pyproject.toml": python("lib>=6", "a>=2"), "r/package.json": "{", "s/package.json": "{"})
+    code = ("import importlib.util, json, sys; sys.dont_write_bytecode = True; "
+            "spec = importlib.util.spec_from_file_location('m', sys.argv[1]); m = importlib.util.module_from_spec(spec); "
+            "spec.loader.exec_module(m); held = m.record(sys.argv[2], '.', ['lib', 'a', 'b', 'c']); "
+            "print(json.dumps([held, m.compare(held, sys.argv[3], ['d', 'e'])]))")
+    said = {subprocess.run([sys.executable, "-c", code, str(SCRIPTS / "skf-library-versions.py"), str(one), str(two)], capture_output=True,
+                           text=True, check=True, env={**os.environ, "PYTHONHASHSEED": str(seed)}).stdout for seed in range(5)}
+    assert len(said) == 1 and [row["library"] for row in json.loads(said.pop())[1][0]] == ["a", "b", "c", "d", "e", "lib"]
 
 
 def test_the_version_in_front_of_a_hash_is_the_same_in_every_run():
