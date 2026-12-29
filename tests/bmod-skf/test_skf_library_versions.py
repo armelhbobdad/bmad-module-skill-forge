@@ -464,7 +464,8 @@ ROWS = {
            ("Cargo", "Cargo.toml", lambda ref: cargo('{ git = "x", rev = "%s" }' % ref), "Cargo.lock", crates))
        for a, b, old, new, status in (
            ("abc1234", "def5678", "4.1.0", "5.0.0", MOVED), ("abc1234", "def5678", "4.1.0", "4.2.0", CHANGED), ("abc1234", "def5678", "4.1.0", "4.1.0", UNSURE),
-           ("v4.1.0", "def5678", "4.1.0", "5.0.0", MOVED), ("main", "feature/a", "4.1.0", "5.0.0", MOVED), ("lib-v4.1.0", "def5678", "4.1.0", "5.0.0", MOVED))},
+           ("v4.1.0", "def5678", "4.1.0", "5.0.0", MOVED), ("v4.1.0", "def5678", "4.1.0", "4.2.0", CHANGED), ("def5678", "v4.2.0", "4.1.0", "4.2.0", CHANGED),
+           ("main", "feature/a", "4.1.0", "5.0.0", MOVED), ("lib-v4.1.0", "def5678", "4.1.0", "5.0.0", MOVED))},
     **{f"Cargo, {a} to {b}, the lock file from 4.1.0 to {new}": (status, *(
         {"Cargo.toml": cargo('{ git = "x", %s }' % ref), "Cargo.lock": crates(version)} for ref, version in ((a, "4.1.0"), (b, new))))
        for a, b, new, status in (
@@ -487,6 +488,23 @@ ROWS = {
         {PJ: package("x/lib#def5678"), LOCK: npm("4.2.0"), "pnpm-lock.yaml": pnpm("4.1.0")}),
     "npm, a tag with the library's name moves": (MOVED, {PJ: package("x/m#lib-v4.1.0")}, {PJ: package("x/m#lib-v5.0.0")}),
     "npm, a tag with another package's name moves": (UNSURE, {PJ: package("x/m#my-lib-v4.1.0")}, {PJ: package("x/m#my-lib-v5.0.0")}),
+    # what a lock file says of others, and what is no lock file
+    "npm, two lock files disagree and both move": (
+        UNSURE, {PJ: package("*"), LOCK: npm("4.1.0"), "pnpm-lock.yaml": pnpm("5.1.0")}, {PJ: package("*"), LOCK: npm("5.1.0"), "pnpm-lock.yaml": pnpm("6.1.0")}),
+    "npm, one of two lock files that disagree goes": (
+        UNSURE, {PJ: package("*"), LOCK: npm("4.1.0"), "pnpm-lock.yaml": pnpm("5.1.0")}, {PJ: package("*"), LOCK: npm("4.1.0")}),
+    "yarn, the root beside a workspaces pattern that is not read": (
+        MOVED, *({PJ: package("*", workspaces=["pkgs/{a,b}"]), "yarn.lock": yarn(version)} for version in ("4.1.0", "5.0.0"))),
+    "pnpm, a workspaces pattern that is not read, and no yarn.lock": (
+        MOVED, *({PJ: json.dumps({"name": "r", "workspaces": ["pkgs/{a,b}"]}), "pkgs/a/package.json": package("*"), "pnpm-lock.yaml":
+                  f"lockfileVersion: '9.0'\n\nimporters:\n\n  .: {{}}\n\n  pkgs/a:\n    dependencies:\n      lib:\n        specifier: '*'\n        version: {version}\n"}
+                 for version in ("4.1.0", "5.0.0"))),
+    "pnpm, a dependenciesMeta behind the dependencies": (
+        MOVED, *({PJ: package("*"), "pnpm-lock.yaml": f"lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      lib:\n        specifier: '*'\n        "
+                  f"version: {version}\n    dependenciesMeta:\n      lib:\n        injected: true\n"} for version in ("4.1.0", "5.0.0"))),
+    "npm, a range up to a v": (MOVED, {PJ: package(">=4.0.0 <v5.0.0")}, {PJ: package(">=5.0.0 <v6.0.0")}),
+    "pip, a requirement with no name beside it": (
+        MOVED, {"pyproject.toml": python("lib>=4,<5", "???")}, {"pyproject.toml": python("lib>=5,<6", "???")}),
     # a file name
     "pip, a wheel moves": (
         MOVED, *({"requirements.txt": f"lib @ https://x/releases/lib-{v}/lib-{v}-py3-none-any.whl#sha256={sha}\n"} for v, sha in (("4.1.0", "ab"), ("5.0.0", "cd")))),
@@ -734,7 +752,8 @@ DECLARED = {
     **{f"x/m#{ref}": ("npm", [recorded]) for ref, recorded in (
         ("lib-v4.1.0", "v4.1.0 # #"), ("lib/v4.1.0", "v4.1.0 # #"), ("lib_4.1.0", "4.1.0 # #"), ("lib@4.1.0", "4.1.0 # #"), ("@me/lib@4.1.0", "4.1.0 # #"),
         ("packages/lib/v4.1.0", "v4.1.0 # #"), ("refs/tags/lib-v4.1.0-rc.1", "v4.1.0-rc.1 # #"), ("workspace=@me/lib&tag=@me/lib/4.1.0", "4.1.0 # #"),
-        ("my-lib-v4.1.0", "# #"), ("libs/v4.1.0", "# #"), ("lib/other-v4.1.0", "# #"), ("node-v18-compat", "# #"), ("release-4.1", "# #"), ("other@4.1.0", "# #"))},
+        ("semver:^4&commit=abc1234", "^4 # #"), ("my-lib-v4.1.0", "# #"),
+        ("libs/v4.1.0", "# #"), ("lib/other-v4.1.0", "# #"), ("node-v18-compat", "# #"), ("release-4.1", "# #"), ("other@4.1.0", "# #"))},
     # a commit or a branch has a hash of its own
     **{f"x/lib#{ref}": ("npm", ["# #"]) for ref in ("4512890", "4e12f", "main", "feature/a-b", "heads/v4", "commit=abc1234", "main&path:/p")},
     **{f"{text}{ref}": ("npm", ["# #" if ref else "#"]) for text in ("git+ssh://git@host/x/lib.git", "git+ssh://git@host:x/lib.git", "git@host:x/lib.git", "https://u:k@h/x/lib.git")
@@ -743,7 +762,8 @@ DECLARED = {
        for ref in ("", "@abc1234", "@refs/pull/1/head", "@feature/a#subdirectory=py")},
     # what gives none
     **{text: ("npm", ["#"]) for text in ("https://h/python-3.11/lib.zip", "https://h/lib.tgz", "https://h:8080/lib", "https://10.0.0.1/lib", "git+ssh://git@10.0.0.1/lib",
-                                         "https://h/@s/lib", "x/lib#path:/p", "https://h/lib.tgz#sha256=ab12")},
+                                         "https://h/@s/lib", "x/lib#path:/p",
+                                         "x/lib#semver:a$b", "https://h/lib.tgz#sha256=ab12")},
     "github:x/lib#v4": ("npm", ["v4 #"]), "file:../lib": ("npm", ["#"]), "workspace:^": ("npm", ["workspace:^"]), "$lib": ("npm", ["$lib"]),
 }
 
@@ -1135,6 +1155,14 @@ def test_the_tag_of_a_scoped_package_can_leave_its_scope_out(tmp_path, tag, vers
     declared = recorded["libraries"]["@me/lib"][PJ]["declared"]
     assert [re.sub(r"^sha256:[0-9a-f]{64} |sha256:[0-9a-f]{64}", "", text).strip() for text in declared] == [version]
     assert reader.compare(recorded, tmp_path / "b")[0][0]["status"] == (MOVED if version else UNSURE)
+
+
+def test_a_catalog_is_read_for_one_of_two_groups_and_a_lock_file_named_only_for_its_own_folder(tmp_path):
+    write(tmp_path, {"a/package.json": json.dumps({"name": "a", "dependencies": {"lib": "catalog:"}, "devDependencies": {"lib": "*"}}),
+                     "a/pnpm-workspace.yaml": "packages: []\ncatalog:\n  lib: ^4.0.0\n", "b/package.json": package("*"), "c/package-lock.json": "{", "c/package.json": "{}"})
+    recorded = reader.record(tmp_path, ".", ["lib"])
+    assert recorded["libraries"]["lib"]["a/package.json"]["rules"] == ["^4.0.0"]
+    assert "c/package-lock.json" not in reader.compare(recorded, tmp_path)[0][0]["why"]
 
 
 def test_a_long_text_is_cut_at_once():
