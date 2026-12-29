@@ -75,6 +75,10 @@ def sourced(source) -> str:
     return python("lib", more=f"[tool.uv.sources]\nlib = {source}\n")
 
 
+def poetry(asked) -> dict:
+    return {"pyproject.toml": f'[tool.poetry]\nname = "a"\n[tool.poetry.dependencies]\npython = "^3.11"\nlib = {asked}\n'}
+
+
 def cargo(asked) -> str:
     return f'[package]\nname = "a"\nversion = "1.0.0"\n[dependencies]\nlib = {asked}\n'
 
@@ -139,6 +143,8 @@ ROWS = {
     "npm, another package under the library's name": (
         UNSURE, {PJ: package("^4"), LOCK: npm("4.1.5")},
         {PJ: package("npm:lib-ng@^5"), LOCK: npm("4.1.5")}),
+    "npm, the alias of one package becomes the alias of another": (
+        UNSURE, {PJ: package("npm:lib-a@4.1.0")}, {PJ: package("npm:lib-b@5.0.0")}),
     "npm, a package that is always 0.0.0, by its git tag": (MOVED, snapshot("v4.0.0", "a"), snapshot("v5.0.0", "b")),
     "npm, a snapshot becomes a release": (
         UNSURE, {PJ: package("*"), LOCK: npm("0.0.0-canary-1")},
@@ -264,6 +270,12 @@ ROWS = {
         UNSURE, {"pyproject.toml": sourced('{ index = "x" }'), "uv.lock": uv("4.1.5")},
         {"pyproject.toml": sourced('{ index = "y" }'), "uv.lock": uv("4.1.5")}),
     "python, >=4,<5 to >=5,<6": (MOVED, {"pyproject.toml": python("lib>=4,<5")}, {"pyproject.toml": python("lib>=5,<6")}),
+    "Poetry, a git tag": (MOVED, poetry('{ git = "x", tag = "v4.0.0" }'), poetry('{ git = "x", tag = "v5.0.0", develop = true }')),
+    "Poetry, a path gets a marker, beside a lock file that is not read": (
+        UNSURE, {**poetry('{ path = "x" }'), "poetry.lock": "x"}, {**poetry('{ path = "x", python = ">3" }'), "poetry.lock": "x"}),
+    "Poetry, one of two ranges moves": (
+        UNSURE, poetry('[{ version = "^4", python = "<3.9" }, { version = "^5", python = ">=3.9" }]'),
+        poetry('[{ version = "^4", python = "<3.9" }, { version = "^6", python = ">=3.9" }]')),
     "python, an epoch": (UNSURE, {"requirements.txt": "lib==4.1\n"}, {"requirements.txt": "lib==1!4.1\n"}),
     "python, an extra moves": (
         UNSURE, {"requirements.txt": "lib==4.1\n", "b/pyproject.toml": python(more='[project.optional-dependencies]\nx = ["lib==4.1"]\n')},
@@ -295,6 +307,10 @@ ROWS = {
     "Cargo.toml, a git crate by its version tag": (
         MOVED, {"Cargo.toml": cargo('{ git = "x", rev = "v4.0.0" }')},
         {"Cargo.toml": cargo('{ git = "x", rev = "v5.0.0" }')}),
+    "Cargo.toml, a commit that is all digits": (
+        UNSURE, {"Cargo.toml": cargo('{ git = "x", rev = "4512890" }')}, {"Cargo.toml": cargo('{ git = "x", rev = "5512890" }')}),
+    "Cargo.toml, a commit that starts with one": (
+        UNSURE, {"Cargo.toml": cargo('{ git = "x", rev = "4e12f" }')}, {"Cargo.toml": cargo('{ git = "x", rev = "5e12f" }')}),
     "Cargo.toml, a crate of another registry": (
         MOVED, {"Cargo.toml": cargo('{ version = "0.4", registry = "x" }')},
         {"Cargo.toml": cargo('{ version = "0.5", registry = "x" }')}),
@@ -335,6 +351,36 @@ ROWS = {
 }
 
 
+# one declaration of `lib`: (the file, what is recorded of it, with `#` for a hash). A text the file does not have would be a loss
+# that no later release could make good.
+DECLARED = {
+    '{ git = "x", tag = "v4" }': ("poetry", ["v4 #"]), '{ git = "x", version = "^4" }': ("poetry", ["^4 #"]),
+    '{ path = "x" }': ("poetry", ["#"]), '{ url = "x" }': ("poetry", ["#"]), '{ version = "^4", source = "x" }': ("poetry", ["^4 #"]),
+    '{ version = "^4", extras = ["x"] }': ("poetry", ["^4"]), '{ extras = ["x"] }': ("poetry", [""]), '"^4"': ("poetry", ["^4"]),
+    '[{ version = "<4" }, { version = ">=4" }]': ("poetry", ["<4", ">=4"]),
+    '[{ git = "x", rev = "v4.0" }, { version = "^4" }]': ("poetry", ["^4", "v4.0 #"]),
+    '{ git = "x", rev = "4512890" }': ("cargo", ["#"]), '{ git = "x", rev = "4e12f" }': ("cargo", ["#"]),
+    '{ git = "x", branch = "4.x", version = "4" }': ("cargo", ["4 #"]), '{ version = "4", registry = "x" }': ("cargo", ["4 #"]),
+    '{ package = "lib-ng", version = "4" }': ("cargo", ["package:lib-ng@4"]),
+    '{ package = "lib-ng", git = "x" }': ("cargo", ["package:lib-ng"]), '{ package = "lib", version = "4" }': ("cargo", ["4"]),
+    "npm:lib-ng@5.0.0": ("npm", ["npm:lib-ng@5.0.0"]), "npm:@a/lib@^5": ("npm", ["npm:@a/lib@^5"]), "npm:lib-ng": ("npm", ["npm:lib-ng"]),
+    "github:x/lib#v4": ("npm", ["v4 #"]), "file:../lib": ("npm", ["#"]), "workspace:^": ("npm", ["workspace:^"]), "$lib": ("npm", ["$lib"]),
+}
+
+
+@pytest.mark.parametrize(("table", "asked"), [
+    *(("dependencies", asked) for asked in DECLARED),
+    *((table, '{ git = "x", tag = "v4" }') for table in ("dev-dependencies", "group.x.dependencies"))])
+def test_what_is_recorded_of_a_declaration(tmp_path, table, asked):
+    kind, recorded = DECLARED[asked]
+    write(tmp_path, {"poetry": {"pyproject.toml": poetry(asked)["pyproject.toml"].replace("poetry.dependencies", f"poetry.{table}")},
+                     "cargo": {"Cargo.toml": cargo(asked)}, "npm": {PJ: package(asked)}}[kind])
+    libraries = reader.record(tmp_path, ".", ["lib", "python"])["libraries"]
+    (place,) = libraries["lib"].values()
+    assert libraries["python"] == {}
+    assert [re.sub("sha256:[0-9a-f]{64}$", "#", text) for text in place["declared"]] == recorded
+
+
 PLAIN_WORDS = {"nested", "go.work", "workspace = true", ""}
 
 
@@ -346,7 +392,7 @@ def assert_the_record_quotes_the_project(versions: dict, files: dict) -> None:
     for place in filter(None, (place for places in versions["libraries"].values() for place in places.values())):
         assert place.keys() <= {"declared", "locked", "rules", "aside"} and place.get("aside") in {None, *reader.ASIDE}
         for text in (*place["declared"], *place.get("rules", ())):
-            plain = re.sub(r"(?:^| )sha256:[0-9a-f]{64}$", "", text).removeprefix("package:")
+            plain = re.sub(r"(?:^| )sha256:[0-9a-f]{64}$", "", text).removeprefix("package:").split("@")[-1]
             assert plain in PLAIN_WORDS or re.sub(r"[\s()]", "", plain) in held, text
 
 

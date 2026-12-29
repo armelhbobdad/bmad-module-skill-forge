@@ -94,16 +94,20 @@ ASIDE = {  # the recorded word, and how the report says it; a word that stands n
 DATED = "a number of four or more digits is a date, not a major version"
 SETTLED = "a setting such as an override can decide its version"
 GROUPS = ("dependencies", "devDependencies", "optionalDependencies")
-# What names the source of a library, or the version taken from it, in an entry of Cargo.toml and of [tool.uv.sources].
-# The other fields say how it is built or when the entry counts, and an edit of one is no other version: `features`,
-# `default-features`, `optional`, `public`, `artifact`, `lib`, `target`; `marker`, `extra`, `group`, `editable`,
-# `package` (whether uv installs it) and `lfs`.
+# What names the source of a library, or the version taken from it, in an entry of Cargo.toml, of [tool.uv.sources] and
+# of Poetry's tables (`source` is its word for uv's `index`). The other fields say how it is built or when the entry
+# counts, and an edit of one is no other version: `features`, `default-features`, `optional`, `public`, `artifact`,
+# `lib`, `target`; `marker`, `markers`, `extra`, `extras`, `group`, `python`, `platform`, `editable`, `develop`, `lfs`
+# and uv's `package` (whether it installs it).
 SOURCES = {
     "rust": ("git", "path", "base", "registry", "registry-index", "branch", "tag", "rev", "version", "package"),
-    "python": ("git", "path", "url", "index", "workspace", "subdirectory", "branch", "tag", "rev")}
-# A version text that holds no URL and no path; `$name` is npm's word for the version of a direct dependency.
+    "python": ("git", "path", "url", "index", "source", "workspace", "subdirectory", "branch", "tag", "rev", "version")}
+ALIASES = ("npm:", "package:")  # npm's `npm:<package>@<range>`; our `package:` says the same of a crate
+# A version text that holds no URL and no path: a range, an alias, or `$name`, npm's word for the version of a direct
+# dependency.
 RANGE = r"[\w\s.,<>=~^|*!+-]"
-PLAIN = re.compile(rf"(?:workspace:|catalog:|package:)?{RANGE}{{0,200}}|\$[\w@./-]{{1,200}}")
+PLAIN = re.compile(rf"(?:workspace:|catalog:|(?:npm|package):(?:@[\w.-]{{1,214}}/)?[\w.-]{{1,214}}@?)?{RANGE}{{0,200}}|"
+                   r"\$[\w@./-]{1,200}")
 HASHED = re.compile(rf"(?:{RANGE}{{1,200}} )?sha256:[0-9a-f]{{64}}")
 TAG = re.compile(r"[#@](?:semver:)?([\^~=]?(?:v\d+(?:\.\d+)*|\d+(?:\.\d+)+))(?:-[\w.-]+)?$")
 VERSION = re.compile(r"v?\d[\w.+!-]{0,99}")
@@ -168,7 +172,7 @@ def _before_hash(text: str) -> str:
 
 def _fixed(declared: str, place: str) -> tuple | None:
     """The one major version a declaration lets in; None when it lets several in (`>=4`) or does not say."""
-    text = _before_hash(declared)
+    text = "" if declared.startswith(ALIASES) else _before_hash(declared)
     edges = {edge for bound in VERSION.findall(text) if (edge := _major(bound, place))}
     tried = edges | {(*edge[:-1], edge[-1] + step) for edge in edges for step in (-1, 1)} | {(10**9,)}
     if _kind(place) in ("npm", "rust"):
@@ -357,14 +361,31 @@ def _source(kind: str, spec) -> str:
     """The version text of a table's entry; of one that names a source, a hash of its SOURCES behind its version."""
     if isinstance(spec, str):
         return spec
-    named = [{field: each[field] for field in SOURCES[kind] if field in each}
-             for each in (spec if isinstance(spec, list) else [spec])]
-    one = named[0] if len(named) == 1 else {}
-    if one.keys() <= {"version", "package"} and len(named) == 1:
-        return str(one.get("version", ""))
-    tags = [tag[1] for field in ("tag", "rev", "branch") if (tag := TAG.search(f"#{one.get(field, '')}"))]
-    front = [text for text in (*tags, str(one.get("version", ""))) if re.fullmatch(RANGE + "{1,200}", text)]
+    named = {field: spec[field] for field in SOURCES[kind] if field in spec}
+    version = str(named.get("version", ""))
+    if named.keys() <= {"version", "package"}:
+        return version
+    tags = [tag[1] for field in ("tag", "rev", "branch") if (tag := TAG.search(f"#{named.get(field, '')}"))]
+    front = [text for text in (*tags, version) if re.fullmatch(RANGE + "{1,200}", text)]
     return _hashed(json.dumps(named, sort_keys=True), front[0] if front else "")
+
+
+def _sources(table) -> list[tuple[str, str]]:
+    """The (library, version text) rows of a uv or Poetry table: one for each entry of a list."""
+    return [(name, _source("python", each)) for name, spec in (table or {}).items()
+            for each in (spec if isinstance(spec, list) else [spec])]
+
+
+def _poetry(text: str, deps: list[dict]) -> list[dict]:
+    """The rows of the scanner, which reads only the `version` of a Poetry entry, with the whole of each entry."""
+    poetry = tomllib.loads(text).get("tool", {}).get("poetry", {})
+    for table in (poetry, {"dependencies": poetry.get("dev-dependencies")}, *poetry.get("group", {}).values()):
+        whole = {name: spec for name, spec in (table.get("dependencies") or {}).items()
+                 if name.lower() != "python" and not isinstance(spec, str)}
+        for name, spec in whole.items():
+            deps.remove({"name": name, "version": spec.get("version") if isinstance(spec, dict) else None})
+        deps += [{"name": name, "version": version} for name, version in _sources(whole)]
+    return deps
 
 
 def _cargo_root(files: _Files, folder: str) -> str:
@@ -378,12 +399,13 @@ def _cargo_root(files: _Files, folder: str) -> str:
 
 
 def _crate(files: _Files, folder: str, name: str, spec) -> str:
-    """The version text of a crate, `package:<crate>` when the name stands for another one."""
+    """The version text of a crate, `package:<crate>@<version>` when the name stands for another one."""
     if isinstance(spec, dict) and spec.get("workspace"):
         space = (files.load(_cargo_root(files, folder), "Cargo.toml") or {}).get("workspace", {})
         spec = space.get("dependencies", {}).get(name, "workspace = true")
     crate = spec.get("package", name) if isinstance(spec, dict) else name
-    return _source("rust", spec) if _key("rust", crate) == _key("rust", name) else f"package:{crate}"
+    text = _source("rust", spec)
+    return text if _key("rust", crate) == _key("rust", name) else f"package:{crate}@{_before_hash(text)}".rstrip("@")
 
 
 def _given(files: _Files, place: str) -> dict:
@@ -402,6 +424,7 @@ def _given(files: _Files, place: str) -> dict:
         if warnings:
             raise ValueError(warnings[0])
         deps += _scan.DEV_PARSERS.get(name, lambda _: [])(text)
+        deps = _poetry(text, deps) if name == "pyproject.toml" else deps
         rows, other, whole = [], [], None if name in _scan.PARSERS else "requirements"
         if name == "go.mod":
             other, word = _scan.parse_go_mod(text)[0], "indirect"
@@ -450,7 +473,7 @@ def _settings(files: _Files, kind: str, folder: str) -> dict:
             uv, pdm = tool.get("uv", {}), tool.get("pdm", {}).get("resolution", {}).get("overrides", {})
             rows = [(dep["name"], dep["version"] or "")
                     for dep in _scan._requirement_list(uv.get("override-dependencies"))]
-            rows += [(name, _source(kind, spec)) for name, spec in (*uv.get("sources", {}).items(), *pdm.items())]
+            rows += _sources(uv.get("sources")) + _sources(pdm)
         elif kind == "go":
             rows = [*load("go.mod"), *load("go.work")]
         for name, version in rows:
@@ -496,7 +519,7 @@ def _place(files: _Files, place: str, library: str, texts: set, aside: str | Non
     tables = [kind, "catalog"] if any(text.startswith("catalog:") for text in texts) else [kind]
     rules = {text for up in _up(posixpath.dirname(place)) for table in tables for each in (library, "*")
              for text in _settings(files, table, up).get(each, ())}
-    alias = any(text.startswith(("npm:", "package:")) for text in texts | rules)  # another package fills the name
+    alias = any(text.startswith(ALIASES) for text in texts | rules)  # another package fills the name
     found = {"declared": sorted(map(_shown, texts)), "locked": {} if alias else _locked(files, place, library, texts)}
     if rules:
         found["rules"] = sorted(map(_shown, rules))
