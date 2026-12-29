@@ -1598,7 +1598,7 @@ VERSION_FORMS = [
     ('{ git = "https://jane:s3cret@github.com/x/lib", tag = "v1.0.0" }', '{ git = "https://github.com/x/lib", tag = "v1.0.0" }'),
     ("https://h.io/a.tgz https://jane:s3cret@h.io/b.tgz", "https://h.io/a.tgz https://h.io/b.tgz"),
     ("https://jane:s3cret'x@h.io/lib-1.0.0.tgz", "https://h.io/lib-1.0.0.tgz"), ("svn+ssh://jane:s3cret@h.io/lib", "svn+ssh://h.io/lib"),
-    ("https://h.io/x,https://jane:s3cret@h.io/lib.tgz", "https://h.io/x,https://h.io/lib.tgz"),
+    ("https://h.io/x,https://jane:s3cret@h.io/lib.tgz", "https://h.io/x,https://h.io/lib.tgz"), ("https://s3cret@h.io/a https://s3cret@h.io/b", "https://h.io/a https://h.io/b"),
     # The rule cannot cut a login with a blank in it: only the version that the address names is left.
     ("https://jane:s3cret x@h.io/lib-1.0.0.tgz", "1.0.0"), ("https://jane:s3cret x@h.io/lib.tgz", None),
     ("git+https://s3cret x@github.com/x/lib.git#semver:^8.0.0", "^8.0.0"), ("https://h.io/x,https://jane:s3cret x@h.io/lib.tgz", None),

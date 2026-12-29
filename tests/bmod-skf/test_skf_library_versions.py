@@ -1492,7 +1492,7 @@ def test_an_address_without_a_login_or_a_key_keeps_the_hash_of_14_6():
     hashed = lambda text: f"sha256:{hashlib.sha256(text.encode()).hexdigest()}"
     whole = ["https://h/x/lib.git", "ssh://git@h/x/lib.git", "git+ssh://git@h/x/lib.git", "svn+ssh://u@h/lib", "bzr+ssh://u@h/lib", "https://h/@me/lib/latest.tgz", "https://h/lib.tgz#a?b",
              "file:../lib?x", "x/lib?y", *(f"https://h/a.zip?{field}=a&{field.upper()}=b" for field in reader.SOURCE_FIELDS),
-             "https://h/get?file=lib.tgz", "https://h/get?file=dist%2Flib.whl&ref=a"]
+             "https://h/get?file=lib.tgz", "https://h/get?file=dist%2Flib.whl&ref=a", "https://h/get?name=lib%404.1.0"]
     assert [reader._shown(text, "lib", "npm") for text in whole] == [hashed(text) for text in whole]
     assert reader._shown("https://h/a?name=lib-v4.1.0&for=4.1.0", "lib", "npm") == hashed("https://h/a?name=lib-v4.1.0&for=4.1.0")
     assert reader._shown("https://h/get?token=x&file=lib-4.1.0.tgz", "lib", "npm") == f"4.1.0 {hashed(chr(0).join(('https://h/get?file=lib-', '.tgz')))}"
