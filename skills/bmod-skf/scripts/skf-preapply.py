@@ -39,7 +39,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import errno
 import json
 import os
 import re
@@ -86,75 +85,32 @@ def _merge_registries(
 # One function, held by campaign-report.py, skf-preapply.py and skf-write-skill-brief.py: keep the three identical
 # (tests/bmod-skf/test_skf_in_place_writes.py pins them).
 def _write_whole(path: Path, data: bytes) -> None:
-    """Write `data` to `path`. When it does not fit, the earlier file stays as it was, or no file when there was none.
+    """Write `data` to `path`. When that fails, put the earlier text back, or leave no file when there was none.
 
-    The file is written in place, so it keeps its owner, mode and links. It is not emptied first: the part beyond its
-    earlier end goes first, since only that part needs room, and is cut off again when it does not fit. Then the whole
-    text is written from the start, so that of two runs at once one text is left whole. When that fails, on a disk that
-    never writes in place, the earlier bytes are put back. What takes no such write gets the plain one, which empties
-    the file first. A run killed in between can leave a mixed file.
+    The write itself is the plain one, in place, so the file keeps its owner, mode and links. It empties the file first,
+    which gives its room back, so the earlier text fits again, unless another process took that room meanwhile: then the
+    file is left cut.
     """
-    begun = over = made = False
-
-    def put(content: bytes, start: int = 0) -> None:
-        nonlocal begun
-        for _ in range(5):  # again after a cut, which may have met the text of another run
-            os.lseek(fd, start, os.SEEK_SET)
-            rest = memoryview(content)[start:]
-            while rest:
-                rest = rest[os.write(fd, rest):]  # os.write may write fewer bytes than asked
-                begun = True
-            if os.fstat(fd).st_size <= len(content):  # asked now, so that a cut never makes the file longer
-                break
-            os.ftruncate(fd, len(content))
-            begun = True
-        try:
-            os.fsync(fd)  # some disks say only now that they are full
-        except OSError as exc:
-            if exc.errno not in (errno.EINVAL, errno.ENOTSUP):  # a disk that knows no fsync
-                raise
-
-    found = earlier = None
-    with contextlib.suppress(FileNotFoundError):
-        found = os.stat(path)
-    plain = found is not None and not stat.S_ISREG(found.st_mode)  # a device or a pipe; a folder is an error
-    for stream in (1, 2) if found is not None else ():  # a file that this run's own output goes to
-        with contextlib.suppress(OSError):  # the stream can be closed
-            plain = plain or os.path.samestat(found, os.fstat(stream))
-    if plain:
-        path.write_bytes(data)
-        return
-    with contextlib.suppress(OSError):  # no file, or one this user may only write
-        earlier = path.read_bytes()
+    there, opened, earlier = True, False, None
     try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o666)
-        try:
-            end = os.fstat(fd).st_size
-            made = found is None and not end
-            if end < len(data):
-                put(data, end)
-            over = True
-            put(data)
-        except OSError:
-            with contextlib.suppress(OSError):
-                if begun and os.fstat(fd).st_size > end:
-                    os.ftruncate(fd, end)
-            if begun and over and earlier is not None:
-                with contextlib.suppress(OSError):  # the user reads the error of the write
-                    put(earlier)
-            raise
-        finally:
-            os.close(fd)
-    except OSError as exc:
-        try:
-            if begun or exc.errno in (errno.ENOSPC, errno.EDQUOT, errno.EFBIG, errno.EIO):
-                raise
-            path.write_bytes(data)  # a disk that takes a file only emptied; a file that is refused is refused again
-        except OSError:
-            if made:
-                with contextlib.suppress(OSError):
+        if stat.S_ISREG(os.stat(path).st_mode):  # reading a device or a pipe can wait for ever
+            earlier = path.read_bytes()
+    except FileNotFoundError:
+        there = False
+    except (OSError, MemoryError):  # a file this user may only write, or a huge one
+        pass
+    try:
+        with path.open("wb") as file:
+            opened = True
+            file.write(data)
+    except OSError:
+        if opened:  # a file that could not be opened is untouched
+            with contextlib.suppress(OSError):  # the user reads the error of the write
+                if not there:
                     os.unlink(os.path.realpath(path))
-            raise
+                elif earlier is not None:
+                    path.write_bytes(earlier)
+        raise
 
 
 def _write_text(path: Path, text: str) -> None:

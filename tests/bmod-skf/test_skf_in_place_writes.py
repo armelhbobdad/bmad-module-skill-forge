@@ -1,18 +1,18 @@
-"""A full disk never costs the file a script writes over.
+"""A write that fails puts the file it was to replace back.
 
 campaign-report.py, skf-preapply.py and `skf-write-skill-brief.py amend` (its .bak copy) opened their target in place,
-which empties it before the first byte is written. They now share _write_whole, which writes in place too, but first the
-part beyond the earlier end, and only when that fits over the earlier bytes. skf-github-fetch.py takes the cut copy of a
+which empties it before the first byte is written. They now share _write_whole: the same write, and when it fails the
+earlier text is put back, or no file is left when there was none. skf-github-fetch.py takes the cut copy of a
 file it lists as failed away again. So does Setup Forge with a cut preferences.yaml and a cut .gitignore of the
 run root, which every later run would keep, and `campaign-state.py log` with a cut entry.
 """
 
 from __future__ import annotations
 
-import contextlib
 import errno
 import importlib.util
 import inspect
+import io
 import json
 import os
 import stat
@@ -32,77 +32,54 @@ POSIX = pytest.mark.skipif(os.name == "nt", reason="POSIX modes, links and devic
 # Runs a script on a disk that has room for the first ROOM bytes of the file TARGET (`*`: of each file). MODE holds what
 # else there is to it:
 #   slow     it takes 7 bytes at a time
-#   late     it says only at the flush that it is full
-#   moves    it never writes in place: of the bytes over the earlier ones 5 fit, or, with `late`, none are flushed. What
-#            is written after that fits
-#   stopped  the run is killed at the first byte over the earlier ones
-#   EINVAL, ENOTSUP  the error of a disk that knows no flush
-#   open=, write=    the error it has for a file opened without being emptied, or for each byte written to one
-#   with=, back=     with `moves`: its error in place of the full disk, and the one it has for what is written after that
-#   dup              it opens a file that descriptor 1 or 2 has open as a copy of that descriptor, as macOS does /dev/stdout
-# Room a file gives up when it is emptied goes to another process at once.
+#   late     it says only when the file is closed that it is full
+#   with=    its error in place of the full disk
+#   taken    another process takes the room the file gave up: 5 bytes of what is written after that fit, and then the
+#            disk can only be read
+#   open=    the error it has for the file when it is opened, the first time
+#   dup      it opens a file that descriptor 1 or 2 has open as a copy of that descriptor, as macOS does /dev/stdout
 DRIVER = """
-import errno, os, runpy, sys
-mode, room, target, script = sys.argv[1].split(), int(sys.argv[2]), sys.argv[3], sys.argv[4]
+import errno, io, os, pathlib, runpy, sys
+disk, room, target, script = sys.argv[1].split(), int(sys.argv[2]), sys.argv[3], sys.argv[4]
 sys.argv = sys.argv[4:]
-real_open, real_write, real_fsync, ends, state = os.open, os.write, os.fsync, {}, {"over": 0, "flushed": 0, "failed": False}
+errors, real_open, opened = dict(word.split("=") for word in disk if "=" in word), pathlib.Path.open, []
 
-errors = dict(word.split("=") for word in mode if "=" in word)
+def error(name):
+    return OSError(getattr(errno, name), "No space left on device" if name == "ENOSPC" else name)
 
-def fail(name):
-    state["failed"] = True
-    raise OSError(getattr(errno, name), "No space left on device" if name == "ENOSPC" else name)
+class Disk(io.FileIO):
+    def __init__(self, file):
+        super().__init__(file, "wb")
+        self.first, self.room = not opened, 10**9
+        if self.first or target == "*":
+            self.room = room
+        elif "taken" in disk:
+            self.room = 5
+        opened.append(file)
 
-def no_space():
-    fail(errors.get("with", "ENOSPC"))
+    def write(self, data):
+        left = len(data) if "late" in disk and self.first else self.room - self.tell()
+        if left <= 0:
+            raise error(errors.get("with", "ENOSPC") if self.first else "EROFS")
+        return super().write(bytes(data[:min(left, 7) if "slow" in disk else left]))
 
-def open_(path, flags, *args, **kwargs):
-    global room
-    ours = flags & (os.O_WRONLY | os.O_RDWR) and target in ("*", os.path.realpath(path))
-    if ours and "open" in errors:
-        fail(errors["open"])
-    if ours and "dup" in mode:
-        return os.dup(next(fd for fd in (1, 2) if os.path.samestat(os.fstat(fd), os.stat(path))))
-    fd = real_open(path, flags, *args, **kwargs)
-    ends.pop(fd, None)
-    if ours:
-        ends[fd] = os.fstat(fd).st_size
-        if flags & os.O_TRUNC:
-            room = 0
-    return fd
+    def close(self):
+        full = not self.closed and "late" in disk and self.first and os.fstat(self.fileno()).st_size > self.room
+        super().close()
+        if full:
+            raise error("ENOSPC")
 
-def write(fd, data):
-    if fd not in ends:
-        return real_write(fd, data)
-    if "write" in errors:
-        fail(errors["write"])
-    at, left = os.lseek(fd, 0, os.SEEK_CUR), len(data)
-    if at < ends[fd] and state["failed"] and "back" in errors:
-        fail(errors["back"])
-    if at < ends[fd] and "stopped" in mode:
-        os._exit(9)
-    if at < ends[fd] and not state["failed"]:
-        if "moves" in mode and "late" not in mode:
-            left = 5 - state["over"]
-            state["over"] = 5
-    elif at >= ends[fd] and "late" not in mode:
-        left = room - at
-    if left <= 0:
-        no_space()
-    return real_write(fd, bytes(data[:min(left, 7) if "slow" in mode else left]))
+def open_(path, mode="r", *args, **kwargs):
+    if "w" not in mode or target not in ("*", os.path.realpath(path)):
+        return real_open(path, mode, *args, **kwargs)
+    if "open" in errors and not opened:
+        opened.append(path)
+        raise error(errors["open"])
+    if "dup" in disk:
+        return io.FileIO(os.dup(next(fd for fd in (1, 2) if os.path.samestat(os.fstat(fd), os.stat(path)))), "wb")
+    return io.BufferedWriter(Disk(path))
 
-def fsync(fd):
-    if fd in ends:
-        for name in ("EINVAL", "ENOTSUP"):
-            if name in mode:
-                raise OSError(getattr(errno, name), name)
-        state["flushed"] += 1
-        if "late" in mode and not state["failed"] and (
-                state["flushed"] == 2 if "moves" in mode else os.fstat(fd).st_size > room):
-            no_space()
-    real_fsync(fd)
-
-os.open, os.write, os.fsync = open_, write, fsync
+pathlib.Path.open = open_
 runpy.run_path(script, run_name="__main__")
 """
 ENOUGH = 10**9
@@ -189,12 +166,16 @@ def _first(case) -> None:
     case.file.unlink()
 
 
-# What a disk that is full does, with the room it has: some, none at all, or enough but never in place.
+# What a disk that is full does, with the room it has.
 FULL = pytest.mark.parametrize("mode, room", [
-    ("", 200), ("", 0), ("slow", 200), ("late", 200), ("moves", ENOUGH), ("moves late", ENOUGH)])
+    ("", 200), ("slow", 200), ("late", 200), ("with=EIO", 200), ("with=EDQUOT", 200), ("", 0)])
 
 
-@pytest.mark.parametrize("mode", ["", "slow", "EINVAL", "ENOTSUP"])
+def _told(mode: str) -> str:
+    return mode.partition("with=")[2] or NO_SPACE
+
+
+@pytest.mark.parametrize("mode", ["", "slow"])
 def test_the_file_is_written_whole_with_room_for_no_more_than_itself(case, mode):
     expected, before = _written(case), case.files()
     code, said = case.run(mode, len(expected))
@@ -204,25 +185,21 @@ def test_the_file_is_written_whole_with_room_for_no_more_than_itself(case, mode)
 
 
 @FULL
-def test_a_full_disk_leaves_the_earlier_file(case, mode, room):
+@pytest.mark.parametrize("earlier", ["shorter", "longer", "empty"])
+def test_the_earlier_file_is_put_back_when_the_disk_is_full(case, mode, room, earlier):
+    if hasattr(case, "entry") and earlier == "empty":
+        pytest.skip("it writes over files that hold a word it looks for")
+    if earlier != "shorter":
+        case.earlier = case.earlier + b"one line more\n" * 200 if earlier == "longer" else b""
+        case.file.write_bytes(case.earlier)
     before = case.files()
     code, said = case.run(mode, room)
-    assert code == case.code and NO_SPACE in said
+    assert code == case.code and _told(mode) in said
     assert case.file.read_bytes() == case.earlier
     assert case.files() == before
 
 
-def test_the_earlier_bytes_are_written_over_last(case):
-    """A run killed before that leaves them, with the rest of the new text behind."""
-    expected = _written(case)
-    assert case.run("stopped", room=200)[0] == case.code, "nothing is written over them when the rest does not fit"
-    assert case.file.read_bytes() == case.earlier
-    assert case.run("stopped")[0] == 9
-    assert case.file.read_bytes() == case.earlier + expected[len(case.earlier):]
-
-
-@pytest.mark.parametrize("mode", ["", "slow"])
-def test_a_shorter_text_needs_no_room_and_leaves_no_rest_of_the_longer_one(case, mode):
+def test_a_shorter_text_leaves_no_rest_of_the_longer_one(case):
     if hasattr(case, "entry"):
         case.entry["fix"], case.earlier = "", b"OLD\n" + case.earlier + b"OLD\n" * 3
         case.registry.write_text(json.dumps({"version": 1, "workarounds": [case.entry]}), encoding="utf-8")
@@ -231,27 +208,34 @@ def test_a_shorter_text_needs_no_room_and_leaves_no_rest_of_the_longer_one(case,
     else:
         expected = _written(case)
         case.file.write_bytes(b"x" * (len(expected) + 500))
-    code, said = case.run(mode, room=0)
+    code, said = case.run(room=len(expected))
     assert code == 0, said
     assert case.file.read_bytes() == expected
 
 
-def test_an_empty_file_stays_an_empty_file_when_the_disk_is_full(case):
-    if hasattr(case, "entry"):
-        pytest.skip("it writes over files that hold a word it looks for")
-    case.file.write_bytes(b"")
-    code, said = case.run(room=200)
-    assert code == case.code and NO_SPACE in said
-    assert case.file.read_bytes() == b""
+def test_a_file_is_left_cut_when_another_process_takes_the_room_it_gave_up(case):
+    """As before. The user reads the error of the write, not the one of the putting back."""
+    code, said = case.run("taken", room=200)
+    told = said.splitlines()[-1]  # above it, a traceback of preapply can show the driver's own lines
+    assert code == case.code and NO_SPACE in told and "EROFS" not in told
+    assert case.file.read_bytes() == case.earlier[:5]
 
 
-@pytest.mark.parametrize("mode, room", [("", 200), ("", 0), ("late", 200)])
+@FULL
 def test_a_first_file_that_does_not_fit_is_not_left_cut(case, mode, room):
     _first(case)
     before = case.files()
     code, said = case.run(mode, room)
-    assert code == case.code and NO_SPACE in said
+    assert code == case.code and _told(mode) in said
     assert case.files() == before
+
+
+def test_a_file_that_cannot_be_opened_is_not_touched(case):
+    """`open=ENOSPC` is an overlay that has no room to copy the earlier file up."""
+    os.utime(case.file, ns=(10**18, 10**18))
+    code, said = case.run("open=ENOSPC")
+    assert code == case.code and NO_SPACE in said
+    assert (case.file.read_bytes(), case.file.stat().st_mtime_ns) == (case.earlier, 10**18)
 
 
 @POSIX
@@ -267,8 +251,8 @@ def test_a_first_file_gets_the_mode_of_the_umask(case):
 
 
 @POSIX
-@pytest.mark.parametrize("mode, room", [("", ENOUGH), ("", 200), ("moves", ENOUGH)])
-def test_it_stays_the_same_file_with_its_owner_and_mode(case, tmp_path, mode, room):
+@pytest.mark.parametrize("room", [ENOUGH, 200])
+def test_it_stays_the_same_file_with_its_owner_and_mode(case, tmp_path, room):
     """So its other hard link still names it, and a second user's run does not take it from the first."""
     other = tmp_path / "other-name.md"
     os.link(case.file, other)
@@ -277,7 +261,7 @@ def test_it_stays_the_same_file_with_its_owner_and_mode(case, tmp_path, mode, ro
         os.chown(case.file, -1, group)
     case.file.chmod(0o600)
     before = case.file.stat()
-    case.run(mode, room)
+    case.run(room=room)
     after = case.file.stat()
     assert (after.st_ino, after.st_uid, after.st_gid, after.st_mode) == (
         before.st_ino, before.st_uid, before.st_gid, before.st_mode)
@@ -338,10 +322,11 @@ def test_a_read_only_file_is_refused_and_not_replaced(case):
 
 @POSIX
 @pytest.mark.parametrize("room", [ENOUGH, 200])
-def test_a_file_this_user_may_only_write_is_written_or_stays(case, room):
+def test_a_file_this_user_may_only_write_is_written_as_before(case, room):
+    """It cannot be read, so a full disk leaves it cut."""
     if hasattr(case, "entry"):
         pytest.skip("it writes over files it has read")
-    expected = _written(case) if room == ENOUGH else case.earlier
+    expected = _written(case)[:room]
     case.file.chmod(0o200)
     if os.access(case.file, os.R_OK):
         pytest.skip("this user may read a file of mode 0200")
@@ -349,37 +334,6 @@ def test_a_file_this_user_may_only_write_is_written_or_stays(case, room):
     case.file.chmod(0o600)
     assert code == (0 if room == ENOUGH else case.code), said
     assert case.file.read_bytes() == expected
-
-
-@pytest.mark.parametrize("mode", ["moves with=EIO", "moves with=EDQUOT", "moves late with=EIO", "moves late with=EDQUOT"])
-def test_any_error_over_the_earlier_bytes_puts_them_back(case, mode):
-    code, said = case.run(mode)
-    assert code == case.code and mode.split("=")[1] in said
-    assert case.file.read_bytes() == case.earlier
-
-
-def test_the_error_of_the_write_is_told_when_the_earlier_bytes_cannot_be_put_back(case):
-    code, said = case.run("moves back=EROFS")
-    assert code == case.code and NO_SPACE in said and "EROFS" not in said
-    assert len(case.file.read_bytes()) == len(case.earlier), "what was behind them is cut off all the same"
-
-
-@pytest.mark.parametrize("mode", ["open=EPERM", "write=EPERM", "write=ESPIPE"])
-def test_a_disk_that_takes_a_file_only_emptied_or_in_order_gets_it_so(case, mode):
-    """As before: a network folder can refuse the write that keeps the earlier bytes."""
-    expected = _written(case)
-    code, said = case.run(mode)
-    assert code == 0, said
-    assert case.file.read_bytes() == expected
-
-
-@pytest.mark.parametrize("mode", [f"{at}={name}" for at in ("open", "write")
-                                  for name in ("ENOSPC", "EDQUOT", "EFBIG", "EIO")])
-def test_a_disk_with_no_room_or_a_fault_never_gets_the_file_emptied(case, mode):
-    """`open=ENOSPC` is an overlay that has no room to copy the earlier file up."""
-    code, said = case.run(mode)
-    assert code == case.code and (NO_SPACE if "ENOSPC" in mode else mode.split("=")[1]) in said
-    assert case.file.read_bytes() == case.earlier
 
 
 @POSIX
@@ -408,20 +362,25 @@ def test_a_report_can_go_to_a_named_pipe(tmp_path):
 
 
 @POSIX
+@pytest.mark.parametrize("mode", ["", "dup"])
 @pytest.mark.parametrize("stream", ["stdout", "stderr"])
-def test_a_report_can_go_to_the_file_a_stream_of_the_run_goes_to(tmp_path, stream):
-    """`--output-file /dev/stdout >> run.log`: the report is whole and the result line lands behind it, as before."""
+def test_a_report_can_go_to_the_file_a_stream_of_the_run_goes_to(tmp_path, stream, mode):
+    """`--output-file /dev/stdout >> run.log`: the report is whole and the result line lands behind it, as before. Linux
+    empties the log first. macOS does not, so its earlier lines stay in front."""
     case = _campaign(tmp_path)
     case.argv[case.argv.index(case.file)] = f"/dev/{stream}"
     log = tmp_path / "run.log"
-    log.write_bytes(b"a line of an earlier run\n" * 5)
+    earlier = b"a line of an earlier run\n" * 5
+    log.write_bytes(earlier)
     with open(log, "ab") as out:
         streams = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, stream: out}
-        proc = subprocess.run([sys.executable, "-X", "utf8", "-c", DRIVER, "dup", str(ENOUGH), str(log), str(case.script),
+        proc = subprocess.run([sys.executable, "-X", "utf8", "-c", DRIVER, mode, str(ENOUGH), str(log), str(case.script),
                                *map(str, case.argv)], timeout=120, **streams)
     assert proc.returncode == 0
-    report, rest = log.read_bytes()[:len(_written(case))], log.read_bytes()[len(_written(case)):]
-    assert report == _written(case) and json.loads(proc.stdout or rest)["status"] == "success"
+    lines = log.read_bytes()
+    assert lines.startswith(earlier) or not mode
+    lines, report = lines.removeprefix(earlier), _written(case)
+    assert lines.startswith(report) and json.loads(proc.stdout or lines.removeprefix(report))["status"] == "success"
 
 
 def test_a_payload_that_does_not_fit_leaves_no_file_for_step_11(tmp_path):
@@ -449,218 +408,122 @@ def test_each_text_gets_the_line_ends_of_the_system(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def writer(tmp_path, monkeypatch):
-    """_write_whole on a file that holds `theirs`; `full` lets every flush say that the disk is full."""
-    module, file = _load(SHARED / "skf-preapply.py"), tmp_path / "file.md"
+def writer(tmp_path):
+    """_write_whole on a file that holds `theirs`."""
+    file = tmp_path / "file.md"
     file.write_bytes(b"theirs\n")
+    return SimpleNamespace(write=_load(SHARED / "skf-preapply.py")._write_whole, file=file)
 
-    def fsync(fd):
-        raise OSError(errno.ENOSPC, NO_SPACE)
 
-    return SimpleNamespace(write=module._write_whole, file=file, full=lambda: monkeypatch.setattr(os, "fsync", fsync))
+# Every call of `os` that changes a file.
+CHANGES = [name for name in ("open", "write", "pwrite", "fsync", "fdatasync", "ftruncate", "truncate", "unlink", "remove",
+                             "rename", "replace", "link", "symlink", "chmod", "chown", "utime") if hasattr(os, name)]
+
+
+@pytest.mark.parametrize("earlier", [b"theirs\n", b"", b"theirs\n" * 9000, None])
+@pytest.mark.parametrize("data", [b"a text\n", b"", b"a text\n" * 9000])
+def test_a_write_that_works_is_the_plain_write_and_nothing_else(writer, monkeypatch, earlier, data):
+    """So a disk, a system or a second run at the same time finds nothing here that it did not find before."""
+    calls, real_open = [], Path.open
+
+    class Watched(io.FileIO):
+        def write(self, data):
+            calls.append(("write", self.tell(), len(data)))
+            return super().write(data)
+
+        def seek(self, *args):
+            calls.append(("seek", *args))
+            return super().seek(*args)
+
+        def truncate(self, *args):
+            calls.append(("truncate", *args))
+            return super().truncate(*args)
+
+        def close(self):
+            calls.append(("close", self.closed))
+            super().close()
+
+    def open_(path, mode="r", *args, **kwargs):
+        if mode.startswith("r") and "+" not in mode:
+            return real_open(path, mode, *args, **kwargs)
+        calls.append(("open", mode, args, kwargs))
+        return io.BufferedWriter(Watched(path, mode))
+
+    def watched(name, real):
+        return lambda *args, **kwargs: calls.append((name, args[1:])) or real(*args, **kwargs)
+
+    def seen(write):
+        writer.file.unlink(missing_ok=True)
+        if earlier is not None:
+            writer.file.write_bytes(earlier)
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "open", open_)
+            for name in CHANGES:
+                patch.setattr(os, name, watched(name, getattr(os, name)))
+            write(writer.file, data)
+        assert writer.file.read_bytes() == data
+        found = calls[:]
+        calls.clear()
+        return found
+
+    plain = seen(Path.write_bytes)
+    assert [call[0] for call in plain if call[0] != "close"] == ["open"] + ["write"] * bool(data)
+    assert seen(writer.write) == plain
+
+
+@pytest.mark.parametrize("error", [PermissionError(errno.EACCES, "Permission denied"), MemoryError()])
+@pytest.mark.parametrize("name", ["stat", "read_bytes"])
+def test_a_file_that_cannot_be_read_first_is_written_as_before(writer, monkeypatch, name, error):
+    def refuse(*args, **kwargs):
+        raise error
+
+    with monkeypatch.context() as patch:
+        patch.setattr(*((os, name) if name == "stat" else (Path, name)), refuse)
+        writer.write(writer.file, b"a text\n")
+    assert writer.file.read_bytes() == b"a text\n"
+
+
+@pytest.mark.parametrize("error", [OSError(errno.ENOSPC, NO_SPACE), KeyboardInterrupt()])
+def test_what_is_there_is_left_when_it_was_not_seen_or_the_run_is_stopped(writer, monkeypatch, error):
+    """A file whose folder could not be asked is not taken for a first one, and a run that is stopped ends at once."""
+    real_open, failed = Path.open, []
+
+    class Fails(io.FileIO):
+        def write(self, data):
+            failed.append(data)
+            raise error
+
+    def open_(path, mode="r", *args, **kwargs):
+        return Fails(path, mode) if mode == "wb" and not failed else real_open(path, mode, *args, **kwargs)
+
+    def refuse(*args, **kwargs):
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    with monkeypatch.context() as patch, pytest.raises(type(error)):
+        patch.setattr(Path, "open", open_)
+        if isinstance(error, OSError):
+            patch.setattr(os, "stat", refuse)
+        writer.write(writer.file, b"a text\n")
+    assert writer.file.read_bytes() == b""
 
 
 def test_a_file_another_process_makes_meanwhile_is_not_taken_away(writer, monkeypatch):
-    def stat_(path, **kwargs):
+    """It was not there when this run looked, and it cannot be opened."""
+    real_open = Path.open
+
+    def gone(*args, **kwargs):
         raise FileNotFoundError(errno.ENOENT, "No such file or directory")
 
-    writer.full()
-    with monkeypatch.context() as patch, pytest.raises(OSError, match=NO_SPACE):
-        patch.setattr(os, "stat", stat_)
-        writer.write(writer.file, b"a longer text of this run\n")
-    assert writer.file.read_bytes() == b"theirs\n"
-
-
-def test_a_file_that_cannot_be_looked_at_is_an_error_and_is_not_written(writer, monkeypatch):
-    def stat_(path, **kwargs):
-        raise PermissionError(errno.EACCES, "Permission denied")
+    def open_(path, mode="r", *args, **kwargs):
+        if mode == "wb":
+            raise PermissionError(errno.EACCES, "Permission denied")
+        return real_open(path, mode, *args, **kwargs)
 
     with monkeypatch.context() as patch, pytest.raises(PermissionError):
-        patch.setattr(os, "stat", stat_)
-        writer.write(writer.file, b"a longer text of this run\n")
-    assert writer.file.read_bytes() == b"theirs\n"
-
-
-def test_a_text_cut_to_nothing_is_put_back_when_the_flush_fails(writer):
-    writer.full()
-    with pytest.raises(OSError, match=NO_SPACE):
-        writer.write(writer.file, b"")
-    assert writer.file.read_bytes() == b"theirs\n"
-
-
-def test_the_earlier_bytes_are_put_back_when_the_file_cannot_be_cut(writer, monkeypatch):
-    def ftruncate(fd, size):
-        raise OSError(errno.EIO, "no cut")
-
-    monkeypatch.setattr(os, "ftruncate", ftruncate)
-    with pytest.raises(OSError, match="no cut"):
-        writer.write(writer.file, b"new\n")
-    assert writer.file.read_bytes() == b"theirs\n"
-
-
-def test_a_write_refused_after_its_first_bytes_is_no_reason_to_empty_the_file(writer, monkeypatch):
-    real, calls = os.write, []
-
-    def write(fd, data):
-        calls.append(fd)
-        if len(calls) > 1:
-            raise PermissionError(errno.EPERM, "Operation not permitted")
-        return real(fd, bytes(data[:3]))
-
-    with monkeypatch.context() as patch, pytest.raises(PermissionError):
-        patch.setattr(os, "write", write)
-        writer.write(writer.file, b"a longer text of this run\n")
-    assert writer.file.read_bytes() == b"theirs\n"
-
-
-def test_a_first_file_is_not_left_when_the_plain_write_fails_too(writer, monkeypatch):
-    def refuse(*args):
-        raise PermissionError(errno.EPERM, "Operation not permitted")
-
-    def write_bytes(path, data):
-        raise OSError(errno.ENOSPC, NO_SPACE)
-
-    writer.file.unlink()
-    with monkeypatch.context() as patch, pytest.raises(OSError, match=NO_SPACE):
-        patch.setattr(os, "write", refuse)
-        patch.setattr(Path, "write_bytes", write_bytes)
+        patch.setattr(os, "stat", gone)
+        patch.setattr(Path, "open", open_)
         writer.write(writer.file, b"a text\n")
-    assert not writer.file.exists()
-
-
-@pytest.mark.parametrize("flush, theirs, left", [
-    (1, b"th", None),  # it cut the file: the whole text is written all the same
-    (1, b"theirs, and much longer than the text of this run\n", None),
-    (2, b"th", b"th"),  # it wrote last: its text stays, and is not made longer
-])
-def test_another_run_that_writes_meanwhile_leaves_no_hole_and_no_rest(writer, monkeypatch, flush, theirs, left):
-    """What another run writes over the file while this one waits for the disk."""
-    calls = []
-
-    def fsync(fd):
-        calls.append(fd)
-        if len(calls) == flush:
-            writer.file.write_bytes(theirs)
-
-    monkeypatch.setattr(os, "fsync", fsync)
-    writer.write(writer.file, b"a longer text of this run\n")
-    assert writer.file.read_bytes() == (left or b"a longer text of this run\n")
-
-
-def test_a_cut_that_meets_the_text_of_another_run_leaves_no_mix_of_the_two(writer, monkeypatch):
-    real, calls = os.ftruncate, []
-
-    def ftruncate(fd, size):
-        calls.append(size)
-        if len(calls) == 1:
-            writer.file.write_bytes(b"the text of another run\n")
-        real(fd, size)
-
-    monkeypatch.setattr(os, "ftruncate", ftruncate)
-    writer.write(writer.file, b"new\n")
-    assert writer.file.read_bytes() == b"new\n"
-
-
-def test_a_disk_that_takes_no_cut_and_says_nothing_does_not_hold_the_run(writer, monkeypatch):
-    calls = []
-
-    def ftruncate(fd, size):
-        calls.append(size)
-        assert len(calls) < 50, "the write goes round for ever"
-
-    monkeypatch.setattr(os, "ftruncate", ftruncate)
-    writer.write(writer.file, b"new\n")
-    assert writer.file.read_bytes() == b"new\nrs\n"
-
-
-def test_the_earlier_bytes_are_put_back_when_the_rest_cannot_be_cut_off(writer, monkeypatch):
-    real, over = os.write, []
-
-    def write(fd, data):
-        if os.lseek(fd, 0, os.SEEK_CUR) == 0:
-            over.append(fd)
-            if len(over) == 1:
-                return real(fd, bytes(data[:3]))
-        elif len(over) == 1:
-            over.append(fd)
-            raise OSError(errno.ENOSPC, NO_SPACE)
-        return real(fd, data)
-
-    def ftruncate(fd, size):
-        raise OSError(errno.EIO, "no cut")
-
-    monkeypatch.setattr(os, "write", write)
-    monkeypatch.setattr(os, "ftruncate", ftruncate)
-    with pytest.raises(OSError, match=NO_SPACE):
-        writer.write(writer.file, b"a longer text of this run\n")
-    assert writer.file.read_bytes().startswith(b"theirs\n")
-
-
-def test_a_shorter_text_that_another_run_wrote_last_is_not_made_longer(writer, monkeypatch):
-    real = os.write
-
-    def write(fd, data):
-        first = os.lseek(fd, 0, os.SEEK_CUR) == 0
-        count = real(fd, data)
-        if first:
-            writer.file.write_bytes(b"th")
-        return count
-
-    monkeypatch.setattr(os, "write", write)
-    writer.write(writer.file, b"a longer text of this run\n")
-    assert writer.file.read_bytes() == b"th"
-
-
-@pytest.mark.parametrize("full", [False, True])
-def test_the_file_is_closed_and_a_closed_stream_is_no_error(writer, monkeypatch, full):
-    """Windows does not let a file go that is still open."""
-    fstat, close, closed = os.fstat, os.close, []
-
-    def no_stream(fd):
-        if fd in (1, 2):
-            raise OSError(errno.EBADF, "Bad file descriptor")
-        return fstat(fd)
-
-    if full:
-        writer.full()
-    with monkeypatch.context() as patch, pytest.raises(OSError, match=NO_SPACE) if full else contextlib.nullcontext():
-        patch.setattr(os, "fstat", no_stream)
-        patch.setattr(os, "close", lambda fd: closed.append(fd) or close(fd))
-        writer.write(writer.file, b"a text\n")
-    assert len(closed) == 1
-    assert writer.file.read_bytes() == (b"theirs\n" if full else b"a text\n")
-
-
-def test_a_file_that_could_not_be_read_is_not_emptied_in_place_of_put_back(writer, monkeypatch):
-    real, calls = os.write, []
-
-    def write(fd, data):
-        if os.lseek(fd, 0, os.SEEK_CUR) < 7:
-            calls.append(fd)
-            if len(calls) > 1:
-                raise OSError(errno.ENOSPC, NO_SPACE)
-            return real(fd, bytes(data[:3]))
-        return real(fd, data)
-
-    def read_bytes(path):
-        raise PermissionError(errno.EACCES, "Permission denied")
-
-    with monkeypatch.context() as patch, pytest.raises(OSError, match=NO_SPACE):
-        patch.setattr(os, "write", write)
-        patch.setattr(Path, "read_bytes", read_bytes)
-        writer.write(writer.file, b"a longer text of this run\n")
-    assert writer.file.read_bytes() == b"a lirs\n"
-
-
-def test_a_cut_back_does_not_make_the_file_longer(writer, monkeypatch):
-    def fsync(fd):
-        os.truncate(writer.file, 2)
-        raise OSError(errno.ENOSPC, NO_SPACE)
-
-    monkeypatch.setattr(os, "fsync", fsync)
-    with pytest.raises(OSError, match=NO_SPACE):
-        writer.write(writer.file, b"a longer text of this run\n")
-    assert writer.file.read_bytes() == b"th"
+    assert writer.file.read_bytes() == b"theirs\n"
 
 
 def test_the_three_copies_are_one_function():
