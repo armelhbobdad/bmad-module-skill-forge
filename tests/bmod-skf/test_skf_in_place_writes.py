@@ -3,7 +3,9 @@
 campaign-report.py, skf-preapply.py and `skf-write-skill-brief.py amend` (its .bak copy) opened their target in place,
 which empties it before the first byte is written. They now share _write_whole: a file beside the target, renamed over
 it, and, where that cannot be done, the target written over in place and put back when the new data does not fit.
-skf-github-fetch.py takes the cut copy of a file it lists as failed away again.
+skf-github-fetch.py takes the cut copy of a file it lists as failed away again. So does Setup Forge with a cut
+preferences.yaml and a cut .gitignore of the run root, which every later run would keep, and `campaign-state.py log`
+with a cut entry.
 """
 
 from __future__ import annotations
@@ -292,16 +294,16 @@ def test_the_three_copies_are_one_function():
 
 
 class _Cut:
-    """A file on a disk with room for 4 bytes. `late`: the error comes at the close, as for a small buffered write."""
+    """A file on a disk with room for one byte. `late`: the error comes at the close, as for a small buffered write."""
 
-    def __init__(self, path, late):
-        self.file, self.late = open(path, "wb"), late
+    def __init__(self, path, mode, late, **kwargs):
+        self.file, self.late = open(path, mode, **kwargs), late
 
     def __enter__(self):
         return self
 
     def write(self, data):
-        self.file.write(data[:4])
+        self.file.write(data[:1])
         if not self.late:
             raise OSError(errno.ENOSPC, NO_SPACE)
 
@@ -315,7 +317,7 @@ class _Cut:
 def test_a_fetched_file_that_does_not_fit_leaves_no_cut_copy(tmp_path, monkeypatch, late):
     fetch = _load(SHARED / "skf-github-fetch.py")
     monkeypatch.setattr(fetch, "_raw", lambda owner, repo, ref, path: (b"0123456789", ""))
-    monkeypatch.setattr(fetch, "open", lambda path, mode: _Cut(path, late) if path.name == "b.py" else open(path, mode),
+    monkeypatch.setattr(fetch, "open", lambda path, mode: _Cut(path, mode, late) if path.name == "b.py" else open(path, mode),
                         raising=False)
     result = fetch.fetch("o", "r", "HEAD", ["a.py", "src/b.py", "c.py"], tmp_path)
     assert result["fetched"] == ["a.py", "c.py"]
@@ -337,3 +339,155 @@ def test_a_file_that_cannot_be_opened_is_left_alone(tmp_path, monkeypatch):
         assert file.read_bytes() == b"whole"
     finally:
         file.chmod(0o644)
+
+
+# --------------------------------------------------------------------------
+# Setup Forge: the sidecar's preferences.yaml, and the .gitignore of the run root
+# --------------------------------------------------------------------------
+
+
+def _preferences(tmp_path: Path) -> SimpleNamespace:
+    helper, file = _load(SHARED / "skf-seed-sidecar.py"), tmp_path / "forger-sidecar" / "preferences.yaml"
+    seed = SHARED / "forger" / "preferences.yaml"
+
+    def run() -> str:
+        try:
+            return helper.seed_preferences(file.parent, seed)
+        except helper.SeedError as error:
+            assert NO_SPACE in str(error) or "Permission denied" in str(error)
+            return "failed"
+
+    return SimpleNamespace(helper=helper, file=file, run=run, whole=seed.read_bytes())
+
+
+def _run_root(tmp_path: Path) -> SimpleNamespace:
+    helper, file = _load(SHARED / "skf-emit-result-envelope.py"), tmp_path / ".skf-run" / ".gitignore"
+    return SimpleNamespace(helper=helper, file=file, whole=b"*\n",
+                           run=lambda: helper.sweep_runs(file.parent, "skf-setup-")["gitignore"])
+
+
+@pytest.fixture(params=[_preferences, _run_root], ids=["preferences", "run-root"])
+def first(request, tmp_path):
+    """A file Setup Forge creates once and then keeps: `run` gives created, kept or failed."""
+    made = request.param(tmp_path)
+    made.file.parent.mkdir()
+    return made
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_a_file_setup_creates_that_does_not_fit_is_created_by_the_next_run(first, monkeypatch, late):
+    with monkeypatch.context() as disk:
+        disk.setattr(first.helper, "open", lambda path, mode, **kw: _Cut(path, mode, late, **kw), raising=False)
+        assert first.run() == "failed"
+    assert list(first.file.parent.iterdir()) == []
+    assert first.run() == "created"
+    assert first.file.read_bytes() == first.whole
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_a_file_that_appears_before_setup_creates_it_is_never_touched(first, monkeypatch, refused):
+    def open_(path, mode, **kwargs):
+        first.file.write_bytes(b"mine\n")
+        if refused:
+            raise PermissionError(errno.EACCES, "Permission denied")
+        return open(path, mode, **kwargs)
+
+    monkeypatch.setattr(first.helper, "open", open_, raising=False)
+    assert first.run() == ("failed" if refused else "kept")
+    assert first.file.read_bytes() == b"mine\n"
+
+
+# --------------------------------------------------------------------------
+# campaign-state.py log
+# --------------------------------------------------------------------------
+
+STATE = CAMPAIGN / "scripts" / "campaign-state.py"
+EARLIER = b"- 2026-01-01T00:00:00+00:00 (event) alpha failed\n- 2026-01-02T00:00:00+00:00 (auto) go on\n"
+
+
+@pytest.fixture
+def log(tmp_path):
+    """`run(mode)` logs one entry with test_skf_whole_writes.py's driver and gives (exit code, stderr)."""
+    driver = _load(Path(__file__).with_name("test_skf_whole_writes.py")).DRIVER
+    file = tmp_path / "_campaign-decision-log.md"
+    file.write_bytes(EARLIER)
+
+    def run(mode: str = "", text: str = "beta: skipped, é") -> tuple[int, dict]:
+        full = file.name if mode else "no file has this name"
+        argv = [mode, full, "0", str(STATE), "log", "--log-file", str(file), "--type", "decision", "--text", text]
+        proc = subprocess.run([sys.executable, "-X", "utf8", "-c", driver, *argv], capture_output=True, timeout=120)
+        return proc.returncode, json.loads(proc.stderr or proc.stdout)
+
+    return SimpleNamespace(file=file, run=run)
+
+
+@pytest.mark.parametrize("mode", ["", "slow"])
+def test_an_entry_arrives_whole(log, mode):
+    code, said = log.run(mode)
+    assert code == 0 and said["entry"].endswith(" (decision) beta: skipped, é")
+    assert log.file.read_bytes() == EARLIER + said["entry"].encode() + b"\n"
+
+
+@pytest.mark.parametrize("mode", ["full", "full none"])
+def test_an_entry_that_does_not_fit_is_taken_off_the_log(log, mode):
+    code, said = log.run(mode)
+    assert (code, said["code"]) == (2, "write-failed") and said["error"].endswith(NO_SPACE)
+    assert log.file.read_bytes() == EARLIER
+
+
+@pytest.mark.parametrize("meanwhile", ["other", "kept"])
+def test_a_part_that_stays_is_named_and_the_next_entry_has_a_line_of_its_own(log, meanwhile):
+    """It stays when another process added a line since, and when the file cannot be cut."""
+    code, said = log.run(f"full {meanwhile}")
+    assert (code, said["code"]) == (2, "write-failed")
+    assert NO_SPACE in said["error"] and said["error"].endswith(f"a part of the entry may be left in {log.file.as_posix()}")
+    left = log.file.read_bytes()
+    assert left.startswith(EARLIER + b"- 2") and (b"secrets.env\n" in left) == (meanwhile == "other")
+    code, said = log.run()
+    assert code == 0
+    assert log.file.read_bytes() == left.rstrip(b"\n") + b"\n" + said["entry"].encode() + b"\n"
+
+
+@pytest.mark.parametrize("earlier, start", [
+    (None, b""), (b"", b""), (b"a line\n", b"a line\n"), (b"a line\r\n", b"a line\r\n"),
+    (b"- 2026-01-01T00:00:00+00:00 (ev", b"- 2026-01-01T00:00:00+00:00 (ev\n"), (b"\xc3", b"\xc3\n")])
+def test_an_entry_starts_on_a_line_of_its_own(log, earlier, start):
+    log.file.unlink()
+    if earlier is not None:
+        log.file.write_bytes(earlier)
+    code, said = log.run()
+    assert code == 0 and said["entry"].startswith("- 2")
+    assert log.file.read_bytes() == start + said["entry"].encode() + b"\n"
+
+
+def test_an_entry_the_disk_refuses_at_the_flush_is_taken_off_too(log, monkeypatch, capsys):
+    def fsync(fd):
+        raise OSError(errno.ENOSPC, NO_SPACE)
+
+    state = _load(STATE)
+    monkeypatch.setattr(state.os, "fsync", fsync)
+    assert state.main(["log", "--log-file", str(log.file), "--type", "event", "--text", "gamma"]) == 2
+    assert json.loads(capsys.readouterr().err)["code"] == "write-failed"
+    assert log.file.read_bytes() == EARLIER
+
+
+@POSIX
+def test_a_log_this_user_may_only_write_still_takes_an_entry(log):
+    log.file.chmod(0o200)
+    if os.access(log.file, os.R_OK):
+        pytest.skip("this user may read a file of mode 0200")
+    code, said = log.run()
+    log.file.chmod(0o600)
+    assert code == 0, said
+    assert log.file.read_bytes() == EARLIER + said["entry"].encode() + b"\n"
+
+
+@POSIX
+def test_a_first_log_gets_the_mode_of_the_umask(log):
+    log.file.unlink()
+    umask = os.umask(0o002)
+    try:
+        assert log.run()[0] == 0
+    finally:
+        os.umask(umask)
+    assert stat.S_IMODE(log.file.stat().st_mode) == 0o664
