@@ -1021,7 +1021,7 @@ def test_a_library_that_only_a_shut_folder_declared_is_said_to_be_so(tmp_path, m
 
 
 def test_a_null_under_the_name_of_a_file_is_no_folder():
-    files = ("a/package.json", "uv.lock", "pnpm-workspace.yaml", "go.work", "setup.py", "requirements-dev.txt", "requirements/a.txt")
+    files = ("a/package.json", "uv.lock", "pnpm-workspace.yaml", "go.work", "setup.py", "requirements-dev.txt", "requirements/a.txt", "poetry.lock", "pdm.lock", "a/bun.lockb", "npm-shrinkwrap.json")
     assert reader._shut_folders({"scan_root": ".", "unread": dict.fromkeys((*files, "b", "c/d", "examples/x"))}) == ["b/", "c/d/"]
 
 
@@ -1436,6 +1436,15 @@ def test_a_form_that_is_left_as_it_is_is_not_compared(tmp_path, library, kind, f
     assert reader.compare(held, write(tmp_path / "p", now))[0][0]["status"] == UNSURE
 
 
+@pytest.mark.parametrize(("row", "end"), [
+    ("npm, a stale lock file, and another major version is asked for", ", and that lock file did not fit the declaration when the stack was built"),
+    ("npm, a tag to a range, the lock file still on the tag's own number", ", and its source changed too")])
+def test_the_reason_ends_with_the_doubt(tmp_path, row, end):
+    _, then, now = ROWS[row]
+    build(tmp_path, then)
+    assert audit(tmp_path, now)["libraries"][0]["why"].endswith(end)
+
+
 def test_the_reason_says_what_a_declaration_does_not_tell():
     said = lambda *texts: reader._judge(PJ, *({"declared": [text], "locked": {}} for text in texts), [])
     one, other, branch = (reader._shown(text, "lib", "npm") for text in ("x/m#v4.1.0", "x/m#lib-v5.0.0", "x/m#main"))
@@ -1494,7 +1503,8 @@ def test_nothing_recorded_on_one_side_is_never_a_move():
 
 
 def test_the_report_says_a_recorded_word_in_plain_words():
-    said = {("nested",): "in another package", (f"unread sha256:{'0' * 64}",): "settings that are not read", ("sha256:x",): "another source", ("sha256:x sha256:y",): "a commit or a branch",
+    said = {("nested",): "in another package", (f"unread sha256:{'0' * 64}",): "settings that are not read", ("sha256:x",): "another source",
+            ("sha256:x sha256:y",): "a commit, a branch or another tag",
             ("",): "no version", (): "no version", ("^4 sha256:x", "^5"): "^4, ^5"}
     for texts, words in said.items():
         assert reader._said([*texts], ["9"]) == f"{words} to 9", texts

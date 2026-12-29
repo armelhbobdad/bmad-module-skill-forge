@@ -813,7 +813,7 @@ def _said(*sides: list[str]) -> str:
         if each == "nested" or each.startswith(UNREAD):
             return "in another package" if each == "nested" else "settings that are not read"
         return _before_hash(each) or ("no version" if not each else "another source" if each.count("sha256:") < 2 else
-                                      "a commit or a branch")
+                                      "a commit, a branch or another tag")
     return " to ".join(dict.fromkeys(", ".join(map(text, texts)) or "no version" for texts in sides))
 
 
@@ -991,10 +991,10 @@ def unread_manifests(record: dict) -> list[str]:
 
 def _shut_folders(record: dict) -> list[str]:
     """The folders of a record that could not be opened, without example and vendored ones: a null under no name of a
-    file that is read."""
+    file that is read or looked for."""
+    files = {*PARSERS, *_scan.MANIFEST_ECOSYSTEMS, *sum(LOCKS.values(), ())}
     return [f"{path}/" for path, data in record["unread"].items() if data is None and not (
-        posixpath.basename(path) in {*PARSERS, *_scan.MANIFEST_ECOSYSTEMS} or OTHER_REQUIREMENTS.search(path)
-        or _aside(f"{path}/x", record))]
+        posixpath.basename(path) in files or OTHER_REQUIREMENTS.search(path) or _aside(f"{path}/x", record))]
 
 
 def compare(built: dict, top, names=()) -> tuple[list[dict], list[str], list[str], tuple[int, int]]:
