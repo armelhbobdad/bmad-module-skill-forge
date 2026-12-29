@@ -1,6 +1,7 @@
 ---
 nextStepFile: 're-index.md'
 composeStepFile: 'constituent-freshness.md'
+codeStackStepFile: 'stack-citations.md'
 docsOnlyStepFile: 'doc-drift.md'
 upstreamCheckoutFile: 'upstream-checkout.md'
 outputFile: '{forge_version}/drift-report-{timestamp}.md'
@@ -23,7 +24,7 @@ Load the existing skill artifacts, provenance map, and forge tier configuration 
 - Focus only on loading skill artifacts and establishing the baseline; do not perform any diff or analysis
 - Do not proceed if skill path is invalid or SKILL.md not found
 - Present the baseline summary clearly, and ask for confirmation only when §7 finds a reason to doubt the baseline
-- A skill is audited against the baseline it recorded: a provenance map for a skill built from source (§4), the documents' content hashes for a docs-only skill (§3). A skill that records neither stops at step 1 (`no-baseline`)
+- A skill is audited against the baseline it recorded: a provenance map for a skill built from source (§4), the documents' content hashes for a docs-only skill (§3), the hashes of the lines it cites for a code-mode stack (§3). A skill that records none of them stops at step 1 (`no-baseline`)
 
 ## MANDATORY SEQUENCE
 
@@ -148,7 +149,7 @@ If it exits 1, HALT with **exit 3**, `halt_reason: "provenance-invalid"`, phase 
 - `{docs_only_skill}` ← `docs_only_skill`: true when the `scope_type` metadata.json records, or the `source_type` an older one records, is `docs-only`, never from the brief
 - `{tier_dropped}` ← `tier_dropped` and `{baseline_old}` ← `baseline_old`: §7's two doubts
 
-Then route on `no_baseline`. **`no-doc-hashes`**: a docs-only skill has no source tree, so create-skill recorded each document it was built from in `doc_sources`, with its content hash, for step 5a to compare; here no entry of it has a `content_hash` (create-skill records null for a document it could not fetch), so nothing records the documents' state: HALT with **exit 3**, `halt_reason: "no-baseline"`, phase `init:baseline`: "**`{skill_name}` records no documentation hashes, so there is no baseline to audit it against.** Re-create it with `[CS] Create Skill`, which records them." **A docs-only skill** (`{docs_only_skill}` true) otherwise skips §4, Stack Skill Detection and §5, takes §5b's docs-only skip, and continues at §6. Every other skill continues at §4.
+Then route on `no_baseline`. **`no-doc-hashes`**: a docs-only skill has no source tree, so create-skill recorded each document it was built from in `doc_sources`, with its content hash, for step 5a to compare; here no entry of it has a `content_hash` (create-skill records null for a document it could not fetch), so nothing records the documents' state: HALT with **exit 3**, `halt_reason: "no-baseline"`, phase `init:baseline`: "**`{skill_name}` records no documentation hashes, so there is no baseline to audit it against.** Re-create it with `[CS] Create Skill`, which records them." **`no-line-hashes`** (a stack built from this project before SKF recorded what each line it cites held) and **`no-cited-lines`** (such a stack whose map cites no line): there is nothing to compare the project with, so HALT with **exit 3**, `halt_reason: "no-baseline"`, phase `init:baseline`, `"path": "{provenanceMap}"`, in either mode: "**`{skill_name}` {was built before Skill Forge recorded the lines a stack cites / cites no line of this project}, so there is no baseline to audit it against.** Build it again with `[SS] Create Stack Skill`, which records them." **A docs-only skill** (`{docs_only_skill}` true) otherwise skips §4, Stack Skill Detection and §5, takes §5b's docs-only skip, and continues at §6. Every other skill continues at §4.
 
 ### 4. Load Provenance Map
 
@@ -163,11 +164,12 @@ Load the provenance map at `{provenanceMap}`, the path §1 bound: the audited ve
 
   Parse the emitted JSON and stash these fields in workflow context (downstream steps read them directly, no re-walk):
   - `{bounded_scan_files}`: sorted POSIX list, union of `entries[].source_file` and `file_entries[].source_file`. Step 2 `re-index.md` consumes this as the bounded scan list.
-  - `{is_stack_skill}`, `{legacy_stack_provenance}` and `{compose_mode_stack}`: stack-skill flags (see Stack Skill Detection below for downstream branching). §6 records them in the drift report's frontmatter, and the later steps read them there.
+  - `{is_stack_skill}`, `{legacy_stack_provenance}`, `{compose_mode_stack}` and `{code_mode_stack}`: stack-skill flags (see Stack Skill Detection below for downstream branching). §6 records all four in the drift report's frontmatter, and §7 and the later steps read them there.
   - `{source_root}`, `{baseline_commit}`, `{baseline_ref}`: used by §5 Resolve Source Path and §5b Detect Upstream Drift.
   - `{export_count}` ← `export_count`, `{provenance_generated_at}` ← `generated_at`, `{provenance_age_days}` ← `age_days`, `{provenance_age_source}` ← `age_source` and `{provenance_age_from}` ← `age_from`: the baseline facts §7 shows and §6 records. `age_days` counts from the map's `last_update`, which each Update Skill run writes, else from its `generated_at`, which Create Skill writes, else from the file's modification time: the age §3's `baseline_old` reads and Update Skill's baseline shows. `age_source` says which of the three, and `age_from` is its date.
 
   If the script exits non-zero, HALT with **exit 3**, `halt_reason: "provenance-invalid"`, phase `init:provenance`, `"path": "{provenanceMap}"`, showing its stderr: the map is structurally invalid and downstream steps cannot proceed.
+- When `{code_mode_stack}` is true, check that {project-root}/_bmad/skf/scripts/skf-stack-citations.py exists: only step 1d runs it, so On Activation does not ask for it. If it is missing, HALT with **exit 3**, `halt_reason: "helper-missing"`, phase `init:provenance`: "Audit Skill cannot audit a stack built from this project without `skf-stack-citations.py`, which is not installed. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run."
 
 **If `{provenanceMap}` is null** (no map in the version folder, nor a flat copy): the skill records no baseline, so there is nothing to diff the source against. Quick Skill writes no provenance map, and neither does a skill made outside SKF. HALT with **exit 3**, `halt_reason: "no-baseline"`, phase `init:provenance`, in either mode: "**`{skill_name}` has no provenance map, so there is no baseline to audit it against.** Run `[TS] Test Skill` to check the skill against its current source, or `[CS] Create Skill` to re-create it with the provenance map an audit needs."
 
@@ -176,6 +178,8 @@ Load the provenance map at `{provenanceMap}`, the path §1 bound: the audited ve
 `{is_stack_skill}`, `{legacy_stack_provenance}` and `{compose_mode_stack}` are already resolved by the normalize call in §4: no additional walk needed. Apply the post-detection logic:
 
 If `{compose_mode_stack}` is true (a stack whose map holds `constituents[]`: a compose-mode stack), the audit takes the compose route. Its provenance entries record the constituent skills it was composed from, not a source tree, so §5 and §5b skip, and §7 then loads `{composeStepFile}` (step 1c), which checks each constituent's freshness in place of steps 2 to 4. Comparing hashes is analysis, which this step does not do.
+
+If `{code_mode_stack}` is true (a v2 stack built from this project), its provenance entries mostly cite the lines of the project that use each library, not the library's definitions, so §7 loads `{codeStackStepFile}` (step 1d), which compares the text of those lines with the hashes the map recorded of them, in place of steps 2 to 4.
 
 If `{legacy_stack_provenance}` is true: log a note that this stack uses the v1 provenance format, whose entries name no library, so step 3 diffs its exports as one list; re-compose it with `[SS]` for per-library results.
 
@@ -214,7 +218,7 @@ Never compare refs by hand. Bind from its JSON `latest_tag` ← `latest_tag`, `r
 Create `{outputFile}` from `{templateFile}`:
 
 - Populate frontmatter: skill_name, skill_path, source_path, forge_tier, date, author_name. Write `skill_path` (`{resolved_skill_package}`), `source_path`, `provenance_map` and `source_tree` relative to `{project-root}`, with `/`, when the path sits inside it, and as the absolute path when it does not (a workspace clone or private tree): the report is committed with the forge data. A step that reads them back from the file, as step 6's Provenance table does, runs from `{project-root}`, where a relative path resolves.
-- Record the run context in the frontmatter, so later steps read it from the file rather than from a session that may have been compacted: `audited_version`, `audited_version_reason` and `manifest_version` (§1); `docs_only_skill` (§3: `{docs_only_skill}`, which steps 5a and 5 read here to pick their next step); `scope_type` (§3, `{scope_type}`); `is_stack_skill`, `legacy_stack_provenance` and `compose_mode_stack` (§4's normalize call); `provenance_map` (`{provenanceMap}`), `provenance_generated_at`, `provenance_age_days`, `provenance_age_source` and `provenance_age_from` (§4); `baseline_ref`, `baseline_commit`, `audit_ref`, `audit_ref_source`, `audit_commit`, `latest_tag`, `remote_head`, `upstream_fetch`, `upstream_moved`, `upstream_ref` and `source_tree` (`{source_tree}`, the private tree every later step reads the source in) (§5b, and `upstream-checkout.md` when upstream moved). Write null for a value the run does not have. Write a value that holds `: `, such as the `skipped: ...` and `failed:...` values of `upstream_fetch`, as a double-quoted string with each `\` and `"` in it escaped (`upstream_fetch: "skipped: docs-only skill"`): unquoted, it is not valid YAML, and step 6 reads this frontmatter with a YAML parser. `source_path` is the source root the provenance map records, written as the item above says.
+- Record the run context in the frontmatter, so later steps read it from the file rather than from a session that may have been compacted: `audited_version`, `audited_version_reason` and `manifest_version` (§1); `docs_only_skill` (§3: `{docs_only_skill}`, which steps 5a and 5 read here to pick their next step); `scope_type` (§3, `{scope_type}`); `is_stack_skill`, `legacy_stack_provenance`, `compose_mode_stack` and `code_mode_stack` (§4's normalize call); `provenance_map` (`{provenanceMap}`), `provenance_generated_at`, `provenance_age_days`, `provenance_age_source` and `provenance_age_from` (§4); `baseline_ref`, `baseline_commit`, `audit_ref`, `audit_ref_source`, `audit_commit`, `latest_tag`, `remote_head`, `upstream_fetch`, `upstream_moved`, `upstream_ref` and `source_tree` (`{source_tree}`, the private tree every later step reads the source in) (§5b, and `upstream-checkout.md` when upstream moved). Write null for a value the run does not have. Write a value that holds `: `, such as the `skipped: ...` and `failed:...` values of `upstream_fetch`, as a double-quoted string with each `\` and `"` in it escaped (`upstream_fetch: "skipped: docs-only skill"`): unquoted, it is not valid YAML, and step 6 reads this frontmatter with a YAML parser. `source_path` is the source root the provenance map records, written as the item above says.
 - Set `stepsCompleted: ['init']`
 - Fill Audit Summary skeleton with loaded baseline data
 
@@ -241,11 +245,12 @@ Show `n/a` for a value the run does not have (a docs-only skill reads no provena
 - {Forge+: AST structural comparison + CCC-assisted rename detection → the same labels as Forge}
 - {Deep: AST structural + a semantic comparison → the same labels as Forge, plus `T2` from QMD or `T1-low-fallback` from the skill's files}
 - {Compose-mode stack, at any tier: constituent freshness by metadata hash (step 1c), with no source re-index}
+- {Code-mode stack, at any tier: the project lines the stack cites, compared as text with what they held when the stack was built (step 1d), with no source re-index}
 - {Docs-only skill, at any tier: each tracked document's content hash against the one recorded at compile time (step 5a), each changed document graded by step 5, with no source re-index}"
 
-Display the summary and the plan. When neither doubt below holds, go straight on: load, read the entire file, and execute `{nextStepFile}`, or `{composeStepFile}` when `{compose_mode_stack}` is true, or `{docsOnlyStepFile}` when `{docs_only_skill}` is true (§6 already wrote the baseline and `stepsCompleted`). Either of these doubts stops the run here:
+Display the summary and the plan. When neither doubt below holds, go straight on: load, read the entire file, and execute `{nextStepFile}`, or `{composeStepFile}` when `{compose_mode_stack}` is true, or `{codeStackStepFile}` when `{code_mode_stack}` is true, or `{docsOnlyStepFile}` when `{docs_only_skill}` is true (§6 already wrote the baseline and `stepsCompleted`). Read the three flags from {outputFile}'s frontmatter, not from memory, so a session compacted at the question below still takes the right route. Either of these doubts stops the run here:
 
-- **The tier dropped:** `{tier_dropped}` (§3) is true: the run takes steps 2 to 4 (neither a compose-mode stack nor a docs-only skill), and `{current_tier}` (§2) comes before `{original_tier}` in the order Quick, Forge, Forge+, Deep.
+- **The tier dropped:** `{tier_dropped}` (§3) is true: the run takes steps 2 to 4 (no compose-mode stack, no code-mode stack and no docs-only skill), and `{current_tier}` (§2) comes before `{original_tier}` in the order Quick, Forge, Forge+, Deep.
 - **The baseline is old:** `{baseline_old}` (§3) is true: the provenance map is more than 90 days old.
 
 On a doubt, ask, keeping the line of each that holds:

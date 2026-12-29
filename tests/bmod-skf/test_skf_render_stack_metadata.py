@@ -494,6 +494,10 @@ IN_PROJECT = {
     "libs/liba/tools/demo.py": "import liba\n\n\ndef connect(url: str):\n    return liba.connect(url)\n",
     "libs/lib-b/pyproject.toml": '[project]\nversion = "1"\n\n[tool.poetry]\nname = "lib-b"\n',
     "libs/lib-b/src/lib_b.py": "import lib_b\n\n\ndef parse(text: str) -> dict:\n    return {}\n",
+    # A package whose import name has two parts, and another folder of the first part beside it.
+    "libs/auth/pyproject.toml": '[project]\nname = "google-auth"\n',
+    "libs/auth/google/auth/api.py": "import google.auth\n\n\ndef default():\n    return None\n",
+    "libs/auth/google/cloud/api.py": "import google.auth\n\n\ndef default():\n    return google.auth.default()\n",
     "app/main.py": "from liba import connect\n\nconnect('x')\n",
     "app/wrap.py": "import liba\n\n\ndef connect(url: str):\n    return liba.connect(url)\n",
     "packages/ui/package.json": '\ufeff{"name": "@acme/ui"}\n',
@@ -512,6 +516,7 @@ IN_PROJECT = {
     ("Api.open", "liba", "libs/liba/liba/api.py", 9, True),
     ("connect", "liba", "libs/liba/liba/cli.py", 3, True),
     ("parse", "lib-b", "libs/lib-b/src/lib_b.py", 4, True),
+    ("default", "google-auth", "libs/auth/google/auth/api.py", 4, True),
     ("Button", "@acme/ui", "packages/ui/src/button.ts", 3, True),
     ("Client", "liba", "libs/liba/liba/api.py", 1, False),
     ("connect", "liba", "libs/liba/liba/api.py", 13, False),
@@ -521,16 +526,17 @@ IN_PROJECT = {
     ("cx", "@acme/ui", "packages/ui/src/button.ts", 6, False),
     ("Size", "@acme/ui", "packages/ui/src/size.ts", 2, False),
     ("connect", "liba", "libs/liba/tools/demo.py", 4, False),
+    ("default", "google-auth", "libs/auth/google/cloud/api.py", 4, False),
     ("connect", "liba", "app/main.py", 1, False),
     ("connect", "liba", "app/wrap.py", 4, False),
     ("Button", "@acme/ui", "web/page.ts", 3, False),
 ], ids=["python-def", "line-as-text", "python-method", "alias-in-the-package", "import-name-of-its-own",
-        "typescript-function", "python-import", "python-call", "no-line", "python-import-item", "python-import-renamed",
-        "typescript-re-export", "typescript-import-item", "tool-beside-the-package", "consumer-import",
-        "consumer-wrapper", "consumer-call"])
+        "import-name-of-two-parts", "typescript-function", "python-import", "python-call", "no-line",
+        "python-import-item", "python-import-renamed", "typescript-re-export", "typescript-import-item",
+        "tool-beside-the-package", "same-first-part-only", "consumer-import", "consumer-wrapper", "consumer-call"])
 def test_a_package_of_the_project_keeps_t1_only_at_its_definitions(tmp_path, name, library, file, line, kept):
     """A package of the project can import itself by name, so its own files are among its importers."""
-    counts = project(tmp_path, IN_PROJECT, "liba", "lib-b", "@acme/ui")
+    counts = project(tmp_path, IN_PROJECT, "liba", "lib-b", "@acme/ui", {"name": "google-auth", "ecosystem": "python"})
     listed = {row["name"]: [f["path"] for f in row["files"]]
               for row in json.loads(counts.read_text(encoding="utf-8"))["dependencies"]}
     assert file in listed[library], "the case does not reach the importer check"
@@ -2603,11 +2609,11 @@ def _sink(run_dir: Path, decisions=(), warnings=(), extra_warning_lines=()) -> N
 
 
 MAP = {"provenance_version": "2.0", "skill_name": "demo-stack", "skill_type": "stack", "entries": [
-    {"export_name": "useState", "source_library": "react", "signature_source": "T1"},
-    {"export_name": "Component", "source_library": "react", "signature_source": "T1"},
-    {"export_name": "Fragment", "source_library": "react", "signature_source": "T1-low"},
-    {"export_name": "z", "source_library": "zod", "signature_source": "T3"},
-]}
+    {"export_name": "useState", "source_library": "react", "signature_source": "T1", "source_line_hash": "sha256:" + "0" * 64},
+    {"export_name": "Component", "source_library": "react", "signature_source": "T1", "source_line_hash": None},
+    {"export_name": "Fragment", "source_library": "react", "signature_source": "T1-low", "source_line_hash": None},
+    {"export_name": "z", "source_library": "zod", "signature_source": "T3", "source_line_hash": None},
+], "cited_files": {}}
 
 
 def _evidence(tmp_path, *extra: str, script: Path = SCRIPT, provenance=MAP, pairs=True, bundle=None):
@@ -2647,6 +2653,33 @@ def test_the_evidence_report_lists_every_section(tmp_path):
     assert report.endswith("Provenance entries by `signature_source` (`metadata.json` counts libraries): "
                            "T1: 2, T1-low: 1, T2: 0, T3: 1\n")
     assert sorted(p.name for p in target.parent.iterdir()) == ["evidence-report.md", "provenance-map.json"]
+
+
+@pytest.mark.parametrize("provenance", [
+    {key: value for key, value in MAP.items() if key != "cited_files"},
+    dict(MAP, entries=[*MAP["entries"], {"export_name": "late", "source_library": "zod"}]),
+], ids=["no-file-hashes", "an-entry-with-no-hash"])
+def test_a_code_mode_map_that_was_not_stamped_is_refused(tmp_path, provenance):
+    """#1496: Audit Skill would take such a stack for one built before the hashes existed, and compare nothing."""
+    result, target = _evidence(tmp_path, provenance=provenance)
+    assert result.returncode == 2 and result.stdout == ""
+    assert "run skf-stack-citations.py stamp on it, then this call again" in result.stderr
+    assert not target.exists()
+
+
+@pytest.mark.parametrize("entries", [[dict(entry, source_line_hash=None) for entry in MAP["entries"]],
+                                     [dict(MAP["entries"][0], source_line_hash=None)], []], ids=["none", "its-one", "no-entry"])
+def test_a_code_mode_map_with_no_line_recorded_still_builds(tmp_path, entries):
+    """#1496: `stamp` ran and could read none of the cited lines (a library installed outside the project). Such a stack
+    was built before the hashes existed, so it still is, with a warning."""
+    result, target = _evidence(tmp_path, provenance=dict(MAP, entries=entries))
+    assert result.returncode == 0 and target.is_file(), result.stderr
+
+
+def test_a_compose_mode_map_needs_no_hashes(tmp_path):
+    result, target = _evidence(tmp_path, provenance={**MAP, "entries": [], "cited_files": None}, pairs=False,
+                               bundle=_compose_bundle(tmp_path))
+    assert result.returncode == 0 and target.is_file(), result.stderr
 
 
 def test_the_report_bins_what_the_stats_helper_bins(tmp_path):

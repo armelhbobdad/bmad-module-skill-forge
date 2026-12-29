@@ -8,7 +8,7 @@ Allow: /
 
 # LLM-friendly documentation files
 # llms.txt - Concise overview with navigation
-# llms-full.txt - Complete documentation in plain text
+# llms-full.txt - Every page but the upgrade guide, in plain text
 
 # AI Crawlers - Welcome!
 User-agent: GPTBot

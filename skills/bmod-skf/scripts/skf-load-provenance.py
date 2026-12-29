@@ -45,6 +45,7 @@ Subcommand:
           "is_stack_skill": <bool>,
           "legacy_stack_provenance": <bool>,
           "compose_mode_stack": <bool>,
+          "code_mode_stack": <bool>,
           "source_root": "<absolute path, URL or null>",
           "baseline_commit": "<sha or null>",
           "baseline_ref": "<ref or null>",
@@ -80,6 +81,9 @@ Subcommand:
           writes, whose entries come from constituent skills rather than a
           source tree. Audit-skill checks its constituents' freshness
           instead of re-indexing a source.
+        - `code_mode_stack` is true for a v2 stack with no `constituents`
+          and no entry composed from a skill: its records cite lines of the
+          project, whose text audit-skill compares instead of re-indexing.
 
       File-to-library map: each `entries[].source_file` (forward slashes)
       with the `source_library` of its entries, for a stack's per-library
@@ -121,7 +125,7 @@ Subcommand:
           "scope_type_source": "metadata" | "brief" | null,
           "brief_error": "<why an existing brief could not be read, or null>",
           "docs_only_skill": <bool>,
-          "no_baseline": "no-doc-hashes" | "no-provenance-map" | null,
+          "no_baseline": "no-doc-hashes" | "no-provenance-map" | "no-cited-lines" | "no-line-hashes" | null,
           "compose_mode_stack": <bool or null>,
           "provenance_age_days": <int or null>,
           "tier_dropped": <bool>,
@@ -145,15 +149,18 @@ Subcommand:
       - `no_baseline`: "no-doc-hashes" for a docs-only skill whose
         `doc_sources` is missing, not a list, or holds no entry with a
         `content_hash`; "no-provenance-map" for any other skill when
-        --provenance-map is absent or empty; else null.
+        --provenance-map is absent or empty; for a code-mode stack,
+        "no-cited-lines" when its map holds no entry, and "no-line-hashes"
+        when it holds neither `cited_files` nor a `source_line_hash`, as a
+        map written before create-stack-skill recorded them; else null.
       - `compose_mode_stack` and `provenance_age_days` are the
         `compose_mode_stack` and `age_days` that `normalize
         --age-from-last-update` gives for the map; both are null when the
         map is not read: a docs-only skill never reads it, and a skill
         without one has none.
-      - `tier_dropped`: the map was read, the skill is no compose-mode
-        stack, `original_tier` is set, and --current-tier comes before it
-        in the order Quick, Forge, Forge+, Deep.
+      - `tier_dropped`: the map was read, the skill is no compose-mode and
+        no code-mode stack, `original_tier` is set, and --current-tier comes
+        before it in the order Quick, Forge, Forge+, Deep.
       - `baseline_old`: `provenance_age_days` is above 90.
 
 CLI examples:
@@ -352,6 +359,23 @@ def detect_stack_flags(data: dict) -> tuple[bool, bool]:
     return False, False
 
 
+def _stack_no_baseline(data: dict) -> str | None:
+    """Why a code-mode stack's map holds nothing to audit it against, or None."""
+    entries = [entry for entry in data["entries"] if isinstance(entry, dict)] if isinstance(data.get("entries"), list) else []
+    if not entries:
+        return "no-cited-lines"
+    recorded = "cited_files" in data or any("source_line_hash" in entry for entry in entries)
+    return None if recorded else "no-line-hashes"
+
+
+def is_code_mode_stack(data: dict) -> bool:
+    """A v2 stack built from a project: no constituents, and no entry composed from a skill."""
+    is_stack, legacy = detect_stack_flags(data)
+    entries = data.get("entries") if isinstance(data.get("entries"), list) else []
+    return is_stack and not legacy and data.get("constituents") is None and not any(
+        isinstance(entry, dict) and entry.get("extraction_method") == "compose-from-skill" for entry in entries)
+
+
 def extract_reexport_map(data: dict) -> dict[str, str]:
     """Build the public-API re-export map.
 
@@ -480,6 +504,7 @@ def normalize(
         "is_stack_skill": is_stack,
         "legacy_stack_provenance": legacy,
         "compose_mode_stack": is_stack and isinstance(data.get("constituents"), list),
+        "code_mode_stack": is_code_mode_stack(data),
         "source_root": source_root_of(data, project_root),
         "baseline_commit": baseline_commit,
         "baseline_ref": baseline_ref,
@@ -581,7 +606,7 @@ def baseline(
         scope_type, brief_error = brief_scope_type(brief_path)
         source = "brief" if scope_type is not None else None
     docs_only = DOCS_ONLY in (metadata.get("scope_type"), metadata.get("source_type"))
-    no_baseline, compose, age_days = None, None, None
+    no_baseline, compose, code_stack, age_days = None, None, None, None
     if docs_only:
         if not _has_doc_hash(metadata):
             no_baseline = "no-doc-hashes"
@@ -595,7 +620,9 @@ def baseline(
             raise ValueError(f"failed to read provenance map {provenance_path}: {exc}") from exc
         projection = normalize(data, mtime, now, from_last_update=True)
         compose, age_days = projection["compose_mode_stack"], projection["age_days"]
-    tier_dropped = (compose is False and compiled is not None
+        code_stack = projection["code_mode_stack"]
+        no_baseline = _stack_no_baseline(data) if code_stack else None
+    tier_dropped = (compose is False and not code_stack and compiled is not None
                     and VALID_TIERS.index(current_tier) < VALID_TIERS.index(compiled))
     return {
         "original_tier": compiled,
