@@ -93,6 +93,8 @@ CASES = {
     "a wrong line, and the import": ({"a.js": DOTENV}, "dotenv", "config", "a.js", 5, missed(1)),
     "a wrong line, and the project's own function": (
         {"a.js": "import 'dotenv/config';\n\nfunction config() {}\n"}, "dotenv", "config", "a.js", 2, missed(3, by_hand=True)),
+    "a wrong line, and two definitions": (
+        {"a.js": "import 'dotenv/config';\n\nvar config = 1;\nvar config = 2;\n"}, "dotenv", "config", "a.js", 2, missed(3, 4)),
     "a call of a default export, and the project's own": (
         {"a.js": BOTH}, "ms", "default", "a.js", 7, missed(6, by_hand=True)),
     # Relabel's rule: the library's own files, and files that do not import it, are asked for a definition.
