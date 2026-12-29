@@ -442,9 +442,7 @@ def _below(path: str, folder: str) -> tuple[str, str, str] | None:
 def _without(version: str, text: str) -> str:
     """A text with a mark in each place where it says a version that is recorded: a URL often says it twice."""
     number = re.sub(r"^[\^~=]?(?:v(?=.*\.))?", "", version)  # `4.1.0` of `v4.1.0`, but `v4`: any path can hold a 4
-    if not re.fullmatch(TAG, version) or number.isdigit():
-        return text
-    return re.sub(rf"(?<![\d.]){re.escape(number)}(?!\.?\d)", "\0", text)
+    return re.sub(rf"(?<![\d.]){re.escape(number)}(?!\.?\d)", "\0", text) if re.fullmatch(TAG, version) else text
 
 
 def _shown(text: str, library: str, kind: str) -> str:
