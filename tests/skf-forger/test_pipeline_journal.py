@@ -1586,12 +1586,14 @@ def test_a_write_that_fails_on_its_text_leaves_no_temporary_file(tmp_path):
     pytest.param("BS", {"skill_name": "unknown"}, "BS", id="brief-with-no-name-yet"),
     pytest.param("AN", {"skill_name": None}, "AN", id="no-name"),
 ])
-def test_the_label_is_the_skill_the_line_names(code, fields, lead):
+@pytest.mark.parametrize("given", [HONO, "docs/arch.md"])
+def test_the_label_is_the_skill_the_line_names(code, fields, lead, given):
     journal = {"data": {"skill_name": "other"}, "args": {}, "steps": []}
     line = {**fields, "warnings": ["w"]}
     assert mod.step_warnings(journal, {"code": code, "target": None}, [line]) == [f"{lead}: w"]
-    assert mod.step_warnings(journal, {"code": "AN", "target": HONO}, [{"skill_name": "unknown", "warnings": ["w"]}]) == [
-        f"AN[{HONO}]: w"]
+    for other in ("AN", "BS", "QS", "RA", "VS"):  # a bracket that names a source or a document
+        assert mod.step_warnings(journal, {"code": other, "target": given},
+                                 [{"skill_name": "unknown", "warnings": ["w"]}]) == [f"{other}[{given}]: w"]
 
 
 @pytest.mark.parametrize("held", ["one text", {"a": "b"}, None, 3])
@@ -1698,13 +1700,20 @@ def test_a_line_that_names_no_skill_takes_the_journals(chain):
 def test_the_texts_say_that_the_result_holds_the_steps_warnings():
     [row] = [row for row in _table(_section(_read(CONTRACTS), "## Pipeline State")) if row[0] == "`warnings`"]
     assert "each warning a workflow's envelope line carried, once, led by its code and the skill" in row[1]
-    assert ("the one the line names, else what the step's bracket holds, which for `AN` or `QS` is the source it was "
-            "given, else, for `TS`, `EX`, `US` and `AS`, the chain's skill; the code alone when there is none of "
-            "these") in row[1]
+    assert ("the one the line names, else what the step's bracket holds, which for a code that works on no named skill "
+            "(`AN`, `BS`, `QS`, `RA`, `VS`) is the source or document it was given, else, for `TS`, `EX`, `US` and `AS`, "
+            "the chain's skill; the code alone when there is none of these") in row[1]
+    assert ("the one the line names, else what the step's bracket holds (for AN, BS, QS, RA and VS the source or document "
+            "it was given), else, for TS, EX, US and AS, the journal's skill; the code alone when there is none of these. "
+            "A character UTF-8 cannot hold is kept as its escape (`\\udce9`). They decide nothing.") in " ".join(
+                mod.__doc__.split())
     assert mod.SKILL_TARGET_CODES == {"TS", "EX", "US", "AS"}
     assert "none of them changes a `status` or a `halt_reason`" in _read(CONTRACTS)
     assert "each other entry of them in one line (one led by a code, such as `AS[hono]: ...`" in _read(PIPELINE_MODE)
     assert "Its `warnings` also hold what each workflow of the chain warned of" in _read(REPO / "docs" / "workflows.md")
+    fragment = REPO / "changes" / "pipeline-step-warnings.yaml"  # refused an edit once it is released
+    assert not fragment.exists() or ("led by the workflow's code and the skill it worked on (`AS[hono]: ...`), or the source "
+                                     "or document it was given (`VS[docs/arch.md]: ...`)") in _read(fragment)
 
 
 @pytest.mark.parametrize("provenance,code", [({"entries": []}, "SS acme-stack"),

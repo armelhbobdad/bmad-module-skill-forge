@@ -300,8 +300,11 @@ def _ensure_excludes(path: Path, warnings: list[str]) -> list[str] | None:
                 if not _take_back(fd, end, len(data) - len(rest)):  # a line cut short could ignore files of the user's
                     note = f"; {' and '.join(f'`{entry}`' for entry in missing)} may be left cut in the file"
                 raise
-        finally:
-            os.close(fd)
+        except BaseException:
+            with contextlib.suppress(OSError):  # the user reads the error of the write
+                os.close(fd)
+            raise
+        os.close(fd)
     except OSError as e:
         warnings.append(f"could not update {path}: {e.strerror or e}{note}")
         return None

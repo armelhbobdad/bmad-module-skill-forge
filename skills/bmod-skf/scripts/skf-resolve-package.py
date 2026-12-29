@@ -177,12 +177,14 @@ resolve output (stdout JSON):
   `ssh+git`) do not count. One on a host of GitHub's own, on a package registry
   or on docs.rs names none. `url` is the address as the entry gives it, less
   `git+` and any login before its own host (the `git@` of `git@<host>:<path>`
-  stays). Where no login stands there, a `<user>:<secret>@` in its path goes
-  too; a user without a secret stays in a path. Its query and fragment stay only
-  when every parameter is one of PAGE_PARAMETERS, no value holds a `?`, `&` or
-  `=`, the fragment is a bare word such as `#readme`, and neither holds an `@`;
-  else both go. Every character but ASCII
-  letters, digits and `%/:?#@+=,~&;-._` is percent-encoded.
+  stays), and less a `<user>:<secret>@` in its path. In an address with a login
+  too, that is one before a host, behind a scheme or within one part of the
+  path; any other `:` with an `@` in a later part (`main:packages/@acme/ui`)
+  stays, as does a user without a secret. Its query and fragment stay only when
+  every parameter is one of PAGE_PARAMETERS, no value holds a `?`, `&` or `=`,
+  nor that of `root` a `:`, the fragment is a bare word such as `#readme`, and
+  neither holds an `@`; else both go. Every character but ASCII letters, digits
+  and `%/:?#@+=,~&;-._` is percent-encoded.
 
   An error (a registry that could not be read: an HTTP error other than
   404, a refused connection, an unreadable answer) counts as an answer,
@@ -216,18 +218,21 @@ it. The output (stdout JSON; every key is always present):
                   (`client-v3`, `kms-apiv1`); the repository's name for its
                   root and for a folder that is a version alone
   fallbacks:      the other folders the package can lie in, a list of
-                  {"subdir", "skill_name"}. From its version 2 on a module's
+                  {"subdir", "skill_name", "version_tag", "module"}, the
+                  last two being the tag in version_tags (null for the
+                  version itself) and the path of the module that has the
+                  package there. From its version 2 on a module's
                   path ends in `/v<N>`, for which a repository need not hold a
                   folder, and a path alone does not say which `v<N>` part that
                   is. So each entry leaves one such part out, N being 2 or
                   higher, the first part of the path first: `v4/plugins/v4`
                   gives `plugins/v4` and `v4/plugins`, `v5/pgxpool` gives
                   `pgxpool`, and `v2` the root (null) under the repository's
-                  name. Where a page names its module, only the last part of
-                  that module's path counts; else, with a target_version, only
-                  the parts of its own number (`v3/y` at v1.2.0 has none).
-                  Empty when there is none, and for a version with
-                  `+incompatible`
+                  name. Two entries can name one folder (`v2/v2`). Where a page
+                  names its module, only the last part of that module's path
+                  counts; else, with a target_version, only the parts of its own
+                  number (`v3/y` at v1.2.0 has none). Empty when there is none,
+                  and for a version with `+incompatible`
   target_version: the version after an `@`, `+incompatible` dropped
   version_tag:    ok: the tag Go gives that version when the module lies in a
                   folder, `service/s3/v1.50.0`, with no major version in the
@@ -236,6 +241,24 @@ it. The output (stdout JSON; every key is always present):
                   Where the target does not name its module, the path up to
                   the last part `fallbacks` leaves out stands for it, and
                   without one the whole path
+  version_tags:   ok: version_tag, then that version's tags for the folders
+                  above the package that can be its module, the nearest first:
+                  `service/s3/types/v1.50.0`, `service/s3/v1.50.0`,
+                  `service/v1.50.0`. With `fallbacks`, one for each part they
+                  leave out. Without, one for each folder of the path, but for
+                  those named for a major version; and none from version 2 on,
+                  whose module's path would end in `/v<N>`. Last, at any
+                  version, the one of the folder a go-import tag names, as the
+                  tag's prefix is a module's path. version_tag alone where the
+                  target names its module and for gopkg.in, whose modules lie
+                  at the root; empty where version_tag is null
+  needs_go_mod:   ok: {tag: [file, ...]} for each of version_tags after the
+                  first: a repository can tag a folder that is no module, so
+                  such a tag is the module's only when one of these files, the
+                  folder's `go.mod`, is in the repository at that tag, and the
+                  package too, with no other `go.mod` in its folder or in one
+                  between them. Two for a major version, which can have a
+                  folder of its own (`y/go.mod`, `y/v2/go.mod`). Else empty
   version_tag_required:  ok: true when the target is a page that names its
                   module, `<module>@<version>/<package>`, and version_tag is
                   set: no other tag is that version. Else false
@@ -729,7 +752,7 @@ def _asked_host(host: str) -> str:
 
 
 def _without_secret(address: str) -> str:
-    """An address less the login before its own host, else less `<user>:<secret>@`, wherever it stands.
+    """An address less the login before its own host, else less the `<user>:<secret>@` that stands after it.
 
     A secret can hold a `/` and an `@`, so the latter ends at the last `@` before a host, else at the last `@`.
     """
@@ -744,11 +767,28 @@ def _without_secret(address: str) -> str:
     return address[:address.rfind("/", 0, colon.start()) + 1] + address[end + 1:]
 
 
+def _without_second_login(address: str) -> str:
+    """An address less a `<user>:<secret>@` behind its host and port: up to the last `@` before a host, else behind a
+    scheme or within one part of the path. Else the `:` belongs to a path (`src/main:packages/@acme/ui`)."""
+    authority = re.match(r"(?:[a-z][a-z0-9+.-]*://)?[^/]*/", address, re.IGNORECASE)
+    if not authority:
+        return address
+    own, path = authority.group(), address[authority.end():]
+    ends = [match.start() for match in re.finditer(r"@([^/:@]*)", path) if _asked_host(match.group(1))]
+    colon = re.search(r":(?![0-9]*/)", path[:ends[-1]]) if ends else None  # not a scheme's, nor a port's
+    if colon:
+        path = path[:path.rfind("/", 0, colon.start()) + 1] + path[ends[-1] + 1:]
+    last = path.rfind("@") + 1  # no pattern looks for an `@` behind the last one, which would take long
+    path = re.sub(r"(?<=://)[^/:@]*:(?![0-9]*/)[^@]*@(?:[^/@]*@)*", "", path[:last]) + path[last:]
+    return own + re.sub(r"(^|/)[^/:]*:[^/]*@", r"\1", path)
+
+
 def _page_part(tail: str) -> str:
     """The query and fragment of an address when they only say which page it is, else "" (see the module docstring)."""
     query, _, fragment = tail.partition("#")
     parameters = [part.partition("=") for part in re.split("[&;]", query[1:])] if query else []
-    plain = (all(name in PAGE_PARAMETERS and not re.search("[?&=]", urllib.parse.unquote(value))
+    plain = (all(name in PAGE_PARAMETERS
+                 and not re.search("[?&=:]" if name == "root" else "[?&=]", urllib.parse.unquote(value))
                  for name, _, value in parameters)
              and not re.search("[=:]", urllib.parse.unquote(fragment)))
     return tail if plain and "@" not in urllib.parse.unquote(tail) else ""
@@ -780,6 +820,8 @@ def _other_host(address, homepage: bool = False) -> Optional[OtherHost]:
             or not asked or any(f".{asked}".endswith(f".{domain}") for domain in _NO_OTHER_HOST)
             or len(parts) < (2 if on_code_host else 1) or (homepage and not on_code_host)):
         return None
+    # Which host and repository it names is settled: only what is shown loses a second login.
+    bare = _without_second_login(bare)
     return OtherHost(urllib.parse.quote(bare + page, safe="%/:?#@+=,~&;", errors="replace"), host.removesuffix("."))
 
 
@@ -1138,9 +1180,9 @@ def ask_module_host(text: str) -> dict:
     """Take a target's GitHub repository from the host of its module path (see the module docstring)."""
     asked = _module_path(parse_target(text))
     out = dict.fromkeys(("status", "module_path", "resolved_url", "repo_owner", "repo_name", "subdir", "skill_name",
-                         "fallbacks", "target_version", "version_tag", "version_tag_required", "version_query",
-                         "warning", "reason"))
-    out.update(status="none", fallbacks=[], version_tag_required=False)
+                         "fallbacks", "target_version", "version_tag", "version_tags", "needs_go_mod",
+                         "version_tag_required", "version_query", "warning", "reason"))
+    out.update(status="none", fallbacks=[], version_tags=[], needs_go_mod={}, version_tag_required=False)
     if asked is None:
         out["reason"] = "not-a-module-path"
         return out
@@ -1170,13 +1212,35 @@ def ask_module_host(text: str) -> dict:
     subdir = _clean_subdir("/".join((folder, *below)))
     out.update(status="ok", resolved_url=url, repo_owner=owner, repo_name=repo, subdir=subdir,
                skill_name=_folder_skill_name(subdir, repo))
-    if subdir:
-        others = dict.fromkeys(_clean_subdir("/".join((folder, *below[:n], *below[n + 1:]))) for n in majors)
-        out["fallbacks"] = [{"subdir": other, "skill_name": _folder_skill_name(other, repo)} for other in others]
-    module_folder = _clean_subdir("/".join((folder, *(below[:majors[-1]] if majors else of_module))))
-    if module_folder and asked.version and not asked.incompatible:
-        out.update(version_tag=f"{module_folder}/v{asked.version.lstrip('vV')}",
-                   version_tag_required=asked.module is not None)
+
+    # The folders below the prefix that can be the module, each with its major version's part when the path has one.
+    if majors:
+        modules = [(below[:n], below[n]) for n in reversed(majors)]
+    elif asked.module:
+        modules = [(of_module, None)]
+    else:  # the path, then each folder above it: from version 2 on none of them, as its path would end in `/v<N>`
+        above = range(len(below) - 1, 0, -1) if number and int(number[1:]) < 2 else ()
+        modules = [(below, None), *((below[:n], None) for n in above if not _GO_MAJOR_RE.fullmatch(below[n - 1]))]
+    if parts[0] == "gopkg.in":
+        del modules[1:]  # its modules lie at the root
+    elif folder and not asked.module:  # the folder a go-import tag names holds the module of the tag's prefix
+        modules.append(([], None))
+    if asked.version and not asked.incompatible:
+        for inside, major in modules:
+            place = _clean_subdir("/".join((folder, *inside)))
+            tag = f"{place}/v{asked.version.lstrip('vV')}"
+            if place and tag not in out["version_tags"]:  # a module at the root has the version as its tag
+                out["version_tags"].append(tag)
+                out["needs_go_mod"][tag] = [f"{place}/go.mod", *([f"{place}/{major}/go.mod"] if major else [])]
+    if out["version_tags"]:
+        out.update(version_tag=out["version_tags"][0], version_tag_required=asked.module is not None)
+        del out["needs_go_mod"][out["version_tag"]]
+    for n in majors if subdir else ():
+        other = _clean_subdir("/".join((folder, *below[:n], *below[n + 1:])))
+        place = _clean_subdir("/".join((folder, *below[:n])))
+        tag = next((tag for tag in out["version_tags"] if place and tag.rpartition("/")[0] == place), None)
+        out["fallbacks"].append({"subdir": other, "skill_name": _folder_skill_name(other, repo), "version_tag": tag,
+                                 "module": "/".join((prefix, *below[:n + 1]))})
     if asked.query and _GO_COMMIT_RE.fullmatch(asked.query):
         out["warning"] = (f"version_not_used: {asked.query} is the version of a commit and has no tag; "
                           "read the default branch")

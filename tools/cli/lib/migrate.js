@@ -837,26 +837,34 @@ async function applyRestores(plan, { env }) {
 /**
  * Take the `wrote` bytes of a failed append off `file` again, which `fd` has
  * open; false when they may still be there. They stay when another process has
- * changed the file since: a cut could take a line of its own. The cut goes by
- * path, as Windows does not cut a file through a handle opened to append.
+ * changed the file since, or put another in its place: a cut could take a line
+ * of its own. The cut goes through a handle of its own, as Windows does not cut
+ * a file through one opened to append.
  */
 async function takeBack(file, fd, end, wrote) {
   if (wrote === 0) return true;
+  let cut;
   try {
-    const { size } = await fs.fstat(fd);
-    if (size !== end + wrote) return false;
-    await fs.truncate(file, end);
+    cut = await fs.open(file, 'r+');
+    const held = await fs.fstat(fd, { bigint: true });
+    const named = await fs.fstat(cut, { bigint: true });
+    if (named.dev !== held.dev || named.ino !== held.ino || named.size !== BigInt(end + wrote)) return false;
+    await fs.ftruncate(cut, end);
     return true;
   } catch {
     return false;
+  } finally {
+    if (cut !== undefined) await fs.close(cut).catch(() => {});
   }
 }
 
 /**
  * Append `entry` to the project's .gitignore, on its own line, leaving every
  * byte already there as it is. A .gitignore that is missing is created; one
- * that cannot be read throws, and is not written. A failed append takes off
- * again what it wrote, or its error says that the line may be left cut.
+ * that cannot be read throws, and is not written. A failed write takes off
+ * again what it wrote, or its error says that the line may be left cut. An
+ * error that comes only when the file is closed is thrown as it is: the line
+ * is then written, and may still not have reached the disk.
  */
 async function appendGitignore(projectDir, entry) {
   const file = path.join(projectDir, '.gitignore');
@@ -883,9 +891,11 @@ async function appendGitignore(projectDir, entry) {
       if (!(await takeBack(file, fd, end, wrote))) error.message += `; the line \`${entry}\` may be left cut in the file`;
       throw error;
     }
-  } finally {
-    await fs.close(fd);
+  } catch (error) {
+    await fs.close(fd).catch(() => {}); // the user reads the error of the write
+    throw error;
   }
+  await fs.close(fd);
 }
 
 /**
