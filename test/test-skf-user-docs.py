@@ -1333,11 +1333,15 @@ QUICK_MODULE_FRAGMENTS = {
         "When the repository has no folder of the whole path, the run leaves out a major version in it (such as `v5`); when it has none "
         "of these folders, the run reads the whole repository and records a warning.",),
     "quick-skill-module-path-tags.yaml": (
+        "Quick Skill now finds the tag of a Go package whose version stands at the end of its path, as in",
         "For a version 0 or 1, it looks for that version's tag in each folder of the path, the nearest first "
         "(`service/s3/types/v1.50.0`, then `service/s3/v1.50.0`), and for the repository's own tag last. Until now it tried the first "
         "and the last alone.",
-        "So where it has another of these tags too, the tag of a folder in between counts only when the repository holds that folder's "
-        "`go.mod` and the package at that tag; else the run logs it and reads the next one.",
+        "A repository can also tag a folder that is no Go module. So where it has another of these tags too, the tag of a folder in "
+        "between counts only when the repository holds that folder's `go.mod` and the package at that tag, and no other module's `go.mod` "
+        "lies between the two; else the run logs it and reads the next one. When the files at such a tag cannot be listed, the run reads "
+        "the repository's own tag, if it has one. The folder a host names for its module, such as `sdk`, counts as a folder in between at "
+        "any version.",
         "where only a tag in between exists and the package is there, a headless run that stopped with `resolution-failure` (exit code "
         "3) now goes on, and where the repository's own tag exists too, the run now reads the tag of the module in between in its place.",
         "For a path that names the version's major number twice, such as",
@@ -1346,7 +1350,8 @@ QUICK_MODULE_FRAGMENTS = {
         "now finds the tag `v24.0.7` and gives a skill of version `24.0.7`; a headless run stopped there until now.",
         "the skill now covers the folder the tag belongs to when the repository holds both folders.",
         "With no version given, it then also records the warning `other_major_version` when the `go.mod` at the root of the default "
-        "branch, or in the folder it reads, names another major version than the path,"),
+        "branch, or in the folder it reads, names another major version than the path, as for "
+        "`pkg.go.dev/github.com/jackc/pgx/v4/pgxpool` once that branch holds `v5`."),
     "quick-skill-shown-address.yaml": (
         "the address Quick Skill shows no longer holds a user and password that stand in its path before a host, behind a scheme or "
         "within one part of the path, also when a login stands before its own host.",

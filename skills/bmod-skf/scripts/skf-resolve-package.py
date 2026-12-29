@@ -247,15 +247,18 @@ it. The output (stdout JSON; every key is always present):
                   `service/v1.50.0`. With `fallbacks`, one for each part they
                   leave out. Without, one for each folder of the path, but for
                   those named for a major version; and none from version 2 on,
-                  whose module's path would end in `/v<N>`. version_tag alone
-                  where the target names its module and for gopkg.in, whose
-                  modules lie at the root; empty where version_tag is null
+                  whose module's path would end in `/v<N>`. Last, at any
+                  version, the one of the folder a go-import tag names, as the
+                  tag's prefix is a module's path. version_tag alone where the
+                  target names its module and for gopkg.in, whose modules lie
+                  at the root; empty where version_tag is null
   needs_go_mod:   ok: {tag: [file, ...]} for each of version_tags after the
                   first: a repository can tag a folder that is no module, so
                   such a tag is the module's only when one of these files, the
                   folder's `go.mod`, is in the repository at that tag, and the
-                  package too. Two for a major version, which can have a folder
-                  of its own (`y/go.mod`, `y/v2/go.mod`). Else empty
+                  package too, with no other `go.mod` in its folder or in one
+                  between them. Two for a major version, which can have a
+                  folder of its own (`y/go.mod`, `y/v2/go.mod`). Else empty
   version_tag_required:  ok: true when the target is a page that names its
                   module, `<module>@<version>/<package>`, and version_tag is
                   set: no other tag is that version. Else false
@@ -1220,6 +1223,8 @@ def ask_module_host(text: str) -> dict:
         modules = [(below, None), *((below[:n], None) for n in above if not _GO_MAJOR_RE.fullmatch(below[n - 1]))]
     if parts[0] == "gopkg.in":
         del modules[1:]  # its modules lie at the root
+    elif folder and not asked.module:  # the folder a go-import tag names holds the module of the tag's prefix
+        modules.append(([], None))
     if asked.version and not asked.incompatible:
         for inside, major in modules:
             place = _clean_subdir("/".join((folder, *inside)))

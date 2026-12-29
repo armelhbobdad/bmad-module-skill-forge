@@ -992,6 +992,7 @@ class TestResolvePackage:
         ("ssh://git@git.example.com:22/me:secret@gitlab.com/acme/widgets", "ssh://git.example.com:22/gitlab.com/acme/widgets",
          "git.example.com"),
         ("https://me:secret@git.example.com/x/me:secret@acme/widgets", "https://git.example.com/x/acme/widgets", "git.example.com"),
+        ("me@git.example.com:22/x/bob:secret@acme/widgets", "git.example.com:22/x/acme/widgets", "git.example.com"),
         # Nothing else of the path does.
         ("https://me:secret@git.example.com:8443/@acme.io/widgets", "https://git.example.com:8443/@acme.io/widgets", "git.example.com"),
         ("git+https://me:secret@gitlab.com/acme/widgets.git@release.one", "https://gitlab.com/acme/widgets.git@release.one",
@@ -1019,7 +1020,8 @@ class TestResolvePackage:
         ("https://me@git.example.com/x/bob:sec@ret@acme/widgets@v1", "https://git.example.com/x/acme/widgets@v1", "git.example.com"),
         ("https://me@git.example.com/x@a.example/bob:sec/ret@gitlab.com/w", "https://git.example.com/x@a.example/gitlab.com/w",
          "git.example.com"),
-        ("me@git.example.com:22/x/bob:secret@acme/widgets", "git.example.com:22/x/acme/widgets", "git.example.com"),
+        ("https://me@git.example.com/bob:secret@acme/widgets", "https://git.example.com/acme/widgets", "git.example.com"),
+        ("me:pw@git.example.com/x/bob:secret@acme/widgets", "git.example.com/x/acme/widgets", "git.example.com"),
         # No port behind the `:` of the host, and a path that holds a `:` before a later part's `@`: whole, but for the login.
         ("ssh://git@gitlab.com:/acme/widgets@v1.2", "ssh://gitlab.com:/acme/widgets@v1.2", "gitlab.com"),
         ("ssh://git@gitlab.com:/acme/widgets/packages/@acme/ui", "ssh://gitlab.com:/acme/widgets/packages/@acme/ui", "gitlab.com"),
@@ -1029,6 +1031,8 @@ class TestResolvePackage:
          "git.example.com"),
         ("https://me@git.example.com/mirror/gitlab.com:/acme/@acme.io/ui",
          "https://git.example.com/mirror/gitlab.com:/acme/@acme.io/ui", "git.example.com"),
+        ("https://me@git.example.com/https://gitlab.com:/acme/@acme/ui", "https://git.example.com/https://gitlab.com:/acme/@acme/ui",
+         "git.example.com"),
         ("https://me@gitlab.com/acme:x/w@y", "https://gitlab.com/acme:x/w@y", "gitlab.com"),
         ("https://me@bitbucket.org/acme/widgets/src/main:packages/@acme/ui",
          "https://bitbucket.org/acme/widgets/src/main:packages/@acme/ui", "bitbucket.org"),

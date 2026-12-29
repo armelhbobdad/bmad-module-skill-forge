@@ -414,6 +414,8 @@ class TestTags:
         assert (out["match"], out["version_match"]) == (match, own)
         assert list(out["found"]) == [tag for tag in wants if tag in tags]
         assert _mod().probe_tags("acme", "lib", wants, 5)["version_match"] is None
+        assert "version_match (the first tag that names --version, whatever --want finds, else null)" in " ".join(
+            _mod().__doc__.split())
 
     def test_no_version_no_nearest(self, script):
         script.gh[TAGS] = ("ok", _gh_tags(self.ASTRO))

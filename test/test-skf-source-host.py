@@ -845,13 +845,19 @@ def test_quick_skill_checks_the_tag_of_a_folder_above_the_package():
         "**The tag of a folder above the package:** a repository can tag a folder that is no Go module, or one whose module does not hold "
         "the package, and such a tag is not the package's version. So while `target_version` is set and `source_ref` is a key of §2's "
         "`needs_go_mod` other than §3a's `version_match`, look in `{run_dir}/tree.json`, without printing the listing, for one of the files "
-        "that key lists and for the package: a file below `subdir`, or below the `subdir` of one of `fallbacks`. When it holds both, go on "
-        "below. Else take the first of these that applies:\n\n"
+        "that key lists and for the package: a `.go` file right in `subdir`, or right in the `subdir` of one of `fallbacks`. When it holds "
+        "both, and the package's folder and those between it and the tag's folder (the key without its last part) hold no `go.mod` but the "
+        "ones that key lists, go on below: with another one the package is another module's. Else take the first of these that applies:\n\n"
         "- Another tag of §3a's answer is left: the next key of `found` after `source_ref`, else `version_match`. A `truncated` listing "
         "proves nothing, so after one take `version_match` alone. Log \"`{source_ref}` is not known to be the tag of the package's module; "
         "reading `{that tag}`\", set `source_ref` ← that tag, list the files again with the command above, and do this check again.\n"
-        "- The listing holds the package: keep the tag.\n"
+        "- The listing holds a file below one of those folders: keep the tag.\n"
         "- Otherwise the repository has no tag for the package's version: clear `source_ref` and go on as for `match` null in §3a.\n\n")
+    assert ("- **`status: \"unavailable\"`, any other exit, or a missing `{githubProbe}`**: nothing could list the files at that ref. When "
+            "`source_ref` is a key of §2's `needs_go_mod` and §3a's `version_match` is another tag, nothing shows that `source_ref` is the "
+            "package's tag: log \"`{source_ref}` could not be listed; reading `{version_match}`\", set `source_ref` ← `version_match` and "
+            "list the files again with the command above. Otherwise HARD HALT with **exit code 3 (resolution-failure)**: \"**Could not list "
+            "the files of `{owner}/{repo}`.**") in text
     assert "- **IF 1 to n**: set `source_ref` ← that tag, which replaces a `/tree/` URL's ref, and clear `target_version`:" in text
 
 
