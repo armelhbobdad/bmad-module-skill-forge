@@ -526,9 +526,9 @@ def _member(root: dict | None, below: str) -> bool | None:
     not read."""
     globs = (root or {}).get("workspaces") or []
     globs = globs.get("packages", []) if isinstance(globs, dict) else globs
-    if any(re.search(r"[^\w@./*-]", glob) for glob in globs):
+    globs = [re.sub(r"(?:\*\*/)+", "**/", re.sub(r"\*{3,}", "**", glob)) for glob in globs]  # more say the same
+    if any(re.search(r"[^\w@./*-]|(?:\*+[^*]+){4}\*", glob) for glob in globs):  # five stars could take minutes
         return None
-    globs = [re.sub(r"(?:\*\*/)+", "**/", glob) for glob in globs]  # more of them say the same, and take long
     patterns = [re.escape(posixpath.normpath(glob)).replace(r"\*\*", ".*").replace(r"\*", "[^/]*") for glob in globs]
     return any(re.fullmatch(pattern, below) for pattern in patterns)
 

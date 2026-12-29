@@ -896,7 +896,7 @@ def test_texts_that_took_minutes_are_read_at_once(tmp_path):
     """Each took over 20 s of processor time before."""
     write(tmp_path, {
         "go.mod": go("lib v1.4.0") + "\n" * 60_000, "a/setup.py": "install_requires=[\n" * 20_000, "b/pom.xml": "<dependency>\n" * 20_000,
-        PJ: json.dumps({"workspaces": ["**/" * 30 + "x"]}), "yarn.lock": yarn("4.1.5"), "/".join("a" * 60) + "/package.json": package("^4")})
+        PJ: json.dumps({"workspaces": ["**/" * 30 + "x", "*a*a*a*b", "*" * 50 + "b", "*a" * 13 + "*b"]}), "yarn.lock": yarn("4.1.5"), "/".join("a" * 60) + "/package.json": package("^4")})
     start = time.process_time()
     held = reader.record(tmp_path, ".", ["lib"])
     assert time.process_time() - start < 5
