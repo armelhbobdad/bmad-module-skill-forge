@@ -454,6 +454,30 @@ ROWS = {
     "npm, settings that are not read are no source": (
         MOVED, {PJ: package("^4"), "pnpm-workspace.yaml": "<<<<<<< a\n", LOCK: npm("4.1.0")},
         {PJ: package("^5"), "pnpm-workspace.yaml": "<<<<<<< b\n", LOCK: npm("5.0.0")}),
+    # another commit or branch of the same source: the lock file decides, when it changed too
+    **{f"{what}, {a} to {b}, the lock file from {old} to {new}": (status, *(
+        {manifest: text(ref), lock: held(version)} for ref, version in ((a, old), (b, new))))
+       for what, manifest, text, lock, held in (
+           ("npm", PJ, lambda ref: package(f"x/lib#{ref}"), LOCK, npm),
+           ("uv", "pyproject.toml", lambda ref: sourced('{ git = "x", rev = "%s" }' % ref), "uv.lock", uv),
+           ("pip in uv", "pyproject.toml", lambda ref: python(f"lib @ git+https://h/lib@{ref}"), "uv.lock", uv),
+           ("Cargo", "Cargo.toml", lambda ref: cargo('{ git = "x", rev = "%s" }' % ref), "Cargo.lock", crates))
+       for a, b, old, new, status in (
+           ("abc1234", "def5678", "4.1.0", "5.0.0", MOVED), ("abc1234", "def5678", "4.1.0", "4.2.0", CHANGED), ("abc1234", "def5678", "4.1.0", "4.1.0", UNSURE),
+           ("v4.1.0", "def5678", "4.1.0", "5.0.0", MOVED), ("main", "feature/a", "4.1.0", "5.0.0", MOVED), ("lib-v4.1.0", "def5678", "4.1.0", "5.0.0", MOVED))},
+    **{f"Cargo, {a} to {b}, the lock file from 4.1.0 to {new}": (status, *(
+        {"Cargo.toml": cargo('{ git = "x", %s }' % ref), "Cargo.lock": crates(version)} for ref, version in ((a, "4.1.0"), (b, new))))
+       for a, b, new, status in (
+           ('tag = "v4.1.0"', 'rev = "abc"', "5.0.0", MOVED), ('branch = "main"', 'rev = "abc"', "4.2.0", CHANGED), ('branch = "main"', 'branch = "next"', "4.1.0", UNSURE))},
+    "npm, another commit, no lock file": (UNSURE, {PJ: package("x/lib#abc1234")}, {PJ: package("x/lib#def5678")}),
+    "npm, the same commit, no lock file": (UNSURE, {PJ: package("x/lib#abc1234")}, {PJ: package("x/lib#abc1234", o="1")}),
+    "npm, another commit of another repository": (
+        UNSURE, {PJ: package("x/lib#abc1234"), LOCK: npm("4.1.0")}, {PJ: package("y/lib#def5678"), LOCK: npm("4.2.0")}),
+    "npm, another commit, and only one of two lock files changed": (
+        UNSURE, {PJ: package("x/lib#abc1234"), LOCK: npm("4.1.0"), "pnpm-lock.yaml": pnpm("4.1.0")},
+        {PJ: package("x/lib#def5678"), LOCK: npm("4.2.0"), "pnpm-lock.yaml": pnpm("4.1.0")}),
+    "npm, a tag with the library's name moves": (MOVED, {PJ: package("x/m#lib-v4.1.0")}, {PJ: package("x/m#lib-v5.0.0")}),
+    "npm, a tag with another package's name moves": (UNSURE, {PJ: package("x/m#my-lib-v4.1.0")}, {PJ: package("x/m#my-lib-v5.0.0")}),
     # a file name
     "pip, a wheel moves": (
         MOVED, *({"requirements.txt": f"lib @ https://x/releases/lib-{v}/lib-{v}-py3-none-any.whl#sha256={sha}\n"} for v, sha in (("4.1.0", "ab"), ("5.0.0", "cd")))),
@@ -670,14 +694,16 @@ DECLARED = {
     '{ version = "^4", extras = ["x"] }': ("poetry", ["^4"]), '{ extras = ["x"] }': ("poetry", [""]), '"^4"': ("poetry", ["^4"]),
     '[{ version = "<4" }, { version = ">=4" }]': ("poetry", ["<4", ">=4"]),
     '[{ git = "x", rev = "v4.0" }, { version = "^4" }]': ("poetry", ["^4", "v4.0 #"]),
-    '{ git = "x", rev = "4512890" }': ("cargo", ["#"]), '{ git = "x", rev = "4e12f" }': ("cargo", ["#"]),
-    '{ git = "x", branch = "4.x", version = "4" }': ("cargo", ["4 #"]), '{ version = "4", registry = "x" }': ("cargo", ["4 #"]),
+    '{ git = "x", rev = "4512890" }': ("cargo", ["# #"]), '{ git = "x", rev = "4e12f" }': ("cargo", ["# #"]),
+    '{ git = "x", branch = "4.x", version = "4" }': ("cargo", ["4 # #"]), '{ git = "x", branch = "release/4.1" }': ("poetry", ["# #"]),
+    '{ git = "x", tag = "lib-v4.1.0" }': ("cargo", ["v4.1.0 # #"]), '{ git = "x", tag = "my-lib-v4.1.0" }': ("cargo", ["# #"]),
+    '{ package = "lib-ng", git = "x", tag = "lib-ng-v4.1.0" }': ("cargo", ["package:lib-ng@v4.1.0"]), '{ version = "4", registry = "x" }': ("cargo", ["4 #"]),
     '{ package = "lib-ng", version = "4" }': ("cargo", ["package:lib-ng@4"]),
     '{ package = "lib-ng", git = "x" }': ("cargo", ["package:lib-ng"]), '{ package = "lib", version = "4" }': ("cargo", ["4"]),
     "npm:lib-ng@5.0.0": ("npm", ["npm:lib-ng@5.0.0"]), "npm:@a/lib@^5": ("npm", ["npm:@a/lib@^5"]), "npm:lib-ng": ("npm", ["npm:lib-ng"]),
-    '{ git = "x", tag = 2024-01-01 }': ("poetry", ["#"]), "lib>=4, \\\n  <5": ("pip", [">=4,<5"]),
+    '{ git = "x", tag = 2024-01-01 }': ("poetry", ["# #"]), "lib>=4, \\\n  <5": ("pip", [">=4,<5"]),
     '{ git = "x", tag = "v4.0.0-rc.1", version = "4" }': ("cargo", ["v4.0.0-rc.1 #"]), "npm:lib@^5": ("npm", ["^5"]), "npm:lib": ("npm", [""]),
-    "x/mono#lib@4.1.0-beta.2": ("npm", ["4.1.0-beta.2 #"]), "lib==4.1 -C key=s3cr3t": ("pip", ["==4.1"]), "lib==4.1 --hash=x": ("pip", ["==4.1"]),
+    "x/mono#lib@4.1.0-beta.2": ("npm", ["4.1.0-beta.2 # #"]), "lib==4.1 -C key=s3cr3t": ("pip", ["==4.1"]), "lib==4.1 --hash=x": ("pip", ["==4.1"]),
     # the version that a text gives in another place than at its end, or as Python writes it
     **{f"x/lib#{ref}": ("npm", [f"{version} #"]) for ref, version in (
         ("semver:4", "4"), ("semver:>=4.1.0 <5", ">=4.1.0 <5"), ("semver:^4.1&path:/p", "^4.1"), ("v4.1.0&path:/p", "v4.1.0"), ("v4.1.0::path:p", "v4.1.0"),
@@ -695,9 +721,20 @@ DECLARED = {
         ("file:../lib-4.1.0.tgz", "4.1.0"), ("file:lib-4.1.0-beta.1.tgz", "4.1.0-beta.1"), ("https://h/lib-x64-4.1.0.tgz?raw=1", "4.1.0"),
         ("https://h/x/lib/tarball/v4.1.0", "v4.1.0"), ("https://h/x/lib/tar.gz/refs/tags/v4.1.0", "v4.1.0"), ("jsr:^4.1.0", "^4.1.0"))},
     '{ url = "https://h/lib-4.1.0-py3-none-any.whl" }': ("poetry", ["4.1.0 #"]), '{ path = "../dist/lib-4.1.0.tar.gz" }': ("poetry", ["4.1.0 #"]),
+    # a tag that starts with the library's own name, and one that starts with anything else
+    **{f"x/m#{ref}": ("npm", [recorded]) for ref, recorded in (
+        ("lib-v4.1.0", "v4.1.0 # #"), ("lib/v4.1.0", "v4.1.0 # #"), ("lib_4.1.0", "4.1.0 # #"), ("lib@4.1.0", "4.1.0 # #"), ("@me/lib@4.1.0", "4.1.0 # #"),
+        ("packages/lib/v4.1.0", "v4.1.0 # #"), ("refs/tags/lib-v4.1.0-rc.1", "v4.1.0-rc.1 # #"), ("workspace=@me/lib&tag=@me/lib/4.1.0", "4.1.0 # #"),
+        ("my-lib-v4.1.0", "# #"), ("libs/v4.1.0", "# #"), ("lib/other-v4.1.0", "# #"), ("node-v18-compat", "# #"), ("release-4.1", "# #"), ("other@4.1.0", "# #"))},
+    # a commit or a branch has a hash of its own
+    **{f"x/lib#{ref}": ("npm", ["# #"]) for ref in ("4512890", "4e12f", "main", "feature/a-b", "heads/v4", "commit=abc1234", "main&path:/p")},
+    **{f"{text}{ref}": ("npm", ["# #" if ref else "#"]) for text in ("git+ssh://git@host/x/lib.git", "git+ssh://git@host:x/lib.git", "git@host:x/lib.git", "https://u:k@h/x/lib.git")
+       for ref in ("", "#abc1234")},
+    **{f"lib @ {text}{ref}": ("pip", ["# #" if ref else "#"]) for text in ("git+ssh://git@host/x/lib.git", "git+https://u:k@h/x/lib.git", "git+file:///a/lib")
+       for ref in ("", "@abc1234", "@refs/pull/1/head", "@feature/a#subdirectory=py")},
     # what gives none
-    **{text: ("npm", ["#"]) for text in ("x/lib#4512890", "x/lib#4e12f", "x/lib#main", "https://h/python-3.11/lib.zip", "https://h/lib.tgz", "https://h:8080/lib",
-                                         "https://10.0.0.1/lib", "git+ssh://git@10.0.0.1/lib")},
+    **{text: ("npm", ["#"]) for text in ("https://h/python-3.11/lib.zip", "https://h/lib.tgz", "https://h:8080/lib", "https://10.0.0.1/lib", "git+ssh://git@10.0.0.1/lib",
+                                         "https://h/@s/lib", "x/lib#path:/p", "https://h/lib.tgz#sha256=ab12")},
     "github:x/lib#v4": ("npm", ["v4 #"]), "file:../lib": ("npm", ["#"]), "workspace:^": ("npm", ["workspace:^"]), "$lib": ("npm", ["$lib"]),
 }
 
@@ -712,7 +749,7 @@ def test_what_is_recorded_of_a_declaration(tmp_path, table, asked):
     libraries = reader.record(tmp_path, ".", ["lib", "python"])["libraries"]
     (place,) = libraries["lib"].values()
     assert libraries["python"] == {}
-    assert [re.sub("sha256:[0-9a-f]{64}$", "#", text) for text in place["declared"]] == recorded
+    assert [re.sub("sha256:[0-9a-f]{64}", "#", text) for text in place["declared"]] == recorded
 
 
 PLAIN_WORDS = {"nested", "go.work", "workspace = true", ""}
@@ -734,7 +771,7 @@ def assert_the_record_quotes_the_project(versions: dict, files: dict) -> None:
         for text in (*place["declared"], *place.get("rules", ()), *(text for texts in also.values() for text in texts)):
             if re.fullmatch("unread sha256:[0-9a-f]{64}", text):
                 continue
-            plain = re.sub(r"(?:^| )sha256:[0-9a-f]{64}$", "", text).removeprefix("package:").split("@")[-1]
+            plain = re.sub(r"(?:(?:^| )sha256:[0-9a-f]{64}){1,2}$", "", text).removeprefix("package:").split("@")[-1]
             assert plain in PLAIN_WORDS or re.sub(r"[\s()]", "", plain) in held, text
 
 
@@ -1060,7 +1097,7 @@ def test_a_hash_names_the_source_and_the_text_before_it_the_version(tmp_path):
         (tmp_path / (PJ if kind == "npm" else "Cargo.toml")).unlink()
         return place["declared"][0].partition("sha256:")[::2]
     for kind, one, moved, other in (
-            ("npm", "x/lib#v4", "x/lib#v5.0.0-beta.1", "y/lib#v4"), ("npm", "x/m#lib@4.0", "x/m#lib@5.0", "x/m#lib-lite@4.0"),
+            ("npm", "x/lib#v4", "x/lib#v5.0.0-beta.1", "y/lib#v4"), ("npm", "x/m#lib@4.0", "x/m#lib@5.0", "y/m#lib@4.0"),
             ("rust", '{ git = "x", tag = "v4" }', '{ git = "x", tag = "v5" }', '{ git = "y", tag = "v4" }'),
             ("rust", '{ path = "x", version = "4" }', '{ path = "x", version = "5" }', '{ path = "y", version = "4" }'),
             ("rust", '{ git = "x", rev = "abc", version = "4" }', '{ git = "x", rev = "abc", version = "5" }', '{ git = "x", rev = "abd", version = "4" }')):
@@ -1079,9 +1116,17 @@ def test_a_replace_keeps_the_version_on_its_right(tmp_path):
             assert [re.sub("sha256:[0-9a-f]{64}$", "#", text) for text in place["rules"]] == [recorded], row
 
 
+def test_a_long_text_is_cut_at_once():
+    start = time.process_time()
+    for unit in ("-1.1", "/-1.1", "@1.1", "&semver:4 ", "1.1.zip-", "1"):
+        for front in ("x/lib#v4", "https://x/lib"):
+            assert reader._shown(front + unit * 40000, "lib", "npm").count("sha256:") in (1, 2)
+    assert time.process_time() - start < 5
+
+
 def test_a_hash_names_the_source_without_its_version(tmp_path):
     """The version stands in the folder of a release too, and a checksum is another one for each version."""
-    shown = lambda text: reader._shown(text).partition("sha256:")[::2]
+    shown = lambda text: reader._shown(text, "lib", "npm").partition("sha256:")[::2]
     release = "https://h/lib/releases/download/{0}/lib-{0}-py3-none-any.whl#sha256={1}"
     assert shown(release.format("4.1.0", "ab12"))[1] == shown(release.format("5.0.0", "cd34"))[1] != shown(release.format("4.1.0", "ab12").replace("//h", "//i"))[1]
     assert shown("x/lib#v4&path:/a")[1] == shown("x/lib#v5&path:/a")[1] != shown("x/lib#v4&path:/b")[1]
@@ -1108,7 +1153,7 @@ def test_nothing_recorded_on_one_side_is_never_a_move():
 
 
 def test_the_report_says_a_recorded_word_in_plain_words():
-    said = {("nested",): "in another package", (f"unread sha256:{'0' * 64}",): "settings that are not read", ("sha256:x",): "another source",
+    said = {("nested",): "in another package", (f"unread sha256:{'0' * 64}",): "settings that are not read", ("sha256:x",): "another source", ("sha256:x sha256:y",): "a commit or a branch",
             ("",): "no version", (): "no version", ("^4 sha256:x", "^5"): "^4, ^5"}
     for texts, words in said.items():
         assert reader._said([*texts], ["9"]) == f"{words} to 9", texts
@@ -1151,16 +1196,16 @@ def test_every_field_that_names_a_source_is_in_the_hash_and_no_other(tmp_path):
     assert reader.SOURCES == {  # part of the record: a field more or less is another hash for a project that stays as it is
         "rust": ("git", "path", "base", "registry", "registry-index", "branch", "tag", "rev", "version", "package"),
         "python": ("git", "path", "url", "index", "source", "workspace", "subdirectory", "branch", "tag", "rev", "version")}
-    odd = [reader._source("rust", {"path": "x", "version": version}) for version in ("https://s3cr3t@a", "https://s3cr3t@b")]
+    odd = [reader._source("rust", {"path": "x", "version": version}, "lib") for version in ("https://s3cr3t@a", "https://s3cr3t@b")]
     assert odd[0] != odd[1] and all(citations._is_hash(each) for each in odd)
     for kind, others in (("rust", ("features", "default-features", "optional", "public", "artifact", "lib", "target")),
                          ("python", ("marker", "markers", "extra", "extras", "group", "python", "platform", "editable", "develop", "lfs", "package"))):
         base = {"path" if kind == "rust" else "url": "x"}
         for field in reader.SOURCES[kind]:
-            texts = {reader._source(kind, {**base, "git": "g", field: value}) for value in ("a", "b")}
+            texts = {reader._source(kind, {**base, "git": "g", field: value}, "lib") for value in ("a", "b")}
             assert len(texts) == 2, field
         for field in others:
-            assert field not in reader.SOURCES[kind] and reader._source(kind, {**base, field: "a"}) == reader._source(kind, {**base, field: "b"}), field
+            assert field not in reader.SOURCES[kind] and reader._source(kind, {**base, field: "a"}, "lib") == reader._source(kind, {**base, field: "b"}, "lib"), field
 
 
 def test_a_record_and_what_is_said_of_it_are_the_same_in_every_run(tmp_path):
@@ -1182,7 +1227,7 @@ def test_the_version_in_front_of_a_hash_is_the_same_in_every_run():
     asked = {"git": "x", "branch": "v3.0", "rev": "v4.0", "tag": "v5.0", "version": "6"}
     code = ("import importlib.util, sys; sys.dont_write_bytecode = True; "
             "spec = importlib.util.spec_from_file_location('m', sys.argv[1]); m = importlib.util.module_from_spec(spec); "
-            f"spec.loader.exec_module(m); print(m._source('rust', {asked!r}))")
+            f"spec.loader.exec_module(m); print(m._source('rust', {asked!r}, 'lib'))")
     said = {subprocess.run([sys.executable, "-c", code, str(SCRIPTS / "skf-library-versions.py")], capture_output=True, text=True, check=True,
                            env={**os.environ, "PYTHONHASHSEED": str(seed)}).stdout.split()[0] for seed in range(4)}
     assert said == {"v5.0"}

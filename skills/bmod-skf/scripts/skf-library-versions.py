@@ -14,7 +14,8 @@ EXCLUDED_DIRS (`build`, `dist`, `out` and `target` are among them, also when a p
 Python environment, a clone or a linked worktree. `record` keeps for each place
 
   declared  every version text its runtime and development entries give. A text that can hold a URL, and an entry that
-            names a source (SOURCES), is a sha256, behind the version that it, its tag or its file name gives
+            names a source (SOURCES), is a sha256 behind the version that it, its tag or its file name gives; a
+            second sha256 stands for its commit or its branch
   locked    {lock file: [version]}, what a lock file beside the manifest or above it, up to the project root, gives
             the project's OWN package (LOCKS); none at all when one of them lies there and is not read
   rules     what another setting of the project says of its version: an override, a catalog, a uv constraint or source,
@@ -124,13 +125,14 @@ ALIASES = ("npm:", "package:")  # npm's `npm:<package>@<range>`; our `package:` 
 RANGE = r"[\w\s.,<>=~^|*!+-]"
 PLAIN = re.compile(rf"(?:workspace:|catalog:|(?:npm|package):(?:@[\w.-]{{1,214}}/)?[\w.-]{{1,214}}@?)?{RANGE}{{0,200}}|"
                    r"\$[\w@./-]{1,200}")
-HASHED = re.compile(rf"(?:{RANGE}{{1,200}} )?sha256:[0-9a-f]{{64}}")
+HASHED = re.compile(rf"(?:{RANGE}{{1,200}} )?sha256:[0-9a-f]{{64}}(?: sha256:[0-9a-f]{{64}})?")
 # A version as a tag or a file name gives it, with PEP 440's endings; a commit such as `4512890` or `4e12f` is none.
 NUMBER = r"(?:v\d+(?:\.\d+)*|\d+(?:\.\d+)+)(?:\.?(?:a|b|rc|post|dev)\d+)*"
-TAGS = (  # `#semver:^4`; `#v4`, `@refs/tags/v4`, `#tag=v4`, `/tarball/v4`, `jsr:^4.1.0`; `#egg=`, `&path:` can follow
-    re.compile(rf"[#&]semver[:=]({RANGE}{{1,200}})(?=$|&|::)"),
-    re.compile(r"(?:^[a-z][\w-]*:|[#&]tag=|(?:[#@]|/(?:tarball|zipball|tar\.gz|zip)/)(?:(?:refs/)?tags/)?)"
-               rf"([\^~=]?{NUMBER}(?:[-+][\w.+-]{{1,60}})?)(?=$|[#&?]|::)"))
+TAG = rf"[\^~=]?{NUMBER}(?:[-+][\w.+-]{{1,60}})?"
+# `git+https://<user>@<host>/<path>@<ref>`, where the first `@` is no ref, nor the one pip writes in front of all that;
+# `workspace:lib@^4.1.0`
+AT = re.compile(rf"(@?[\w.+-]+://[^/]*/.*[^/])@([^@]+)|(.*)@({TAG})")
+PLACED = re.compile(rf"(?:^[a-z][\w-]*:|/(?:tarball|zipball|tar\.gz|zip)/(?:refs/tags/)?)({TAG})$")  # `jsr:^4.1.0`
 FILE = re.compile(  # `lib-4.1.0-py3-none-any.whl`; `lib-4.1.0-beta.1.tgz`, `archive/v4.1.0.tar.gz`
     rf"-({NUMBER})(?:[-+%][^/\\]*)?\.whl(?=$|[?#&])|(?:^|[/\\])(?:[^/\\]*?-)?({NUMBER}(?:-[\w.-]{{1,60}}?)?)"
     r"(?:[+%][^/\\]*?)?\.(?:tgz|zip|tar(?:\.\w+)?)(?=$|[?#&])")
@@ -339,29 +341,58 @@ PARSERS = {
 # --- Recording ------------------------------------------------------------------------------------------------------
 
 
-def _hashed(text: str, front: str = "") -> str:
-    """What is recorded of a text that can hold a URL or a key: the version it gives, and a hash."""
-    return f"{front} sha256:{hashlib.sha256(text.encode()).hexdigest()}".lstrip()
+def _hashed(text: str, front: str = "", ref: str = "") -> str:
+    """What is recorded of a text that can hold a URL or a key: the version it gives, a hash of its source, and one of
+    its commit or branch."""
+    return " ".join(filter(None, (front, *(f"sha256:{hashlib.sha256(each.encode()).hexdigest()}"
+                                           for each in (text, *filter(None, [ref]))))))
 
 
-def _cut(text: str) -> tuple[str, str]:
-    """(the version that a tag or a file name in a text gives, or ""; the text without it)"""
-    for pattern in TAGS:
-        if tag := pattern.search(text):
-            return tag[1], text[:tag.start(1)] + text[tag.end(1):]
-    if not (file := FILE.search(text[-400:])):
-        return "", text
-    version = file[1] or file[2]  # it often names a folder of the URL too; a checksum is another one for each version
-    return version, CHECKSUM.sub("", text.replace(version, ""))
+def _ref(ref: str, library: str, kind: str) -> tuple[str, str]:
+    """(the version of a tag, or ""; what is left of a tag, a commit or a branch). `<name>-v4.1.0` is a tag of the
+    library only when it has that name, alone or behind the last `/`: `my-lib-v4.1.0` is one of another package."""
+    ref = re.sub(r"^(?:refs/)?tags/", "", ref)
+    for cut in re.finditer(r"^|[-_/@]", ref) if len(ref) < 400 else ():  # no tag is longer, and each cut copies it
+        name, version = ref[:cut.start()], ref[cut.end():]
+        if re.fullmatch(TAG, version) and (
+                not name or library in (_key(kind, name), _key(kind, name.rpartition("/")[2]))):
+            return version, ref[:cut.end()]
+    return "", ref
 
 
-def _shown(text: str) -> str:
-    """What is recorded of a version text: itself, unless it can hold a URL or a key. Then the hash names the source,
-    and the text before it the version."""
+def _cut(text: str, library: str, kind: str) -> tuple[str, str, str]:
+    """(the version that a tag or a file name in a text gives, or ""; its source; its commit or branch, or "")"""
+    if file := FILE.search(text[-400:]):
+        version = file[1] or file[2]  # it often names a folder of the URL too; a checksum is one of that version
+        return version, CHECKSUM.sub("", text.replace(version, "")), ""
+    source, _, tail = text.partition("#")
+    if placed := PLACED.search(source):
+        return placed[1], source[:placed.start(1)] + text[placed.end(1):], ""
+    front, refs, more = "", [], []
+    if at := AT.fullmatch(source):
+        source, refs = at[1] or at[3], [at[2] or at[4]]
+    for each in filter(None, re.split("&|::", tail)):  # `#semver:^4`, `#v4&path:/a`, `#subdirectory=a`, `#tag=v4`
+        word, value = re.fullmatch(r"(?:(\w+)[:=])?(.*)", each, re.S).groups()
+        if word == "semver" and re.fullmatch(RANGE + "{1,200}", value):
+            front = value
+        else:
+            (more if word and word not in ("tag", "commit", "head", "branch") else refs).append(value if word in (
+                "tag", "commit", "head", "branch") else each)
+    left = []
+    for ref in refs:
+        version, rest = _ref(ref, library, kind)
+        front = version or front
+        left += [rest] if rest else []
+    return front, "#".join([source, *more]), "#".join(left)
+
+
+def _shown(text: str, library: str, kind: str) -> str:
+    """What is recorded of a version text: itself, unless it can hold a URL or a key. Then a hash names the source,
+    the text before it the version, and a second hash the commit or branch."""
     if PLAIN.fullmatch(text) or HASHED.fullmatch(text):
         return text
-    tag, source = _cut(text)
-    return _hashed(source, tag)
+    front, source, ref = _cut(text, library, kind)
+    return _hashed(source, front, ref)
 
 
 def _up(folder: str) -> list[str]:
@@ -404,28 +435,32 @@ class _Files:
         return self.data[file]
 
 
-def _source(kind: str, spec) -> str:
+def _source(kind: str, spec, library: str) -> str:
     """The version text of a table's entry; of one that names a source, a hash of its SOURCES behind its version, which
-    is not in the hash: that of its tag or its file, else its `version`."""
+    is not in the hash (that of its tag or its file, else its `version`), and a second one of its commit or branch."""
     if isinstance(spec, str):
         return spec
     named = {field: spec[field] for field in SOURCES[kind] if field in spec}
     version = str(named.get("version", ""))
     if named.keys() <= {"version", "package"}:
         return version
-    front = version if re.fullmatch(RANGE + "{1,200}", version) else ""
-    for field in ("path", "url", "branch", "rev", "tag"):  # the last one that names a version stands in front
+    front, refs = version if re.fullmatch(RANGE + "{1,200}", version) else "", []
+    for field in ("path", "url"):
         if field in named:
-            tag, named[field] = _cut(f"{'' if field in ('path', 'url') else '#'}{named[field]}")
-            front = tag or front
+            found, named[field], _ = _cut(str(named[field]), library, kind)
+            front = found or front
+    for field in ("branch", "rev", "tag"):  # in this order: the last one that names a version stands in front
+        if field in named:
+            found, left = _ref(str(named.pop(field)), library, kind)
+            front, refs = found or front, [*refs, *filter(None, [left])]
     if front:
         named.pop("version", None)
-    return _hashed(json.dumps(named, sort_keys=True, default=str), front)
+    return _hashed(json.dumps(named, sort_keys=True, default=str), front, "#".join(refs))
 
 
 def _sources(table) -> list[tuple[str, str]]:
     """The (library, version text) rows of a uv or Poetry table: one for each entry of a list."""
-    return [(name, _source("python", each)) for name, spec in (table or {}).items()
+    return [(name, _source("python", each, _key("python", name))) for name, spec in (table or {}).items()
             for each in (spec if isinstance(spec, list) else [spec])]
 
 
@@ -457,7 +492,7 @@ def _crate(files: _Files, folder: str, name: str, spec) -> str:
         space = (files.load(_cargo_root(files, folder), "Cargo.toml") or {}).get("workspace", {})
         spec = space.get("dependencies", {}).get(name, "workspace = true")
     crate = spec.get("package", name) if isinstance(spec, dict) else name
-    text = _source("rust", spec)
+    text = _source("rust", spec, _key("rust", crate))
     return text if _key("rust", crate) == _key("rust", name) else f"package:{crate}@{_before_hash(text)}".rstrip("@")
 
 
@@ -589,7 +624,7 @@ def _place(files: _Files, place: str, library: str, texts: set, aside: str | Non
     rules = {text for up in _up(posixpath.dirname(place)) for table in tables for each in (library, "*")
              for text in _settings(files, table, up).get(each, ())}
     own = re.compile(rf"npm:{re.escape(library)}(?:@|$)")  # an alias of the library to itself: its range says it all
-    shown = lambda each: sorted(_shown(own.sub("", text, count=1)) for text in each)
+    shown = lambda each: sorted(_shown(own.sub("", text, count=1), library, kind) for text in each)
     alias = any(text.startswith(ALIASES) and not own.match(text) for text in texts | rules)  # another package fills it
     found = {"declared": shown(texts), "locked": {} if alias else _locked(files, place, library, texts)}
     if rules:
@@ -692,13 +727,14 @@ def _said(*sides: list[str]) -> str:
     def text(each: str) -> str:
         if each == "nested" or each.startswith(UNREAD):
             return "in another package" if each == "nested" else "settings that are not read"
-        return _before_hash(each) or ("another source" if each else "no version")
+        return _before_hash(each) or ("no version" if not each else "another source" if each.count("sha256:") < 2 else
+                                      "a commit or a branch")
     return " to ".join(dict.fromkeys(", ".join(map(text, texts)) or "no version" for texts in sides))
 
 
 def _origins(held: dict) -> set:
-    """The hashes that name the sources of a place's versions; "" stands for the registry."""
-    return {text.partition("sha256:")[2] for text in (*held["declared"], *held.get("rules", ()))
+    """The hashes that name the sources of a place's versions, not their commits; "" stands for the registry."""
+    return {text.partition("sha256:")[2][:64] for text in (*held["declared"], *held.get("rules", ()))
             if text != "nested" and not text.startswith(UNREAD)}
 
 
@@ -745,7 +781,8 @@ def _judge(place: str, then: dict | None, now: dict | None, unread: list[str]) -
         return "not_compared", f"{why}: more than one major version is in use there, or its lock files do not agree"
     if "dated" in steps:
         return "not_compared", f"{why}: {DATED}"
-    if "moved" in steps and _origins(then) != _origins(now):
+    elsewhere = _origins(then) != _origins(now)
+    if "moved" in steps and elsewhere:
         return "not_compared", f"{why}: {OTHER_SOURCE}"
     # a setting that spoke at the build explains a lock file that does not fit the declaration
     fitted = any(rule != "nested" for rule in rules[0]) or not any(_shut_out(old, held[lock], place) for lock in both)
@@ -757,9 +794,10 @@ def _judge(place: str, then: dict | None, now: dict | None, unread: list[str]) -
             continue
         changed = f"{what} changed ({_said(before, after)})"
         numbers = [_major(version, place) for lock in both for version in holds[lock]]
-        if None in numbers or max(map(max, numbers)) >= 1000 or any(
+        # a lock file that changed along with a commit tells what it holds; one that reads as before can be stale
+        if None in numbers or max(map(max, numbers)) >= 1000 or (elsewhere or "same" in steps) and any(
                 "sha256:" in text for text in before + after) and _step(before, after, _fixed, place) not in (
-                "same", "changed"):  # a lock file that gives no major version cannot show whether it still fits
+                "same", "changed"):  # one that gives no major version cannot show whether it still fits
             return "not_compared", f"{why}, while {changed}"
         if after is new and any(text.startswith("catalog:") for text in new) and any(  # which catalog is not recorded
                 _shut_out([rule], holds[lock], place) for rule in rules[1] for lock in both):
