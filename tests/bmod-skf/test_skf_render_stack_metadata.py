@@ -1184,22 +1184,26 @@ def test_provenance_writes_the_records_as_the_map_entries(tmp_path):
 
 
 REPO, HELPERS = "https://github.com/acme/app", ("skf-source-root.py", "skf-source-tree.py", "skf-drift-sentinel.py")
+# A helper that cannot be loaded, whose error names it by its absolute path.
+UNREADABLE = "raise PermissionError(13, 'Permission denied', __file__)\n"
 
 
-def _write_map(tmp_path, repos, commits, *flags, without=(), entries=(), **more):
+def _write_map(tmp_path, repos, commits, *flags, without=(), unreadable=(), entries=(), **more):
     """(the map the code-mode call writes for these repositories, its stderr), run from a project of the test, as a step
-    runs it, in a home folder of the test; `without` names helpers that do not stand beside the script."""
-    home, scripts = tmp_path / "home" / "jane", tmp_path / "scripts"
+    runs it, in a home folder of the test; `without` names helpers that do not stand beside the script, and `unreadable`
+    ones that cannot be loaded."""
+    home = tmp_path / "home" / "jane"
     project = home / "work" / "app"
+    scripts = project / "_bmad" / "skf" / "scripts"
     (project / "packages" / "a").mkdir(parents=True)
     (home / "src" / "lib").mkdir(parents=True)
     records = tmp_path / "export-records.json"
     records.write_text(json.dumps({"entries": [*entries]}), encoding="utf-8")
     script, target = SCRIPT, tmp_path / "provenance-map.json"
-    if without:
-        scripts.mkdir()
+    if without or unreadable:
+        scripts.mkdir(parents=True)
         for name in {SCRIPT.name, *HELPERS} - {*without}:
-            (scripts / name).write_bytes((SCRIPT.parent / name).read_bytes())
+            (scripts / name).write_bytes(UNREADABLE.encode() if name in unreadable else (SCRIPT.parent / name).read_bytes())
         script = scripts / SCRIPT.name
 
     def filled(text):
@@ -1254,15 +1258,18 @@ def test_one_repository_a_ref_by_repository_and_no_repository_at_all(tmp_path):
     assert mod.record_repositories(base, str(tmp_path)) == [] and base == {"source_repo": None, "source_commit": None}
 
 
+LEFT_OUT = "the map leaves out a repository that is a folder of this machine: "
+
+
 @pytest.mark.parametrize("without, given, written, said", [
-    ("skf-source-root.py", "{project}", None, "the map leaves out the repository {home}"),
-    ("skf-source-root.py", "file://{home}/src/lib", None, "the map leaves out the repository file://{home}/src/lib, a path of this machine"),
+    ("skf-source-root.py", "{project}", None, LEFT_OUT),
+    ("skf-source-root.py", "file://{home}/src/lib", None, LEFT_OUT),
     ("skf-source-root.py", REPO, REPO, f"the map holds the repository {REPO} as given"),
     ("skf-source-root.py", "https://jane:s3cret@github.com/acme/app", REPO, f"the map holds the repository {REPO} as given"),
     ("skf-source-tree.py", "acme/app", "acme/app", "the map holds the repository acme/app as given"),
     ("skf-drift-sentinel.py", "https://jane:s3cret@github.com/acme/app", None, "the map leaves out a repository whose address holds a login"),
-    ("skf-source-root.py", "C:\\Users\\jane\\app", None, "the map leaves out the repository C:\\Users\\jane\\app, a path of this machine"),
-    ("skf-source-root.py", "C:/Users/jane/app", None, "the map leaves out the repository C:/Users/jane/app, a path of this machine"),
+    ("skf-source-root.py", "C:\\Users\\jane\\app", None, LEFT_OUT),
+    ("skf-source-root.py", "C:/Users/jane/app", None, LEFT_OUT),
     ("skf-source-root.py", "git@github.com:acme/app.git", "git@github.com:acme/app.git", "the map holds a repository as given"),
 ], ids=["a path", "a file URL", "a URL", "a login", "a name", "a login that cannot be cut", "a Windows path", "a Windows path with slashes",
         "an ssh address"])
@@ -1343,7 +1350,19 @@ def test_an_address_with_no_login_needs_no_helper_to_cut_one(tmp_path):
 def test_a_repository_the_helper_refuses_is_left_out(tmp_path):
     base = {"source_repo": ["/srv/a\0b", REPO], "source_commit": {"/srv/a\0b": "abc123"}}
     (note,) = mod.record_repositories(base, str(tmp_path))
-    assert base == {"source_repo": [REPO], "source_commit": {}} and "a path of this machine" in note
+    assert base == {"source_repo": [REPO], "source_commit": {}} and note.startswith(LEFT_OUT)
+
+
+@pytest.mark.parametrize("helper", HELPERS)
+@pytest.mark.parametrize("how", ["without", "unreadable"])
+def test_no_warning_holds_the_project_root_the_home_folder_or_a_login(tmp_path, helper, how):
+    """Step 7 copies each warning into the evidence report, beside the map."""
+    given = ["{project}", "{home}/src/lib", "file://{home}/src/lib", "git+file://{home}/src/lib", " {project}/packages/a ",
+             "https://jane:s3cret@github.com/acme/app", "ssh://jane:s3cret@h.io/a", REPO]
+    _fields, stderr = _write_map(tmp_path, given, dict.fromkeys(given, "abc123"), "--project-root", "{project}", **{how: (helper,)})
+    assert "warning: " in stderr and "Traceback" not in stderr
+    for held in ("{home}", str(tmp_path), tmp_path.as_posix(), "s3cret"):
+        assert held not in stderr
 
 
 def test_the_map_integrations_are_the_bundle_pairs():

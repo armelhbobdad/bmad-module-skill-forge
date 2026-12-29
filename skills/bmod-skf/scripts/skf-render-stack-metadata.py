@@ -269,8 +269,8 @@ Subcommands:
               stderr says so, and says when two that became the same had
               different values, and when the map, an entry's file included,
               still names the project root or the home folder by its absolute
-              path. No warning prints a login. Without the flag the input's
-              fields are written as they stand.
+              path. No warning prints a login or such a path. Without the flag
+              the input's fields are written as they stand.
               compose mode takes --inventory, step 4's
               skf-enumerate-stack-skills.py result, --skills-root and
               --project-root. Each entry takes its constituent's tier, the
@@ -486,6 +486,9 @@ _LOGIN_HELPER = "skf-drift-sentinel.py"
 # What stands before the `@` of an address, ahead of its path: a login, but for the user of an ssh address.
 _USER_RE = re.compile(r"\s*(?:(?P<scheme>[a-z][a-z0-9+.-]*)://)?(?P<user>[^/\\?#]*)@", re.IGNORECASE)
 _SSH_SCHEMES = (None, "ssh", "git+ssh")
+# Each part of a text that can be a path (_holds_folder), and the words that a manifest puts before one.
+_PART_RE = re.compile(r"""[^\s"'`,;@<>|(){}\[\]]+""")
+_FOLDER_WORD_RE = re.compile(r"^(?:[a-z]+\+)?(?:file|link|portal|exec):(?://(?=\.))?", re.IGNORECASE)
 # Whether a line names an export (cited_uses): the rule of the hashes that step 7 takes of the same lines.
 _CITATIONS_HELPER = "skf-stack-citations.py"
 # Folders of installed copies, test input, stand-ins and samples, beside the
@@ -1452,6 +1455,13 @@ def _holds_login(address: str) -> bool:
     return user is not None and (":" in user["user"] or (user["scheme"] or "ssh").lower() not in _SSH_SCHEMES)
 
 
+def _holds_folder(text: str) -> bool:
+    """Whether a text names a folder or a file by its absolute path."""
+    paths = [_FOLDER_WORD_RE.sub("", part, count=1) for part in _PART_RE.findall(text)]
+    return any(PurePosixPath(path).is_absolute() or PureWindowsPath(path).is_absolute()
+               for path in paths if path.strip("/"))  # the `//` of go.mod's `// indirect` is no folder
+
+
 def _named(repo: str) -> str:
     """A repository as a warning may print it."""
     return "a repository" if _USER_RE.match(repo) else f"the repository {repo.strip()}"
@@ -1468,11 +1478,13 @@ def _repository_form(value: str, project_root: str) -> tuple[str | None, str | N
             return rules.record_repo(value, project_root), None
     except Exception as exc:  # noqa: BLE001 - nothing about a repository's form stops a build
         why = " ".join(str(exc).split()) or type(exc).__name__
+        if folders := _folders_of_this_machine(project_root):  # a warning goes into the evidence report
+            why = re.sub(rf"{folders.pattern}[^'\"]*", "a path of this machine", why)
     path = value.strip()
     if _holds_login(value):
         return None, f"the map leaves out a repository whose address holds a login: {why}"
-    if path.lower().startswith("file:") or PurePosixPath(path).is_absolute() or PureWindowsPath(path).is_absolute():
-        return None, f"the map leaves out {_named(path)}, a path of this machine: {why}"
+    if path.lower().startswith("file:") or _holds_folder(path):
+        return None, f"the map leaves out a repository that is a folder of this machine: {why}"
     return value, f"the map holds {_named(path)} as given: {why}"
 
 
@@ -1510,16 +1522,20 @@ def record_repositories(base: dict, project_root: str) -> list[str]:
     return notes
 
 
-def fields_with_a_path_of_this_machine(prov: dict, project_root: str) -> list[str]:
-    """The fields of the map whose JSON still holds the absolute path of the project root or the home folder, where a
-    path can start (`/app` is no part of `github.com/acme/app`) and as a whole folder."""
+def _folders_of_this_machine(project_root: str) -> re.Pattern | None:
+    """What finds the absolute path of the project root or the home folder in a text or its JSON, where a path can start
+    (`/app` is no part of `github.com/acme/app`) and as a whole folder. None when neither has one."""
     folders = {path for path in (os.path.abspath(project_root), os.path.expanduser("~"))
                if os.path.isabs(path) and os.path.dirname(path) != path}
-    texts = {json.dumps(form, ensure_ascii=False)[1:-1] for path in folders for form in (path, path.replace("\\", "/"))}
-    if not texts:
-        return []
-    held = re.compile(rf"(?<![\w.~-])(?:{'|'.join(map(re.escape, sorted(texts)))})(?![\w-])")
-    return [field for field, value in prov.items() if held.search(json.dumps(value, ensure_ascii=False))]
+    forms = {form for path in folders for form in (path, path.replace("\\", "/"))}
+    texts = forms | {json.dumps(form, ensure_ascii=False)[1:-1] for form in forms}
+    return re.compile(rf"(?<![\w.~-])(?:{'|'.join(map(re.escape, sorted(texts)))})(?![\w-])") if texts else None
+
+
+def fields_with_a_path_of_this_machine(prov: dict, project_root: str) -> list[str]:
+    """The fields of the map whose JSON still holds the absolute path of the project root or the home folder."""
+    held = _folders_of_this_machine(project_root)
+    return [field for field, value in prov.items() if held and held.search(json.dumps(value, ensure_ascii=False))]
 
 
 def pair_tiers(mode: str, libraries: list[dict], pairs: list[tuple[str, str]]) -> list[dict]:
