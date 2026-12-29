@@ -214,6 +214,13 @@ def test_a_cited_file_that_is_gone_is_named_as_before(tmp_path):
     assert [item["reason"] for item in found["stale"]] == ["file-missing"] and found["summary"]["use_check"] == "checked"
 
 
+def test_a_line_that_is_not_there_is_named_as_before(tmp_path):
+    counts = project(tmp_path, {"a.js": DOTENV})
+    entries = [entry("dotenv", "config", "a.js", line) for line in (0, 99, "four", None)]
+    results = [verifier.verify({}, {"entries": entries}, tmp_path, imports_file=file)["stale"] for file in (None, str(counts))]
+    assert results[0] == results[1] and [item["reason"] for item in results[1]] == ["line-out-of-bounds"] * 2 + ["line-invalid"]
+
+
 def test_each_file_is_read_once(tmp_path, monkeypatch):
     counts = project(tmp_path, {"a.js": DOTENV})
     rules = _load(SCRIPTS / "skf-render-stack-metadata.py", "skf_rules_for_cited_uses")
