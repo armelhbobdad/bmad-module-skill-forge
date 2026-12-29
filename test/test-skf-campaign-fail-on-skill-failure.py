@@ -320,9 +320,9 @@ def test_the_skill_lists_the_flag_in_its_overrides_and_its_inputs_row():
 
 def test_setup_and_resume_record_it_and_step_11_reports_it():
     setup = _text(SKILL / "references" / "step-01-setup.md")
-    assert "--brief-out {briefFile} [--notes '<operator notes>'] [--fail-on-skill-failure]" in setup
+    assert "--brief-out \"{briefFile}\" [--notes '<operator notes>'] [--fail-on-skill-failure]" in setup
     resume = _text(SKILL / "references" / "step-resume.md")
-    assert f"uv run {{stateScript}} set-campaign --state-file {{stateFile}} {FLAG}" in resume
+    assert f'uv run {{stateScript}} set-campaign --state-file "{{stateFile}}" {FLAG}' in resume
     assert "the four writes below" in resume
     maintenance = _text(SKILL / "references" / "step-11-maintenance.md")
     assert "`failed_run`" in maintenance and "Without the flag a failed skill never fails the campaign." in maintenance

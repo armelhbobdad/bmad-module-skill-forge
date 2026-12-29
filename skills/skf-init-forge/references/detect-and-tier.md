@@ -32,7 +32,7 @@ Run the detector into `{run_dir}`, the run folder SKILL.md On Activation item 5b
 ```bash
 uv run {detectToolsHelper} --project-root "{project-root}" \
     --prior-state-from "{sidecar_path}/forge-tier.yaml" \
-    [--tier-override="{tier_override}"] [--require-tier="{require_tier}"] \
+    [--tier-override='{tier_override}'] [--require-tier='{require_tier}'] \
     > "{run_dir}/detect-tools.json" 2> "{run_dir}/detect-tools.err" && cat "{run_dir}/detect-tools.json"
 ```
 

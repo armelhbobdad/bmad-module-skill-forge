@@ -322,7 +322,11 @@ def test_step_two_lists_the_repository_through_the_probe():
     [call] = [line for line in section.splitlines() if line.startswith("uv run {githubProbeHelper} tree")]
     assert call == ('uv run {githubProbeHelper} tree --repo=\'{github_repo}\' --ref=\'{analysis_ref}\' '
                     '--out "{run_dir}/tree.json"')
-    assert "--out" in _run("skf-github-probe.py", "tree", "--help").stdout
+    # a ratify run's ref is the brief's: this first command that names it reads it from the validator's saved line
+    ratify = ('In a ratify run the brief holds it, so run the listing below, the first command that names it, with '
+              '`--ref-from "{run_dir}/ratify-validation.json"` in place of `--ref`')
+    assert ratify in section[:section.index(call)]
+    assert {"--out", "--ref-from"} <= set(_run("skf-github-probe.py", "tree", "--help").stdout.replace("]", " ").split())
     assert "Branch on that line." in section and "Read the fields" not in section
     assert "gh auth status" not in section and "git/trees" not in section and "git/refs/tags" not in section
     assert "base64" not in _read(ANALYZE_TARGET) and "base64" not in _read(VERSION_RESOLUTION)
@@ -937,8 +941,7 @@ def test_the_auto_path_hands_every_upstream_field_back_to_the_writer(tmp_path):
     # §2 keeps skf-detect-docs.py's JSON in the run folder, and §3's one merge call maps it and reads the upstream
     # brief's doc_urls itself, so no entry is typed (v4.0.0 quality gate run 2, skf-brief-skill determinism-1)
     [detect] = _blocks(_section(text, "### 2. Run Doc Detection"), "{detectDocsHelper}")
-    assert detect.strip() == ("uv run {detectDocsHelper} --repo-url='{source_repo}' [--ref='{target_ref}'] "
-                              "> \"{run_dir}/detected.json\"")
+    assert detect.strip() == 'uv run {detectDocsHelper} --brief "{brief_path}" [--at-target-ref] > "{run_dir}/detected.json"'
     three = _section(text, "### 3. Enrich Brief with Detected Docs")
     [merge] = _blocks(three, "{mergeDocUrlsHelper}")
     redirect = ' > "{run_dir}/doc-urls-merged.json"'

@@ -3999,7 +3999,7 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
                         (unavailable, '"source_commit"'),
                         # A failed clone keeps the ref resolve picked, and the steps read the files at it.
                         (access, "bind `source_ref` ← `source_ref` when it is not null and as **The Ref Without Git** below says otherwise, and extract with the Quick tier strategy"),
-                        (access, "uv run {sourceTreeHelper} ref --source-repo='{source_repo}' --brief \"{brief_path}\""),
+                        (access, "uv run {sourceTreeHelper} ref --brief \"{brief_path}\""),
                         (access, "Keep `{source_root}` the remote URL and `source_commit` null"),
                         (resolve, "out.update(source_ref=ref, ref_kind=kind)"),
                         *((text, "'repos/{github_repo}/git/trees/{source_ref}?recursive=1'") for text in (
@@ -4755,7 +4755,7 @@ def test_no_page_or_skill_names_a_publish_command_the_skills_cli_lacks():
             assert stale not in flat, (name, stale)
     official = _slice(_read(SRC / "skf-export-skill" / "references" / "summary.md"), "**If `official`:**",
                       "**If `internal`:**")
-    assert re.search(r"^npx skills\S* add https://github\.com/<owner>/<repo>/tree/<ref>/\{package_path\}$", official, re.M)
+    assert re.search(r"^npx skills\S* add 'https://github\.com/<owner>/<repo>/tree/<ref>/\{package_path\}'$", official, re.M)
     first = "that short form installs only one of them: the one whose folder name sorts first, which may not be the newest"
     assert f"With several versions, {first}." in official
     assert "`<ref>` the branch or tag you pushed):" in official

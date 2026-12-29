@@ -189,14 +189,14 @@ Display `Listing the exports...`. This section runs exactly one of §4.1 (script
 
 ```bash
 uv run {githubFetchHelper} --repo='{github_repo}' --ref='{analysis_ref}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/files" --exclude "**/src/test/**" --exclude "**/Tests/**" "**/pom.xml" "**/build.gradle.kts" "**/build.gradle" "**/Package.swift" "**/*.<extension>"
-uv run {extractPublicApiHelper} --mode quick --language "<language>" --source-root "<source root>" --manifest-file "<manifest name>" --all-sources --resolve-version [--repo='{github_repo}' --ref='{analysis_ref}'] > "{run_dir}/extract.json"
+uv run {extractPublicApiHelper} --mode quick --language='<language>' --source-root "<source root>" --manifest-file "<manifest name>" --all-sources --resolve-version [--repo='{github_repo}' --ref='{analysis_ref}'] > "{run_dir}/extract.json"
 ```
 
 1. **Find the entry files.** Fetch the manifest candidates (the listing decides which exist), let the extractor find the entry files in the listing by full mode's rules, and fetch the files it lists:
 
    ```bash
    uv run {githubFetchHelper} --repo='{github_repo}' --ref='{analysis_ref}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/files" package.json pyproject.toml setup.py setup.cfg Cargo.toml go.mod pom.xml build.gradle.kts build.gradle
-   uv run {extractPublicApiHelper} --mode entries --language "<language>" --tree-file "{run_dir}/tree.json" --source-root "<source root>" [--scope="$(cat "{run_dir}/workspace.txt")"] --fetch-list "{run_dir}/entries.txt" > "{run_dir}/entries.json"
+   uv run {extractPublicApiHelper} --mode entries --language='<language>' --tree-file "{run_dir}/tree.json" --source-root "<source root>" [--scope="$(cat "{run_dir}/workspace.txt")"] --fetch-list "{run_dir}/entries.txt" > "{run_dir}/entries.json"
    uv run {githubFetchHelper} --repo='{github_repo}' --ref='{analysis_ref}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/files" --patterns-file "{run_dir}/entries.txt"
    ```
 
@@ -205,7 +205,7 @@ uv run {extractPublicApiHelper} --mode quick --language "<language>" --source-ro
 2. **Parse them and follow their re-exports.** `--entries-file` reads the `manifest` and the `entry_files` `{run_dir}/entries.json` names, each relative to `<source root>`, so type none of them. For a GitHub source, a listed file the fetch could not read is left out, and a warning names it:
 
    ```bash
-   uv run {extractPublicApiHelper} --mode quick --language "<language>" --source-root "<source root>" --tree-file "{run_dir}/tree.json" --entries-file "{run_dir}/entries.json" --follow --resolve-version [--repo='{github_repo}' --ref='{analysis_ref}'] > "{run_dir}/extract.json"
+   uv run {extractPublicApiHelper} --mode quick --language='<language>' --source-root "<source root>" --tree-file "{run_dir}/tree.json" --entries-file "{run_dir}/entries.json" --follow --resolve-version [--repo='{github_repo}' --ref='{analysis_ref}'] > "{run_dir}/extract.json"
    ```
 
    `--follow` reads each module an `export *` or a star import passes names on from, round after round, so a chain is read to its end, and lists them in `followed`; for a GitHub source, `--repo` and `--ref` fetch each into `{run_dir}/files` first. A module it could not read stays in `unlisted[]`, and a warning names it. `--resolve-version` looks up a version the manifest does not state.
@@ -238,7 +238,7 @@ If the `tier` step 0 §1 bound (tier_override applied) is Forge+ or Deep and `to
 **CCC Semantic Discovery:**
 - **Claude Code:** Use `/ccc search "{repo_name} public API exports modules"` from `{source_path}`. The query is variadic, so a trailing path is swallowed into the search string rather than selecting a project
 - **Cursor:** Use `ccc` MCP server `search` tool with query `"{repo_name} public API exports modules"` and path `{source_path}`
-- **CLI fallback:** `cd {source_path} && ccc search --limit 10 "{repo_name} public API exports modules"`. `ccc search` reads the index in the current working directory and has no project-selector flag (`--path` is a file-path glob filter *within* the index)
+- **CLI fallback:** `cd "{source_path}" && ccc search --limit 10 -- '{repo_name} public API exports modules'`. `ccc search` reads the index in the current working directory and has no project-selector flag (`--path` is a file-path glob filter *within* the index)
 
 See `knowledge/tool-resolution.md` for full bridge-to-tool mapping.
 

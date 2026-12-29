@@ -45,7 +45,7 @@ Store the explicit list as `raw_dependencies` and skip to [Display Detection Sum
 Step 1 §3 ran the deterministic manifest scanner on `{scan_root}` and kept its JSON as `{manifest_scan}`: use it. Run the scanner again only on a folder the user names below. `{scanManifestsHelper}` is SKF's `skf-scan-manifests.py` helper under the module root. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `detect-manifests:scan`) with "**Cannot proceed.** `skf-scan-manifests.py` is missing, so no manifest can be read. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run."
 
 ```bash
-uv run {scanManifestsHelper} scan {scan_root} --include-dev
+uv run {scanManifestsHelper} scan "{scan_root}" --include-dev
 ```
 
 `references/manifest-patterns.md` documents the manifest files and dependency sections the scanner reads and the folders it skips; the script implements exactly that table. The JSON it emits (its docstring has every field):

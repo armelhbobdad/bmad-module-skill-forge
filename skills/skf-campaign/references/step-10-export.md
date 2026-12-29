@@ -16,14 +16,14 @@ Classify every completed skill against the quality gate, present the verdicts fo
 ## RULES
 
 - Write `campaign.current_stage` = 9 only in this stage's final state write (§6), after the export gate: step-resume resumes at `current_stage + 1`, so an early write skips unfinished work, and a campaign cancelled at the gate shows the gate again when it resumes.
-- Write state and decision-log entries only through `{stateScript}`, and on a non-zero exit HALT with the same code (State Contract in `references/campaign-contracts.md`). A log entry is `uv run {stateScript} log --log-file {decisionLogFile} --type <decision|auto|event> --text '<entry>'`.
+- Write state and decision-log entries only through `{stateScript}`, and on a non-zero exit HALT with the same code (State Contract in `references/campaign-contracts.md`). A log entry is `uv run {stateScript} log --log-file "{decisionLogFile}" --type <decision|auto|event> --text '<entry>'`.
 - If `{headless_mode}` is true, auto-proceed past the write-gate with `[E]` and log "headless: auto-proceed past export write-gate" (type `auto`); emit this stage's progress events, and at any HARD HALT the error envelope, per `references/campaign-contracts.md`.
 
 ## TASKS
 
 ### §1: Read + Validate State
 
-Load `{stateFile}`. Run `uv run {validateScript} --state-file {stateFile}`; on non-zero, HALT (exit 3) with the script's `errors[]`.
+Load `{stateFile}`. Run `uv run {validateScript} --state-file "{stateFile}"`; on non-zero, HALT (exit 3) with the script's `errors[]`.
 
 ### §2: Read Directive
 
@@ -34,10 +34,10 @@ If `campaign.directive_path` is set in state, the gate script applies its `## Qu
 Classify every completed skill against its quality gate, passing `--directive-file` when state sets `campaign.directive_path`; never compare scores by hand:
 
 ```
-uv run {gateScript} classify --state-file {stateFile} [--directive-file <campaign.directive_path>]
+uv run {gateScript} classify --state-file "{stateFile}" [--directive-file "<campaign.directive_path>"]
 ```
 
-Each completed skill gets a `verdict`: `pass` (score at or above its `soft_target`), `fallback` (at or above its `soft_fallback`) or `fail` (below the fallback, or no score). Only `pass` and `fallback` skills are export candidates (`export[]`); `excluded[]` lists the others with their `reason`, and they stay on disk and in the report. Each row's `export_name` is the skill folder its build wrote, the name `skf-export-skill` resolves: for a Tier B skill quick-skill names it after the library, not the campaign target. A Tier B score is the SKF Skill Check score QS records, not a test-skill score. Log each `excluded[]` skill to the decision log, and the call's `directive_notice`, when not null, with `--once` as step-05 does: `uv run {stateScript} log --log-file {decisionLogFile} --type event --once --text '<directive_notice>'`. On exit 2 (an override that breaks the gate, or a directive that cannot be read), HALT (exit code 2, `invalid-input`) with its `error`.
+Each completed skill gets a `verdict`: `pass` (score at or above its `soft_target`), `fallback` (at or above its `soft_fallback`) or `fail` (below the fallback, or no score). Only `pass` and `fallback` skills are export candidates (`export[]`); `excluded[]` lists the others with their `reason`, and they stay on disk and in the report. Each row's `export_name` is the skill folder its build wrote, the name `skf-export-skill` resolves: for a Tier B skill quick-skill names it after the library, not the campaign target. A Tier B score is the SKF Skill Check score QS records, not a test-skill score. Log each `excluded[]` skill to the decision log, and the call's `directive_notice`, when not null, with `--once` as step-05 does: `uv run {stateScript} log --log-file "{decisionLogFile}" --type event --once --text '<directive_notice>'`. On exit 2 (an override that breaks the gate, or a directive that cannot be read), HALT (exit code 2, `invalid-input`) with its `error`.
 
 If `export[]` is empty (no completed skill, or none clears the gate), display a warning naming any `excluded[]` skills and proceed directly to §6 (stage completion): there is nothing to export.
 
@@ -80,9 +80,9 @@ skf-export-skill {export_name} --headless
 
 Capture its result envelope `SKF_EXPORT_RESULT_JSON`, then record the outcome under the campaign `name`, so step-11's report and result envelope read it from state:
 
-- **No envelope, or a line that does not parse or has no `exit_code`:** there is no result to read. Record it with `uv run {stateScript} set-skill --state-file {stateFile} --skill {name} --export failed --export-halt-reason <reason>` (no exit code), `no-result` for no line, logged as "no SKF_EXPORT_RESULT_JSON line" (type `event`), and `result-unreadable` for a line that does not parse or has no `exit_code`, the term the gate scripts use, logged as "unparseable SKF_EXPORT_RESULT_JSON line", and continue with the remaining skills.
-- **An envelope with `exit_code` 0:** `uv run {stateScript} set-skill --state-file {stateFile} --skill {name} --export exported`, and log the result (type `event`).
-- **Any other `exit_code`:** `uv run {stateScript} set-skill --state-file {stateFile} --skill {name} --export failed --export-exit-code <exit_code> [--export-halt-reason <halt_reason>]`, with the envelope's `halt_reason`, and log the error (type `event`: exit code, envelope or stderr). Continue with the remaining skills: one failure does not block the other exports.
+- **No envelope, or a line that does not parse or has no `exit_code`:** there is no result to read. Record it with `uv run {stateScript} set-skill --state-file "{stateFile}" --skill '{name}' --export failed --export-halt-reason <reason>` (no exit code), `no-result` for no line, logged as "no SKF_EXPORT_RESULT_JSON line" (type `event`), and `result-unreadable` for a line that does not parse or has no `exit_code`, the term the gate scripts use, logged as "unparseable SKF_EXPORT_RESULT_JSON line", and continue with the remaining skills.
+- **An envelope with `exit_code` 0:** `uv run {stateScript} set-skill --state-file "{stateFile}" --skill '{name}' --export exported`, and log the result (type `event`).
+- **Any other `exit_code`:** `uv run {stateScript} set-skill --state-file "{stateFile}" --skill '{name}' --export failed --export-exit-code <exit_code> [--export-halt-reason <halt_reason>]`, with the envelope's `halt_reason`, and log the error (type `event`: exit code, envelope or stderr). Continue with the remaining skills: one failure does not block the other exports.
 
 After all exports, show how many skills exported, how many failed (each with its halt reason or exit code) and how many the quality gate kept from export.
 
@@ -91,7 +91,7 @@ After all exports, show how many skills exported, how many failed (each with its
 Write the stage:
 
 ```
-uv run {stateScript} set-stage --state-file {stateFile} --stage 9
+uv run {stateScript} set-stage --state-file "{stateFile}" --stage 9
 ```
 
 ## OUTPUT

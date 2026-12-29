@@ -1168,7 +1168,7 @@ def test_validate_7a_fixes_through_the_verifier() -> None:
     fix = _call(seven_a, FIX_CALL)
     assert verify.endswith('--check-node-kinds -o "{verify_json}"'), verify
     assert fix == ('uv run {verifyProvenanceCompletenessHelper} fix --verify "{verify_json}" '
-                   '--provenance <staging-skill-dir>/provenance-map.json --skill-dir <staging-skill-dir>')
+                   '--provenance "<staging-skill-dir>/provenance-map.json" --skill-dir "<staging-skill-dir>"')
     parser = VERIFIER_MOD._build_parser()
     values = {"verifyProvenanceCompletenessHelper": "v.py", "source_root": "src", "verify_json": "v.json",
               "staging-skill-dir": "stage"}

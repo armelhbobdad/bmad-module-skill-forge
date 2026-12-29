@@ -27,7 +27,7 @@ Determine the skill(s) to export and any flags.
 **Read the export manifest** on every run, through the helper, which returns it in the v2 shape whatever is on disk (an absent file reads as an empty `exports`), so a manifest that does not parse stops the run here, before any later step reads it:
 
 ```bash
-uv run {manifestOpsHelper} {skills_output_folder} read
+uv run {manifestOpsHelper} "{skills_output_folder}" read
 ```
 
 On `status: "error"` (the file does not parse), HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `load-skill §1`): "**Export manifest is corrupt** at `{skills_output_folder}/.export-manifest.json`: {error}. Fix or remove the file, then re-run."
@@ -65,12 +65,12 @@ Store the resolved selection as `skill_batch`: a list of one or more skill names
 Map the `ides` list of SKF's config (On Activation's `ides`) to the context files through the helper, which holds the IDE mapping of `shared/data/ide-context-files.json` and its rules: one target per context file with the first configured IDE's skill root, AGENTS.md with `.agents/skills/` for an IDE the mapping does not list (with a warning) and for an empty list (with a note):
 
 ```bash
-uv run {rebuildManagedSectionsHelper} resolve-targets --ides "{ides}"
+uv run {rebuildManagedSectionsHelper} resolve-targets --ides='{ides}'
 ```
 
 `{ides}` is the comma-joined `ides` list. Store `targets` as `target_context_files` (each entry `{context_file, skill_root, ides}`), bind `{other_context_files}` ← `other_context_files` (the known context files no configured IDE maps to, which step 3 §3b checks for a stale section), and display each `warnings[]` and `notes[]` line (a `warnings[]` line under code `unknown_ide`).
 
-If `--context-file` was passed (CLAUDE.md, .cursorrules or AGENTS.md), run the call again with `--context-file {context-file}` added and store its `targets` as `target_context_files` instead: that file alone, with the skill root of the first configured IDE that maps to it, else the one the mapping gives that file. Drop that file from `{other_context_files}`, and display the call's `notes[]` (it names the configured IDEs this run leaves out).
+If `--context-file` was passed (CLAUDE.md, .cursorrules or AGENTS.md), run the call again with `--context-file='{context-file}'` added and store its `targets` as `target_context_files` instead: that file alone, with the skill root of the first configured IDE that maps to it, else the one the mapping gives that file. Drop that file from `{other_context_files}`, and display the call's `notes[]` (it names the configured IDEs this run leaves out).
 
 A non-zero exit (an unknown `--context-file` value, or an IDE mapping the helper cannot read) is a HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `load-skill §1`) with the helper's `error`.
 
@@ -98,7 +98,7 @@ A non-zero exit (an unknown `--context-file` value, or an IDE mapping the helper
 The inventory helper chooses the version to export and binds its paths by the Reading Workflows rules of `knowledge/version-paths.md` (the Manifest-lag guard included), so this step never reads the export manifest or the `active` link by hand. Run:
 
 ```bash
-uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill {skill-name} --forge-data-folder "{forge_data_folder}" [--version {requested_version}]
+uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill '{skill-name}' --forge-data-folder "{forge_data_folder}" [--version '{requested_version}']
 ```
 
 Pass `--version` only when §1 bound `{requested_version}`. Bind from its `resolve` object `{resolved_version}` ← `chosen_version`, `{resolved_skill_package}` ← `skill_package`, `{forge_version}` ← `forge_version` (the version's forge folder) and `{forge_provenance_map}` ← `paths.provenance_map.path` (that folder's `provenance-map.json`, else the flat copy, else null), whose entries let step 2's api ranking keep a name metadata.json `exports` does not list, and whose `export_type` gives step 2 the `()` of an api name new to the line. Log each `resolve.errors` entry, and `resolve.manifest_error` when it is set, as an Info note, then act on `reason`:
@@ -108,8 +108,8 @@ Pass `--version` only when §1 bound `{requested_version}`. Bind from its `resol
 1. `manifest-and-link`, `manifest` or `link`: the export manifest or the `active` link names the version, and its package is on disk. Continue.
 2. `manifest-lags-link` (the Manifest-lag guard): the `active` link names a version the manifest has not caught up with, as when a create or update run flipped `active` after the last export (the SS→TS→EX order). Continue with the link's version, and emit the helper's `detail` as an Info note, followed by "Exporting v{resolved_version}: the manifest's active_version advances to it on this export." Step 3 publishes the version in `{resolved_skill_package}/metadata.json`, so the manifest catches up here.
 3. `flat-layout`: fall back to the flat path `{skills_output_folder}/{skill-name}/`, where `SKILL.md` sits at the skill folder root with no version folder yet. Check that SKF generated it before anything moves:
-   - Run `uv run {skillInventoryHelper} {skills_output_folder} --skill {skill-name}`, and bind `{group_flat_skf}` ← `skills[0].flat_skf` and `{group_errors}` ← `skills[0].errors`.
-   - **`{group_flat_skf}` is true:** if `--dry-run` is set, do not migrate: use the flat folder as the resolved path (the `skill_package` bound above; `{resolved_version}` and `{forge_version}` stay null) and note "would migrate {skill-name} to the versioned layout". Otherwise run `uv run {skillInventoryHelper} migrate "{skills_output_folder}" --skill {skill-name} --forge-data-folder "{forge_data_folder}"` and show its `message` as an Info note, then run the `resolve` command above again and bind its values anew: they now name the version folder. When `migrate` exits 1, HALT as item 5 says, with its `error`.
+   - Run `uv run {skillInventoryHelper} "{skills_output_folder}" --skill '{skill-name}'`, and bind `{group_flat_skf}` ← `skills[0].flat_skf` and `{group_errors}` ← `skills[0].errors`.
+   - **`{group_flat_skf}` is true:** if `--dry-run` is set, do not migrate: use the flat folder as the resolved path (the `skill_package` bound above; `{resolved_version}` and `{forge_version}` stay null) and note "would migrate {skill-name} to the versioned layout". Otherwise run `uv run {skillInventoryHelper} migrate "{skills_output_folder}" --skill '{skill-name}' --forge-data-folder "{forge_data_folder}"` and show its `message` as an Info note, then run the `resolve` command above again and bind its values anew: they now name the version folder. When `migrate` exits 1, HALT as item 5 says, with its `error`.
    - **Otherwise** (`{group_flat_skf}` is false, the status is not `ok`, or `skills[]` has no entry): do not migrate. HALT before anything moves, with `halt_reason: "not-skf-output"` and this message: "**`{skill-name}` is not SKF output: nothing was moved.** `{skills_output_folder}/{skill-name}/SKILL.md` has no SKF marker in the `metadata.json` beside it, so SKF will not move or export it. A shared `{skills_output_folder}` is supported: SKF leaves the skills it did not generate alone, so manage `{skill-name}` yourself. Only if `{skills_output_folder}` holds a module's own source rather than skills, set `skills_output_folder` under `[modules.skf]` in `{project-root}/_bmad/custom/config.toml` to a folder of its own, move your SKF skills there and re-run `/skf-init-forge`." When there is another reason, show it in place of the marker sentence: `{group_errors}` when it is non-empty (for example, the folder is a link, which SKF never moves), or the helper's `error` when the status is not `ok`. HALT with exit code 3 and phase `load-skill §2`.
 4. `missing`, `newest-on-disk`, or the helper stops with `SKILL_NOT_FOUND` or `DIR_NOT_FOUND`: no version named for export is on disk. `newest-on-disk` means version folders exist but neither the export manifest nor a working `active` link names one, and export publishes only a version one of them names. HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `load-skill §2`): "**`{skill-name}` has no version to export.** {the helper's `detail`, or its `error`}. Run create-skill first, or, to export a version folder already on disk, re-run with `--version <version>`, which points `active` at it."
 5. Any other error, or no JSON: HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `load-skill §2`) with the helper's message.
@@ -123,7 +123,7 @@ The export gate below reads what §3 and §5 show: `metadata.json` and `SKILL.md
 Run the export gate against the resolved package:
 
 ```bash
-uv run {validateOutputHelper} {resolved_skill_package} --export-gate
+uv run {validateOutputHelper} "{resolved_skill_package}" --export-gate
 ```
 
 The script emits one JSON verdict. Read `result` (PASS/FAIL), `export_status` (READY/WARNINGS/NOT_READY), the issue arrays under `validation.metadata.{issues,enum_issues,recommended_missing}` and `validation.crossref_7b.{missing,orphans}`, and `validation.crossref_7b.{heading,heading_line}`, the Section 7b heading the gate matched and its line in SKILL.md, and `package`, the metadata fields and the reference count §3 binds. **Retain this JSON as the export verdict**: §5 renders each skill's package status from it without re-deriving the checks.
@@ -155,7 +155,7 @@ Read `{passive_context}`, which SKILL.md's On Activation bound from the preferen
 The shared helper finds the newest finished test report of the version §2 chose. Use `{findTestReportHelper}` (SKF's `skf-find-test-report.py` helper under the module root) and run:
 
 ```bash
-uv run {findTestReportHelper} find --forge-data-folder "{forge_data_folder}" --skill-name {skill-name} [--version='{resolved_version}']
+uv run {findTestReportHelper} find --forge-data-folder "{forge_data_folder}" --skill-name='{skill-name}' [--version='{resolved_version}']
 ```
 
 Pass `--version` with the `{resolved_version}` §2 chose, never the manifest's `active_version`, which lags a version created or updated since the last export; leave it out when `{resolved_version}` is null (a flat skill in a dry run). Build the message from its JSON, leaving out each `({score}%)` and `(score: {score}%)` clause below when its `score` is null (a report that records no score, as §5's Test column leaves it out), and display each `warnings[]` line as it is (code `test_report_warning`):
@@ -178,7 +178,7 @@ Continue to §5 regardless: this is advisory, not blocking.
 
 ### 5. Present Skill Summary
 
-Use the export-gate JSON §2 retained for each skill. Only when it is not in context, run `uv run {validateOutputHelper} {resolved_skill_package} --export-gate` again: the same package gives the same verdict. §2 halts on `NOT_READY`, so `export_status` is `READY` or `WARNINGS` here.
+Use the export-gate JSON §2 retained for each skill. Only when it is not in context, run `uv run {validateOutputHelper} "{resolved_skill_package}" --export-gate` again: the same package gives the same verdict. §2 halts on `NOT_READY`, so `export_status` is `READY` or `WARNINGS` here.
 
 Display one table, a row per skill in `skill_batch`, then the configuration once and one question:
 

@@ -197,7 +197,7 @@ CONTRACT = REFS / "invocation-contract.md"
 HELPER = SRC / "bmod-skf" / "scripts" / "skf-source-tree.py"
 STATS_HELPER = SRC / "bmod-skf" / "scripts" / "skf-render-metadata-stats.py"
 # write-metadata.md §3b's stats call of a library skill: the one with no --shape
-STATS_LIBRARY = ('| uv run {renderMetadataStatsHelper} {forge_version}/provenance-map.json '
+STATS_LIBRARY = ('| uv run {renderMetadataStatsHelper} "{forge_version}/provenance-map.json" '
                  '--lists "{run_dir}/metadata-lists.json" -o "{run_dir}/stats.json"')
 SCHEMA = SRC / "bmod-skf" / "scripts" / "schemas" / "skf-update-result-envelope.v1.json"
 INSTALL_TEST = REPO_ROOT / "test" / "test-installation-components.js"
@@ -224,7 +224,7 @@ DRIFT_PATH = _module_path("skf-check-workspace-drift.py")
 HALT_PROCEDURE = "**Halt procedure.**"
 HALT_CALL = 'uv run {runStateHelper} halt --run-dir "{run_dir}"'
 HALT_FLAGS = ('[--tree "{source_tree}"]',
-              '[--lock "{forge_data_folder}/{skill_name}/.skf-update.lock" --owner "{lock_owner}"]',
+              "[--lock \"{forge_data_folder}/{skill_name}/.skf-update.lock\" --owner '{lock_owner}']",
               "[--emit] <<'SKF_JSON'")
 STEP_FILES = (INIT, LOAD_BASELINE, RECONCILE, DETECT, GAP, GAP_CHECK, RE_EXTRACT, MERGE, MERGE_WRITE, WRITE, VERIFY)
 # #1196: a stage split out of a step keeps that step's error.phase prefix
@@ -408,13 +408,13 @@ def test_init_6_reads_metadata():
 
 def test_init_6b_flags_match_parser():
     open_flags = set(FLAG_RE.findall(_fence(_init_6b(), "uv run {sourceTreeHelper} open")))
-    # the two by hand are for a caller with no metadata.json: the step's helper reads both fields from the file
-    assert _subparser_flags("open") - open_flags == {"--source-ref", "--pinned-commit"}
+    # the three by hand are for a caller with no metadata.json: the step's helper reads the fields from the file
+    assert _subparser_flags("open") - open_flags == {"--source-repo", "--source-ref", "--pinned-commit"}
     assert open_flags <= _subparser_flags("open") and "--metadata" in open_flags
     advance_flags = set(FLAG_RE.findall(_fence(_write_9(), "uv run {sourceTreeHelper} advance")))
     assert advance_flags <= _subparser_flags("advance")
     assert "--metadata" in advance_flags
-    assert _subparser_flags("advance") - advance_flags == {"--lock-timeout", "--expect-commit"}
+    assert _subparser_flags("advance") - advance_flags == {"--lock-timeout", "--source-repo", "--expect-commit"}
     health = _read(HEALTH)
     call = re.search(r"`uv run \{sourceTreeHelper\} close ([^`]*)`", health)
     assert call, "health-check runs no close"
@@ -838,13 +838,13 @@ def test_clone_not_updated_names_commands_that_work():
     """test-skill's suggested checkout of source_ref never reaches a new branch or HEAD commit."""
     five = _slice(_read(REPORT), "### 5. Workflow Chaining Recommendations", "### 5b.")
     note = _slice(five, "When `{run_dir}/warnings.jsonl` holds a `workspace-clone-not-updated:` line", "\n")
-    assert '`git -C "{workspace_clone}" fetch --depth 1 origin {target_commit}`' in note
-    assert '`git -C "{workspace_clone}" checkout --detach {target_commit}`' in note
+    assert "`git -C \"{workspace_clone}\" fetch --depth 1 origin '{target_commit}'`" in note
+    assert "`git -C \"{workspace_clone}\" checkout --detach '{target_commit}'`" in note
     assert "`not-a-clone` or `clone-failed`" in note
     assert "shows how to re-sync" not in note
     # The limit stopped the helper's own checkout part way: a plain checkout stops on its files.
     interrupted = note[note.index("When that reason is `checkout-interrupted`"):]
-    assert '`git -C "{workspace_clone}" checkout --force --detach {target_commit}`' in interrupted
+    assert "`git -C \"{workspace_clone}\" checkout --force --detach '{target_commit}'`" in interrupted
     # advance deleted the ref that kept the target, so git may prune it: the fetch must stay.
     assert "keep the fetch and name" in interrupted and "in place of the plain checkout" in interrupted
     assert "in place of the two commands" not in interrupted
@@ -1120,7 +1120,7 @@ def _lock_calls() -> dict[str, str]:
                           "uv run {runLockHelper} release"),
     }
     for path in STEP_FILES:
-        lock = re.search(r'\[(--lock "[^"]+" --owner "[^"]+")\]', _fence(_halt_procedure(path), HALT_CALL))
+        lock = re.search(r"""\[(--lock "[^"]+" --owner '[^']+')\]""", _fence(_halt_procedure(path), HALT_CALL))
         assert lock, path.name
         calls[f"halt-{path.name}"] = "uv run {runLockHelper} release " + lock.group(1)
     return calls
@@ -1140,10 +1140,10 @@ def test_run_lock_replaces_the_pid_guard():
     for name, call in calls.items():
         assert f'--lock "{LOCK_FILE}"' in call, name  # the full path, never a shell variable of an earlier call
     # the owner carries the run folder's id, so the next update can find what an interrupted run left
-    assert '--owner "update-skill:{skill_name}:{run_id}"' in calls["acquire"]
+    assert "--owner 'update-skill:{skill_name}:{run_id}'" in calls["acquire"]
     for name in calls:
         if name != "acquire":
-            assert '--owner "{lock_owner}"' in calls[name], name
+            assert "--owner '{lock_owner}'" in calls[name], name
     # the stale time is stated once, as the flag every acquire passes, never restated in the prose
     for name in ("acquire", "renew"):
         assert "--stale-after 60" in calls[name], name
@@ -1638,9 +1638,9 @@ UNQUOTED_OK = {"{source_line}", "{dry-run|detect-only}"}  # a line number and a 
 
 
 def _unquoted_placeholders(call: str, helper: str) -> list[str]:
-    """The `{...}` values of a documented call outside quotes, less a line number. A value the source
-    repository picks, such as a tag, is in single quotes, where a shell reads none of it."""
-    rest = re.sub(r"(?<=[= ])'\{[^{}']+\}'", "''", call.split("uv run {" + helper + "}", 1)[1])
+    """The `{...}` values of a documented call outside quotes, less a line number. A tag, a version or a skill's
+    name is in single quotes, where a shell reads none of it."""
+    rest = re.sub(r"(?<=[= ])'[^']*'", "''", call.split("uv run {" + helper + "}", 1)[1])
     outside = rest.split('"')[::2]  # the text around each quoted argument
     return [p for part in outside for p in re.findall(r"\{[^{}]+\}", part) if p not in UNQUOTED_OK]
 
@@ -1894,7 +1894,7 @@ def test_forge_tier_follows_the_ast_extraction_protocol():
     category_b = _slice(_read(DETECT), "**Category B: export-level changes.**", "**Category C")
     call = _fence(category_b, "uv run {extractPublicApiHelper} --mode full")
     for token in ('--source-root "{source_root}"', '--files-from "{run_dir}/extract-files.json"',
-                  '[--language "{language}"]', '[--scope-type "{scope_type}"]', "--head-cap 0",
+                  "[--language='{language}']", "[--scope-type='{scope_type}']", "--head-cap 0",
                   '-o "{run_dir}/extraction.json"'):
         assert token in call, token
     # Category A applied the scope: with --brief the runner would skip a tracked file the scope now leaves out
@@ -1937,7 +1937,7 @@ def test_forge_tier_follows_the_ast_extraction_protocol():
         in worker
     zero_a = _slice(_read(GAP_CHECK), "### 4a. Targeted Re-Extraction Branch", "### 5.")
     own = _fence(zero_a, "uv run {extractPublicApiHelper} --mode full")
-    for token in ('--files-from "{run_dir}/remediation-files.json"', '[--scope-type "{scope_type}"]', "--head-cap 0"):
+    for token in ('--files-from "{run_dir}/remediation-files.json"', "[--scope-type='{scope_type}']", "--head-cap 0"):
         assert token in own, token
     # a test report may name a file the brief's scope leaves out as an export's home
     assert "--brief" not in own and "It takes no `--brief`" in zero_a
@@ -2290,8 +2290,8 @@ def test_write_counts_the_public_api_with_the_runner():
     assert "Judgment payload" not in two and "count of exports from public entry points" not in two
     call = _write_counts_call()
     for token in ('--mode full --source-root "{source_root}"',
-                  '[--brief "{forge_data_folder}/{skill_name}/skill-brief.yaml"]', '[--language "{language}"]',
-                  '[--scope-type "{scope_type}"]', "--head-cap 0", '-o "{run_dir}/public-api.json"'):
+                  '[--brief "{forge_data_folder}/{skill_name}/skill-brief.yaml"]', "[--language='{language}']",
+                  "[--scope-type='{scope_type}']", "--head-cap 0", '-o "{run_dir}/public-api.json"'):
         assert token in call, token
     assert "--files-from" not in call
     bullet = _slice(two, "  - `exports_public_api` and `exports_internal`", "\n")
@@ -2548,8 +2548,8 @@ def test_drift_gate_halts_before_merge_on_every_new_or_modified_export():
                   "{" + " | ".join(GATE_REASONS) + "}",
                   "pinned (metadata.source_commit): {source_commit}",
                   "{if source_ref is set: pinned ref (metadata.source_ref): {source_ref}}",
-                  'a) Check out the pinned commit: git -C "{source_root}" checkout {source_commit}',
-                  'If git lacks it and the remote still has it, first run: git -C "{source_root}" fetch origin {source_commit}\n'
+                  "a) Check out the pinned commit: git -C \"{source_root}\" checkout '{source_commit}'",
+                  "If git lacks it and the remote still has it, first run: git -C \"{source_root}\" fetch origin '{source_commit}'\n"
                   "     (git fetches only a full 40-digit commit id.)\n",
                   "Run a normal update (without --from-test-report)"):
         assert token in message, token
@@ -2760,7 +2760,7 @@ def _argv_with(call: str, helper: str, values: dict, keep: tuple = ()) -> list[s
     """A documented call's arguments, cut at its first redirection, with only the `[--flag ...]` groups `keep`
     names, filled in; `{project-root}`, when the case gives none, is a folder that holds none of its files."""
     call = re.split(r"\s>\s", call.replace("\\\n", " "), maxsplit=1)[0]
-    kept = re.sub(r"\[(--[^\]]*)\]", lambda m: m.group(1) if m.group(1).split()[0] in keep else "", call)
+    kept = re.sub(r"\[(--[^\]]*)\]", lambda m: m.group(1) if re.split("[ =]", m.group(1))[0] in keep else "", call)
     return _argv(kept, helper, {"project-root": "/a/project", **values})
 
 
@@ -4066,7 +4066,7 @@ def test_reference_app_stats_use_the_reference_app_shape():
     compile_ = _read(SRC / "skf-create-skill" / "references" / "compile.md")
     assert "pass `--shape reference-app`" in compile_ and "`pattern_surfaces_documented`" in compile_
     shape_ = _slice(compile_, "- **Shape:**", "\n")
-    assert "`--skill-md <staging-skill-dir>/SKILL.md` (the SKILL.md §2a wrote), with no " \
+    assert '`--skill-md "<staging-skill-dir>/SKILL.md"` (the SKILL.md §2a wrote), with no ' \
            "`pattern_surfaces_documented` in the payload" in shape_
     assert "(the Pattern Surface row count) in the payload" not in shape_
     assert "pass `--shape docs-only` with neither count in the payload" in shape_
@@ -4545,9 +4545,9 @@ def test_a_migrated_flat_skill_binds_the_version_folder():
     init = _read(INIT)
     paths = _slice(init, "**Version-Aware Path Resolution:**", "\n5. `missing`")
     step4 = paths[paths.index("\n4. `flat-layout`:"):]
-    migrate = ('`uv run {skillInventoryHelper} migrate "{skills_output_folder}" --skill {skill-name} '
+    migrate = ("`uv run {skillInventoryHelper} migrate \"{skills_output_folder}\" --skill '{skill-name}' "
                '--forge-data-folder "{forge_data_folder}"`')
-    resolve = ('`uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill {skill-name} '
+    resolve = ("`uv run {skillInventoryHelper} resolve \"{skills_output_folder}\" --skill '{skill-name}' "
                '--forge-data-folder "{forge_data_folder}"`')
     bind = ("bind from its `resolve` object `{active_version}` ← `chosen_version` and `{skill_package}` ← "
             "`skill_package`, and every other binding below, anew: they now name the version folder")
@@ -4585,7 +4585,7 @@ def test_a_normal_run_offers_an_unconsumed_failing_report(tmp_path, result, gene
     assert init.index("### 4. Load Provenance Map") < init.index("### 4b.") < init.index("### 6. Resolve the Source")
     assert "### 2b." not in init
     call = _fence(four_b, "uv run {findTestReportHelper} find")
-    assert '--newer-than "{generation_date}"' in call and '--provenance-map "{provenance_map_path}"' in call
+    assert "--newer-than='{generation_date}'" in call and '--provenance-map "{provenance_map_path}"' in call
     forge = tmp_path / "forge data"
     if result == "gone":
         _gone_report_fixture(forge / "lib" / "1.0.0")
@@ -5175,7 +5175,7 @@ def _cmd_args(call: str, helper: str, values: dict, keep: tuple = ()) -> list[st
     """A documented call's arguments, cut at its first redirection or heredoc, with the `[--flag ...]` groups
     `keep` names, filled in."""
     call = re.split(r"\s(?:<<|<|>)\s?", call.replace("\\\n", " "), maxsplit=1)[0]
-    kept = re.sub(r"\[(--[^\]]*)\]", lambda m: m.group(1) if m.group(1).split()[0] in keep else "", call)
+    kept = re.sub(r"\[(--[^\]]*)\]", lambda m: m.group(1) if re.split("[ =]", m.group(1))[0] in keep else "", call)
     return _argv(kept, helper, values)
 
 
@@ -5314,8 +5314,8 @@ def test_an_interrupted_update_is_cleaned_up_by_the_next_one(tmp_path, capsys):
     cleanup = _fence(_slice(guard, "**Clean up an interrupted update.**", "**Release contract:**"),
                      "uv run {runStateHelper} rollback")
     # the helper finds the run folder from the owner: no run id parsed or path built by hand
-    for token in ('--run-root "{project-root}/_bmad-output/.skf-run"', '--owner "{stale_replaced.held_by}"',
-                  '--skill "{skill_name}"', "--remove-run-dir"):
+    for token in ('--run-root "{project-root}/_bmad-output/.skf-run"', "--owner '{stale_replaced.held_by}'",
+                  "--skill '{skill_name}'", "--remove-run-dir"):
         assert token in cleanup, token
     assert "<its run id>" not in cleanup
     record = _slice(_read(MERGE_WRITE), "**Record what this run writes**", "**Create the version folder**")
@@ -6230,12 +6230,12 @@ def test_skill_check_runs_in_write_once_and_again_after_a_split():
     assert sorted(calls) == ["references/body-split.md", "references/verify-publish.md"], calls
     assert calls["references/verify-publish.md"].startswith(
         '- Run `uv run {skillCheckHelper} check "{skill_package}" --fix --format json --profile parity '
-        '--skill-dir-name {skill_name}`')
+        "--skill-dir-name '{skill_name}'`")
     assert calls["references/body-split.md"].startswith("  After a split (the helper's `sections_extracted` is not "
                                                         "empty")
     assert re.findall(r"`uv run \{skillCheckHelper\} check [^`]*`", calls["references/body-split.md"]) == [
         '`uv run {skillCheckHelper} check "{skill_package}" --format json --profile parity --skill-dir-name '
-        '{skill_name} > "{run_dir}/skill-check-after-split.json" 2> "{run_dir}/skill-check-after-split.stderr"`']
+        "'{skill_name}' > \"{run_dir}/skill-check-after-split.json\" 2> \"{run_dir}/skill-check-after-split.stderr\"`"]
     # The re-run keeps its own file: §7's no-JSON branch reads `{run_dir}/skill-check.json` after the split, so only
     # the `--fix` call writes it, and a re-run that prints nothing never turns a validated run into `Diff: SKIP`.
     writers = sorted(rel for rel, text in _update_markdown().items() if '> "{run_dir}/skill-check.json"' in text)
@@ -6252,7 +6252,7 @@ def test_skill_check_runs_in_write_once_and_again_after_a_split():
     assert "SKF Skill Check runs once per update, here, against the written package, and once more after a body " \
            "split (below)" in seven
     assert ('`uv run {skillCheckHelper} check "{skill_package}" --fix --format json --profile parity '
-            '--skill-dir-name {skill_name}` **inside the §0 guard**') in seven
+            "--skill-dir-name '{skill_name}'` **inside the §0 guard**") in seven
     # the scan runs on its own, through skf-security-scan.py (#892)
     assert "it runs no security scan (**Security scan** below does)" in seven
     assert "a Python port of skill-check 1.2.0 that ships with SKF, so no probe comes first" in seven
@@ -6368,7 +6368,7 @@ def test_write_splits_the_body_on_tokens_as_well_as_lines(tmp_path):
                   # after a split: re-read, re-score, report
                   "re-read SKILL.md and each new `references/*.md` file into the in-context copy, as after `--fix`",
                   're-run `uv run {skillCheckHelper} check "{skill_package}" --format json --profile parity '
-                  '--skill-dir-name {skill_name} > "{run_dir}/skill-check-after-split.json" 2> '
+                  "--skill-dir-name '{skill_name}' > \"{run_dir}/skill-check-after-split.json\" 2> "
                   '"{run_dir}/skill-check-after-split.stderr"` and take the quality score and the remaining '
                   "`diagnostics[]` from it (keep the score verify-publish.md §7 read when the file holds no JSON "
                   "object)",
@@ -6566,7 +6566,7 @@ def test_the_report_reads_the_validation_write_recorded():
     errors = _slice(write, "The halt leaves `{run_dir}` in place.", "**Warnings go to the run log.**")
     assert "A `Write` or `Edit` call in §2 to §5 that errors" in errors and '`phase: "write:artifact-write"`' in errors
     assert _fence(six, "uv run {updateActiveSymlinkHelper} verify").split() == [
-        "uv", "run", "{updateActiveSymlinkHelper}", "verify", "\\", "--skill-group", "{skill_group}", "\\",
+        "uv", "run", "{updateActiveSymlinkHelper}", "verify", "\\", "--skill-group", '"{skill_group}"', "\\",
         "--version-of", '"{skill_package}/metadata.json"']
 
 
@@ -6579,11 +6579,11 @@ def test_the_security_scan_reads_the_helpers_result():
     finding an advisory warning. The checks are SKF's own and keyless."""
     seven = _slice(_read(VERIFY), "### 7. Run Post-Write Validation", "### 8.")
     run = _slice(seven, '- Run `uv run {skillCheckHelper} check "{skill_package}" --fix --format json --profile parity '
-                 '--skill-dir-name {skill_name}` **inside the §0 guard**', "\n")
+                 "--skill-dir-name '{skill_name}'` **inside the §0 guard**", "\n")
     # the call keeps its arguments, the capture in its own code span after it
     capture = '`> "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"; echo "skill-check exited $?"`'
     assert run.startswith('- Run `uv run {skillCheckHelper} check "{skill_package}" --fix --format json --profile '
-                          'parity --skill-dir-name {skill_name}` **inside the §0 guard**, with its output captured '
+                          "parity --skill-dir-name '{skill_name}'` **inside the §0 guard**, with its output captured "
                           f'apart ({capture} after it). ')
     assert ('When no "skill-check exited" line came back, the shell tool stopped the call before SKF Skill Check '
             "finished: still run the guard's `verify-restore` and the second `hash` call below before reading "
@@ -6633,7 +6633,7 @@ def test_write_rereads_skill_md_when_fix_changed_it():
     assert seven.count(call) == 2
     before = _slice(seven, "- **Hash before --fix:**", "\n")
     run = _slice(seven, '- Run `uv run {skillCheckHelper} check "{skill_package}" --fix --format json --profile parity '
-                 '--skill-dir-name {skill_name}`', "\n")
+                 "--skill-dir-name '{skill_name}'`", "\n")
     sync = _slice(seven, "- **Context sync after --fix:**", "\n")
     assert seven.index(before) < seven.index(run) < seven.index(sync)
     assert f"before the §0 guard's `capture` for the `--fix` call below, run {call}" in before
@@ -6769,12 +6769,12 @@ def test_write_runs_in_its_numbered_order():
         "writes the same two to the map")
     assert "`{generation_date}` is the value §2 bound" in three
     assert "{map_source_commit}" not in write and "{map_source_ref}" not in write
-    for flag in ('--generation-date "{generation_date}"', '[--source-commit "{record_commit}"]',
+    for flag in ("--generation-date='{generation_date}'", '[--source-commit "{record_commit}"]',
                  '[--source-ref=\'{target_ref}\']', '--metadata-in "{skill_package}/metadata.json"'):
         assert flag in _apply_call(), flag
     # the version is one line, which §8 and §8a still read as `{version}`
-    version = [line for line in two.splitlines() if '`--version "{new_version}"`' in line]
-    assert version == ['- `--version "{new_version}"` is the version merge-write.md §6b chose; never pick another. In '
+    version = [line for line in two.splitlines() if "`--version='{new_version}'`" in line]
+    assert version == ["- `--version='{new_version}'` is the version merge-write.md §6b chose; never pick another. In "
                        'gap-driven mode leave it out: the `metadata` call then keeps the `version` metadata.json records. '
                        'From here on `{version}` is `{new_version}`.']
     assert "not-public.json" not in write and "--not-public-out" not in write
@@ -7199,7 +7199,7 @@ def test_init_resolves_the_version_with_the_inventory_helper(tmp_path):
     init = _read(INIT)
     paths = _version_resolution()
     call = _fence(paths, "uv run {skillInventoryHelper} resolve")
-    assert call.strip() == ('uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill {skill_name} '
+    assert call.strip() == ("uv run {skillInventoryHelper} resolve \"{skills_output_folder}\" --skill '{skill_name}' "
                             '--forge-data-folder "{forge_data_folder}"')
     assert yaml.safe_load(_frontmatter(init))["skillInventoryHelper"] == _module_path("skf-skill-inventory.py")
     assert ".export-manifest.json" not in init and "Resolve the path to an absolute skill folder location" not in init
@@ -7454,7 +7454,8 @@ def test_source_root_is_refused_for_a_remote_skill_in_every_mode(tmp_path, monke
     six = _slice(_read(LOAD_BASELINE), "### 6. Resolve the Source", "### 6b.")
     refusal = _slice(six, "**A remote skill takes no `--source-root`.**", "\n")
     call = re.search(r"`(uv run \{sourceTreeHelper\} classify [^`]*)`", refusal).group(1)
-    assert call == 'uv run {sourceTreeHelper} classify --source-repo=\'{source_repo}\' --source-root "{source_root}"'
+    assert call == ('uv run {sourceTreeHelper} classify --metadata "{skill_package}/metadata.json" '
+                    '--source-root "{source_root}"')
     for token in ("When `{source_root_override}` is set", "It makes no network call and builds no tree",
                   "in every mode, gap-driven included", "`{source_tree_reason}` = `source-root-needs-local-source`",
                   "HALT the same way with `helper-failed`"):
@@ -7482,9 +7483,11 @@ def test_source_root_is_refused_for_a_remote_skill_in_every_mode(tmp_path, monke
     for repo, root, remote, skip in ((url, url, True, "not-workspace-clone"),
                                      (url, str(local), True, "not-workspace-clone"),
                                      (str(local), str(local), False, "not-remote")):
-        code, out = _run_script(HELPER, _argv(call, "sourceTreeHelper", {"source_repo": repo, "source_root": root}))
+        (tmp_path / "metadata.json").write_text(json.dumps({"source_repo": repo}), encoding="utf-8")
+        code, out = _run_script(HELPER, _argv(call, "sourceTreeHelper",
+                                              {"skill_package": tmp_path.as_posix(), "source_root": root}))
         assert (code, out["remote"], out["skip_reason"]) == (0, remote, skip), out
-    assert _subparser_flags("classify") == {"--source-repo", "--source-root"}
+    assert _subparser_flags("classify") == {"--source-repo", "--metadata", "--source-root"}
     assert not (tmp_path / "ws").exists()
 
 
@@ -7505,7 +7508,7 @@ def test_an_emptied_next_version_folder_is_skipped(tmp_path, capsys):
         assert token in skip, token
     assert choose.index("- **Every other mode**") < choose.index(skip)
     assert "- **Gap-driven mode**" not in skip
-    step = re.search(r"`(uv run \{skillInventoryHelper\} version next-patch \"\{new_version\}\")`", skip).group(1)
+    step = re.search(r"`(uv run \{skillInventoryHelper\} version next-patch '\{new_version\}')`", skip).group(1)
     for path in (REPO_ROOT / "docs" / "workflows.md", REPO_ROOT / "docs" / "troubleshooting.md"):
         assert "`version-folder-skipped`" in _read(path), path.name
     warnings = json.loads(_read(SCHEMA))["properties"]["skf_update"]["properties"]["warnings"]["description"]

@@ -237,9 +237,9 @@ def test_the_ratify_patch_names_only_the_fields_that_changed():
     assert "write each `<field>` as its current value" not in flowing
     calls = [line for line in ratify.splitlines() if line.startswith("uv run {writeSkillBriefHelper}")]
     assert calls == [
-        'uv run {writeSkillBriefHelper} write --target {resolved-target-path} --held-amendments-only --base-brief '
+        'uv run {writeSkillBriefHelper} write --target "{resolved-target-path}" --held-amendments-only --base-brief '
         '"{ratify_source_path}" --patch-file "{run_dir}/ratify-patch.json" > "{run_dir}/brief-write.json"',
-        'uv run {writeSkillBriefHelper} write --target {resolved-target-path} --held-amendments-only --base-brief '
+        'uv run {writeSkillBriefHelper} write --target "{resolved-target-path}" --held-amendments-only --base-brief '
         '"{ratify_source_path}" > "{run_dir}/brief-write.json"']
     # The heredoc stages a patch the run builds, never a template that restates every field.
     body = ratify[ratify.index("<<'SKF_JSON'\n") + 13:ratify.index("\nSKF_JSON\n")]

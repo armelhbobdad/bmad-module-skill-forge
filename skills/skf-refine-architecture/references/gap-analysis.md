@@ -103,7 +103,7 @@ Now that §2b fixed the scope, split the library pairs once with the enumerate h
 uv run {enumerateStackSkillsHelper} scope --inventory "{run_dir}/skill-inventory.json" --in-scope='{in_scope_names}'
 ```
 
-`{in_scope_names}` is every name in `{in_scope_skills}`, comma-separated, and empty under the §2b safe default. Keep its single quotes, each `'` in it written `'\''`. If the helper is missing, `uv` cannot start it, or the command exits non-zero, HALT (exit code 3, `halt_reason: "resolution-failure"`) at phase `gap-analysis:split`: "Refine Architecture cannot split the skill pairs by scope: {its first stderr line, or with the helper missing: `skf-enumerate-stack-skills.py` is not installed. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run Refine Architecture.}" No step lists the skill names or builds a pair by hand. Act on its JSON:
+`{in_scope_names}` is every name in `{in_scope_skills}`, comma-separated, and empty under the §2b safe default. If the helper is missing, `uv` cannot start it, or the command exits non-zero, HALT (exit code 3, `halt_reason: "resolution-failure"`) at phase `gap-analysis:split`: "Refine Architecture cannot split the skill pairs by scope: {its first stderr line, or with the helper missing: `skf-enumerate-stack-skills.py` is not installed. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run Refine Architecture.}" No step lists the skill names or builds a pair by hand. Act on its JSON:
 
 - Bind `{in_scope_skills}` ← `in_scope`, `{out_of_scope_skills}` ← `out_of_scope`, `{in_scope_pairs}` ← `in_scope_pairs` and `{out_of_scope_pairs}` ← `out_of_scope_pairs`. A pair is in scope when both of its libraries are, and each pair lands in exactly one list.
 - When `unknown` is not empty, name those entries once: "Not an inventory skill, left out of the scope: {unknown}." They come from `--scope-skills`, since a derived scope and the §2b edits hold only inventory skills. Record the warning `unknown_scope_skills: <the unknown names, comma-separated>`.
@@ -111,10 +111,10 @@ uv run {enumerateStackSkillsHelper} scope --inventory "{run_dir}/skill-inventory
 - `pair_count` equals `{skill_count}*({skill_count}-1)/2`, the number of unique pairs of the `{skill_count}` skills Step 01 §2 counted. When it does not, `{skill_count}` was lost: bind it again from `skill_count` in `{run_dir}/skill-inventory.json`.
 - Once these bindings are final, when `{out_of_scope_skills}` is not empty, record the warning `out_of_scope_skills: <n> skills left out of the scope of this run: <the names, comma-separated>`, so every headless envelope names what this run did not check, a scope from `--scope-skills` included.
 
-Each warning goes into the run sink as it is raised, so the envelope and the result file report it (the command single-quotes it, so no warning holds a `'`):
+Each warning goes into the run sink as it is raised, so the envelope and the result file report it. Write it to `{run_dir}/warning.txt` with a file write, then run:
 
 ```bash
-uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '<the warning>'
+uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"
 ```
 
 Append the scope under a `<!-- [RA-SCOPE] ... -->` block of the RA state file (`{forge_data_folder}/ra-state-{project_name}.md`) once these bindings are final, before §4 reads a surface: `{in_scope_skills}`, `{out_of_scope_skills}`, how the scope was set (`--scope-skills`, derived, derived then edited at the §2b confirmation, or every skill by the safe default), any name this section reported as not an inventory skill, `{in_scope_pairs}`, `{out_of_scope_pairs}` and `{unverified_technologies}`. A run appends it once: §4, Step 03, Step 04 and Step 05 read the block back if context degrades on a long run.

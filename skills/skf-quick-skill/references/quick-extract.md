@@ -24,7 +24,7 @@ To read the resolved GitHub repository source and extract the public API surface
 **Reading the repository.** Step 1 §4 wrote the repository's file listing, at the ref this step reads (`source_ref`, or the default branch when it is unset), to `{run_dir}/tree.json`. Every file this step reads is fetched from that listing into `{run_dir}/src/`, laid out as in the repository, and the helpers read it there by path: no file's text passes through a shell string, and none is read by web browsing, which gives a rendered page rather than the file's bytes. `{githubFetch}` is `{githubFetchHelper}`, SKF's `skf-github-fetch.py` helper under the module root. If it is missing, HARD HALT with **exit code 3 (resolution-failure)**, in interactive mode too: "**Cannot read the files of `{owner}/{repo}`.** SKF's GitHub fetch helper (`skf-github-fetch.py`) is missing from {project-root}/_bmad/skf/scripts/, so ask the bmad skill to run `bmad setup skf` from the project root." Stage `{"phase": "quick-extract", "halt_reason": "resolution-failure", "reason": "Cannot read the files of {owner}/{repo}.", "skill_package": null, "details": {"cause": "github-fetch-missing"}}` as `{run_dir}/halt.json`. No file is fetched by hand. One call fetches every file a step names, whose paths and globs it reads from `{run_dir}/fetch.txt`, one per line: write them there with a file write, never `echo` or a heredoc:
 
 ```bash
-uv run {githubFetch} --repo {owner}/{repo} --ref='{source_ref or HEAD}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/src" [--limit <n>] --patterns-file "{run_dir}/fetch.txt"
+uv run {githubFetch} --repo='{owner}/{repo}' --ref='{source_ref or HEAD}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/src" [--limit <n>] --patterns-file "{run_dir}/fetch.txt"
 ```
 
 `--limit <n>` fetches at most `<n>` files for each pattern. It reads each file from `raw.githubusercontent.com` at the ref, which needs no gh, and through `gh api` when that fails (a private repository). A path or glob the listing does not hold is reported in `unmatched` and costs no request, so name every candidate a step lists and use the ones it `fetched`. When the listing is `truncated` (GitHub cut a very large tree short), a path with no `*` or `?` that the listing lacks is read anyway, one request, and stays in `unmatched` when it cannot be read. On `status` `partial` or `unavailable` (exit 3), `failed` names each file it could not read: go on without them and say so in §5.
@@ -40,7 +40,7 @@ find "{run_dir}" -maxdepth 1 -type f -name 'extract*.json' -delete
 Fetch the root `package.json` (the sniff below reads it; nothing is fetched when the listing has none), then sniff the listing, which §1.5 classifies from. `{skillsModuleHelper}` is SKF's `skf-skills-module.py` helper under the module root. If it is missing, HARD HALT with **exit code 3 (resolution-failure)**, in interactive mode too: "**Cannot classify `{owner}/{repo}`.** SKF's skills-module helper (`skf-skills-module.py`) is missing from {project-root}/_bmad/skf/scripts/, so ask the bmad skill to run `bmad setup skf` from the project root." Stage `{"phase": "quick-extract", "halt_reason": "resolution-failure", "reason": "Cannot classify {owner}/{repo}.", "skill_package": null, "details": {"cause": "skills-module-missing"}}` as `{run_dir}/halt.json`. Otherwise run:
 
 ```bash
-uv run {githubFetch} --repo {owner}/{repo} --ref='{source_ref or HEAD}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/src" package.json
+uv run {githubFetch} --repo='{owner}/{repo}' --ref='{source_ref or HEAD}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/src" package.json
 uv run {skillsModuleHelper} sniff --tree-file "{run_dir}/tree.json" --package-json "{run_dir}/src/package.json" [--scope-hint="$(cat "{run_dir}/scope-hint.txt")"] --fetch-list "{run_dir}/skills-fetch.txt" > "{run_dir}/sniff.json"
 ```
 
@@ -99,22 +99,22 @@ Fetch the manifest for the detected language with the fetch call above, naming e
 Then, for a language of §3's list, the extractor finds the entry files in the listing from the manifest it reads; fetch the files it lists:
 
 ```bash
-uv run {publicApiExtractor} --mode entries --language <lang> --tree-file "{run_dir}/tree.json" --source-root "{run_dir}/src" [--scope="$(cat "{run_dir}/scope-hint.txt")"] --fetch-list "{run_dir}/entries.txt" > "{run_dir}/entries.json"
-uv run {githubFetch} --repo {owner}/{repo} --ref='{source_ref or HEAD}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/src" --patterns-file "{run_dir}/entries.txt"
+uv run {publicApiExtractor} --mode entries --language='<lang>' --tree-file "{run_dir}/tree.json" --source-root "{run_dir}/src" [--scope="$(cat "{run_dir}/scope-hint.txt")"] --fetch-list "{run_dir}/entries.txt" > "{run_dir}/entries.json"
+uv run {githubFetch} --repo='{owner}/{repo}' --ref='{source_ref or HEAD}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/src" --patterns-file "{run_dir}/entries.txt"
 ```
 
 `<lang>` is §3's. `{run_dir}/entries.json` names the `manifest` the extractor read and its `entry_files`, which §3 reads, and `unresolved` names what no listed file answered, which §5 reports. Never derive an entry file from the package name yourself. For a language outside §3's list, or when the entries call exits non-zero (1 for a language it does not know, its `_error` in `{run_dir}/entries.json`; 2 for an input error, its error line on stderr), take no entry file and skip the fetch: §3 reads the manifest alone, from `{run_dir}/entries.json` written over with a file write as `{"manifest": "<the manifest §2 fetched>", "entry_files": []}`, or, when §2 fetched none, writes its empty envelope, with the reason `entries call exited <its exit code>` in place of `no source file was fetched` when the entries call ran.
 
 **If `scope_hint` provided:** fetch the manifest under `{scope_hint}/` when the listing holds one, and pass `--scope="$(cat "{run_dir}/scope-hint.txt")"` to the entries call, so extraction reads the scoped folder instead of the repo root.
 
-**If step 1 §4 set `fallback_module` and `source_ref` is unset:** the path the user gave names a major version, and this step reads the default branch, which may hold another one. Compare `{fallback_module}` with the `module` line of each `go.mod` fetched above. When a line names the same path with another `/v<N>` at its end, or with none, record once `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning 'other_major_version: the default branch holds another major version than {fallback_module}; to read that one, give the path with one of its versions'`.
+**If step 1 §4 set `fallback_module` and `source_ref` is unset:** the path the user gave names a major version, and this step reads the default branch, which may hold another one. Compare `{fallback_module}` with the `module` line of each `go.mod` fetched above. When a line names the same path with another `/v<N>` at its end, or with none, record it once: write `other_major_version: the default branch holds another major version than {fallback_module}; to read that one, give the path with one of its versions` to `{run_dir}/warning.txt` with a file write, then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`.
 
 For multi-module Maven (`<modules>`) and multi-project Gradle (`include(...)`) builds, fetch the parent manifest first: §3's multi-module loop fetches the modules.
 
 **Skills module** (`repo_shape: skills-module`): run no entries call and fetch no entry-point files. Fetch the manifest from the table when the root has one and §1 did not fetch it, and the files the sniff listed in `{run_dir}/skills-fetch.txt`, each skill folder's `SKILL.md` and then the `module-help.csv` directly in the skills root (`<skills root>/module-help.csv`) when the listing shows one, as a BMAD v6 module does: <!-- legacy migration input -->
 
 ```bash
-uv run {githubFetch} --repo {owner}/{repo} --ref='{source_ref or HEAD}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/src" --patterns-file "{run_dir}/skills-fetch.txt"
+uv run {githubFetch} --repo='{owner}/{repo}' --ref='{source_ref or HEAD}' --tree-file "{run_dir}/tree.json" --dest "{run_dir}/src" --patterns-file "{run_dir}/skills-fetch.txt"
 ```
 
 ### 3. Parse Manifest and Scan Exports
@@ -122,7 +122,7 @@ uv run {githubFetch} --repo {owner}/{repo} --ref='{source_ref or HEAD}' --tree-f
 Run the shared extractor on the files §2 staged. The helper does manifest parse + export scan in one invocation, reads each file from `{run_dir}/src/` by its repo-relative path, and writes a structured envelope ready to feed §4's inventory. No manifest or entry-point file is parsed in the prompt.
 
 ```bash
-uv run {publicApiExtractor} --mode quick --language <lang> --source-root "{run_dir}/src" --tree-file "{run_dir}/tree.json" --entries-file "{run_dir}/entries.json" --follow --repo {owner}/{repo} --ref='{source_ref or HEAD}' --envelope-on-error > "{run_dir}/extract.json"
+uv run {publicApiExtractor} --mode quick --language='<lang>' --source-root "{run_dir}/src" --tree-file "{run_dir}/tree.json" --entries-file "{run_dir}/entries.json" --follow --repo='{owner}/{repo}' --ref='{source_ref or HEAD}' --envelope-on-error > "{run_dir}/extract.json"
 ```
 
 Where `<lang>` is one of `js`, `ts`, `javascript`, `typescript`, `python`, `rust`, `go`, `java`, `kotlin`. `--entries-file` reads the `manifest` and the `entry_files` `{run_dir}/entries.json` names, less those §2's fetch could not read, each named in a warning. The helper aggregates exports across every entry. `--follow` reads each module an `unlisted[]` record names, fetched into `{run_dir}/src` first, round after round, so an `export *` chain is followed to its end.
@@ -151,7 +151,7 @@ Read `{run_dir}/extract.json` into the extraction context. The shape of the enve
 **Skills module** (`repo_shape: skills-module`): when §2 fetched a manifest, run the helper as above with `--manifest-file` and the manifest's name from §2's table in place of `--entries-file`, writing `{run_dir}/extract-manifest.json`. It still reads `package_name`, `version`, `description` and `dependencies`, and returns no exports. Then build the module's envelope from the staged `SKILL.md` files and, for a BMAD v6 module, `module-help.csv`: <!-- legacy migration input -->
 
 ```bash
-uv run {skillsModuleHelper} extract --sniff "{run_dir}/sniff.json" --source-root "{run_dir}/src" [--package "{run_dir}/extract-manifest.json"] --name {repo_name} > "{run_dir}/extract.json"
+uv run {skillsModuleHelper} extract --sniff "{run_dir}/sniff.json" --source-root "{run_dir}/src" [--package "{run_dir}/extract-manifest.json"] --name '{repo_name}' > "{run_dir}/extract.json"
 ```
 
 Pass `--package` only when that file exists; without it `package_name` is `{repo_name}`. Read the `exports[]` it lists: one `skill` per skill folder in the sniff's order, named by its frontmatter `name` (the folder name when it has none) with its `description`, then, for a BMAD v6 module, one `menu-code` per `module-help.csv` row that has a menu code, in file order. Its `usage_patterns[]` give §4 one usage pattern per row of a v6 `module-help.csv` (the `_meta` row and rows with no skill left out), and its `confidence` is the module's. Do not read the `SKILL.md` files or the CSV yourself: the helper parses them. <!-- legacy migration input -->

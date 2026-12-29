@@ -145,7 +145,10 @@ class TestCandidateScan:
         # the version the skill documents, which the cap ranks old releases against
         assert args.version == "{version}"
         # R2-F6: the names a release heading may give the package before its version
-        assert args.packages == ["{skill-name}", "{source_repo}"]
+        # (the helper takes the repository from the brief step 1 loaded)
+        assert args.packages == ["{skill-name}"]
+        assert args.brief == "{brief_path}"
+        assert "the skill's name as `--package` and the brief as `--brief`, whose `source_repo` names the package too" in _scan_section()
         assert args.positional_feeders == [
             f"{stage}/evidence-report.md",
             f"{stage}/provenance-map.json",
@@ -892,7 +895,7 @@ class TestTemporalFeederLocation:
     def test_indexing_keeps_the_feeder(self) -> None:
         index = _section(_read(FETCH_TEMPORAL), "### 4. Index Into QMD", "### 5.")
         assert "rm -rf" not in index, "step 3b must not delete the feeder once it is indexed"
-        assert 'qmd collection add "{temporal_feeder}" --name {skill-name}-temporal' in index
+        assert "qmd collection add \"{temporal_feeder}\" --name '{skill-name}-temporal'" in index
 
 
 class TestTemporalFeederOnDisk:
@@ -1049,7 +1052,7 @@ class TestTemporalCorrectionCitation:
 
     def test_citation_names_the_collection_step_3b_indexes(self) -> None:
         index = _section(_read(FETCH_TEMPORAL), "### 4. Index Into QMD", "### 5.")
-        collection = re.search(r'qmd collection add "\{temporal_feeder\}" --name (\S+)', index).group(1)
+        collection = re.search(r"qmd collection add \"\{temporal_feeder\}\" --name '([^']+)'", index).group(1)
         annotate = _section(_read(STEP_DOC_ROT), "### §3.", "### §4.")
         assert f"`[QMD:{collection}:{{file name}}]`" in annotate
 

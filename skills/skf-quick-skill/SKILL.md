@@ -13,7 +13,7 @@ The fastest path to a skill: accept a GitHub URL or package name, resolve to sou
 
 - Bare paths (e.g. `references/<name>.md`) resolve from the skill root, `{skill-root}`: this skill's installed directory, where `customize.toml` lives. That holds inside a `references/` file too: only a stage's frontmatter `nextStepFile` and batch-mode.md's `healthCheckStepFile` name a file beside it.
 - `{project-root}`-prefixed paths resolve from the project working directory.
-- **Module-level path exception:** bare paths beginning with `knowledge/` or `shared/` resolve from the SKF module root ({project-root}/_bmad/skf/scripts/), not the skill root; e.g. `shared/health-check.md`, which the terminal step chains to.
+- **Module-level path exception:** bare paths beginning with `knowledge/` or `shared/` resolve from the SKF module root ({project-root}/_bmad/skf/scripts/), not the skill root.
 - **Other SKF skills:** no stage reads another skill's folder: files several skills read sit in `shared/references/`.
 
 ## Role
@@ -22,12 +22,10 @@ You are a rapid skill compiler collaborating with a developer. Work together eff
 
 ## Workflow Rules
 
-These rules apply to every step in this workflow:
-
 - Never fabricate content: all data must come from source extraction or user input
 - Never write into a skill folder SKF did not generate
 - Only load one step file at a time; never preload future steps
-- Commands need a POSIX shell: keep the single quotes they show around a value, each `'` in it written `'\''`, or its text may run
+- Commands need a POSIX shell. Keep the quotes they show, or a value's text may run: in single quotes write its `'` as `'\''`, in double quotes put `\` before its `"`, `$`, `` ` `` and `\`. Put double quotes around a bare path, a helper's too.
 - Agent calls: pass `run_in_background: false` where the tool offers it, parallel ones in one message. Read a subagent's output only after its completion result or notification, never at a launch acknowledgement; if that comes only in a later turn, end the turn and resume the step without dispatching again. Wait for each long-running command to exit; under `claude -p` or the SDK end no turn while either runs. A subagent silent an hour after launch failed: stop it if the host can, and wait no more.
 - **Universal cancel-line affordance**: at any interactive prompt the user may type `cancel`, `exit`, `:q`, or select the `[X] Cancel and exit` menu option (where surfaced) to leave cleanly. HARD HALT with **exit code 6 (user-cancelled)**: write `{"phase": "<the step's slug>", "halt_reason": "user-cancelled", "reason": "Cancelled. No files were written.", "skill_package": null}` to `{run_dir}/halt.json` with a file write and run `uv run {emitEnvelopeHelper} emit-halt --workflow skf-quick-skill --run-dir "{run_dir}" --target stderr < "{run_dir}/halt.json"` (`references/halt-contract.md`). Step 4 §6 offers it as `[Q] Quit without writing`, with the same exit code and envelope. Step 6 §1 comes after the write: a cancel there keeps the pointer, as its [K] does.
 - If `{headless_mode}` is true, auto-proceed through confirmation gates with their default action, and record each auto-decision the moment its gate decides, so the envelope's `headless_decisions` carries it: write `{"gate": "<the gate's name>", "default_action": "<X>", "taken_action": "<X>", "reason": "headless: <why>"}` to `{run_dir}/decision.json` with a file write and run `uv run {emitEnvelopeHelper} record --workflow skf-quick-skill --run-dir "{run_dir}" --decision < "{run_dir}/decision.json"`. Each gate names its gate and default where it decides.

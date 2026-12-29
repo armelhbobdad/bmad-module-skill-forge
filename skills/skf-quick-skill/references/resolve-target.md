@@ -71,7 +71,7 @@ When the parser's `target_version` is not `null`, store it as `target_version` i
     uv run {packageResolver} ask-module-host --target-file "{run_dir}/target.txt"
     ```
 
-    On `status: "ok"` (exit 0), set, from the JSON, `resolved_url`, `owner` ← `repo_owner`, `repo` ← `repo_name` and `repo_name` ← `skill_name`; when its `target_version` is set, `target_version` ← it; and when `subdir`, the package's folder, is set and no scope hint was given, `scope_hint` ← `subdir`, which §4 looks up in the repository's files. When `version_query` is set, log "`{version_query}` names no release tag; auto-detecting the version". When `warning` is set, record it with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '{warning}'`. Skip to §3a, then §4, as for `github`. On `status: "none"` (exit 1), show the `other-host` redirect. When its `reason` is `no-answer`, add to it: "The host of `{module_path}` gave no answer, so Quick Skill could not ask it for the repository. Try again later, or paste the GitHub URL."
+    On `status: "ok"` (exit 0), set, from the JSON, `resolved_url`, `owner` ← `repo_owner`, `repo` ← `repo_name` and `repo_name` ← `skill_name`; when its `target_version` is set, `target_version` ← it; and when `subdir`, the package's folder, is set and no scope hint was given, `scope_hint` ← `subdir`, which §4 looks up in the repository's files. When `version_query` is set, log "`{version_query}` names no release tag; auto-detecting the version". When `warning` is set, record it: write it to `{run_dir}/warning.txt` with a file write, then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`. Skip to §3a, then §4, as for `github`. On `status: "none"` (exit 1), show the `other-host` redirect. When its `reason` is `no-answer`, add to it: "The host of `{module_path}` gave no answer, so Quick Skill could not ask it for the repository. Try again later, or paste the GitHub URL."
 
   Any other `unparsed` input `<host>:<path>` whose `<host>` is a host name or an IP address, such as `gitlab.com:acme/widgets` or `git.example.com:widgets.git`, is an address: make no web search, and show the `other-host` redirect for it, with the input as `{url}` and the part before the `:` as `{host}`. An input with `refused_ref` set, or whose `<host>` is `github.com` or ends in `.github.com`, keeps the `unparsed` redirect.
 
@@ -125,7 +125,7 @@ Select: [C] Continue with 1 · [2] to [n] Use that candidate · [U] Use another 
 - **IF 2 to n**: continue as on `status: "ok"` with that candidate's entry: its `resolved_url`, `owner` ← its `repo_owner`, `repo` ← its `repo_name`, `registry_used` ← its `registry`, and `scope_hint` ← its `source_subdir` when set and no scope hint was given (`repo_name` stays the package's `skill_name`).
 - **IF U**: ask for the GitHub URL of the project the user means, take it as the target and go back to §1b.
 - **IF X**: display "Cancelled. No files were written." and HARD HALT with **exit code 6 (user-cancelled)**: stage `{"phase": "resolve-target", "halt_reason": "user-cancelled", "reason": "Cancelled. No files were written.", "skill_package": null}` as `{run_dir}/halt.json`.
-- **GATE [default: C]**: in headless mode, keep the chain's pick and never halt. Record the resolver's `warning` (`also_found_in: ...`) with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '{warning}'`, and the decision: stage `{"gate": "resolve-target.ambiguous-package", "default_action": "C", "taken_action": "C", "reason": "headless: kept the {registry_used} pick"}` as `{run_dir}/decision.json`. Then continue as on `status: "ok"`. To build another candidate headlessly, pass its GitHub URL or a language hint for its registry (`language=` on a batch line).
+- **GATE [default: C]**: in headless mode, keep the chain's pick and never halt. Record the resolver's `warning` (`also_found_in: ...`): write it to `{run_dir}/warning.txt` with a file write, then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`. Record the decision: stage `{"gate": "resolve-target.ambiguous-package", "default_action": "C", "taken_action": "C", "reason": "headless: kept the {registry_used} pick"}` as `{run_dir}/decision.json`. Then continue as on `status: "ok"`. To build another candidate headlessly, pass its GitHub URL or a language hint for its registry (`language=` on a batch line).
 
 **If all methods fail, HARD HALT (exit code 3, resolution-failure):**
 
@@ -151,7 +151,7 @@ When the target carried a version (§1b), verify the tag exists in the resolved 
 List the repository's tags once, looking for every form a tag gives the version: `0.5.0`, `v0.5.0`, or a monorepo package's `<name>@0.5.0`:
 
 ```bash
-uv run {githubProbe} tags --repo {owner}/{repo} --version='{target_version}' --name='{package_name or repo_name}' --limit 5 [--want='{each of version_tags}' ...]
+uv run {githubProbe} tags --repo='{owner}/{repo}' --version='{target_version}' --name='{package_name or repo_name}' --limit 5 [--want='{each of version_tags}' ...]
 ```
 
 Pass one `--want` for each of the `version_tags` §2's `ask-module-host` gave, in their order: the tags of a Go module that lies in a folder, the nearest folder first, such as `service/s3/types/v1.50.0` and `service/s3/v1.50.0`, which come before the repository's own `v1.50.0`. The probe's `found` names those the repository has, and its `version_match` the repository's own; §4 checks a tag that `needs_go_mod` holds and can take another of them. When a `version_tag`, the first of them, was given and `match` is another tag, go by `version_tag_required`:
@@ -186,7 +186,7 @@ A listing no probe could read halts in interactive mode too: only a listing that
 **List the repository's files once**, at the ref step 3 reads. `{githubProbe}` is `{githubProbeHelper}`, SKF's `skf-github-probe.py` helper under the module root (§3a may have resolved it already). Write the listing into the run folder, where the language helper below and step 3 read it, so no step lists the tree again and no path list passes through the model:
 
 ```bash
-uv run {githubProbe} tree --repo {owner}/{repo} --ref='{source_ref or HEAD}' > "{run_dir}/tree.json"
+uv run {githubProbe} tree --repo='{owner}/{repo}' --ref='{source_ref or HEAD}' > "{run_dir}/tree.json"
 ```
 
 The probe reads the tree through gh, and through GitHub's unauthenticated API when gh is missing or logged out, so a public repository needs no login. A `truncated` listing (GitHub cut a very large tree short) is still read.
@@ -204,7 +204,7 @@ The probe reads the tree through gh, and through GitHub's unauthenticated API wh
 
 - One of `fallbacks` holds. Try them in their order, but first the one whose `version_tag` is `source_ref`, the tag §3a found, if any: one holds when a file lies below its `subdir`, or when its `subdir` is null, which is the repository's root. For the first that holds, set `scope_hint` ← its `subdir` (clear `scope_hint` when that is null), `repo_name` ← its `skill_name` and `fallback_module` ← its `module`, which step 3 reads. Log "`{owner}/{repo}` has no folder `{subdir}`; reading `{that entry's subdir, or / for the root}`", with "the part GitHub lists of `{owner}/{repo}`" in place of "`{owner}/{repo}`" when the listing is `truncated`.
 - The listing is `truncated`: keep `scope_hint`.
-- Otherwise clear `scope_hint`, set `repo_name` ← `{repo}` in kebab-case, so the skill covers the whole repository under the repository's name, and record it with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning 'folder_not_found: {owner}/{repo} has no folder {subdir}; read the whole repository'`.
+- Otherwise clear `scope_hint`, set `repo_name` ← `{repo}` in kebab-case, so the skill covers the whole repository under the repository's name, and record it: write `folder_not_found: {owner}/{repo} has no folder {subdir}; read the whole repository` to `{run_dir}/warning.txt` with a file write, then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`.
 
 Determine primary language:
 

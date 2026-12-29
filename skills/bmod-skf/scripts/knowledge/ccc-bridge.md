@@ -33,7 +33,7 @@ With ccc available, `ccc_index.status` decides how a step reaches the project in
 
 ### `ccc_bridge.search(query, path?, top_k?)`
 
-**Resolves to:** `cd {path} && ccc search --limit {top_k} "$(cat "{query_file}")"` (CLI; `{query_file}`: a file that holds the search words, written with a file write, never `echo`, since a name or a path among them came from the source) or the `ccc` MCP search tool (preferred). Note: `ccc search` operates on the index in the current working directory; there is no flag to specify a project directory. The `--path` flag is a file path glob filter within the index, not a project selector.
+**Resolves to:** `cd "{path}" && ccc search --limit {top_k} "$(cat "{query_file}")"` (CLI; `{query_file}`: a file that holds the search words, written with a file write, never `echo`, since a name or a path among them came from the source) or the `ccc` MCP search tool (preferred). Note: `ccc search` operates on the index in the current working directory; there is no flag to specify a project directory. The `--path` flag is a file path glob filter within the index, not a project selector.
 
 Returns: list of `{file, score, snippet}` entries ranked by semantic relevance to the query. These are **candidates** for ast-grep extraction, not verified exports.
 
@@ -41,7 +41,7 @@ Returns: list of `{file, score, snippet}` entries ranked by semantic relevance t
 
 ### `ccc_bridge.ensure_index(path)`
 
-**Resolves to:** Check `ccc_index.status` in forge-tier.yaml. If `"none"` or the indexed_path does not match, run `cd {path} && ccc init` then `ccc index` and update forge-tier.yaml. Note: `ccc init` takes no positional arguments: it initializes the index for the current working directory. Exception: when `{path}` is `{project-root}` and `{project-root}/.cocoindex_code/settings.yml` does not exist, do not run `ccc init` or `ccc index`: setup's `skf-merge-ccc-exclusions.py` owns initializing the project root with the SKF exclusions, and in a project nested inside another git checkout `ccc index` would index the enclosing repository instead. Treat the index as unavailable and suggest re-running `/skf-init-forge`.
+**Resolves to:** Check `ccc_index.status` in forge-tier.yaml. If `"none"` or the indexed_path does not match, run `cd "{path}" && ccc init` then `ccc index` and update forge-tier.yaml. Note: `ccc init` takes no positional arguments: it initializes the index for the current working directory. Exception: when `{path}` is `{project-root}` and `{project-root}/.cocoindex_code/settings.yml` does not exist, do not run `ccc init` or `ccc index`: setup's `skf-merge-ccc-exclusions.py` owns initializing the project root with the SKF exclusions, and in a project nested inside another git checkout `ccc index` would index the enclosing repository instead. Treat the index as unavailable and suggest re-running `/skf-init-forge`.
 
 When `ccc init` exits non-zero with `A parent directory has a project marker`, run `ccc init -f` in `{path}`. Run `ccc index` only once `{path}/.cocoindex_code/settings.yml` exists: without it, `ccc index` initializes the enclosing git checkout with ccc's defaults and none of the SKF exclusions. Afterwards `skf-ccc-git-hygiene.py nested` keeps a project in a subfolder out of git (see Exclusion Patterns).
 

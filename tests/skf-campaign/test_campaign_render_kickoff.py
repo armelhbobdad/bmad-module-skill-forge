@@ -809,7 +809,8 @@ class TestStep05Call:
     def test_no_json_passes_through_shell_quoting(self):
         text = STEP_05.read_text(encoding="utf-8")
         call = _kickoff_call()
-        assert "'" not in call
+        # The one single-quoted word is the skill's name; no JSON stands in the command.
+        assert re.findall(r"'[^']*'", call) == ["'{skill_name}'"] and "{\"" not in call
         assert "--workarounds-file" not in call
         assert "\\u0027" not in text and "single-quoted JSON" not in text
         assert "--facts-json '" not in text

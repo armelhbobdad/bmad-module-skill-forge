@@ -141,14 +141,14 @@ def _dispatch() -> str:
 def test_resolve_command_takes_the_brief_fields_and_moves_the_clone():
     command = _resolve_command()
     assert command.startswith("uv run {sourceTreeHelper} resolve ")
-    for part in ('--source-repo=\'{source_repo}\'', '--brief "{brief_path}"', "--update-clone",
+    for part in ('--brief "{brief_path}"', "--update-clone",
                  '[--hygiene-helper "{cccGitHygieneHelper}"]', '--timeout "{tree_timeout}"'):
         assert part in command, part
     section = _remote_block()
-    # the helper takes the ref from the brief's own fields, so the command types none of them
+    # the helper takes the repository and the ref from the brief's own fields, so the command types none of them
     assert ("The helper reads the ref from the brief: its `target_ref`, else the tag of its `target_version`, else "
-            "the tag of its `version` as a hint.") in section
-    assert "{brief." not in command
+            "the tag of its `version` as a hint. The repository is the brief's `source_repo`.") in section
+    assert "{brief." not in command and "{source_repo}" not in command
     table = _slice(_read(PROTOCOLS), "| The brief sets |", "\n\n")
     for row in ("| `target_ref` (it takes priority) |", "| `target_version` |", "| only `version` |",
                 "| none of them |"):
@@ -245,8 +245,8 @@ def test_only_the_tag_choice_stays_in_prose():
     assert "auto-decisions.jsonl" not in several, "the sink mechanics live in the Workflow Rules"
     assert "Setting `target_ref` in the brief skips this question next time." in several
     ambiguous = _slice(_dispatch(), "- **`ambiguous`**", "\n")
-    assert ('run the command again with `--target-ref=\'{chosen tag}\'` (`HEAD` for the default branch) in '
-            "place of `--brief`, and dispatch on that result") in ambiguous
+    assert ('run the command again with `--target-ref=\'{chosen tag}\'` (`HEAD` for the default branch) added, '
+            "which takes the place of the brief's ref and version, and dispatch on that result") in ambiguous
     gates = next(line for line in _read(CS_CONTRACT).splitlines() if line.startswith("| **Gates** |"))
     assert "step 3: Tag Choice Gate" in gates
     for by_hand in ("--paginate", "ls-remote", "semver sort", "refs/tags/", "Closest available tags"):
@@ -374,19 +374,17 @@ def upstream(tmp_path, monkeypatch):
     return {"shas": shas, "ws": ws, "cwd": tmp_path}
 
 
-def _documented_resolve(brief: dict | None, folder: Path, chosen: str | None = None) -> list[str]:
+def _documented_resolve(brief: dict, folder: Path, chosen: str | None = None) -> list[str]:
     """§2a's command for a brief that holds `brief`, written under `folder`; with `chosen`, the command the
-    `ambiguous` bullet gives, which passes the chosen tag in place of --brief."""
+    `ambiguous` bullet gives, which adds the chosen tag."""
     command = _resolve_command()
-    if chosen is None:
-        path = folder / "skill-brief.yaml"
-        path.write_bytes(yaml.safe_dump({**brief, "source_repo": URL}).encode("utf-8"))
-        command = command.replace("{brief_path}", path.as_posix())
-    else:
-        command = command.replace('--brief "{brief_path}"', f"--target-ref='{chosen}'")
+    path = folder / "skill-brief.yaml"
+    path.write_bytes(yaml.safe_dump({**brief, "source_repo": URL}).encode("utf-8"))
+    command = command.replace("{brief_path}", path.as_posix())
+    if chosen is not None:
+        command += f" --target-ref='{chosen}'"
     command = re.sub(r"\[([^\[\]]*)\]", r"\1", command).replace("uv run {sourceTreeHelper} ", "", 1)
-    for key, value in {"{source_repo}": URL, "{cccGitHygieneHelper}": HYGIENE.as_posix(),
-                       "{tree_timeout}": "100"}.items():
+    for key, value in {"{cccGitHygieneHelper}": HYGIENE.as_posix(), "{tree_timeout}": "100"}.items():
         command = command.replace(key, value)
     assert "{" not in command, command
     words = shlex.split(command)
@@ -417,11 +415,12 @@ def test_documented_resolve_reads_the_tag_into_a_private_tree(upstream, tmp_path
 
 
 def test_several_matching_tags_then_the_chosen_one(upstream, tmp_path):
-    out = _run(_documented_resolve({"name": "lib", "target_version": "1.0.0"}, tmp_path), upstream["cwd"])
+    brief = {"name": "lib", "target_version": "1.0.0"}
+    out = _run(_documented_resolve(brief, tmp_path), upstream["cwd"])
     assert out["status"] == "ambiguous" and out["tree"] is None
     assert out["tag_resolution"]["candidates"] == ["1.0.0", "v1.0.0"]
     chosen = out["tag_resolution"]["candidates"][0]  # the headless default
-    again = _run(_documented_resolve(None, tmp_path, chosen), upstream["cwd"])
+    again = _run(_documented_resolve(brief, tmp_path, chosen), upstream["cwd"])
     assert (again["status"], again["source_ref"], again["tag_resolution"]["status"]) == ("ready", "1.0.0",
                                                                                           "target-ref")
     assert again["source_commit"] == upstream["shas"]["1.0.0"]
@@ -519,11 +518,11 @@ def test_a_missing_registry_helper_never_halts(path):
         assert not ("{forgeTierRwHelper}" in line and "HALT" in line), line[:100]
 
 
-def test_a_warning_recorded_in_a_double_quoted_argument_holds_no_backtick():
-    """#1315 item 15: step 7 records each warning with `--warning "<the warning>"`, so a warning that put its remedy
-    in backticks would run `bmad setup skf` as a command substitution, and the recorded warning would lose it."""
+def test_a_warning_the_writing_step_records_holds_no_backtick():
+    """#1315 item 15: step 7 records each warning as one argument, in single quotes, and its text gives the remedy
+    `bmad setup skf` with no backtick, so it reads the same in either quotes."""
     text = _read(GENERATE)
-    assert 'record --run-dir "{run_dir}" --warning "<the warning>"' in text
+    assert "record --run-dir \"{run_dir}\" --warning '<the warning>'" in text
     warnings = re.findall(r'\bwarn "([^"\n]*)"', text)
     assert any("bmad setup skf" in warning for warning in warnings), warnings
     assert [warning for warning in warnings if "`" in warning or "$" in warning] == []
@@ -553,7 +552,7 @@ def test_registered_entries_are_json_the_helper_accepts_and_rolls_back(path, tmp
         when = datetime.fromisoformat(stored[stamp])
         assert when.utcoffset() == timedelta(0) and abs(datetime.now(timezone.utc) - when) < timedelta(minutes=5)
         if subcommand == "register-qmd-collection":
-            rollback = f'remove-qmd-collection --target "{{forgeTierConfig}}" --name {json.loads(body)["name"]}'
+            rollback = f'remove-qmd-collection --target "{{forgeTierConfig}}" --name \'{json.loads(body)["name"]}\''
             assert rollback in text, rollback
             removed = _rw(target, "remove-qmd-collection", "--name", entry["name"])
             assert removed["action"] == "removed"
@@ -566,15 +565,15 @@ def test_cache_and_embed_checks_read_the_helper_freshness():
     """#1145: the helper judges a collection's age against the clock; no stage compares times by hand."""
     cache = _slice(_read(FETCH_TEMPORAL), "### 2. Check Cache", "### 3.")
     assert ('uv run {forgeTierRwHelper} read --target "{forgeTierConfig}" --fresh-within-hours 168 '
-            '--name "{skill-name}-temporal"') in cache
+            "--name '{skill-name}-temporal'") in cache
     assert ("Bind `{temporal_fresh}` ← its `fresh` and `{temporal_age_hours}` ← its `age_hours`: false and null "
             "when the command fails or the helper is missing.") in cache
     assert "fresh ({temporal_age_hours} hours old)" in cache
     assert "Read `forge-tier.yaml` from the sidecar path." not in cache
     embed = _slice(_read(FETCH_TEMPORAL), "**Scope the embed:**", "\n")
-    assert '--fresh-within-hours 24 --name "{skill-name}-temporal"`, and when its `fresh` is true skip' in embed
-    gates = ((FETCH_DOCS, ("### 5b.", "### 6."), '--fresh-within-hours 24 --name "{skill-name}-docs"'),
-             (GENERATE, ("### 6. ", "### 6b."), "--fresh-within-hours 24 --name {name}-extraction"))
+    assert "--fresh-within-hours 24 --name '{skill-name}-temporal'`, and when its `fresh` is true skip" in embed
+    gates = ((FETCH_DOCS, ("### 5b.", "### 6."), "--fresh-within-hours 24 --name '{skill-name}-docs'"),
+             (GENERATE, ("### 6. ", "### 6b."), "--fresh-within-hours 24 --name '{name}-extraction'"))
     for path, section, call in gates:
         text = _slice(_read(path), *section)
         assert f'uv run {{forgeTierRwHelper}} read --target "{{forgeTierConfig}}" {call}' in text, path.name
@@ -616,8 +615,8 @@ def test_a_skipped_embed_registers_the_collection_as_pending(site):
     path, bounds, name, label = site
     text = _slice(_read(path), *bounds)
     log = f'"{{run_dir}}/qmd-embed-{label}.log"'
-    assert f"qmd embed --collection {name} > {log}" in text, path.name
-    assert (f'uv run {{qmdPortfolioSimilarityHelper}} verify-collection "{name}" --embed-log {log}') in text, path.name
+    assert f"qmd embed --collection '{name}' > {log}" in text, path.name
+    assert (f'uv run {{qmdPortfolioSimilarityHelper}} verify-collection \'{name}\' --embed-log {log}') in text, path.name
     assert ("qmdPortfolioSimilarityHelper: '{project-root}/_bmad/skf/scripts/skf-qmd-portfolio-similarity.py'"
             in _read(path)), path.name
     assert "`Another embed process is already running. Skipping.`" in text, path.name
@@ -632,7 +631,7 @@ def test_a_skipped_embed_registers_the_collection_as_pending(site):
     assert ("Anything else (`documents` 0, `embedded` null, a non-zero exit, no JSON, or no helper path): "
             f"true. Record the warning `QMD embed verification failed for {name}: the collection may not be "
             f"searchable yet. Run qmd embed -c {name}`.") in text, path.name
-    assert 'uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "<the warning>"' in text, path.name
+    assert "uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning '<the warning>'" in text, path.name
     assert f'"status": "pending"` to the object when `{flag}` is true' in text, path.name
     # The check comes after the embed and before the registration it decides.
     assert text.index("qmd embed --collection") < text.index("verify-collection") < text.index(
@@ -647,14 +646,14 @@ def test_a_collection_another_checkout_holds_is_never_replaced(site):
     entry of that name is dropped and the run warns, and nothing is indexed, embedded or registered."""
     path, bounds, name, _label = site
     text = _slice(_read(path), *bounds)
-    owner = (f'uv run {{qmdPortfolioSimilarityHelper}} owner {name} --project-root "{{project-root}}" '
+    owner = (f"uv run {{qmdPortfolioSimilarityHelper}} owner '{name}' " '--project-root "{project-root}" '
              '--own-folder "{skills_output_folder}" --own-folder "{forge_data_folder}"')
     assert text.count(owner) == 1, path.name
     assert text.index(owner) < text.index("qmd collection remove"), path.name
     fences = _fences(text)
     other = next(fence for fence in fences if "--warning" in fence and "another checkout" in fence)
     assert text.index(other) < text.index("qmd collection add"), path.name
-    assert (f'uv run {{forgeTierRwHelper}} remove-qmd-collection --target "{{forgeTierConfig}}" --name {name}'
+    assert ('uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" ' f"--name '{name}'"
             in other), path.name
     assert (f'uv run {{emitEnvelopeHelper}} record --run-dir "{{run_dir}}" --warning "QMD collection {name} '
             "indexes another checkout's folder, so this run left it as it is and indexed nothing for this skill. "

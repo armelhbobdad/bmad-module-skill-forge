@@ -823,8 +823,8 @@ def _batch_call(run_dir: Path, existing: list[str], paths: list[str], roots: lis
     """Section 3b's documented call, its lists filled in quoted, its glob left for the script."""
     command = _one_command(_section(_read(GENERATE), "**3b. Batch checks.**", "### 4."), BATCH_CALL)
     assert '--contexts "{run_dir}"/brief-*.json' in command
-    for placeholder, words in (("<each existing_skills name>", existing),
-                               ("<each project_paths entry, quoted>", paths),
+    for placeholder, words in (('<each existing_skills name, in single quotes>', existing),
+                               ("<each project_paths entry, in single quotes>", paths),
                                ("<the scan_roots entry of each, quoted, in the same order>", roots)):
         assert placeholder in command, placeholder
         command = command.replace(placeholder, " ".join(shlex.quote(word) for word in words))
@@ -1222,7 +1222,7 @@ def test_each_boundary_takes_its_patterns_from_its_own_listing(tmp_path):
 
 SPLIT_WARNING = "split: <boundary path> left out: no source file in a language SKF detects"
 SPLIT_RECORD = 'uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"'
-SPLIT_CALL = ('uv run {shapeDetectHelper} --repo-url "{project_path}" --manifests-file "{run_dir}/manifests-1.json" '
+SPLIT_CALL = ('uv run {shapeDetectHelper} --repo-url=\'{project_path}\' --manifests-file "{run_dir}/manifests-1.json" '
               '--manifest-dir "{scan_root}" --member="$(cat "{run_dir}/boundary-{c}.txt")" --tree-file '
               '"{run_dir}/tree.txt" --member-tree-to "{run_dir}/tree-{c}.txt"')
 
@@ -1582,7 +1582,21 @@ def _zero_unit_payload() -> dict:
 
 
 SCAN_DECISION = 'uv run {emitEnvelopeHelper} record --workflow skf-analyze-source --run-dir "{run_dir}" --decision < "{run_dir}/decision.json"'
-WARNING_RECORD = "uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning '<the warning>'"
+WARNING_RECORD = 'uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"'
+
+
+def _record_warning(sentence: str, run_dir: Path, given: dict[str, str]) -> str:
+    """The warning a step's sentence has written to its file, with the values of `given`, recorded with the command the
+    sentence gives."""
+    [warning] = re.findall(r"[Ww]rite `([^`]+)` to `\{run_dir\}/warning\.txt` with a file write", sentence)
+    assert f"`{WARNING_RECORD}`" in sentence
+    for placeholder, value in given.items():
+        assert placeholder in warning, warning
+        warning = warning.replace(placeholder, value)
+    (run_dir / "warning.txt").write_text(warning, encoding="utf-8")
+    proc = _run(WARNING_RECORD, {"emitEnvelopeHelper": str(EMITTER), "run_dir": str(run_dir)})
+    assert proc.returncode == 0, proc.stderr
+    return warning
 
 
 @pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="needs a POSIX shell")
@@ -1603,7 +1617,8 @@ def test_a_resumed_session_takes_the_earlier_run_folder_over(tmp_path):
     assert proc.returncode == 0, proc.stderr
     resolver = "customization_resolver_unavailable: no JSON"
     for folder, warning in ((earlier, "hono: missing key api_surface"), (fresh, resolver)):
-        proc = _run(WARNING_RECORD.replace("<the warning>", warning), {**emitter, "run_dir": str(folder)})
+        (folder / "warning.txt").write_text(warning, encoding="utf-8")
+        proc = _run(WARNING_RECORD, {**emitter, "run_dir": str(folder)})
         assert proc.returncode == 0, proc.stderr
     (fresh / "resolver-warning.txt").write_bytes(resolver.encode("utf-8"))
     values = {"project-root": str(tmp_path), "earlier_run_dir": str(earlier), "run_dir": str(fresh)}
@@ -1644,11 +1659,8 @@ def test_a_report_with_no_run_folder_to_take_keeps_the_fresh_one(tmp_path, named
     assert _bash(check, values).returncode != 0, value
     for folder in (earlier, earlier / "source-1", elsewhere, other, fresh):
         assert folder.is_dir(), folder
-    [record] = re.findall(r"`(uv run \{emitEnvelopeHelper\} record [^`]*)`", read)
-    [placeholder] = re.findall(r"<[^<>]+>", record)
     named_dir = value or "none"
-    proc = _run(record.replace(placeholder, named_dir), {"emitEnvelopeHelper": str(EMITTER), "run_dir": str(fresh)})
-    assert proc.returncode == 0, proc.stderr
+    _record_warning(read, fresh, {"<the run_dir the report names, or none>": named_dir})
     (fresh / "halt.json").write_bytes(json.dumps(
         {"phase": "scan-project:2", "reason": "x", "halt_reason": "resolution-failure"}).encode("utf-8"))
     envelope = _envelope(_run(HALT_COMMAND, {"emitEnvelopeHelper": str(EMITTER), "run_dir": str(fresh)}).stderr)
@@ -1737,12 +1749,10 @@ def test_an_unfinished_report_resumes_only_when_the_inputs_match(tmp_path):
     assert same.index("**The inputs match:**") < same.index("{continueFile}") < same.index("**An input differs:**")
     assert '"**The inputs changed: archived as <name>; starting a fresh analysis.**"' in same
     assert "changed inputs" in section[section.index("**To archive a report**"):]
-    [record] = re.findall(r"`(uv run \{emitEnvelopeHelper\} record [^`]*)`", same)
     run_dir = _run_dir(tmp_path)
-    name = "/fd/analyze-source-report-p-20261003-101500.md"
+    name = "/fd/it's $HOME/analyze-source-report-p-20261003-101500.md"
     values = {"emitEnvelopeHelper": str(EMITTER), "run_dir": str(run_dir)}
-    proc = _run(record.replace("<name>", name), values)
-    assert proc.returncode == 0, proc.stderr
+    _record_warning(same, run_dir, {"<name>": name})
     (run_dir / "halt.json").write_bytes(json.dumps(
         {"phase": "scan-project:2", "reason": "x", "halt_reason": "resolution-failure"}).encode("utf-8"))
     envelope = _envelope(_run(HALT_COMMAND, values).stderr)
@@ -1781,8 +1791,8 @@ def test_the_import_graph_is_read_through_the_summary(path, root, units, imports
         assert gone not in block, gone
     imports = imports.replace("1", "{i}", 1)
     first = block.strip().split("\n")[0]
-    assert first == ('uv run {countImportsHelper} units-from --units-file "{unitsFile}" --project-path '
-                     f'"{{project_path}}" > "{{run_dir}}/{units.replace("1", "{i}", 1)}"')
+    assert first == ('uv run {countImportsHelper} units-from --units-file "{unitsFile}" '
+                     f'--project-path=\'{{project_path}}\' > "{{run_dir}}/{units.replace("1", "{i}", 1)}"')
     summaries = [line for line in block.split("\n") if "{countImportsHelper} summary" in line]
     assert summaries == [
         f'uv run {{countImportsHelper}} summary "{{run_dir}}/{imports}" --manifests "{{run_dir}}/manifests-{{i}}.json"',
@@ -1868,7 +1878,8 @@ def test_every_warning_a_step_raises_goes_to_the_run_sink(tmp_path):
     # The records' warnings name files of the repository, so section 4's check writes them to the file this reads.
     assert record == ('uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file '
                       '"{run_dir}/unit-warnings.json"')
-    assert "uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning '<the warning>'" in _read(CORPORA)
+    assert ("uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning 'language_corpora_unavailable: "
+            "skf-language-corpora.py is missing'`") in _read(CORPORA)
     run_dir = _run_dir(tmp_path)
     records = run_dir / "unit-records"
     records.mkdir()
@@ -1880,8 +1891,8 @@ def test_every_warning_a_step_raises_goes_to_the_run_sink(tmp_path):
         (records / f"{name}.json").write_text(json.dumps(reply), encoding="utf-8")
     values = {"emitEnvelopeHelper": str(EMITTER), "run_dir": str(run_dir), "unit_name": "hono",
               "checkUnitRecordsHelper": str(SCRIPTS / "skf-check-unit-records.py")}
-    check = _one_command(text, "{checkUnitRecordsHelper} --dir").replace('[--unit "{unit_name}" ...]',
-                                                                         '--unit "{unit_name}"')
+    check = _one_command(text, "{checkUnitRecordsHelper} --dir").replace("[--unit '{unit_name}' ...]",
+                                                                         "--unit '{unit_name}'")
     for command in (check, record):
         proc = _run(command, values)
         assert proc.returncode == 0, proc.stderr
@@ -1921,15 +1932,15 @@ def test_each_record_is_written_from_the_extractors_output():
     parser_line, recipe_line = _record_lines()
     # Each line makes the folder its extraction writes to, so the line runs as it stands.
     assert parser_line.startswith('mkdir -p "{run_dir}/extract" && uv run {extractPublicApiHelper} --mode quick '
-                                  '--language {language} --source-root "{scan_root}" --units-file "{unitsFile}" '
-                                  '--unit "{unit_name}" --all-sources '
+                                  "--language='{language}' --source-root \"{scan_root}\" --units-file \"{unitsFile}\" "
+                                  "--unit '{unit_name}' --all-sources "
                                   '> "{run_dir}/extract/{unit_name}.json"; ')
     assert recipe_line.startswith('mkdir -p "{run_dir}/extract" && uv run {extractPublicApiHelper} --mode full '
-                                  '--source-root "{scan_root}" --units-file "{unitsFile}" --unit "{unit_name}" '
+                                  "--source-root \"{scan_root}\" --units-file \"{unitsFile}\" --unit '{unit_name}' "
                                   '--scope-type {unit_scope_type} --tier {forge_tier} '
                                   '-o "{run_dir}/extract/{unit_name}.json"; ')
     for line in (parser_line, recipe_line):
-        assert '--exit-code $? --unit-name "{unit_name}" --files-count {files_count} --language {language}' in line
+        assert "--exit-code $? --unit-name '{unit_name}' --files-count {files_count} --language='{language}'" in line
     text = _read(UNIT_EXPORTS)
     assert "Java, Kotlin, Swift, C#" not in text
 
@@ -2122,8 +2133,7 @@ def test_both_call_sites_probe_the_page_address_with_git(path, exit_code, stderr
     unanswered stops the run instead of going docs-only (fix round 8)."""
     [call] = [line for block in _fenced(_read(path), "bash") for line in block.split("\n")
               if " derive-name --target " in line]
-    assert call.endswith('derive-name --target "{project_path}" --probe-git' if path == AUTO
-                         else 'derive-name --target "{path}" --probe-git'), call
+    assert call.endswith("derive-name --target '{project_path}' --probe-git"), call
     argv = _argv(call, {"skillInventoryHelper": INVENTORY.as_posix(), "project_path": PAGE_ADDRESS,
                         "path": PAGE_ADDRESS})
     assert argv[2] == "derive-name", argv
@@ -2217,7 +2227,7 @@ def test_section_0_halts_with_the_helpers_message_before_any_docs_only_work(tmp_
     assert envelope["error"] == {"phase": "step-auto-scope:0", "reason": reason, "path": target}
     docs = _section(_read(SCAN_ROOT), "- **A documentation URL**", "When a command fails")
     assert ("Treat it as a command that failed with its `halt_message` as the first stderr line when it gives one "
-            "(the message the [auto] path halts with), else with \"{path} is a documentation URL: run the analysis "
+            "(the message the [auto] path halts with), else with \"{project_path} is a documentation URL: run the analysis "
             "with [auto] for a docs-only brief\"." in docs), docs
 
 
@@ -2398,13 +2408,11 @@ def test_a_missing_git_goes_docs_only_with_a_warning_naming_it(tmp_path):
     leaves a warning that names git as missing (gate run 7 fix round 8)."""
     check = _section(_read(DOCS), "### 1. Validate URL reachability", "```bash")
     assert check.startswith("### 1. Validate URL reachability\n\nWhen §0's `derive-name` call gave `git_probe` "
-                            "`no-git` (git is missing, so nothing asked whether `{url}` is a repository), run "), check
-    [record] = re.findall(r"`(uv run \{emitEnvelopeHelper\} record [^`]*)`", check)
+                            "`no-git` (git is missing, so nothing asked whether `{url}` is a repository), write "), check
     assert "HARD HALT" not in check
     run_dir = _run_dir(tmp_path)
-    url = "https://docs.example.com/guide/"
-    proc = _run(record.replace("{url}", url), {"emitEnvelopeHelper": str(EMITTER), "run_dir": str(run_dir)})
-    assert proc.returncode == 0, proc.stderr
+    url = "https://docs.example.com/it's/$HOME/"
+    _record_warning(check, run_dir, {"{url}": url})
     reason = f"Documentation URL unreachable: {url}: 404"
     (run_dir / "halt.json").write_bytes(json.dumps(
         {"phase": "auto-docs-only:1", "reason": reason, "halt_reason": "resolution-failure", "mode": "auto",

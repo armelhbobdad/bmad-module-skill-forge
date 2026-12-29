@@ -12,7 +12,7 @@ A pre-authored `skill-brief.yaml` (typically from `skf-analyze-source`) is revie
 The brief path, `<resolved-brief-path>`, is the given path when it ends in `skill-brief.yaml`, else `<path>/skill-brief.yaml`. `{validateBriefSchemaHelper}` is SKF's `skf-validate-brief-schema.py` helper under the module root; HALT if it is missing. Run:
 
 ```bash
-uv run {validateBriefSchemaHelper} <resolved-brief-path> > "{run_dir}/ratify-validation.json"
+uv run {validateBriefSchemaHelper} "<resolved-brief-path>" > "{run_dir}/ratify-validation.json"
 ```
 
 It writes `{valid, errors[], warnings[], halt_reason, brief}` to `{run_dir}/ratify-validation.json`:

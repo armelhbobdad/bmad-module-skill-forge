@@ -106,10 +106,10 @@ Bind `{github_repo}` ← null first, for every brief, so that in a `--batch` run
 - Verify path exists and contains source files
 - Store resolved: local path as `source_root`, file listing
 
-**Otherwise it is the address of a repository.** Use `{githubProbeHelper}` (SKF's `skf-github-probe.py` helper under the module root; if it is missing, **HARD HALT** (exit code 3, `helper-missing`, phase `load-brief`): "Cannot check the source: skf-github-probe.py is missing. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run create-skill.") and give it the address whole, never an owner and a name cut out of it:
+**Otherwise it is the address of a repository.** Use `{githubProbeHelper}` (SKF's `skf-github-probe.py` helper under the module root; if it is missing, **HARD HALT** (exit code 3, `helper-missing`, phase `load-brief`): "Cannot check the source: skf-github-probe.py is missing. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run create-skill.") and give it the brief, from which it reads the address whole, never an owner and a name cut out of it:
 
 ```bash
-uv run {githubProbeHelper} repo --repo='{source_repo}'
+uv run {githubProbeHelper} repo --brief "{brief_path}"
 ```
 
 - **`status` is `ok`:** bind `{github_repo}` ← its `repo`: every later GitHub command takes this value and no other. Bind `{branch}` ← its `default_branch` (`HEAD` when null), never the brief's `target_ref`: step 3's helper reads that ref from the brief itself.

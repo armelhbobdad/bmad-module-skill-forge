@@ -469,8 +469,8 @@ def test_the_manifest_backup_is_a_file_in_the_run_folder():
             '< "{run_dir}/export-manifest.backup.json"') in manifest
     for stale in ("manifest_backup", "hold its exact text", "SKF_MANIFEST_BACKUP", "Read the manifest again"):
         assert stale not in manifest, stale
-    for call in ("uv run {manifestOpsHelper} {skills_output_folder} get {new_name}",
-                 "uv run {manifestOpsHelper} {skills_output_folder} get {old_name}"):
+    for call in ("uv run {manifestOpsHelper} \"{skills_output_folder}\" get '{new_name}'",
+                 "uv run {manifestOpsHelper} \"{skills_output_folder}\" get '{old_name}'"):
         assert call in manifest, call
     report = _read(REPORT)
     assert ('"{run_dir}/rename-rewrite.json" "{run_dir}/export-manifest.backup.json" "{run_dir}/call.err" '
@@ -487,7 +487,7 @@ def test_the_report_lists_what_it_shows():
                   "`{result_path}`"):
         assert value in report, value
     for fix in ("Re-run `[EX] Export Skill` to retry the managed section rebuild for these files.",
-                "Remove the remnants by hand with `rm -rf {path}`.", "re-run `@Ferris SF`",
+                'Remove the remnants by hand with `rm -rf "{path}"`.', "re-run `@Ferris SF`",
                 "this rename is a LOCAL operation only"):
         assert fix in report, fix
 
@@ -512,7 +512,7 @@ def test_an_official_rename_says_what_happens_to_a_shared_address():
             "keeps `{old_name}` until you push it. The push removes the folder an address you shared names",
             "share the new address (`@Ferris EX` prints it for an official skill)",
             "An address with a tag or a commit still installs `{old_name}`.",
-            "they run `npx skills@~1.12.2 remove {old_name}` (with `-g` for a global install), then add the skill from its new address",
+            "they run `npx skills@~1.12.2 remove '{old_name}'` (with `-g` for a global install), then add the skill from its new address",
             "If they installed it from the branch you pushed, `npx skills@~1.12.2 update` in a terminal tells them `{old_name}` was "
             "deleted upstream and offers to remove their copy, but does not install `{new_name}`.")),
         ("workflows.md", _read("docs/workflows.md"), (
@@ -658,7 +658,7 @@ def test_the_rename_names_the_installed_copies_it_leaves():
             "`installed-copy-not-renamed:`, which the next steps name.") in report
     steps = report[report.index("Close with the next steps:"):]
     for token in ("For each path in `installed_copies`", "the rebuilt rows point at the same folder under `{new_name}`",
-                  "run `npx skills@~1.12.2 add {new_skill_group}/{version}/{new_name}`, then reload the IDE.",
+                  'run `npx skills@~1.12.2 add "{new_skill_group}/{version}/{new_name}"`, then reload the IDE.',
                   "`{version}` is `target_version`, else the first of `renamed_versions` (newest first)",
                   "`{new_skill_group}` is absolute, as export requires"):
         assert token in steps, token
@@ -823,7 +823,7 @@ def test_source_authority_comes_from_resolve_and_no_file_is_read(tmp_path):
     """determinism-6: §6 binds `source_authority` from the `resolve` object; it never opens metadata.json."""
     source = _section(_read(SELECT), "### 6. Source Authority Check", "### 7. ")
     [call] = _fenced(source, "{skillInventoryHelper}")
-    assert call == ('uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill {old_name} '
+    assert call == ("uv run {skillInventoryHelper} resolve \"{skills_output_folder}\" --skill '{old_name}' "
                     '--forge-data-folder "{forge_data_folder}"')
     assert "From its `resolve` object bind `{source_authority}` ← `source_authority`" in source
     assert "never by opening the file" in source
@@ -844,8 +844,8 @@ def test_source_authority_comes_from_resolve_and_no_file_is_read(tmp_path):
 def test_the_manifest_entry_is_checked_by_the_helper_before_the_backup(tmp_path):
     """determinism-1: §6 asks `get` for `exports.{old_name}` before the backup and branches on its status."""
     manifest = _section(_read(EXECUTE), "### 6. Update Export Manifest", "### 7. ")
-    get = 'uv run {manifestOpsHelper} {skills_output_folder} get {old_name} 2> "{run_dir}/call.err"'
-    assert _fenced(manifest, "get {old_name} 2>") == [get]
+    get = "uv run {manifestOpsHelper} \"{skills_output_folder}\" get '{old_name}' 2> \"{run_dir}/call.err\""
+    assert _fenced(manifest, "get '{old_name}' 2>") == [get]
     assert manifest.index(get) < manifest.index('cp "{skills_output_folder}/.export-manifest.json"')
     assert "Branch on the `status` it prints, whatever its exit code:" in manifest
     branches = manifest[manifest.index("Branch on the `status`"):manifest.index("1. **Back up the manifest file**")]
@@ -902,7 +902,7 @@ def test_select_predicts_the_verification_before_the_confirmation():
     section = _predict_section()
     assert _predict_call() == (
         'uv run {rewriteSkillNameHelper} --predict --skill-group "{old_skill_group}" '
-        '--versions-file "{run_dir}/affected-versions.json" --old-name {old_name} --new-name {new_name} '
+        '--versions-file "{run_dir}/affected-versions.json" ' "--old-name '{old_name}' --new-name '{new_name}' "
         '--moved-folder "{skills_output_folder}" ' + PREDICT_GROUP + ' 2> "{run_dir}/call.err"')
     assert "Pass the bracketed group only when `{forge_move}` or `{same_folder}` is true" in section
     assert "- **`status` is `ok` and `clean` is true:** go on to §8." in section
@@ -1068,9 +1068,9 @@ def test_execute_states_its_rollback_once():
     sections 2 to 6 points at it, and the STEP GOAL states the outcome with bound names."""
     execute = _read(EXECUTE)
     boundary = _section(execute, "**Transactional boundary.**", "### 0. ")
-    assert ("That rollback is `rm -rf {new_skill_group}`, plus `rm -rf {new_forge_group}` when `{forge_move}` is "
+    assert ('That rollback is `rm -rf "{new_skill_group}"`, plus `rm -rf "{new_forge_group}"` when `{forge_move}` is '
             "true (this run created it), each without a trailing `/`.") in boundary
-    assert execute.count("rm -rf {new_skill_group}") == 1 and execute.count("rm -rf {new_forge_group}") == 1
+    assert execute.count('rm -rf "{new_skill_group}"') == 1 and execute.count('rm -rf "{new_forge_group}"') == 1
     assert execute.count(ROLLBACK_POINTER) == 4
     for start, end, block in (("### 2. ", "### 3. ", "**Rollback on any other exit than 0:**"),
                               ("### 4. ", "### 5. ", "**Rollback on a failure in step 1, 2 or 4:**"),

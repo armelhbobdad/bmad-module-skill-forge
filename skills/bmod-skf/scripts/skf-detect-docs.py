@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = []
+# dependencies = ["pyyaml"]
 # ///
 """SKF Detect Docs: discover documentation URLs for a GitHub repository.
 
@@ -24,10 +24,13 @@ file and folders decide, never the owner, the repository's name or the ref.
 
 CLI:
   uv run skills/bmod-skf/scripts/skf-detect-docs.py \\
-      --repo-url <url> [--local-path <path>] [--skip-pages-api] [--ref <ref>]
+      --repo-url <url> | --brief <skill-brief.yaml> \\
+      [--local-path <path>] [--skip-pages-api] [--ref <ref> | --at-target-ref]
 
 Input:
-  --repo-url        GitHub repository URL (required)
+  --repo-url        GitHub repository URL (this or --brief is required)
+  --brief           the skill brief, whose source_repo is that URL, so no
+                    command holds it
   --local-path      local clone path for docs/ folder scan (optional)
   --skip-pages-api  skip GitHub Pages API detection (optional flag)
   --ref             the tag, branch or commit the skill is built from
@@ -47,6 +50,8 @@ Input:
                     (GitHub answers 404 for a private repository the token
                     cannot see), the ref is read as given. A ref that
                     resolves but has no docs/ folder finds none there.
+  --at-target-ref   the ref is the target_ref of the --brief file, so no
+                    command holds it (a brief without one: no ref)
 
 Output (JSON array on stdout):
   [
@@ -157,7 +162,8 @@ Writes a skill's `doc_sources[]` into its staged metadata.json (create-skill
 step 5a), so the step never maps the detection fields or retypes the file.
 
   uv run skills/bmod-skf/scripts/skf-detect-docs.py record-sources <metadata.json> \\
-      [--detected <file>] [--source-repo <repo> --ref <ref> [--local-root <path>]]
+      [--detected <file>] \\
+      [--source-repo <repo> | --brief <skill-brief.yaml> --ref <ref> [--local-root <path>]]
 
 Input:
   --detected     the detected entries: the detect array (the default mode's
@@ -167,7 +173,8 @@ Input:
                  them. The first entry whose URL's last path segment is
                  `README.md` (any letter case) is the README; with none, the
                  `readme-entry` entry is appended when it gives one. Without
-                 --source-repo no README entry is added.
+                 --source-repo and --brief no README entry is added.
+  --brief        the skill brief, whose source_repo stands for --source-repo
 
 Each entry is recorded with exactly `url`, `detected_via`, `content_hash`
 and `recorded_at` (`content_type` and any other key dropped, a missing one
@@ -186,8 +193,9 @@ Output (JSON object on stdout):
 `skip_reason` is `not-github` when `readme-entry` gave no entry for a source
 on another host. Exit 0 once written. Exit 2 leaves the file untouched, with
 `code` METADATA_UNREADABLE (missing, not JSON, or not an object),
-INVALID_INPUT (a --detected file that cannot be read or parsed, or an entry
-with no url string) or WRITE_FAILED.
+INVALID_INPUT (a --detected or --brief file that cannot be read or parsed, a
+brief that names no source_repo, or an entry with no url string) or
+WRITE_FAILED.
 
 ---------------------------------------------------------------------------
 Subcommand: hash-urls
@@ -725,6 +733,15 @@ def _source_root_helper():
         spec.loader.exec_module(module)
         _SOURCE_ROOT = module
     return _SOURCE_ROOT
+
+
+def _brief_reader():
+    """skf-resolve-authoritative-files.py beside this script, whose parse_brief_yaml reads a skill brief."""
+    path = Path(__file__).resolve().parent / "skf-resolve-authoritative-files.py"
+    spec = importlib.util.spec_from_file_location("skf_resolve_authoritative_files", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def _fetch_and_hash(url: str) -> Optional[str]:
@@ -1686,6 +1703,28 @@ def _github_files(owner: str, repo: str, ref: str) -> List[str]:
     return raw.splitlines() if raw else []
 
 
+def brief_source(path: str) -> Tuple[str, Optional[str]]:
+    """The source_repo and the target_ref (None when it has none) of the skill brief at `path`, as
+    skf-resolve-authoritative-files.py's parse_brief_yaml reads a brief. Raises ValueError for a file that cannot be
+    read or parsed, and for a brief that names no source_repo."""
+    label = Path(path).as_posix()
+    resolver = _brief_reader()
+    try:
+        brief = resolver.parse_brief_yaml(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, resolver.yaml.YAMLError) as exc:
+        raise ValueError(f"cannot read {label}: {exc}") from exc
+    source_repo = brief.get("source_repo") if isinstance(brief, dict) else None
+    if not isinstance(source_repo, str) or not source_repo.strip():
+        raise ValueError(f"{label} names no source_repo")
+    target_ref = brief.get("target_ref")
+    return source_repo, target_ref if isinstance(target_ref, str) else None
+
+
+def brief_source_repo(path: str) -> str:
+    """brief_source's source_repo alone."""
+    return brief_source(path)[0]
+
+
 def readme_url(source_repo: str, ref: str, local_root: Optional[str] = None) -> Optional[str]:
     """The URL of the README entry, or None for a source that is neither local nor on GitHub.
 
@@ -1866,14 +1905,20 @@ def _cmd_record_sources(argv: List[str]) -> int:
         "--detected", default=None,
         help="the detect array, or the hash-urls object, whose entries are recorded",
     )
-    parser.add_argument("--source-repo", default=None, help="the brief's source_repo, to track its README")
-    parser.add_argument("--ref", default=None, help="the ref the skill was built from (with --source-repo)")
-    parser.add_argument("--local-root", default=None, help="the folder the source was read from (with --source-repo)")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--source-repo", default=None, help="the brief's source_repo, to track its README")
+    source.add_argument("--brief", default=None, help="the skill brief, whose source_repo is read in place of "
+                                                      "--source-repo")
+    parser.add_argument("--ref", default=None,
+                        help="the ref the skill was built from (with --source-repo or --brief)")
+    parser.add_argument("--local-root", default=None,
+                        help="the folder the source was read from (with --source-repo or --brief)")
     args = parser.parse_args(argv)
-    if args.source_repo is None and (args.ref is not None or args.local_root is not None):
-        parser.error("--ref and --local-root need --source-repo")
-    if args.source_repo is not None and args.ref is None:
-        parser.error("--source-repo needs --ref")
+    has_source = args.source_repo is not None or args.brief is not None
+    if not has_source and (args.ref is not None or args.local_root is not None):
+        parser.error("--ref and --local-root need --source-repo or --brief")
+    if has_source and args.ref is None:
+        parser.error("--source-repo and --brief need --ref")
 
     path = Path(args.metadata)
     try:
@@ -1890,7 +1935,13 @@ def _cmd_record_sources(argv: List[str]) -> int:
                 detected = _load_doc_sources(Path(args.detected).read_text(encoding="utf-8"), label)
             except (OSError, UnicodeDecodeError, ValueError) as exc:
                 raise RecordSourcesError("INVALID_INPUT", f"cannot read {label}: {exc}") from exc
-        updated, summary = record_sources(metadata, detected, args.source_repo, args.ref, args.local_root)
+        source_repo = args.source_repo
+        if args.brief is not None:
+            try:
+                source_repo = brief_source_repo(args.brief)
+            except ValueError as exc:
+                raise RecordSourcesError("INVALID_INPUT", str(exc)) from exc
+        updated, summary = record_sources(metadata, detected, source_repo, args.ref, args.local_root)
         try:
             _write_json(path, updated)
         except OSError as exc:
@@ -2854,30 +2905,46 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Detect documentation URLs for a GitHub repository.",
     )
-    parser.add_argument("--repo-url", required=True, help="GitHub repository URL")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--repo-url", help="GitHub repository URL")
+    source.add_argument("--brief", help="the skill brief, whose source_repo is that URL")
     parser.add_argument("--local-path", default=None, help="Local clone path for docs/ folder scan")
     parser.add_argument("--skip-pages-api", action="store_true", help="Skip GitHub Pages API detection")
-    parser.add_argument(
+    at = parser.add_mutually_exclusive_group()
+    at.add_argument(
         "--ref", default=None,
         help="the tag, branch or commit the skill is built from: the README and docs/ folder are read at it "
              "(default: the default branch; HEAD, local or an empty value mean the same)",
     )
+    at.add_argument("--at-target-ref", action="store_true", help="with --brief: its target_ref is the ref")
     args = parser.parse_args()
+    if args.at_target_ref and args.brief is None:
+        parser.error("--at-target-ref needs --brief")
 
     if not _check_gh_available():
         json.dump({"error": "gh CLI not found", "code": "GH_NOT_FOUND"}, sys.stderr)
         sys.stderr.write("\n")
         return 2
 
-    m = _GITHUB_URL_RE.match(args.repo_url.strip())
+    repo_url, target_ref = args.repo_url, None
+    if args.brief is not None:
+        try:
+            repo_url, target_ref = brief_source(args.brief)
+        except ValueError as exc:
+            json.dump({"error": str(exc), "code": "INVALID_BRIEF"}, sys.stderr)
+            sys.stderr.write("\n")
+            return 2
+
+    m = _GITHUB_URL_RE.match(repo_url.strip())
     if not m:
-        json.dump({"error": f"Not a GitHub URL: {args.repo_url}", "code": "INVALID_URL"}, sys.stderr)
+        json.dump({"error": f"Not a GitHub URL: {repo_url}", "code": "INVALID_URL"}, sys.stderr)
         sys.stderr.write("\n")
         return 2
 
     warnings: List[Dict[str, Any]] = []
     try:
-        results = detect(args.repo_url, args.local_path, args.skip_pages_api, args.ref, warnings)
+        results = detect(repo_url, args.local_path, args.skip_pages_api, target_ref if args.at_target_ref else args.ref,
+                         warnings)
     except Exception as exc:
         json.dump({"error": str(exc), "code": "DETECTION_ERROR"}, sys.stderr)
         sys.stderr.write("\n")

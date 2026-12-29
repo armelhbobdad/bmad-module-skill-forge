@@ -68,8 +68,8 @@ Load `{sourceResolutionData}` completely. It says which brief field picks the re
 
 **A repository on another host than github.com that git could not read** (`{remoteSourceAccessData}` sends the run here)**:** no other tool of this run reads that host, and a repository of the same name on GitHub is another repository. **HARD HALT** (exit code 3, `source-not-found`, phase `extract`): "Could not read `{source_repo}`: {source_resolve_message}. Skill Forge reads a repository on another host than github.com only through git. Clone it and set `source_repo` in the brief to that folder. {access} Then re-run create-skill." `{host}` is the host the address names, without a port, and `{access}` goes by the kind of address:
 
-- `https://`, or no scheme and a `/` after the host or its port: "If `gh` is signed in to the host, `gh auth setup-git --hostname {host}` lets git read it too."
-- SSH (`ssh://`, or a `:` after the host as in `git@{host}:owner/name`): "Or check that your SSH key has access to {host}. If `gh` is signed in to the host, you can also write the address in its `https://` form and run `gh auth setup-git --hostname {host}`, which has no effect on an SSH address."
+- `https://`, or no scheme and a `/` after the host or its port: "If `gh` is signed in to the host, `gh auth setup-git --hostname='{host}'` lets git read it too."
+- SSH (`ssh://`, or a `:` after the host as in `git@{host}:owner/name`): "Or check that your SSH key has access to {host}. If `gh` is signed in to the host, you can also write the address in its `https://` form and run `gh auth setup-git --hostname='{host}'`, which has no effect on an SSH address."
 - Any other: leave it out.
 
 When `{source_resolve_status}` is `skipped`, leave `{access}` out. When `{source_resolve_reason}` is `git-unavailable`, leave it out too and put "Install git, or clone the repository on another machine and set `source_repo` in the brief to a copy of that folder." in place of the "Clone it" sentence.
@@ -79,7 +79,7 @@ Then run Source Commit Capture and Version Reconciliation from `{sourceResolutio
 **The run's version.** Bind `{version}` ← the working version Version Reconciliation set (for a docs-only brief, the brief's `target_version`, else its `version`) with one leading `v` or `V` before a digit dropped, the rule Quick Skill's metadata renderer applies: `v2.0.3` gives `2.0.3`, while `vnext` and `2.0.3+build.5` stay as they are. A brief written before SKF 14.0 can hold a tag pin's `v`, which would name a `v2.0.3` folder and a `[{name} vv2.0.3]` snippet header, while the version folders hold the release. When the rule dropped a `v`, bind `{brief_version}` ← the version as the brief wrote it (`v2.0.3`) and check both version folders as step 7 §1 will, with `{skillInventoryHelper}` (SKF's `skf-skill-inventory.py` helper under the module root): this call, then the same call with `{brief_version}` in place of `{version}`:
 
 ```bash
-uv run {skillInventoryHelper} {skills_output_folder} --skill {name} --write-check --write-version '{version}' --forge-data-folder {forge_data_folder}
+uv run {skillInventoryHelper} "{skills_output_folder}" --skill '{name}' --write-check --write-version '{version}' --forge-data-folder "{forge_data_folder}"
 ```
 
 When both calls give status `ok`, the second gives `write_check.verdict` `"ok"` and one of these holds, write the skill to `{brief_version}`, as Create Skill did before SKF 14.0, in every mode and without asking:
@@ -99,7 +99,7 @@ Every other case, a missing helper included, keeps the plain `{version}`. Step 7
 
 ```bash
 mkdir -p "{project-root}/_bmad-output/.skf-stage"
-uv run {extractionInventoryHelper} init --inventory "{extraction_inventory}" --skill "{name}" --mode {source|docs-only|component-library} --tier "{tier}"
+uv run {extractionInventoryHelper} init --inventory "{extraction_inventory}" --skill '{name}' --mode {source|docs-only|component-library} --tier "{tier}"
 uv run {extractionInventoryHelper} set --inventory "{extraction_inventory}" <<'SKF_INVENTORY'
 {"run": {"run_dir": "{run_dir}", "source_ref": "<source_ref>", "source_commit": "<source_commit>", "tag_resolution": null, "source_tree": "<source_tree>", "resolved_source_path": "<resolved-source-path>", "version": "<version>"}}
 SKF_INVENTORY
@@ -138,7 +138,7 @@ Skip this section for a `docs-only` brief. When `scope.type` is `"component-libr
 Start the empty inventory with §5's `init` (resolve `{extractionInventoryHelper}` and halt as §5 says), from `{project-root}`:
 
 ```bash
-uv run {extractionInventoryHelper} init --inventory "{extraction_inventory}" --skill "{name}" --mode docs-only --tier "{tier}"
+uv run {extractionInventoryHelper} init --inventory "{extraction_inventory}" --skill '{name}' --mode docs-only --tier "{tier}"
 ```
 
 It writes `extraction_mode: "docs-only"` with no export and no `top_exports`, keeping the `run` §2a recorded: steps 3b and 4 skip their per-export work on it, and step 3c merges its T3 items into it. When it fails twice, halt as §5 says. Auto-proceed through Gate 2 (section 6): display the empty inventory and note that the doc-fetcher step produces the T3 content.
@@ -231,7 +231,7 @@ It writes `scripts_inventory[]` and `assets_inventory[]` (each entry with `name`
 **Start the inventory** with `init`, which replaces any file at `{extraction_inventory}`, keeping only the `run` §2a recorded there:
 
 ```bash
-uv run {extractionInventoryHelper} init --inventory "{extraction_inventory}" --skill "{name}" --mode {source|component-library} --tier "{tier}" [--extraction "{extraction_json}"] [--detected "{detected_json}"]
+uv run {extractionInventoryHelper} init --inventory "{extraction_inventory}" --skill '{name}' --mode {source|component-library} --tier "{tier}" [--extraction "{extraction_json}"] [--detected "{detected_json}"]
 ```
 
 Pass `--mode component-library` for a component library (§2c), else `source`. Pass `--extraction` when §4's runner, or step 3d's Phase 4 for a component library, left a JSON at `{extraction_json}`, and `--detected` when §4c's detector exited 0. From the runner's JSON, `init` writes each export as the runner recorded it (T1, `ast-grep`, with its `source_file`, `source_line`, `citation`, `ast_recipe`, `ast_node_type` and `export_type`), marked `internal: true` when §4b's `internal` lists it and, under a `public-api` scope, `public: true` or `public: false` by §4b's public surface; `files_scanned` (the runner's `files_in_scope`); its `aggregates`, `counts` and `arms`; `extraction_rules` (its `recipe_set`, the `recipes` ids, its `scope` and `ast_grep.version`), from which step 7 writes `extraction-rules.yaml`; and the runner warnings in `warnings`, one line each: the head-cap warning (§4), each `errors[]` item, each `file_issues[]` file, each extension `files_without_recipes` counts, and each of its `warnings`. From the detector's JSON it writes `scripts_inventory` and `assets_inventory`.

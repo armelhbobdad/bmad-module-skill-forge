@@ -79,7 +79,7 @@ Workflows that resolve context files through `resolve-targets`: `export-skill/st
 
 ## Four-Case Logic
 
-`skf-rebuild-managed-sections.py <context-file> check` reports the case of each context file as `case`, and the case picks the write. Both writes take only the body between the markers, as `assemble` stages it:
+`skf-rebuild-managed-sections.py "{context_file}" check` reports the case of each context file as `case`, and the case picks the write. Both writes take only the body between the markers, as `assemble` stages it:
 
 - **Create** (no file): `insert`, which creates the file with the section. Export's create case for a `CLAUDE.md` beside an `AGENTS.md` (`check` gives `hides_agents_md: true`) runs `insert --import-agents-md`, which writes an `@AGENTS.md` line above the section, so Claude Code keeps reading `AGENTS.md`.
 - **Append** (a file with no `<!-- SKF:BEGIN` marker): `insert`, which adds the section at the end of the file.

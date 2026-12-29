@@ -519,7 +519,7 @@ def test_init_binds_the_helper_and_calls_it_once():
     calls = [line for line in text.splitlines() if "{previousReportScript}" in line and "uv run" in line]
     assert calls == [
         (
-            'uv run {previousReportScript} --folder "{outputFolderPath}" --slug "{project_slug}" '
+            "uv run {previousReportScript} --folder \"{outputFolderPath}\" --slug='{project_slug}' "
             '--timestamp "{timestamp}" [--provided "<path>"]'
         )
     ]
