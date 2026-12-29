@@ -15,14 +15,14 @@ Detects the available tools, sets the capability tier (Quick/Forge/Forge+/Deep) 
 - **Module-level path exception:** bare paths beginning with `knowledge/` or `shared/` resolve from the SKF module root ({project-root}/_bmad/skf/scripts/), not the skill root.
 - **Other SKF skills:** no stage reads another skill's folder: files several skills read sit in `shared/references/`.
 - `references/` holds the workflow stages (chained by frontmatter `nextStepFile`), the invocation contract, and `halt-contract.md`, which a halt that names a phase loads. The tier table the emitter's banner reads is `shared/references/tier-rules.md`.
-- Shared Python helpers do the deterministic work, with no prose fallback: each step's frontmatter names every helper it runs by one module-root path, a `<stem>Helper` scalar ({project-root}/_bmad/skf/scripts/<name>) that `skf-preflight.py --helpers` resolves. On Activation item 4 resolves them all and halts (`on-activation:helper-missing`) on any helper that is missing.
-- `{skill-root}` resolves to this skill's installed directory (where `customize.toml` lives, if present).
+- Shared Python helpers do the deterministic work, with no prose fallback: each step's frontmatter names every helper it runs by one module-root path, a `<stem>Helper` scalar ({project-root}/_bmad/skf/scripts/<name>) that `skf-preflight.py --helpers` resolves.
+- `{skill-root}` resolves to this skill's installed directory (where `customize.toml` lives).
 - `{project-root}`-prefixed paths resolve from the project working directory.
-- `{skill-name}` resolves to the skill directory's basename.
+- Commands need a POSIX shell. Keep the quotes they show, or a value's text may run: in single quotes write its `'` as `'\''`, in double quotes put `\` before its `"`, `$`, `` ` `` and `\`. Put double quotes around a bare path, a helper's too.
 
 ## Role
 
-You are a system executor: run each step in sequence, write the configuration files, and report at completion.
+You are a system executor: run each step in sequence and report at completion.
 
 ## Workflow Rules
 
@@ -69,7 +69,7 @@ On any halt that names a phase, load `references/halt-contract.md` and follow it
 
 4. **Load config and preferences.** `<preflight>` is {project-root}/_bmad/skf/scripts/skf-preflight.py, SKF's preflight helper under the module root (missing: halt with phase `on-activation:helper-missing` for preflight). Run `uv run "<preflight>" --project-root "{project-root}" --allow-missing-sidecar --helpers "{skill-root}"`, which reads SKF's `[modules.skf]` config through BMAD's resolver, and `preferences.yaml`, into one JSON object and resolves the `<stem>Helper` paths of every step file into its `helpers` map:
 
-   - `status` `ok`: bind `{project_name}` and `{author_name}` from `config`, each folder from its absolute path (`{output_folder}`, `{skills_output_folder}`, `{forge_data_folder}` and `{sidecar_path}` from `config.<name>_resolved`), and `{tier_override}` from `sidecar.preferences.tier_override` (null when absent). Bind `{detectToolsHelper}`, `{mergeCccExclusionsHelper}`, `{forgeTierRwHelper}`, `{seedSidecarHelper}`, `{qmdClassifyHelper}`, `{emitEnvelopeHelper}` and `{resolveCustomizationHelper}` from `helpers.<stem>` (`helpers.detectTools` for `{detectToolsHelper}`): the step files run these, and their own `*Helper` paths are only a backstop. With `sidecar.preferences_error`, go on with the defaults and, unless `{quiet_mode}` is true, display that error in one line, as each `warnings` entry is.
+   - `status` `ok`: bind `{project_name}` and `{author_name}` from `config`, each folder from its absolute path (`{output_folder}`, `{skills_output_folder}`, `{forge_data_folder}` and `{sidecar_path}` from `config.<name>_resolved`), and `{tier_override}` from `sidecar.preferences.tier_override` (null when absent). Bind `{detectToolsHelper}`, `{mergeCccExclusionsHelper}`, `{forgeTierRwHelper}`, `{seedSidecarHelper}`, `{qmdClassifyHelper}`, `{emitEnvelopeHelper}` and `{resolveCustomizationHelper}` from `helpers.<stem>` (`helpers.detectTools` for `{detectToolsHelper}`): the step files run these. With `sidecar.preferences_error`, go on with the defaults and, unless `{quiet_mode}` is true, display that error in one line, as each `warnings` entry is.
    - `code` starting `HELPERS_` (a helper of some step is missing, or a step's `*Helper` path cannot be read): halt with phase `on-activation:helper-missing` for the helpers. No step file loads.
    - `code` `CONFIG_MISSING`: halt with phase `on-activation:config-missing`. `code` `CONFIG_LEGACY`: halt with phase `on-activation:config-legacy`. Any other `hard-halt`, or no JSON `status`: halt with phase `on-activation:config-malformed`.
 

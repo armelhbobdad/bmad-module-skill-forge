@@ -39,7 +39,7 @@ The helpers below pass their JSON to gap-spot-check.md and steps 4 and 5 through
 
 ```bash
 uv run {runStateHelper} halt --run-dir "{run_dir}" \
-    [--lock "{forge_data_folder}/{skill_name}/.skf-update.lock" --owner "{lock_owner}"] \
+    [--lock "{forge_data_folder}/{skill_name}/.skf-update.lock" --owner '{lock_owner}'] \
     [--emit] <<'SKF_JSON'
 {"status": "<status>", "phase": "<phase>", "path": "<path; leave the key out when the halt names none>", "reason": "<reason>", "skill_name": "{skill_name}", "version": "<the metadata.json version>", "previous_version": "<the same>", "update_mode": "gap-driven"}
 SKF_JSON
@@ -125,7 +125,7 @@ Read the gaps of the test report at `{test_report_path}` and translate them into
        --provenance-map "{provenance_map_path}" \
        [--judgments "{run_dir}/gap-judgments.json"] \
        [--read-only {dry-run|detect-only}] \
-       [--only "{only_gaps}"] \
+       [--only='{only_gaps}'] \
        -o "{run_dir}/change-manifest.json" \
        > "{run_dir}/translate.json"
    ```

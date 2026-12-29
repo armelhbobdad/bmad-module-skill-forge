@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-analyze-source, skf-brief-skill, skf-export-skill, skf-quick-skill, skf-refine-architecture, skf-rename-skill, skf-verify-stack
+summary: |
+  A warning that quotes a tool's message, a page, the user or a file now goes to a file in the run folder, which the command that records it reads. Some steps asked for each apostrophe of such a warning to be written as a backtick: the run's record, the `warnings` of the result line and those of a pipeline's result file now keep the text as it was.
+prs: [1515]

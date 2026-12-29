@@ -54,7 +54,7 @@ Load the skill's provenance map, offer an unconsumed test report, capture the [M
 ```bash
 uv run {runStateHelper} halt --run-dir "{run_dir}" \
     [--tree "{source_tree}"] \
-    [--lock "{forge_data_folder}/{skill_name}/.skf-update.lock" --owner "{lock_owner}"] \
+    [--lock "{forge_data_folder}/{skill_name}/.skf-update.lock" --owner '{lock_owner}'] \
     [--emit] <<'SKF_JSON'
 {"status": "<status>", "phase": "<phase>", "path": "<path; leave the key out when the halt names none>", "reason": "<reason>", "skill_name": "{skill_name}", "version": "<the metadata.json version>", "previous_version": "<the same>", "update_mode": "<normal, gap-driven or degraded>"}
 SKF_JSON
@@ -113,9 +113,9 @@ Continue to §4b, which skips itself in degraded mode.
 ```bash
 uv run {findTestReportHelper} find \
     --forge-data-folder "{forge_data_folder}" \
-    --skill-name "{skill_name}" \
-    [--version "{active_version}"] \
-    --newer-than "{generation_date}" \
+    --skill-name '{skill_name}' \
+    [--version='{active_version}'] \
+    --newer-than='{generation_date}' \
     --provenance-map "{provenance_map_path}"
 ```
 
@@ -139,8 +139,8 @@ While `{unconsumed_test_report}` stays bound, step 6's no-change report points t
 **Capture the [MANUAL] inventory deterministically.** The workflow's headline rule is "[MANUAL] sections survive regeneration with zero content loss", and the pre-write inventory captured here is the exact baseline step 4 §4 amends with the user's decisions and write.md §1 verifies against, so it must be a per-block byte-exact hash, not an eyeballed marker count. Run the `manual-inventory` subcommand of `{hashContentHelper}` and persist its JSON beside the init.md §1b lock, never in a version folder: an update that writes leaves the previous version's folders unchanged (merge-write.md §6b).
 
 ```bash
-uv run {hashContentHelper} manual-inventory {resolved_skill_package}/SKILL.md \
-    > {forge_data_folder}/{skill_name}/.skf-update-manual-inventory.json
+uv run {hashContentHelper} manual-inventory "{resolved_skill_package}/SKILL.md" \
+    > "{forge_data_folder}/{skill_name}/.skf-update-manual-inventory.json"
 ```
 
 When `detect_only_mode` or `dry_run_mode` is true, run the same command without the redirect and read its output instead: those modes write nothing and never verify the inventory. The emitted JSON is `{"blocks":[{name, content_hash, byte_offset, parent_heading}...], "count":N}`: each `content_hash` covers the block's byte-exact interior, so a later interior truncation that leaves the marker count unchanged is still caught. Bind the persisted path as `{manual_inventory}` in context (the read-only modes bind none); step 4 §4 amends it and rebinds `{manual_inventory}` to the amended copy that later `manual-verify` calls read. Surface the block `count` in the baseline summary (§7 `{manual_count}`).
@@ -151,7 +151,7 @@ Bind the source fields from the `metadata.json` loaded in init.md §2 (the prove
 
 metadata.json records `source_root` relative to the project root or as `~/...` (an absolute path in an older skill), and a shell never expands a quoted `~`, so do not bind it by hand: use `{sourceRootHelper}` (SKF's `skf-source-root.py` helper under the module root) and, from `{project-root}`, run `uv run {sourceRootHelper} resolve --metadata "{resolved_skill_package}/metadata.json" --project-root "{project-root}"`. Bind `{source_root}` ← its `source_root`, the absolute path (an empty string when it is null). When it exits non-zero or prints no JSON, HALT (halt procedure: `status: "blocked"`, `phase: "init:resolve-source-path"`, `path: "{resolved_skill_package}/metadata.json"`, `reason: "helper-failed: {its first stderr line}"`).
 
-**A remote skill takes no `--source-root`.** When `{source_root_override}` is set, use `{sourceTreeHelper}` (SKF's `skf-source-tree.py` helper under the module root) and, from `{project-root}`, run `uv run {sourceTreeHelper} classify --source-repo='{source_repo}' --source-root "{source_root}"`. It makes no network call and builds no tree: it prints the verdict §6b's `open` starts from, with `remote` true when `{source_repo}` names a remote repository, whatever `{source_root}` holds (an address without `https://`, such as `github.com/owner/repo`, counts as one only when `{source_root}` is SKF's clone of it). On `remote` true, the skill is read from that repository, in every mode, gap-driven included, never from a local folder: HALT as §6b's **Every §6b HALT** describes, with `{source_tree_reason}` = `source-root-needs-local-source` and `{source_tree_message}` = "`--source-root` applies only to a skill read from a local folder". When the helper is missing, or the command exits non-zero or prints no JSON, HALT the same way with `helper-failed` and the message §6b's last bullet gives.
+**A remote skill takes no `--source-root`.** When `{source_root_override}` is set, use `{sourceTreeHelper}` (SKF's `skf-source-tree.py` helper under the module root) and, from `{project-root}`, run `uv run {sourceTreeHelper} classify --metadata "{skill_package}/metadata.json" --source-root "{source_root}"`. It makes no network call and builds no tree: it prints the verdict §6b's `open` starts from, with `remote` true when `{source_repo}` names a remote repository, whatever `{source_root}` holds (an address without `https://`, such as `github.com/owner/repo`, counts as one only when `{source_root}` is SKF's clone of it). On `remote` true, the skill is read from that repository, in every mode, gap-driven included, never from a local folder: HALT as §6b's **Every §6b HALT** describes, with `{source_tree_reason}` = `source-root-needs-local-source` and `{source_tree_message}` = "`--source-root` applies only to a skill read from a local folder". When the helper is missing, or the command exits non-zero or prints no JSON, HALT the same way with `helper-failed` and the message §6b's last bullet gives.
 
 - **Docs-only skill** (`source_type: "docs-only"` in the brief or metadata.json, as step 3 §1 checks): there is no source tree. Skip §6b and the path check below; outside gap-driven mode, §6c reads the version this update writes from `--target-version` or the skill brief. If `{target_ref_override}` is set, HALT as §6b's **Every §6b HALT** describes, with `{source_tree_reason}` = `target-ref-needs-remote-source` and `{source_tree_message}` = "`--target-ref` applies only to a skill forged from a remote repository". If `{source_root_override}` is set, HALT the same way, with `source-root-needs-local-source` and the message above.
 - **Gap-driven mode** (`update_mode` is `gap-driven`): a repair reads the commit the skill is pinned to, and gap-driven.md §3 checks that `{source_root}` holds it before reading anything. Skip §6b and §6c and run the path check below, unless the skill is docs-only: the bullet above skips the path check in every mode, gap-driven included, since there is no source folder to check.
@@ -180,7 +180,6 @@ Use `{sourceTreeHelper}` (SKF's `skf-source-tree.py` helper under the module roo
 
 ```bash
 uv run {sourceTreeHelper} open \
-    --source-repo='{source_repo}' \
     --source-root "{source_root}" \
     --metadata "{skill_package}/metadata.json" \
     --timeout "{tree_timeout}" \

@@ -25,7 +25,7 @@ Release the concurrency lock and the private source tree, remove this update's r
    ```bash
    uv run {runLockHelper} release \
        --lock "{forge_data_folder}/{skill_name}/.skf-update.lock" \
-       --owner "{lock_owner}"
+       --owner '{lock_owner}'
    ```
 
    Never stop on the result:

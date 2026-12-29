@@ -419,7 +419,10 @@ def test_an_unreadable_skill_gets_risky_rows_and_one_warning():
     unreadable = _section(_surfaces(), "**A skill still rejected is unreadable.**", "**Mid-run change check.**")
     assert f"carries the verdict `Risky` and the rationale {RATIONALE}" in unreadable
     assert "in every table and in `verdict-rows.json`" in unreadable
-    assert RECORD + "'skill_summary_unreadable: <skill>'" in unreadable
+    assert ('`["skill_summary_unreadable: <skill>", ...]`, one string per skill, to `{run_dir}/unreadable-skills.json` with '
+            "a file write") in unreadable
+    assert ('uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/unreadable-skills.json"\n'
+            in unreadable)
     assert "each such skill is recorded once in the run sink" in unreadable
     assert "the requirements stage names the skill as not read" in unreadable
     # A skill also changed mid-run keeps the mid-run rationale; both warnings are recorded.

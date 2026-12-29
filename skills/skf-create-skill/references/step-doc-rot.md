@@ -35,14 +35,14 @@ Store: `feeder_artifacts_scanned: [{list of artifacts that were loaded}]`
 
 ### §2. Scan for Candidates and Keep the Live Corrections
 
-Run the scan in `{scanDocRotHelper}`, not in-prompt, and do not hand-grep the feeder artifacts: identical feeders must yield identical candidates, and only the script guarantees that across multi-KB inputs. Pass the compiled SKILL.md (feeder #4) as `--skill-md`, the staged provenance map (feeder #2) as `--provenance` too, so a changelog, release or pull request line that names one of its exports is a candidate even with no correction keyword (a Keep a Changelog `### Removed` bullet holds none), `{version}`, the version this skill documents, as `--version`, the skill's name and `{source_repo}` as `--package`, so a release heading that names the package before its version (`lib@2.3.0`, `lib-v2.3.0`) is read as a release while another package's (`typescript@5.0`) is not, and every other loaded feeder as a positional argument:
+Run the scan in `{scanDocRotHelper}`, not in-prompt, and do not hand-grep the feeder artifacts: identical feeders must yield identical candidates, and only the script guarantees that across multi-KB inputs. Pass the compiled SKILL.md (feeder #4) as `--skill-md`, the staged provenance map (feeder #2) as `--provenance` too, so a changelog, release or pull request line that names one of its exports is a candidate even with no correction keyword (a Keep a Changelog `### Removed` bullet holds none), `{version}`, the version this skill documents, as `--version`, the skill's name as `--package` and the brief as `--brief`, whose `source_repo` names the package too, so a release heading that names the package before its version (`lib@2.3.0`, `lib-v2.3.0`) is read as a release while another package's (`typescript@5.0`) is not, and every other loaded feeder as a positional argument:
 
 ```bash
 uv run {scanDocRotHelper} \
   --skill-md "{project-root}/_bmad-output/.skf-stage/{skill-name}/SKILL.md" \
   --provenance "{project-root}/_bmad-output/.skf-stage/{skill-name}/provenance-map.json" \
-  --version "{version}" \
-  --package "{skill-name}" --package='{source_repo}' \
+  --version='{version}' \
+  --package='{skill-name}' --brief "{brief_path}" \
   "{project-root}/_bmad-output/.skf-stage/{skill-name}/evidence-report.md" \
   "{project-root}/_bmad-output/.skf-stage/{skill-name}/provenance-map.json" \
   "{forge_data_folder}/{skill-name}/.skf-temporal/"*.md

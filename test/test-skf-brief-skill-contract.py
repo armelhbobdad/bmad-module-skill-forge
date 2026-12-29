@@ -625,9 +625,9 @@ def test_no_stage_keeps_a_warning_list_or_flattens_an_object():
     """#1134 (architecture-6, determinism-2): the sink is the run's one list, and the emitter turns a {field,
     message} warning into its line, so no brief file keeps `workflow_warnings[]` or spells out the conversion."""
     rules = " ".join(_section(_read(SKILL_MD), "## Workflow Rules").split())
-    for needle in ("Record each warning the moment it is raised, each `warn:` line a step logs included",
-                   f'`{RECORD}--warning "<text>"`', "or `--warnings-file` on a helper's saved JSON",
-                   "write it to `{run_dir}/warning.txt`, then pass `--warning \"$(cat \"{run_dir}/warning.txt\")\"`"):
+    for needle in ("Record each warning the moment it is raised, each `warn:` line a step logs included: write it to "
+                   "`{run_dir}/warning.txt` with a file write, never `echo`, then run "
+                   f"{RECORD_FILE}, or `--warnings-file` on a helper's saved JSON",):
         assert needle in rules, needle
     for path in sorted(SKILL_DIR.rglob("*")):
         if path.is_file():
@@ -707,9 +707,9 @@ def test_a_skipped_embed_registers_the_brief_as_pending():
     qmd = _read(QMD_REGISTRATION)
     creation = _section(qmd, "## Collection Creation")
     embeds = [line for line in creation.splitlines() if line.startswith("qmd embed")]
-    assert embeds == ['qmd embed -c {skill-name}-brief > "{run_dir}/qmd-embed.log"'] * 2, embeds
+    assert embeds == ["qmd embed -c '{skill-name}-brief' > \"{run_dir}/qmd-embed.log\""] * 2, embeds
     verification = _section(qmd, "## Embed Verification")
-    assert ('uv run {qmdPortfolioSimilarityHelper} verify-collection "{skill-name}-brief" --embed-log '
+    assert ("uv run {qmdPortfolioSimilarityHelper} verify-collection '{skill-name}-brief' --embed-log "
             '"{run_dir}/qmd-embed.log"') in verification
     assert "`Another embed process is already running. Skipping.`" in verification
     bullets = [line for line in verification.splitlines() if line.startswith("- ")]
@@ -858,10 +858,10 @@ def test_ratify_version_line_names_the_r_pass():
     assert "this path never ran step 2" not in line
     # With a patch of the fields that changed, and without one when none did (dogfood finding ratify-patch).
     calls = [line for line in section.splitlines() if "--base-brief" in line]
-    assert calls == ['uv run {writeSkillBriefHelper} write --target {resolved-target-path} --held-amendments-only '
+    assert calls == ['uv run {writeSkillBriefHelper} write --target "{resolved-target-path}" --held-amendments-only '
                      '--base-brief "{ratify_source_path}" --patch-file "{run_dir}/ratify-patch.json" '
                      '> "{run_dir}/brief-write.json"',
-                     'uv run {writeSkillBriefHelper} write --target {resolved-target-path} --held-amendments-only '
+                     'uv run {writeSkillBriefHelper} write --target "{resolved-target-path}" --held-amendments-only '
                      '--base-brief "{ratify_source_path}" > "{run_dir}/brief-write.json"']
     confirm = _read(REFERENCES / "confirm-brief.md")
     assert "rely on the hydrated `version` (step 5 writes from the ratified file, which keeps it)" in confirm
@@ -1672,7 +1672,7 @@ def test_each_doc_url_check_is_one_helper_call(path, heading, outcome):
                      section)
     assert "A URL that is `ok` passes silently." in section
     assert outcome in section and "with `{status or error}` from its entry" in section
-    # No header dump is read by hand, and no command holds a URL.
+    # The step names no header dump to read by hand.
     for gone in ("curl ", "HEAD-check", "parallel Bash calls"):
         assert gone not in text, gone
     assert NO_HELPER in section
@@ -1800,7 +1800,7 @@ def test_the_portfolio_and_embed_checks_are_helper_calls():
     assert _frontmatter(QMD_REGISTRATION)["qmdPortfolioSimilarityHelper"] == PORTFOLIO_HELPER
     assert "qmdPortfolioSimilarityHelper" not in _read(WRITE_BRIEF)
     portfolio = _read(PORTFOLIO_CHECK)
-    assert ('```bash\nuv run {qmdPortfolioSimilarityHelper} similar --name "{name}" --text-file "{run_dir}/intent.txt" '
+    assert ("```bash\nuv run {qmdPortfolioSimilarityHelper} similar --name '{name}' --text-file \"{run_dir}/intent.txt\" "
             "--cap 12 --concurrency 4 --timeout 20 --min-score 0.6 --top 3\n```") in portfolio
     assert "`{run_dir}/intent.txt` with a file write, never `echo` or a heredoc" in portfolio
     procedure = _section(portfolio, "## Procedure")
@@ -1814,7 +1814,7 @@ def test_the_portfolio_and_embed_checks_are_helper_calls():
     assert "No `-brief` collection is no failure" in warn and "nothing is recorded" in warn
     verify = _section(_read(QMD_REGISTRATION), "## Embed Verification")
     [call] = [line for line in verify.splitlines() if line.startswith("uv run {qmdPortfolioSimilarityHelper}")]
-    assert call == ('uv run {qmdPortfolioSimilarityHelper} verify-collection "{skill-name}-brief" --embed-log '
+    assert call == ("uv run {qmdPortfolioSimilarityHelper} verify-collection '{skill-name}-brief' --embed-log "
                     '"{run_dir}/qmd-embed.log"')
     [above] = [line for line in verify.splitlines() if line.startswith("- `documents` above 0 and `embedded` true:")]
     assert "proceed to registry update with no `status` field" in above

@@ -18,7 +18,7 @@ caller knows there's something to warn about.
 
 Subcommand:
   intersect (--libraries <json-file-or-'-'> | --counts <json-file-or-'-'>)
-            [--only a,b] [--top-k N]
+            [--only a,b | --bundle <extraction-bundle.json>] [--top-k N]
       Read the libraries (from the file, or stdin if '-') in one of two
       shapes:
         --libraries  [{"name": "<lib>", "files": ["<path>", ...]}, ...]
@@ -33,7 +33,10 @@ Subcommand:
                      file imports it on.
       --only names the libraries to pair, comma-separated (trimmed, empty
       items dropped); every other library is left out, and a name the input
-      does not hold has no files, so it joins no pair.
+      does not hold has no files, so it joins no pair. --bundle names them
+      by create-stack-skill's extraction bundle, whose
+      per_library_extractions[] holds each one's `library`, so no command
+      holds a name a manifest gave.
 
       Emit JSON:
         {
@@ -172,6 +175,18 @@ def libraries_from_counts(counts: object) -> list[dict]:
     ]
 
 
+def bundle_libraries(bundle: object) -> list[str]:
+    """The `library` of each per_library_extractions[] entry of an extraction bundle. Raises ValueError."""
+    entries = bundle.get("per_library_extractions") if isinstance(bundle, dict) else None
+    if not isinstance(entries, list):
+        raise ValueError("the extraction bundle must be a JSON object with a `per_library_extractions` array")
+    names = [entry.get("library") if isinstance(entry, dict) else None for entry in entries]
+    for i, name in enumerate(names):
+        if not isinstance(name, str) or not name:
+            raise ValueError(f"per_library_extractions[{i}].library must be a non-empty string")
+    return names
+
+
 def only(libraries: list[dict], names: list[str]) -> list[dict]:
     """The libraries `names` lists; a listed name with no library adds nothing."""
     keep = set(names)
@@ -269,10 +284,13 @@ def _cmd_intersect(args: argparse.Namespace) -> int:
             libraries = libraries_from_counts(_read_libraries_source(args.counts, "counts"))
         else:
             libraries = validate_libraries(_read_libraries_source(args.libraries))
+        bundled = [] if args.bundle is None else bundle_libraries(_read_libraries_source(args.bundle, "bundle"))
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    if args.only is not None:
+    if args.bundle is not None:
+        libraries = only(libraries, bundled)
+    elif args.only is not None:
         libraries = only(libraries, [n for n in (part.strip() for part in args.only.split(",")) if n])
     if args.top_k < 0:
         print(f"error: --top-k must be >= 0; got {args.top_k}", file=sys.stderr)
@@ -312,10 +330,16 @@ def _build_parser() -> argparse.ArgumentParser:
             "stdin; each pair's files then carry line_a and line_b"
         ),
     )
-    p_int.add_argument(
+    names = p_int.add_mutually_exclusive_group()
+    names.add_argument(
         "--only",
         metavar="NAMES",
         help="comma-separated library names to pair; every other library is left out",
+    )
+    names.add_argument(
+        "--bundle",
+        metavar="FILE",
+        help="path to the extraction bundle whose libraries to pair, in place of --only",
     )
     p_int.add_argument(
         "--top-k",

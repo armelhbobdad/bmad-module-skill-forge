@@ -1061,6 +1061,52 @@ class TestCli:
         if argv[0] == "tags":
             assert out["missing"] == []
 
+    def test_repo_reads_the_address_of_a_brief(self, script, tmp_path, capsys):
+        """What the command prints with the brief alone is what it prints with the brief's address typed."""
+        script.gh[REPO] = ("ok", '{"private": false, "default_branch": "main"}')
+        brief = tmp_path / "skill-brief.yaml"
+        for repo, code in (("https://github.com/acme/lib.git", 0), ("acme/lib", 0), ("https://gitlab.com/acme/lib", 3),
+                           ("https://github.com/the user's $HOME", 3), ("", 3)):
+            brief.write_text(json.dumps({"name": "lib", "source_repo": repo, "target_ref": "v1"}), encoding="utf-8")
+            results = []
+            for flags in (["--brief", str(brief)], [f"--repo={repo}"]):
+                script.calls.clear()
+                results.append((_mod().main(["repo", *flags]), json.loads(capsys.readouterr().out), list(script.calls)))
+            assert results[0] == results[1] and results[0][0] == code, repo
+
+    def test_tree_reads_the_address_and_the_ref_of_a_metadata_json(self, script, tmp_path, capsys):
+        script.gh.update({_tree_path(ref): ("ok", _tree_json()) for ref in ("HEAD", SHA_A, "v1", "v2")})
+        metadata = tmp_path / "metadata.json"
+        for fields, flags, ref in (
+                ({"source_commit": SHA_A, "source_ref": "v1"}, (), SHA_A), ({"source_commit": None, "source_ref": "v1"}, (), "v1"),
+                ({"source_commit": "", "source_ref": " v1 "}, (), "v1"), ({"source_commit": "local", "source_ref": "local"}, (), "HEAD"),
+                ({"source_commit": "null", "source_ref": "v1"}, (), "v1"), ({"source_ref": "HEAD"}, (), "HEAD"), ({}, (), "HEAD"),
+                ({"source_commit": 7, "source_ref": ["v1"]}, (), "HEAD"),
+                # The ref the step types stands in place of the recorded one.
+                ({"source_commit": SHA_A, "source_ref": "v1"}, ("--ref=v2",), "v2"),
+                ({"source_commit": SHA_A, "source_ref": "v1"}, ("--ref=HEAD",), "HEAD")):
+            metadata.write_text(json.dumps({"source_repo": "https://github.com/acme/lib", **fields}), encoding="utf-8")
+            assert _mod().main(["tree", "--metadata", str(metadata), *flags]) == 0
+            given = capsys.readouterr().out
+            assert _mod().main(["tree", "--repo", "acme/lib", f"--ref={ref}"]) == 0
+            assert given == capsys.readouterr().out, (fields, flags)
+        metadata.write_text(json.dumps({"source_repo": "https://gitlab.com/acme/lib", "source_ref": "v1"}), encoding="utf-8")
+        script.calls.clear()
+        assert _mod().main(["tree", "--metadata", str(metadata)]) == 3
+        out = json.loads(capsys.readouterr().out)
+        assert (out["cause"], out["ref"], script.calls) == ("invalid-repo", "v1", [])
+
+    @pytest.mark.parametrize("text", [None, "[1]", "{", "a: b: c"])
+    def test_a_file_that_gives_nothing_asks_for_nothing(self, script, tmp_path, capsys, text):
+        path = tmp_path / "file"
+        if text is not None:
+            path.write_text(text, encoding="utf-8")
+        for argv in (["repo", "--brief", str(path)], ["tree", "--metadata", str(path)]):
+            code = _mod().main(argv)
+            captured = capsys.readouterr()
+            assert (code, captured.out, script.calls) == (1, "", []), argv
+            assert path.as_posix() in json.loads(captured.err)["message"], argv
+
     def test_invalid_repo_reports_a_null_ref_as_head(self):
         argv = ["tree", "--ref", "null", "--repo", "gitlab.com/a/b"]
         proc = subprocess.run([sys.executable, str(HELPER), *argv], capture_output=True, text=True, check=False)
@@ -1098,7 +1144,9 @@ class TestCli:
         assert json.loads(capsys.readouterr().out)["cause"] == "no-access"
 
     def test_usage_errors_exit_2(self):
-        for argv in ([], ["repo"], ["bogus", "--repo", "a/b"], ["tags", "--repo", "a/b", "--limit", "x"]):
+        for argv in ([], ["repo"], ["bogus", "--repo", "a/b"], ["tags", "--repo", "a/b", "--limit", "x"], ["tree"],
+                     ["repo", "--repo", "a/b", "--brief", "b"], ["tree", "--repo", "a/b", "--metadata", "m"],
+                     ["repo", "--metadata", "m"], ["tree", "--brief", "b"], ["tags", "--brief", "b"]):
             proc = subprocess.run([sys.executable, str(HELPER), *argv], capture_output=True, text=True, check=False)
             assert proc.returncode == 2, argv
 
@@ -1152,7 +1200,7 @@ class TestScript:
 
     def test_script_header(self):
         head = HELPER.read_text(encoding="utf-8").splitlines()[:4]
-        assert head == ["# /// script", '# requires-python = ">=3.11"', "# dependencies = []", "# ///"]
+        assert head == ["# /// script", '# requires-python = ">=3.11"', '# dependencies = ["pyyaml"]', "# ///"]
 
     def test_git_runs_from_the_temp_folder_without_hooks(self, tmp_path, monkeypatch):
         """git never runs in the caller's repository, whose config it would read."""

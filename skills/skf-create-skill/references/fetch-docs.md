@@ -41,7 +41,7 @@ No tier gate: if `doc_urls` are present, this step runs at Quick, Forge, and Dee
 **Determine assembly shape (whole-language gate).** Use `{deriveAssemblyShapeHelper}` (SKF's `skf-derive-assembly-shape.py` helper under the module root) and run it on the brief:
 
 ```bash
-uv run {deriveAssemblyShapeHelper} {brief_path}
+uv run {deriveAssemblyShapeHelper} "{brief_path}"
 ```
 
 Its `doc_urls` are the URLs the rest of this step reads, displays and cites: each entry as the brief holds it, with a character of a web URL that a shell reads inside quotes percent-encoded (`$` as `%24`), which names the same page. Take each `{url}` below from there, never from the brief, which an older release may have written without that. When the call exits non-zero, log its error line as a warning and continue at §5's **Zero-content check**: nothing was fetched.
@@ -91,7 +91,7 @@ It prints `discover_subpages`, true when the page is a documentation root with l
    uv run {detectDocsHelper} docs-ladder --root='{url}' "{run_dir}/robots-{h}.txt" > "{run_dir}/docs-ladder-{n}.json"
    ```
 
-   When your fetch tool reports the user agent it sends, add `--user-agent "{agent}"` to this call and to every `filter-urls` call below. The ladder lists in `llms[]` the `llms-full.txt` and `llms.txt` files to try, in `{url}`'s folder first, and in `sitemaps[]` the sitemaps to read, each one robots.txt allows (`uv run {detectDocsHelper} docs-ladder --help` gives the order and the rules). The ladder and `filter-urls` print each URL with a backslash in its http(s) path read as `/`, as browsers and fetch tools read it, and any whitespace, control character, quote, backtick, `$` or other backslash percent-encoded (`$` as `%24`, a space as `%20`), so no URL a crafted robots.txt, llms file or sitemap names can run a command through the quoted lines below, and a page such as `/docs/svelte/$state` is still fetched. A missing robots.txt leaves nothing out, and its rules judge only URLs on `{origin}`. When the ladder exits non-zero, try no llms file and read `{url}/sitemap.xml` in item 3.
+   When your fetch tool reports the user agent it sends, add `--user-agent='{agent}'` to this call and to every `filter-urls` call below. The ladder lists in `llms[]` the `llms-full.txt` and `llms.txt` files to try, in `{url}`'s folder first, and in `sitemaps[]` the sitemaps to read, each one robots.txt allows (`uv run {detectDocsHelper} docs-ladder --help` gives the order and the rules). The ladder and `filter-urls` print each URL with a backslash in its http(s) path read as `/`, as browsers and fetch tools read it, and any whitespace, control character, quote, backtick, `$` or other backslash percent-encoded (`$` as `%24`, a space as `%20`), so no URL a crafted robots.txt, llms file or sitemap names can run a command through the quoted lines below, and a page such as `/docs/svelte/$state` is still fetched. A missing robots.txt leaves nothing out, and its rules judge only URLs on `{origin}`. When the ladder exits non-zero, try no llms file and read `{url}/sitemap.xml` in item 3.
 
 2. **Try the llms files:** fetch each URL of `llms[]`, `{llms-url}`, in order (`{i}` counts them from 1) until one is used; a failed fetch (a missing file, or one over 5 MiB) is not used, nor is a file `filter-urls` exits non-zero on:
 
@@ -194,33 +194,33 @@ SKF_T3
    **Whose collection it is.** QMD's index is shared by every project and every checkout on the machine, and each one names a skill's collections alike, so first check whose folder `{skill-name}-docs` indexes, from `{project-root}`:
 
    ```bash
-   uv run {qmdPortfolioSimilarityHelper} owner {skill-name}-docs --project-root "{project-root}" --own-folder "{skills_output_folder}" --own-folder "{forge_data_folder}"
+   uv run {qmdPortfolioSimilarityHelper} owner '{skill-name}-docs' --project-root "{project-root}" --own-folder "{skills_output_folder}" --own-folder "{forge_data_folder}"
    ```
 
    When it prints `"state": "other"`, the collection indexes a folder in another checkout: one that exists in a git checkout outside this project's folders (`{project-root}`, `{skills_output_folder}` and `{forge_data_folder}`), or one in a git worktree nested in them. Replacing it would point that checkout's collection at this one. Leave it as it is: skip steps 2 to 4 (no `remove`, `add`, embed or registration). Drop this project's registry entry of that name, so no later step reads the other checkout's files as this skill's, then record the warning, and keep it for the evidence report's Remaining Warnings (step 6 adds it there):
 
    ```bash
-   uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" --name {skill-name}-docs
+   uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" --name '{skill-name}-docs'
    uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "QMD collection {skill-name}-docs indexes another checkout's folder, so this run left it as it is and indexed nothing for this skill. qmd collection show {skill-name}-docs names that folder: remove the collection once that checkout no longer needs it, then re-run Create Skill."
    ```
 
    Any other answer (`absent`, `ours`, or `unknown`, a non-zero exit, no JSON or no helper path, none of which shows another checkout's folder) indexes the collection as below.
 
-2. Index into QMD with atomic replace + rollback: if a `{skill-name}-docs` collection already exists, run `qmd collection remove {skill-name}-docs` first, then `qmd collection add "{project-root}/_bmad-output/{skill-name}-docs/" --name {skill-name}-docs --mask "*.md"`. `{forgeTierRwHelper}` is SKF's `skf-forge-tier-rw.py` helper under the module root: every registry change of this section goes through it, and it holds `{sidecar_path}/forge-tier.yaml.lock` for its one read-modify-write, so no step takes a lock of its own. **If `qmd collection add` fails after a successful `remove`:** remove the registry entry too, so the registry matches QMD's actual state, warn in evidence-report, and skip steps 3 and 4, since docs enrichment degrades gracefully:
+2. Index into QMD with atomic replace + rollback: if a `{skill-name}-docs` collection already exists, run `qmd collection remove '{skill-name}-docs'` first, then `qmd collection add "{project-root}/_bmad-output/{skill-name}-docs/" --name '{skill-name}-docs' --mask "*.md"`. `{forgeTierRwHelper}` is SKF's `skf-forge-tier-rw.py` helper under the module root: every registry change of this section goes through it, and it holds `{sidecar_path}/forge-tier.yaml.lock` for its one read-modify-write, so no step takes a lock of its own. **If `qmd collection add` fails after a successful `remove`:** remove the registry entry too, so the registry matches QMD's actual state, warn in evidence-report, and skip steps 3 and 4, since docs enrichment degrades gracefully:
 
    ```bash
-   uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" --name {skill-name}-docs
+   uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" --name '{skill-name}-docs'
    ```
 
-3. Generate embeddings scoped to this collection (only if step 2 `add` succeeded), saving what the embed prints: `qmd embed --collection {skill-name}-docs > "{run_dir}/qmd-embed-docs.log"` (required for semantic `type:'vec'` and HyDE `type:'hyde'` sub-queries within the QMD `query` tool). If the installed `qmd` CLI does not accept `--collection`, gate the embed behind a freshness check: run `uv run {forgeTierRwHelper} read --target "{forgeTierConfig}" --fresh-within-hours 24 --name "{skill-name}-docs"`, skip re-embedding when its `fresh` is true, and log the skip in the evidence report to prevent unbounded batch-mode re-embedding.
+3. Generate embeddings scoped to this collection (only if step 2 `add` succeeded), saving what the embed prints: `qmd embed --collection '{skill-name}-docs' > "{run_dir}/qmd-embed-docs.log"` (required for semantic `type:'vec'` and HyDE `type:'hyde'` sub-queries within the QMD `query` tool). If the installed `qmd` CLI does not accept `--collection`, gate the embed behind a freshness check: run `uv run {forgeTierRwHelper} read --target "{forgeTierConfig}" --fresh-within-hours 24 --name '{skill-name}-docs'`, skip re-embedding when its `fresh` is true, and log the skip in the evidence report to prevent unbounded batch-mode re-embedding.
 
-   **Check that the embed ran.** When the freshness check skipped the embed, bind `{docs_embed_pending}` ← false and skip this check. Otherwise use `{qmdPortfolioSimilarityHelper}` (SKF's `skf-qmd-portfolio-similarity.py` helper under the module root) and run `uv run {qmdPortfolioSimilarityHelper} verify-collection "{skill-name}-docs" --embed-log "{run_dir}/qmd-embed-docs.log"`. It prints `{name, documents, embedded}`: `documents` is the file count QMD lists for the collection (null from a QMD that lists bare names), which `qmd collection add` sets before any vector is built, and `embedded` is false when the embed printed `Another embed process is already running. Skipping.`: another embed held QMD's index, so this one exited 0 and built no vector. Bind `{docs_embed_pending}`:
+   **Check that the embed ran.** When the freshness check skipped the embed, bind `{docs_embed_pending}` ← false and skip this check. Otherwise use `{qmdPortfolioSimilarityHelper}` (SKF's `skf-qmd-portfolio-similarity.py` helper under the module root) and run `uv run {qmdPortfolioSimilarityHelper} verify-collection '{skill-name}-docs' --embed-log "{run_dir}/qmd-embed-docs.log"`. It prints `{name, documents, embedded}`: `documents` is the file count QMD lists for the collection (null from a QMD that lists bare names), which `qmd collection add` sets before any vector is built, and `embedded` is false when the embed printed `Another embed process is already running. Skipping.`: another embed held QMD's index, so this one exited 0 and built no vector. Bind `{docs_embed_pending}`:
 
    - `embedded` true and `documents` above 0 or null: false. Register the collection below with no `status`.
    - `embedded` false: true. Record the warning `QMD embed skipped for {skill-name}-docs: another qmd embed was running, so the collection has no vectors yet. Run qmd embed -c {skill-name}-docs once it ends`.
    - Anything else (`documents` 0, `embedded` null, a non-zero exit, no JSON, or no helper path): true. Record the warning `QMD embed verification failed for {skill-name}-docs: the collection may not be searchable yet. Run qmd embed -c {skill-name}-docs`.
 
-   Record a warning with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "<the warning>"` and keep it for the evidence report's Remaining Warnings (step 6 adds it there).
+   Record a warning with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '<the warning>'` and keep it for the evidence report's Remaining Warnings (step 6 adds it there).
 4. Register the collection in the `qmd_collections` array (only if step 2 `add` succeeded). The helper replaces the entry with the same `name` or appends it, and stamps its `created_at` from the clock. Add `"status": "pending"` to the object when `{docs_embed_pending}` is true, as Brief Skill marks a brief whose embed check failed:
 
    ```bash

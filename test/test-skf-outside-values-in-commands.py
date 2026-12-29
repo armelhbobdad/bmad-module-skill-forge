@@ -6,16 +6,41 @@ below hold the placeholders of such values, and the tests check each command tha
 
 - PATH_VALUES, a path, a folder or a glob the repository picked: the command reads it from a file, which a helper or a
   file write of the step wrote;
-- OUTSIDE_VALUES and OUTSIDE_IN, the other values from outside: each sits in single quotes, its apostrophes written
-  `'\\''` (SKILL.md's Conventions). Export Skill's `{version}`, which metadata.json records, is one;
-- STORED_VALUES, refs, commits, versions and lists an earlier run or step stored: FILE_OPTIONS names the calls that need
-  one, with the option through which each reads it from its file.
+- OUTSIDE_VALUES, the other values from outside: each sits in single quotes, its apostrophes written `'\\''`;
+- STORED_VALUES, refs, commits, versions, URLs and lists an earlier run or step stored: no command holds one of these
+  names, but for the two of SHOWN_COMMIT. FILE_OPTIONS holds calls that need such a value, with the option through which
+  each reads it from its file.
 
-A placeholder that is on none of the lists is not checked. The scripts that hand a tag, a URL or a version on refuse or
-encode one that a shell reads inside quotes. Text of any kind goes to a file with a file write, or into a heredoc on one
-line, where none of it can be the line that ends the heredoc.
+A folder or a file of this machine (FOLDERS) sits in double quotes, the name of a skill, a language or a collection
+(NAMES, STATED_VALUES) in single quotes: a user's own folder may hold a space or a `$`. WORDS holds what may stand
+bare. So a name that no list holds fails, in a form the tests read, until it stands in single quotes or is listed. KEEP_QUOTES, the line every
+skf-* SKILL.md has, says how to write a value inside either. skf-validate-pins.py, skf-source-tree.py,
+skf-github-probe.py and skf-check-workspace-drift.py leave out a tag that a shell reads inside quotes,
+skf-detect-docs.py encodes such a link, and skf-extract-public-api.py takes no such version. Export Skill's gate hands
+on the version metadata.json has as it is, which a step types for a flat skill in a dry run. Text goes to a file with a
+file write, or into a heredoc on one line, where none of it can be the line that ends the heredoc. Text that is typed:
+a title and a halt's mark (WORDS), a warning of the step's own words with WARNING_PARTS, and a text in single quotes, such as
+Campaign's log entries and the operator's notes.
 
-The tests type the steps' own command text into bash and sh, and compare what each tool gets with the value.
+What the tests read as a command (_commands): each shell block; in a block that names no language, each line that starts with
+a tool of TOOL, an option or a script's file name (`skf-name.py ...`), or that has a `--` option right after a tool's name or
+its subcommand; and in a sentence, each text in backticks that starts so. In any other line of such a block, and in a shell block's comments, an option with its value
+counts too, and a tool after a colon. They do not read:
+
+- a command in a block of another language, or in an indented block with no fence;
+- one in a fence inside a quote (`> `), unless it is a backtick fence whose word is one of TOOL: `bash`, `sh` and `python`
+  are, `shell`, `console`, `zsh` and no word are not;
+- one a sentence gives with no backticks, or one in the text of a message or a warning;
+- outside a shell block, one led by `$ `, `$(` or `NAME=`, or by a tool TOOL does not name with no `--` option right after its
+  name or its subcommand, but for an option with its value in a block that names no language;
+- outside a shell block, a script's subcommand with no option (`version order <a> <b>`);
+- a placeholder whose name starts with no letter and no `_` (`<1st tag>`);
+- a program in single quotes that another shell or an interpreter reads (`sh -c '...'`), whose values count as quoted;
+- what no shell reads: a call in the chat (`@Ferris ...`, USER_CALLS), one a helper runs itself (HELPER_CALLS), a bridge's
+  (`qmd_bridge.query(...)`).
+
+The tests type the steps' own command text into bash and sh, and for each command with no branch, loop or variable compare
+what each tool gets with the value.
 """
 from __future__ import annotations
 
@@ -66,8 +91,13 @@ def _line(path: str, needle: str) -> str:
 
 
 def _quoted(value: str) -> str:
-    """`value` as SKILL.md's Conventions write it between single quotes."""
+    """`value` as KEEP_QUOTES writes it between single quotes."""
     return value.replace("'", "'\\''")
+
+
+def _escaped(value: str) -> str:
+    """`value` as KEEP_QUOTES writes it between double quotes."""
+    return re.sub(r'(["$`\\])', r"\\\1", value)
 
 
 def _in_shell(shell: str, command: str, work: Path) -> subprocess.CompletedProcess:
@@ -253,8 +283,7 @@ def test_the_extractor_reads_such_a_version_as_none(tmp_path, version):
     out = _extracted(tmp_path, "javascript", "package.json")
     assert (out["version"], out["version_source"]) == (None, None)
     [warning] = [w for w in out["warnings"] if w.startswith("manifest version ")]
-    assert warning == (f"manifest version {version!r} holds a character that no version has and a shell acts on, so "
-                       "it is not used")
+    assert warning == f"manifest version {version!r} holds a character SKF does not take in a version, so it is not used"
 
 
 @pytest.mark.parametrize("version", ["1.0.0", "v2.3.4", "1.2.3-rc.1+build.5", "1!2.0.post1", "2024.01.05", "1.0~rc1",
@@ -264,7 +293,7 @@ def test_the_extractor_keeps_any_other_version_as_it_is(tmp_path, version):
     (tmp_path / "package.json").write_bytes(json.dumps({"name": "demo", "version": version}).encode("utf-8"))
     out = _extracted(tmp_path, "javascript", "package.json")
     assert (out["version"], out["version_source"]) == (version.strip(), "manifest")
-    assert not [w for w in out["warnings"] if "shell" in w]
+    assert not [w for w in out["warnings"] if "does not take" in w]
 
 
 def test_a_version_file_and_a_maven_property_are_read_the_same_way(tmp_path):
@@ -293,17 +322,33 @@ def test_a_version_file_and_a_maven_property_are_read_the_same_way(tmp_path):
 # version, a URL, and the name of a package, a dependency or a stack's library.
 OUTSIDE_VALUES = frozenset({
     "{analysis_ref}", "{source_ref}", "{source_ref or HEAD}", "{target_ref}", "{target_ref_override}", "{ref}",
-    "{upstream_ref}", "{pin_value}", "{pinned_ref}", "{chosen tag}", "{github_repo}", "<tag>", "{source_version}",
-    "{clone_url}", "{origin}", "{llms-url}", "{sitemap-url}", "{url}", "{temporal_repo}", "{source_repo}",
-    "{the first line it printed}",
-    "{libA}", "{libB}", "{a}", "{b}", "{skillName}", "{stack_libraries}",
+    "{upstream_ref}", "{pin_value}", "{pinned_ref}", "{chosen tag}", "{chosen}", "<tag>", "{source_version}",
+    "{github_repo}", "{described_repo}", "{host}", "<host>", "{each of version_tags}",
+    "{clone_url}", "{origin}", "{llms-url}", "{sitemap-url}", "{url}", "{temporal_repo}",
+    "{the first line it printed}", "{owner}", "{repo}", "<owner>", "<repo>", "<ref>",
+    "{libA}", "{libB}", "{a}", "{b}", "{skillName}",
     "{prior_active_version}",
     "{batch_includes}", "{in_scope_names}", "{package_name}", "{package_name or repo_name}", "<dependency>", "<raw_dependencies names>",
     "<every name>", "<names>", "<confirmed names>", "<import name>", "<variant>", "<prefix>",
 })
-# The names that are from outside in one skill alone. Export Skill's `{version}` is the one metadata.json records, as the
-# file has it; other skills give the name to other versions.
-OUTSIDE_IN = {"{version}": "skf-export-skill/"}
+# What the user, a brief, metadata.json, a report or SKF's config states: a version or a version folder's name, a language,
+# a kind of scope, a tier, a date, an IDE, a context file, the name of a project or a package, a Tessl workspace, and
+# `{project_path}`, a folder, a repository's URL or a documentation URL. Where one is a whole argument it sits in single
+# quotes; it can be a part of a path in double quotes.
+STATED_VALUES = frozenset({
+    "{version}", "<version>", "{requested_version}", "{resolved_version}", "{active_version}", "{baseline_version}",
+    "{target_version}", "{keep_version}", "{new_version}", "{language}", "{brief.language}", "{language_hint}", "<language>", "<lang>",
+    "<its language>", "{scope_type}", "{generation_date}", "{project_name}", "<campaign_name>", "{brief.name}",
+    "{target_repo}", "{ides}", "{only_gaps}", "{tier_override}", "{require_tier}", "{vs_generated_at}", "{project_slug}",
+    "{tessl_run_id}", "{tessl_workspace}", "{tessl_version}", "{project_path}", "{context-file}",
+})
+# A skill goes by its folder's name, which SKF reads as it is; a stack, a unit of a source, and the owner of a run's lock,
+# which holds a skill's name. The commands of Export Skill and Drop Skill give a skill's name after `=` or `--` (NAMED), but
+# to skf-skill-inventory.py after a space; the others give it after a space, too.
+NAMES = frozenset({
+    "{skill_name}", "{skill-name}", "{target_skill}", "{old_name}", "{new_name}", "{stack_name}", "{name}", "{the name}",
+    "{unit_name}", "{unit-name}", "{draft_name}", "{lock_owner}", "{run_owner}", "{stale_replaced.held_by}", "{test_report_run_id}",
+})
 # What a brief, metadata.json or the provenance map stored, the version folders on disk, and the lists that hold the
 # names and header comments of the repository's files, by the names that stood in commands before a helper read them from
 # their file.
@@ -312,7 +357,83 @@ STORED_VALUES = frozenset({
     "{pinned_commit}", "{source_commit}", "{pinned_short_sha}", "{brief.target_ref}", "{brief.target_version}",
     "{brief.version}", "{prior_stack_version}", "{prior_libraries}",
     "{comma-separated affected_versions}", "{comma-separated renamed_versions}",
-    "{scripts_inventory-or-[]}", "{assets_inventory-or-[]}", "{scripts-inventory-or-[]}", "{assets-inventory-or-[]}",
+    "{source_repo}", "{scripts_inventory-or-[]}", "{assets_inventory-or-[]}", "{scripts-inventory-or-[]}", "{assets-inventory-or-[]}",
+})
+# Every other name outside single quotes is a folder or a file of this machine (FOLDERS), in double quotes, a script that
+# `uv run` starts, which may stand bare, or one of the words below, by what keeps it one word as it stands. A name that is new to the commands is looked at, then listed here or
+# above: test_every_other_value_of_a_command_is_listed holds the lists and the commands to each other.
+WORDS = {
+    "a number, or true or false": {
+        "<i>", "<index>", "<n>", "<exit_code>", "<quality_score>", "{HEAD_CAP}", "{N}", "{batch}", "{bytes_freed}",
+        "{demo_files_excluded}", "{files_count}", "{judge_claims}", "{manual_sections_preserved}",
+        "{qualityGateSoftFallback}", "{qualityGateSoftTarget}", "{runner_timeout}", "{top_k}", "{tree_timeout}",
+        "{ccc_index_fresh}", "{ccc_skip_index}", "{i}", "{n}", "{c}", "{h}", "{index}", "{removed index}", "{added index}",
+        "{count}", "{fetch_failed}", "{skipped_null_hash}"},
+    "one of the words the step, a helper or a schema gives": {
+        "<class>", "<code>", "<decision|auto|event>", "<family>", "<halt_reason>", "<reason>", "<rule-id>", "<set>",
+        "<state>", "<step slug>", "<workflow>", "{workflow}", "{severity}", "{coverage_surface}",
+        "{created|reacted|commented}", "{detect|none}", "{drop_mode}", "{dry-run|detect-only}", "{emit_target}",
+        "{orphan_action}", "{orphan_mode}", "{pipeline_sessions}", "{registry}", "{source|component-library}",
+        "{source|docs-only|component-library}", "{unit_scope_type}", "{workspace_kind}", "{update_type}",
+        "{source_diff_status}", "{source_tree_status}", "{workspace_drift_status}", "{tier}", "{forge_tier}",
+        "{detected_tier}", "{current_tier}", "{calculated_tier}", "{category}", "<field>", "{manifest_kind}",
+        "<empty, blank, or N characters long>"},
+    "a commit, a hash, a date, a time or an id made of letters, digits and `-`": {
+        "{record_commit}", "{target_commit}", "{head_short_sha}", "{claims_plan_sha256}", "{fp}", "{legacy_fp}",
+        "{today}", "{timestamp}", "{run_id}", "<run_id>"},
+    "a repository of SKF's own health check, as its config gives it, or the URL `gh` printed for an issue": {
+        "{healthCheckRepo}", "{healthCheckOwnerRepo}", "{healthCheckHostFlag}", "{issue_url}"},
+    "a file extension the step names": {"<extension>"},
+    "a recipe's id and kind in SKF's own recipe file, and the fields of the Python text that prints them": {
+        "{recipe_id}", "{node_kind}", "{KIND}", "{RECIPE}", "{f}", "{ln}", "{sig}", "{src}"},
+    "a title the step keeps free of quotes, `$`, backticks and backslashes": {"{title}"},
+    "the version number `qmd --version` prints": {"{qmd_version}"},
+    "a mark typed as it stands, which the emitter fills from --stderr-from": {"<message>"},
+    "a list, a flag or a command whose step says how each part is quoted": {
+        "<each existing_skills name, in single quotes>", "<each project_paths entry, in single quotes>",
+        "<the scan_roots entry of each, quoted, in the same order>", "<the settled source>",
+        "<the other map fields as JSON>", "{batch_paths}", "{each file in context_files_updated, quoted}",
+        "{each path in affected_directories, quoted, space-separated}", "{each path in leftover_folders, quoted}",
+        "{each version in target_versions, each in single quotes, space-separated}", "{target_paths}",
+        "{the skill_root of each target_context_files entry, each quoted}", "{pinned_branch_flag}", "{ref_flag}",
+        "{onComplete}", "{onCompleteCommand}"},
+    "a part of a command a sentence describes and no step types": {
+        "<component-id>", "<name>", "<query>", "<tool>", "{reason}"},
+}
+# The folders and the files of this machine, and the files a run writes: in double quotes, alone or in a path.
+FOLDERS = frozenset({
+    "<a quick JSON>", "<architectureDoc>", "<architecture_doc_path>", "<brief-file>", "<brief_path>",
+    "<campaign.directive_path>", "<directive_path>", "<extraction-bundle.json>", "<helper output>", "<helper>",
+    "<journal>", "<ledger>", "<manifest name>", "<manifest-file>", "<metadata.json>", "<parser>", "<path>",
+    "<preflight>", "<resolved-brief-path>", "<run-folder>", "<skill-dir>", "<skill-md-path>", "<skill_package>",
+    "<source folder>", "<source root>", "<staging-skill-dir>", "<summary_path>", "<that file>", "<the JSON>",
+    "<the brief>", "<the path's scan root>", "<the runner's JSON>", "<tree>", "{analysis_doc}", "{applyResult}",
+    "{architecture_doc_path}", "{architecture_doc}", "{auditDataFolder}", "{backupFile}", "{batchFile}",
+    "{batchMapFile}", "{batchOutputPath}", "{batchResultsFile}", "{batch_dir}", "{briefFile}", "{brief_file}",
+    "{brief_path}", "{bundleFile}", "{campaignWorkspacePath}", "{cccGitHygieneHelper}", "{ccc_root}",
+    "{checkWorkspaceDriftHelper}", "{claimsLedgerFile}", "{co_imports_json}", "{component_scan}", "{components_json}",
+    "{composeEntriesFile}", "{content_file}", "{context_file_1}", "{context_file_2}", "{context_file}",
+    "{context_path}", "{decisionLogFile}", "{detected_json}", "{dismissedFile}", "{docMentionsFile}", "{docs_staging}",
+    "{draftFile}", "{draftFolder}", "{draft_path}", "{driftReportTemplatePath}", "{earlier_run_dir}", "{embedder_file}",
+    "{excludes_file}", "{exportRecordsFile}", "{export_stage_dir}", "{extractionPatternsData}", "{extractionSnapshot}",
+    "{extraction_inventory}", "{extraction_json}", "{folder}", "{libraryVersionsFile}", "{forgeTierConfig}", "{forgeTierFile}", "{forge_data_folder}",
+    "{forge_evidence_report}", "{forge_provenance_map}", "{forge_version}", "{importCountsFile}", "{input_dir}",
+    "{inspectResult}", "{inventoryFile}", "{kickoffTemplate}", "{language_guide_json}", "{ledgerFile}",
+    "{localFallbackFolder}", "{manual_inventory}", "{new_forge_group}", "{new_skill_group}", "{old_forge_group}",
+    "{old_skill_group}", "{outputFileLatest}", "{outputFile}", "{outputFolderPath}", "{pairsFile}", "{paths_file}",
+    "{path}", "{pinResultsFile}", "{planFile}", "{preferencesFile}", "{previousReport}", "{project-root}",
+    "{project_root}", "{promoteResult}", "{provenanceMap}", "{provenanceResultsFile}", "{provenance_map_path}",
+    "{publishedReportFile}", "{query_file}", "{ratify_source_path}", "{read_by_eye_json}", "{recipe_file}",
+    "{reference_root}", "{refinementRulesData}", "{remote_clone_path}", "{reportFile}", "{reportHeadingsFile}",
+    "{reportTemplatePath}", "{reportTemplate}", "{report_file}", "{resolved-target-path}", "{resolved_skill_package}",
+    "{resultContextFile}", "{result_json_path}", "{result_path}", "{root}", "{runFile}", "{run_dir}", "{scan_list}",
+    "{scan_root}", "{scopeFile}", "{scratch}", "{sidecarFile}", "{sidecar_path}", "{signatureShadowFile}",
+    "{skill-root}", "{skillDir}", "{skill_group}", "{skill_package}", "{skill_path}", "{skill_staging}",
+    "{skillsOutputFolder}", "{skills_output_folder}", "{snippet_skill_root_override}", "{source_changed_files}",
+    "{source_path}", "{source_root_override}", "{source_root}", "{source_tree}", "{stackInventoryFile}", "{stateFile}",
+    "{stats_json}", "{step_file}", "{target_skill_root}", "{templateFile}", "{temporal_feeder}", "{test_report_path}",
+    "{the unit's tree_file}", "{tree}", "{unitsFile}", "{verify_json}", "{version_staging}", "{vs_report_path}",
+    "{workspace_clone}",
 })
 # The steps in which `{source_ref}` is the ref a tree was read at in this run, which skf-source-tree.py picked and checked.
 # Anywhere else it is the one metadata.json records.
@@ -326,60 +447,105 @@ PATH_VALUES = frozenset({
     "<boundary path>", "<version file>", "<promoted document path>", "<the setup.py beside the manifest>",
     "<its module_folders[] entry>", "{export_name}", "{query}",
 })
-# The same names where the user typed the value: the documentation URL of an Analyze Source run, a target.
-TYPED_BY_THE_USER = {("auto-docs-only.md", "{url}"), ("gather-intent.md", "{url}")}
-# An argument the user gives a workflow in the chat: no shell reads it.
-WORKFLOW_ARGUMENTS = {"--target-ref {upstream_ref}", "--scope-skills <names>"}
+# What the user types in the chat, an argument of a workflow or a call of one, and what a script of the user's runs.
+USER_CALLS = frozenset({
+    "--architecture-doc <path>", "--batch <file>", "--brief <file>", "--context-file <file>", "--context-file {context_file}",
+    "--description \"<string>\"", "--exports \"<name1,name2,...>\"", "--from <skill>", "--from=<skill>",
+    "--headless --architecture-doc <path>", "--intent-hint <text>", "--judge-claims=<on|off|changed>",
+    "--language-hint <lang>", "--manifest <file>", "--only=<run_id>:<ids>", "--orphan-action=<keep|remove>", "--pin <ref>",
+    "--pin <version>", "--prd <path>", "--previous-report <path>", "--project-path <path>", "--require-tier <tier>",
+    "--require-tier {require_tier}", "--require-tier=<Quick|Forge|Forge+|Deep>", "--scope-hint <path>", "--scope-hint <text>",
+    "--scope-skills <names>", "--source-root <path>", "--surface=<export|command>", "--target-ref <ref>",
+    "--target-ref <target_ref>", "--target-ref {upstream_ref}", "--target-refs <mapping>", "--target-refs <path:ref,...>",
+    "--target-version <version>", "--threshold=<N>", "--threshold=<min>", "--tier=<Quick|Forge|Forge+|Deep>",
+    "--version <v>", "--version <version>", "--vs-report-path <path>", "campaign resume [--from=<skill>] [--unattended]",
+    "resume --run-id <run_id>", "claude -p \"<prompt>\"", "skf-quick-skill --batch {batchFile}",
+    "skf-refine-architecture --headless --architecture-doc <arch_path> --vs-report-path <report_path|none> "
+    "[--scope-skills <names>]",
+})
+# What a helper runs itself, with its arguments as a list, and an example that explains one: no shell reads these either.
+HELPER_CALLS = frozenset({
+    "tessl review run <copy> --workspace <tessl_review_workspace> --no-wait --json", "tessl review view <run id>",
+    "tessl review view <run id> --json", "tessl review <target>", "tessl eval cancel [--json] [--wait] <id>",
+    "--captured-description <value>", "version bump --prior <v> --prior-libraries <a,b> --libraries <a,c>",
+})
 FENCE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})([^\n]*)\n(.*?)^[ \t]*\1[ \t]*$", re.M | re.S)
-PLACEHOLDER_RE = re.compile(r"\{[A-Za-z][^{}\n\"]{0,200}\}|<[A-Za-z][^<>\n]{0,200}>")
+PLACEHOLDER_RE = re.compile(r"\{[A-Za-z_][^{}\n\"]{0,200}\}|<[A-Za-z_][^<>\n]{0,200}>")
 SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.S)
-COMMAND_RE = re.compile(r"(?:uv run|uvx|git|gh|cat|cp|mv|rm|mkdir|printf|echo|npx|npm|python3?|ccc|qmd|ast-grep|find|"
-                        r"grep|cd|test|curl|awk|bash|sh|ln)\s|\[?--[a-z]")
+# What starts a command in a sentence: a tool; or, for a part of one, an option, a short one or the `--` before the plain
+# arguments too, or a script's subcommand with an option after it.
+TOOL = (r"(?:uv run|uvx|git|gh|cat|cp|mv|rm|mkdir|printf|echo|npx|npm|python3?|ccc|qmd|ast-grep|find|grep|cd|test|curl|awk|"
+        r"bash|sh|ln|case|head|xargs|tessl|claude|\{onComplete(?:Command)?\})\s")
+OPTION = r"\[?(?:--[a-z\s]|-[A-Za-z]\s)"
+COMMAND_RE = re.compile(rf"{TOOL}|{OPTION}|[a-z][a-z-]*(?: [a-z][a-z-]*)? \[?--[a-z]|[\w-]+\.py\s")
+# A command after a colon, or an option with the value it takes, in a line that is no command itself.
+IN_LINE_RE = re.compile(rf"""(?<=: ){TOOL}.*|(?<![\w-]){OPTION}[\w-]*[= ]?(?:"[^"]*"|'[^']*'|[^\s"'(]*[{{<]\S*)""")
 HEREDOC_BODY_RE = re.compile(r"(<<-?\s*'(\w+)'[^\n]*\n).*?^[ \t]*\2[ \t]*$", re.M | re.S)
 
 
 def _commands(text: str) -> list[tuple[int, str, bool]]:
-    """(line, command, whole) of each shell block of `text`, without its comments and heredoc bodies, of the command
-    lines of each block that names no language, and of each command, or option of one (`whole` False), that a sentence
-    gives in backticks."""
+    """(line, command, whole) of each shell block of `text`, without its comments and heredoc bodies; of each line of a
+    block that names no language, and each comment of a shell block, that is a command or holds one after a colon or an
+    option with its value; and of each command, or part of one (`whole` False), that a sentence gives in backticks."""
     found, rest = [], text
+
+    def add(line: int, command: str) -> None:
+        if command.replace("\\|", "|") not in USER_CALLS | HELPER_CALLS:
+            found.append((line, command, re.match(rf"\(?{TOOL}", command) is not None))
+
     for m in FENCE_RE.finditer(text):
         rest = rest[:m.start()] + re.sub(r"[^\n]", " ", m.group(0)) + rest[m.end():]
+        line, body = text[:m.start()].count("\n") + 1, HEREDOC_BODY_RE.sub(r"\1", m.group(3))
+        prose = []
         if (m.group(2).split() or [""])[0].lower() in ("bash", "sh", "shell", "console", "zsh"):
-            body = re.sub(r"^[ \t]*#[^\n]*$", "", HEREDOC_BODY_RE.sub(r"\1", m.group(3)), flags=re.M)
-            found.append((text[:m.start()].count("\n") + 1, body, True))
+            prose = re.findall(r"^[ \t]*#[^\n]*$", body, re.M)
+            found.append((line, re.sub(r"^[ \t]*#[^\n]*$", "", body, flags=re.M), True))
         elif not m.group(2).strip():
-            calls = [line for line in re.sub(r"\\\n[ \t]*", "", HEREDOC_BODY_RE.sub(r"\1", m.group(3))).splitlines()
-                     if COMMAND_RE.match(line.strip())]
-            if calls:
-                found.append((text[:m.start()].count("\n") + 1, "\n".join(calls), True))
+            for call in map(str.strip, re.sub(r"\\\n[ \t]*", "", body).splitlines()):
+                add(line, call) if COMMAND_RE.match(call) else prose.append(call)
+        for held in (held.group(0) for text_line in prose for held in IN_LINE_RE.finditer(text_line)):
+            if PLACEHOLDER_RE.search(held):
+                add(line, held)
     for m in SPAN_RE.finditer(rest):
-        span = m.group(2).strip()
-        if COMMAND_RE.match(span) and span not in WORKFLOW_ARGUMENTS:
-            found.append((rest[:m.start()].count("\n") + 1, span, not span.lstrip("[").startswith("--")))
+        # A pipe's second half is a command of its own, and a bracket opens a chain of them.
+        span = re.sub(r"^\| ", "", m.group(2).strip())
+        if COMMAND_RE.match(span.removeprefix("(")):
+            add(rest[:m.start()].count("\n") + 1, span)
     return found
 
 
-def _bare(command: str) -> list[str]:
-    """The placeholders of a command that are not inside single quotes."""
-    out, quote, i = [], "", 0
+def _placeholders(command: str) -> list[tuple[re.Match, str]]:
+    """Each placeholder of a command, with the quote it stands in: `'`, `"`, or "" for none. `$(` starts afresh, and a
+    `${name}` is no placeholder."""
+    out, outer, quote, i = [], [], "", 0
     while i < len(command):
         char = command[i]
         m = PLACEHOLDER_RE.match(command, i)
-        if m:
-            out += [m.group(0)] if quote != "'" else []
+        if m and command[max(i - 1, 0)] != "$":
+            out.append((m, quote))
             i = m.end()
             continue
         if quote == "'":
             quote = "" if char == "'" else quote
         elif char == "\\":
             i += 1
+        elif command.startswith("$(", i):
+            outer.append(quote)
+            quote = ""
+            i += 1
         elif char == '"':
             quote = "" if quote else '"'
         elif char == "'" and not quote:
             quote = "'"
+        elif char == ")" and not quote and outer:
+            quote = outer.pop()
         i += 1
     return out
+
+
+def _bare(command: str) -> list[str]:
+    """The placeholders of a command that are not inside single quotes."""
+    return [m.group(0) for m, quote in _placeholders(command) if quote != "'"]
 
 
 def _every_command() -> list[tuple[str, int, str, bool]]:
@@ -388,15 +554,10 @@ def _every_command() -> list[tuple[str, int, str, bool]]:
             for line, command, whole in _commands(path.read_text(encoding="utf-8"))]
 
 
-def _outside(path: str) -> frozenset[str]:
-    """The names of the values from outside in the commands of the file `path`."""
-    return OUTSIDE_VALUES | {value for value, skill in OUTSIDE_IN.items() if path.startswith(skill)}
-
-
 def _outside_commands() -> list[tuple[str, int, str, bool]]:
     """Those that hold a value from outside."""
     return [(path, line, command, whole) for path, line, command, whole in _every_command()
-            if any(value in command and (Path(path).name, value) not in TYPED_BY_THE_USER for value in _outside(path))]
+            if any(value in command for value in OUTSIDE_VALUES)]
 
 
 def test_the_reader_sees_every_form_a_command_takes():
@@ -406,162 +567,334 @@ def test_the_reader_sees_every_form_a_command_takes():
             "```\nuv run {x} \\\n  --a {ref}\nthe ref is {b}\n```\n\n```\n{b}\n```\n")
     assert [_bare(command) for _line, command, _whole in _commands(text)] == [
         ["{ref}"], ["{ref}", "{b}"], [], ["{x}", "{ref}"], [], ["{ref}"]]
+    text = ("Add `-c {a}`, `-- {_a}`, `| uv run {b} --x={c}`, `(cd \"{d}\" && ls)`, `sub --e \"{f}\"`, `{a} b`, `--tier <x\\|y>` or "
+            "`--pin <ref>`.\n\n```bash\n# with -c {a}/x.yml (see {b})\nls\n```\n\n```\nFirst run: git -C {d} log\n"
+            "  → add --x \"{e}/f\" (or {b})\nthe {a}: {b}\n```\n")
+    assert [(command, whole) for _line, command, whole in _commands(text)] == [
+        ("\nls\n", True), ("-c {a}/x.yml", False), ("git -C {d} log", True), ('--x "{e}/f"', False), ("-c {a}", False),
+        ("-- {_a}", False), ("uv run {b} --x={c}", True), ('(cd "{d}" && ls)', True), ('sub --e "{f}"', False), ("--tier <x\\|y>", False)]
+    assert _bare("-- {_a} '{_b}' <_c>") == ["{_a}", "<_c>"]
+    # A fence inside a quote is read when it is one of backticks and its word is a tool's, and a tool that TOOL does not name
+    # when a `--` option follows.
+    quoted = {word: [_bare(command) for _line, command, _whole in _commands(f"> ```{word}\n> git clone {{a}}\n> ```\n")]
+              for word in ("bash", "sh", "python", "shell", "console", "zsh", "json", "")}
+    assert quoted == {word: [["{a}"]] if word in ("bash", "sh", "python") else [] for word in quoted}
+    assert list(_commands("> ~~~bash\n> git clone {a}\n> ~~~\n")) == []
+    for call, block, sentence in (("jq --arg x {a} {b}", ["{a}", "{b}"], ["{a}", "{b}"]), ("jq -r {a} {b}", ["{a}"], []),
+                                  ("$ git -C {a} log {b}", ["{a}"], []), ("jq {a}", [], []), ("version order {a} {b}", [], []),
+                                  ("skf-name.py {a} check", ["{a}"], ["{a}"]), ("skf-name.py", [], [])):
+        for text, read in ((f"```\n{call}\n```\n", block), (f"Run `{call}`.\n", sentence)):
+            assert [name for _line, command, _whole in _commands(text) for name in _bare(command)] == read, text
+    typed = """a {a} '{b}' "{c}" "x $(b '{d}' "{e}" {f}) {g}" ${HOME} \\"{h} "it's {i}\""""
+    assert [(m.group(0)[1], quote) for m, quote in _placeholders(typed)] == [
+        ("a", ""), ("b", "'"), ("c", '"'), ("d", "'"), ("e", '"'), ("f", ""), ("g", '"'), ("h", ""), ("i", '"')]
 
 
-def test_every_value_from_outside_sits_in_single_quotes():
+def test_the_listed_values_from_outside_sit_in_single_quotes():
     commands = _outside_commands()
     bare = [(path, line, value) for path, line, command, _whole in commands for value in _bare(command)
-            if value in _outside(path) and (Path(path).name, value) not in TYPED_BY_THE_USER]
-    assert bare == [], "a repository, a registry or a web page picks these: write each as '<value>'"
-    seen = {value for path, _line, command, _whole in commands for value in _outside(path) if value in command}
-    assert seen == OUTSIDE_VALUES | set(OUTSIDE_IN), "no command holds this name: drop it from its list"
+            if value in OUTSIDE_VALUES]
+    assert bare == [], "somebody outside the project, or the user, picks these: write each as '<value>'"
+    seen = {value for path, _line, command, _whole in commands for value in OUTSIDE_VALUES if value in command}
+    assert seen == OUTSIDE_VALUES, "no command holds this name: drop it from its list"
     # An option takes such a value after `=`, so one that starts with `-` is no option of its own.
     spaced = [(path, line, m.group(0)) for path, line, command, _whole in commands
               for m in re.finditer(r"--(?!quiet )[a-z-]+ '(?:\{[^{}'\n]+\}|<[^<>'\n]+>)'", command)
-              if any(value in m.group(0) for value in _outside(path)) and "{skillInventoryHelper}" not in command]
+              if any(value in m.group(0) for value in OUTSIDE_VALUES) and "{skillInventoryHelper}" not in command]
     assert spaced == [], "write --option='<value>'"
 
 
-def test_each_skill_that_quotes_such_a_value_says_to_keep_the_quotes():
-    """An apostrophe in a value ends the quotes, so each skill whose commands hold one says how to write it."""
-    owners = {path.split("/", 1)[0] for path, *_rest in _outside_commands()} - {"bmod-skf"}
-    assert {"skf-analyze-source", "skf-brief-skill", "skf-create-skill", "skf-export-skill", "skf-quick-skill",
-            "skf-update-skill"} <= owners
-    # Refine Architecture says it beside its two commands: its SKILL.md is at the length its contract test allows.
-    beside = {path for path, *_rest in _outside_commands() if path.startswith("skf-refine-architecture/")}
-    assert len(beside) == 2 and all("eep its single quotes, each `'` in it written `'\\''`" in _read(p) for p in beside)
-    for owner in sorted(owners - {"skf-refine-architecture"}):
-        [rule] = [line for line in _read(f"{owner}/SKILL.md").splitlines() if "keep the single quotes" in line]
-        assert rule.startswith("- Commands need a POSIX shell: ") and "each `'` in it written `'\\''`" in rule, owner
+def test_a_stated_value_that_is_a_whole_argument_sits_in_single_quotes():
+    wrong, seen = [], set()
+    for path, line, command, whole in _every_command():
+        for m, quote in _placeholders(command):
+            if m.group(0) not in STATED_VALUES | NAMES:
+                continue
+            seen.add(m.group(0))
+            before = command[:m.start()]
+            # A word in double quotes that holds a `/` is a path, and one with a space a warning's or a message's text.
+            word = before[before.rfind('"') + 1:] + command[m.start():].split('"')[0]
+            # After `=`, but for skf-skill-inventory.py, whose own parser takes it after a space.
+            spaced = whole and m.group(0) in STATED_VALUES and re.search(r"--[a-z-]+ '$", before) and "nventory" not in before
+            if not quote or quote == '"' and not re.search(r"[/\s]", word) or spaced:
+                wrong.append((path, line, command[max(m.start() - 40, 0):m.end() + 1]))
+    assert wrong == [], "write it as --option='<value>'"
+    assert seen == STATED_VALUES | NAMES, (STATED_VALUES | NAMES) - seen
 
 
-ANY_TEXT = "-a'$(id)`id`\"; id; #"
+# The files whose commands take a skill by any name, one that starts with a single `-` among them.
+NAMED = ("skf-export-skill/", "skf-drop-skill/", "bmod-skf/scripts/shared/references/snippet-content-rules.md")
+
+
+def test_export_and_drop_take_a_skill_whose_name_starts_with_a_dash():
+    """Each option of theirs gets the name after `=`, but for skf-skill-inventory.py, whose own parser takes it after a
+    space, and skf-manifest-ops.py gets it after `--`."""
+    calls = [(path, call.strip()) for path, _line, command, _whole in _every_command() if path.startswith(NAMED)
+             for call in re.sub(r"\\\n\s*", "", command).splitlines() if "uv run" in call]
+    named = [(path, call) for path, call in calls if re.search(r"'(?:\{(?:skill|target|requested)[^}]*\}|<name>)'", call)]
+    assert len(named) > 12, named
+    wrong = [(path, call) for path, call in named if "{skillInventoryHelper}" not in call and (
+        re.search(r"--[a-z-]+ '", call) or "{manifestOpsHelper}" in call and not re.search(r" -- '\{(?:skill-name|target_skill)\}'", call))]
+    assert wrong == [], "write --option='<name>', or the name after ` -- `"
+
+
+def _scripts() -> dict[str, str]:
+    """The names the steps give SKF's scripts, by a step file's own fields or in a sentence, with the script of each."""
+    bound = re.compile(r"^(\w+): '[^'\n]*?([\w-]+\.py)'$|`\{(\w+)\}` (?:←|is) [^\n]{0,90}?\b([\w-]+\.py)\b", re.M)
+    return {a or b: x or y for path in sorted(SKILLS.rglob("*.md"))
+            for a, x, b, y in bound.findall(path.read_text(encoding="utf-8"))}
+
+
+def test_every_other_value_of_a_command_is_listed():
+    """Of each command, and each option a sentence gives: a value outside single quotes is one of WORDS, or stands in
+    double quotes and is in FOLDERS, or in NAMES or STATED_VALUES, whose own test says where. A script `uv run` starts may
+    stand bare. No list holds a name of another, and WORDS and FOLDERS none that no command holds: OUTSIDE_VALUES,
+    STATED_VALUES and NAMES have a test of their own for that, and STORED_VALUES and PATH_VALUES are the names no command holds."""
+    words, scripts, seen, wrong = set().union(*WORDS.values()), _scripts(), set(), []
+    for path, line, command, _whole in _every_command():
+        for m, quote in _placeholders(command):
+            name = m.group(0)
+            if quote == "'" or name[1:-1] in scripts and re.search(r'uv run "?$', command[:m.start()]):
+                continue
+            if name in words or quote and name in FOLDERS | NAMES | STATED_VALUES:
+                seen.add(name)
+            else:
+                wrong.append((path, line, quote, name))
+    assert wrong == [], "look at what picks this value: single quotes, a file, or a list above"
+    assert (words | FOLDERS) - seen == set(), "no command holds these outside single quotes"
+    lists = [*WORDS.values(), FOLDERS, NAMES, STATED_VALUES, OUTSIDE_VALUES, STORED_VALUES, PATH_VALUES]
+    assert sum(map(len, lists)) == len(set().union(*lists)), "a name stands in two lists"
+
+
+def test_each_call_no_shell_reads_is_one_a_step_file_holds():
+    """USER_CALLS and HELPER_CALLS are left out of every check above, each by its whole text."""
+    text = "\n".join(path.read_text(encoding="utf-8").replace("\\|", "|") for path in SKILLS.rglob("*.md"))
+    assert [call for call in sorted(USER_CALLS | HELPER_CALLS) if f"`{call}`" not in text and f"\n{call}\n" not in text] == []
+
+
+# The line of each skf-* SKILL.md on the quotes of its commands.
+KEEP_QUOTES = ("- Commands need a POSIX shell. Keep the quotes they show, or a value's text may run: in single quotes write "
+               "its `'` as `'\\''`, in double quotes put `\\` before its `\"`, `$`, `` ` `` and `\\`. Put double quotes "
+               "around a bare path, a helper's too.")
+# The tool that a shell runs when it reads a part of the texts below as a command: it makes a file the tests look for.
+MARK = "skf_marker"
+SUBSTITUTED = "$" + f"({MARK})" + "`" + MARK + "`"
+ANY_TEXT = f"-a'{SUBSTITUTED}\"; {MARK}; #"
+# The name of a folder of this machine.
+FOLDER = f"it's  $HOME \"{SUBSTITUTED}\" \\\\ & (b); *"
 STUBS = ("uv", "git", "gh", "curl", "ccc", "qmd", "ast-grep", "awk", "npx", "python3", "claude", "cat", "head", "rm",
-         "cp", "mv", "ls", "find", "grep", "xargs", "sort", "wc")
-REDIRECT_RE = re.compile(r"([<>])\s*\"([^\"\n]+)\"")
+         "cp", "mv", "ls", "find", "grep", "xargs", "sort", "wc", "tr", "sed", "ln", "mkdir", "rmdir", "mktemp",
+         "date", "timeout", "_onComplete_", "_onCompleteCommand_")
+# What the shell does itself, handed to a stub too, so that its words are seen and a chain of commands goes on.
+BUILTINS = "".join(f'{name}() {{ uv "$@"; }}\n' for name in ("cd", "echo", "printf", "test"))
+# A command with a part that a run may leave out or repeat: a branch, a loop, a variable.
+BRANCHES_RE = re.compile(r'\|\||(?:^|[\s;(])(?:(?:else|elif|case|for|while)\b|[!\[] |\w+=")', re.M)
 
 
-def _filled(path: str, command: str) -> str:
-    """A documented command of the file `path` as an agent types it: the optional parts kept, each value from outside ANY_TEXT, each
-    other placeholder its name as one word."""
-    command = command.replace("\\\n", " ")
-    for _ in range(3):  # `[--x='<v>']`, `['<v>']...`, one inside another
-        command = re.sub(r"\[((?:--|'<|\"<)[^\[\]]*)\](?:\.\.\.)?", r"\1", command)
-    command = re.sub(r"(?<=[\w'\">])\s*\.\.\.(?=\s|$)", "", command)
-    return PLACEHOLDER_RE.sub(lambda m: _quoted(ANY_TEXT) if m.group(0) in _outside(path) else
-                              re.sub(r"\W+", "_", m.group(0)), command)
+def test_every_workflow_says_how_to_write_a_value_inside_the_quotes():
+    owners = sorted(path.parent.name for path in SKILLS.glob("skf-*/SKILL.md"))
+    assert len(owners) == 16, owners
+    for owner in owners:
+        lines = [line for line in _read(f"{owner}/SKILL.md").splitlines() if "POSIX shell" in line]
+        assert lines == [KEEP_QUOTES], owner
 
 
 @POSIX
 @pytest.mark.parametrize("shell", SHELLS)
-def test_each_command_hands_on_a_value_from_outside_as_it_is(tmp_path, shell):
-    """Each command as typed, with stubs for the tools it names: a tool gets the value as it is, once per place, and
-    the shell reads no part of it as a command."""
-    tools = tmp_path / "bin"
+def test_a_text_written_as_that_line_says_stays_one_word(tmp_path, shell):
+    for text in (ANY_TEXT, FOLDER, "it's \"a\" $HOME `b` \\", "'", '"', "\\", "a\\\\'\"$"):
+        typed = f"printf '%s|' '{_quoted(text)}' \"{_escaped(text)}\""
+        assert _in_shell(shell, typed, tmp_path).stdout == f"{text}|{text}|"
+
+
+def _filled(command: str, redirects: bool = False) -> tuple[str, int]:
+    """A documented command as an agent types it, its optional parts kept, and how many texts it holds: ANY_TEXT for each
+    placeholder in single quotes, FOLDER for each one in double quotes. A bare one gets its name as one word. A heredoc
+    is left out, and without `redirects` the file a redirect names is one more argument."""
+    command = re.sub(r"<<-?\s*'\w+'", "", command.replace("\\\n", " "))
+    if not redirects:
+        # The `>"` that ends a `"<path>"` is no redirect, so each placeholder is out of the text meanwhile.
+        held = [m.group(0) for m in PLACEHOLDER_RE.finditer(command)]
+        command = PLACEHOLDER_RE.sub("\0", command)
+        command = re.sub(r'(\)|done)?[ ]*\d?(?<!<)(?:>>|[<>])\s*(?=")', lambda m: f"{m[1]}; uv " if m[1] else " ", command)
+        command = re.sub("\0", lambda _m: held.pop(0), command)
+    for _ in range(3):  # `[--x='<v>']`, `['<v>']...`, one inside another
+        command = re.sub(r"\[((?:--|&& |'<|\"<)[^\[\]]*)\](?:\.\.\.)?", r"\1", command)
+    command = re.sub(r"(?<=[\w'\">])\s*\.\.\.(?=\s|$)", "", command).replace("<...>", "x")
+    typed, end, texts = "", 0, 0
+    for m, quote in _placeholders(command):
+        text = {"'": _quoted(ANY_TEXT), '"': _escaped(FOLDER)}.get(quote) or re.sub(r"\W+", "_", m.group(0))
+        typed += command[end:m.start()] + text
+        end, texts = m.end(), texts + bool(quote)
+    return typed + command[end:], texts
+
+
+def test_a_command_is_filled_with_a_text_in_every_quoted_place():
+    """A folder named `<...>` in double quotes too, whose `>"` is no redirect, beside three that are."""
+    word, folder = _quoted(ANY_TEXT), _escaped(FOLDER)
+    assert _filled("""uv run "<helper>" a '<reason>' --path "<path>" < "{b}/c" 2> "<d>" && (ls {e}) >> "{f}\"""") == (
+        f"""uv run "{folder}" a '{word}' --path "{folder}" "{folder}/c" "{folder}" && (ls _e_); uv "{folder}\"""", 6)
+    assert _filled('cat "<a>" > "<b>"', redirects=True) == (f'cat "{folder}" > "{folder}"', 2)
+
+
+@POSIX
+@pytest.mark.parametrize("shell", SHELLS)
+def test_each_command_hands_on_a_quoted_value_as_it_is(tmp_path, shell):
+    """Each command as typed, with stubs for the tools it names: the shell can read it and runs no text of a value, and
+    a command with no branch, loop or variable hands each text on as it is, once per place."""
+    tools, called = tmp_path / "bin", tmp_path / "called"
     tools.mkdir()
-    (tools / "mkdir").symlink_to(shutil.which("mkdir"))
-    for name in STUBS:
-        stub = tools / name
-        # Its arguments, and its stdin when one of them is `-`.
-        stub.write_text('#!/bin/sh\nfor arg; do printf \'%s\\036\' "$arg" >> "$ARGV_LOG"; [ "$arg" != - ] || '
-                        f'{shutil.which("cat")} >> "$ARGV_LOG"; done\n', encoding="utf-8")
-        stub.chmod(0o755)
-    called = tmp_path / "called"
-    (tools / "id").write_text(f'#!/bin/sh\n: > "{called.as_posix()}"\n', encoding="utf-8")
-    (tools / "id").chmod(0o755)
-    log, work = tmp_path / "argv.log", tmp_path / "work"
-    work.mkdir()
-    checked = 0
-    for path, line, command, whole in _outside_commands():
-        if (Path(path).name, "{url}") in TYPED_BY_THE_USER and "{url}" in command:
-            continue
-        text = _filled(path, command if whole else f"uv {command}")
+    # Each stub logs its arguments, and its stdin when one of them is `-`.
+    scripts = dict.fromkeys(STUBS, 'for arg; do printf \'%s\\036\' "$arg" >> "$ARGV_LOG"; [ "$arg" != - ] || '
+                                   f'{shutil.which("cat")} >> "$ARGV_LOG"; done')
+    for name, script in {**scripts, MARK: f': > "{called.as_posix()}"'}.items():
+        (tools / name).write_text(f"#!/bin/sh\n{script}\n", encoding="utf-8")
+        (tools / name).chmod(0o755)
+    where: dict[tuple[str, int], str] = {}
+    for path, line, command, whole in _every_command():
+        where.setdefault(_filled(command if whole else f"uv {command}"), f"{path}:{line}")
+
+    def typed_in(number: int, typed: str) -> tuple[int, str]:
+        work, log = tmp_path / f"{number}", tmp_path / f"{number}.log"
+        work.mkdir()
         log.write_bytes(b"")
-        for direction, target in REDIRECT_RE.findall(text):  # the folder it writes to, the file it reads
-            if "$" not in target and "`" not in target:
-                (work / target).parent.mkdir(parents=True, exist_ok=True)
-                if direction == "<":
-                    (work / target).write_bytes(b"x\n")
-        for folder in re.findall(r"(?:^|\s)cd \"?([\w/.-]+)", text):
-            (work / folder).mkdir(parents=True, exist_ok=True)
-        subprocess.run([shutil.which(shell), "-c", text], cwd=work, capture_output=True, timeout=60,
-                       stdin=subprocess.DEVNULL, env={"PATH": tools.as_posix(), "ARGV_LOG": log.as_posix()})
-        where = f"{path}:{line}\n{text}"
-        assert not called.exists(), where
-        places = sum(command.count(value) for value in _outside(path))
-        named = [made for made in work.rglob("*") if ANY_TEXT in made.name]  # the file a redirect wrote to
-        assert log.read_text(encoding="utf-8").count(ANY_TEXT) + len(named) == places, where
-        for made in named:
-            made.unlink()
-        checked += 1
-    assert checked > 70, checked
+        done = subprocess.run([shutil.which(shell), "-c", BUILTINS + typed], cwd=work, capture_output=True, text=True,
+                              encoding="utf-8", timeout=60, stdin=subprocess.DEVNULL,
+                              env={"PATH": tools.as_posix(), "ARGV_LOG": log.as_posix(), "HOME": "/elsewhere"})
+        got = log.read_text(encoding="utf-8")
+        return got.count(ANY_TEXT) + got.count(FOLDER), done.stderr
+
+    with ThreadPoolExecutor(4) as pool:
+        results = list(pool.map(typed_in, range(len(where)), [typed for typed, _texts in where]))
+    wrong = [f"{place}: {got} of {texts}\n{typed}\n{errors}"
+             for ((typed, texts), place), (got, errors) in zip(where.items(), results)
+             if (got != texts and not BRANCHES_RE.search(typed))
+             or re.search("yntax error|nterminated|nexpected", errors)]
+    assert wrong == [], "\n\n".join(wrong)
+    assert not called.exists(), "a part of a value ran"
+    assert len(where) > 1000 and sum(texts for _typed, texts in where) > 1500, len(where)
     # The stub does see a call.
-    subprocess.run([shutil.which(shell), "-c", "id"], cwd=work, timeout=60, env={"PATH": tools.as_posix()})
+    subprocess.run([shutil.which(shell), "-c", MARK], cwd=tmp_path, timeout=60, env={"PATH": tools.as_posix()})
     assert called.exists()
+
+
+# What a warning typed into a command may hold beside its own words: a skill's name, a folder, a count or a code. Any other
+# warning goes to a file.
+WARNING_PARTS = frozenset({
+    "{name}", "{skill-name}", "{skill_name}", "{old_name}", "{path}", "{forge_data_folder}", "{source_tree}",
+    "{count}", "{fetch_failed}", "{skipped_null_hash}", "<empty, blank, or N characters long>", "<code>",
+    "<the problem codes>", "{manifest_kind}",
+})
+# The marks for a whole warning, each once in the file whose text, just above, gives the warning in the step's own words, and
+# in the convention every step follows.
+WARNING_MARKS = {
+    ("skf-create-skill/references/fetch-docs.md", "<the warning>"),
+    ("skf-create-skill/references/fetch-temporal.md", "<the warning>"),
+    ("skf-create-skill/references/generate-artifacts.md", "<the warning>"),
+    ("skf-verify-stack/references/coverage.md", "<the warning to record>"),
+    ("bmod-skf/scripts/shared/references/headless-gate-convention.md", "<warning>"),
+    ("bmod-skf/scripts/shared/references/headless-gate-convention.md", "<another>"),
+}
+WARNING_RE = re.compile(r"""--warning[ =]('[^']*'|"(?:\$\(cat "[^"]*"\)|[^"])*")""")
+
+
+def test_a_warning_typed_into_a_command_is_sentences_of_the_step():
+    """A warning that quotes the user, a helper, a page or the repository goes through a file, which the command reads."""
+    typed, marks, files = set(), [], 0
+    for path, line, command, _whole in _every_command():
+        for text in WARNING_RE.findall(command):
+            words = re.sub(r'\$\(cat "[^"]*"\)', "", text)
+            files += words != text
+            if re.fullmatch(r"(['\"])<[^<>]*>\1", words):
+                marks.append((path, words[1:-1]))
+                continue
+            held = {m.group(0) for m in PLACEHOLDER_RE.finditer(words)}
+            assert held <= WARNING_PARTS, (path, line, text)
+            typed |= held
+    assert typed == WARNING_PARTS and files > 40, (WARNING_PARTS - typed, files)
+    assert sorted(marks) == sorted(WARNING_MARKS), "each of these stands once in its file"
 
 
 def _helper_options() -> dict[tuple[str, str], set[str]]:
     """(script, subcommand) of each helper call that gives an option a value from outside, with those options."""
-    scripts = {name: script for path in sorted(SKILLS.rglob("*.md"))
-               for name, script in re.findall(r"^(\w+): '[^'\n]*/(skf-[\w-]+\.py)'$", path.read_text(encoding="utf-8"),
-                                              re.M)}
-    scripts |= {"githubFetch": "skf-github-fetch.py", "githubProbe": "skf-github-probe.py"}  # quick-extract's names
+    scripts = {name: script for name, script in _scripts().items() if script.startswith("skf-")}
     found: dict[tuple[str, str], set[str]] = {}
     for path, _line_, command, _whole in _outside_commands():
         for call in re.split(r"&&|;|\|", command.replace("\\\n", " ")):
             for line in call.splitlines():
-                m = re.search(r"uv run \{(\w+)\}(?: ([a-z][a-z-]+)(?= ))?(.*)", line)
+                m = re.search(r'uv run "?\{(\w+)\}"?(?: ([a-z][a-z-]+)(?= ))?(.*)', line)
                 options = {name for name, value in re.findall(r"(--[a-z-]+)='([^']*)'", m.group(3) if m else "")
-                           if any(outside in value for outside in _outside(path))}
+                           if any(outside in value for outside in OUTSIDE_VALUES)}
                 if options and m.group(1) in scripts:
                     found.setdefault((scripts[m.group(1)], m.group(2) or ""), set()).update(options)
     return found
+
+
+# But for two git calls, a checkout and a fetch, that a halt of Update Skill shows the user with the pinned commit: no helper
+# runs them, so it stands there in single quotes.
+SHOWN_COMMIT = ("skf-update-skill/references/gap-spot-check.md", "{source_commit}")
 
 
 def test_the_listed_stored_values_stand_in_no_command():
     """The names of STORED_VALUES, and `{source_ref}` where it is the one metadata.json records."""
     held = [(path, line, value) for path, line, command, _whole in _every_command() for value in STORED_VALUES
             if value in command]
+    shown = [row for row in held if (row[0], row[2]) == SHOWN_COMMIT]
+    assert len(shown) == 2, "Update Skill's halt shows the pinned commit in two calls"
+    held = [row for row in held if row not in shown]
     held += [(path, line, "{source_ref}") for path, line, command, _whole in _every_command()
              if "{source_ref}" in command and not path.startswith(SOURCE_REF_READ_NOW)]
     assert held == [], "have the helper read it from the file that records it"
 
 
-# Each call that needs a stored value, by helper and subcommand, with the option that names the file it stands in. Audit
-# Skill resolves the ref an upstream check picked in this run, not one a brief holds, Update Skill's second
-# `next-patch` takes the version the first one gave, and Drop Skill links the version the user keeps.
+# Calls that need a stored value, by helper and subcommand, with the option that names the file it stands in. Brief Skill's
+# listing takes one as well in a ratify run: test-skf-brief-staged-inputs.py checks that sentence.
 FILE_OPTIONS = {
     ("checkWorkspaceDriftHelper", ""): "--metadata", ("checkWorkspaceDriftHelper", "upstream"): "--provenance-map",
     ("sourceTreeHelper", "open"): "--metadata", ("sourceTreeHelper", "advance"): "--metadata",
-    ("sourceTreeHelper", "resolve"): "--brief|--target-ref='{upstream_ref}'",
+    ("sourceTreeHelper", "resolve"): "--brief", ("sourceTreeHelper", "classify"): "--metadata",
+    ("sourceTreeHelper", "ref"): "--brief", ("githubProbeHelper", "repo"): "--brief",
+    ("detectDocsHelper", ""): "--brief", ("detectDocsHelper", "record-sources"): "--brief",
+    ("fetchTemporalHelper", "repo"): "--brief", ("scanDocRotHelper", ""): "--brief",
     ("buildChangeManifestHelper", "rename-candidates"): "--metadata",
     ("skillInventoryHelper", "version order"): "--version-of",
-    ("skillInventoryHelper", "version next-patch"): '--version-of|"{new_version}"',
+    ("skillInventoryHelper", "version next-patch"): "--version-of",
     ("skillInventoryHelper", "version bump"): "--prior-metadata",
     ("countImportsHelper", "scope"): "--prior-metadata", ("renderMetadataStatsHelper", ""): "--lists",
     ("rewriteSkillNameHelper", ""): "--versions-file", ("verifyNoTraceHelper", ""): "--versions-file",
-    ("updateActiveSymlinkHelper", "update"): "--version-of|--version='{keep_version}'",
+    ("manifestOpsHelper", "set"): "--version-of", ("updateActiveSymlinkHelper", "update"): "--version-of",
     ("updateActiveSymlinkHelper", "verify"): "--version-of",
 }
+# The calls of the same kind that one step gives another file or a value of its own run, each once: Audit Skill has no brief,
+# Brief Skill asks for the address the user gave, before there is a brief, Update Skill's second `next-patch` takes the version the first one gave, and Drop Skill links and records the version the
+# user keeps.
+OTHER_FORMS = {
+    ("skf-brief-skill/references/gather-intent.md", "githubProbeHelper", "repo"): "--repo='{url}'",
+    ("skf-audit-skill/references/upstream-checkout.md", "sourceTreeHelper", "resolve"): "--metadata",
+    ("skf-update-skill/references/merge-write.md", "skillInventoryHelper", "version next-patch"): "'{new_version}'",
+    ("skf-drop-skill/references/execute.md", "updateActiveSymlinkHelper", "update"): "--version='{keep_version}'",
+    ("skf-drop-skill/references/execute.md", "manifestOpsHelper", "set"): "'{keep_version}'",
+}
 # The options of the same helpers that take such a value typed. They stay for a caller of the script.
-TYPED_OPTION_RE = re.compile(r"--(?:pinned-commit|baseline-commit|baseline-ref|sizes-commit|expect-commit|commit|"
+TYPED_OPTION_RE = re.compile(r"--(?:source-repo|pinned-commit|baseline-commit|baseline-ref|sizes-commit|expect-commit|commit|"
                              r"drift-pinned|prior|prior-version|prior-libraries|versions)(?=[ =\]]|$)")
-# source-resolution-protocols.md shows how to quote a value with the start of this call.
-QUOTING_EXAMPLE = "uv run {sourceTreeHelper} resolve --source-repo='{source_repo}'"
 
 
-def test_each_call_that_needs_a_stored_value_names_its_file():
-    seen = set()
+def test_each_listed_call_names_the_file_of_its_stored_value():
+    seen, others = set(), []
     for path, line, command, _whole in _every_command():
         for call in re.sub(r"\s*\\\n\s*", " ", command).splitlines():
-            assert not ("uv run {" in call and TYPED_OPTION_RE.search(call)), (path, line, call)
+            assert not (re.search(r'uv run "?\{', call) and TYPED_OPTION_RE.search(call)), (path, line, call)
             for (helper, sub), option in FILE_OPTIONS.items():
-                m = re.search(rf"uv run \{{{helper}\}} ((?:[a-z][a-z-]* )*)", call)
-                if (m and m.group(1).strip() == sub and call != QUOTING_EXAMPLE
-                        and not re.search(r" --(?:check|help)\b", call)):
+                # skf-manifest-ops.py takes the skills folder before its command.
+                m = re.search(rf'uv run "?\{{{helper}\}}"? (?:"\{{skills_output_folder\}}" (?=[a-z]))?((?:[a-z][a-z-]* )*)', call)
+                if m and m.group(1).strip() == sub and not re.search(r" --(?:check|help)\b", call):
                     seen.add((helper, sub))
-                    assert any(f"{name} " in f"{call} " for name in option.split("|")), (path, line, call)
+                    if f"{option} " not in f"{call} ":
+                        others.append((path, helper, sub))
+                        assert f"{OTHER_FORMS.get(others[-1])} " in f"{call} ", (path, line, call)
     assert seen == set(FILE_OPTIONS), "a call is gone, or takes another form"
+    assert sorted(others) == sorted(OTHER_FORMS), "each of these stands once in its file"
 
 
 @POSIX
@@ -617,11 +950,172 @@ def test_a_version_resolve_checked_reaches_its_helper_as_one_word(tmp_path, shel
 
 
 def _block_call(path: str, needle: str) -> str:
-    """The one `uv run` call of a step file's shell blocks that holds `needle`, its continuation lines joined."""
+    """The one `uv run` call of a step file's shell blocks that holds `needle`, whose `\n` is the end of the call, its
+    continuation lines joined."""
     calls = [line.strip() for block in FENCE_RE.finditer(_read(path))
-             for line in re.sub(r"\s*\\\n\s*", " ", block.group(3)).splitlines() if needle in line]
+             for line in re.sub(r"\s*\\\n\s*", " ", block.group(3)).splitlines() if needle in f"{line}\n"]
     assert len(calls) == 1, (path, needle, calls)
     return calls[0]
+
+
+@POSIX
+@pytest.mark.parametrize("shell", SHELLS)
+@pytest.mark.parametrize(("name", "folder", "stated"), [
+    ("demo", "1.0.0", "1.0.0"), ("demo", "1.0.0", "1.0.0+build.5"), ("demo", "1.0.0", "2.0.0"),
+    ("demo", "1.0.0", f"1.0.0'{SUBSTITUTED}"), ("-demo", "1.0.0", "1.0.0"), ("demo", "-rc1", "-rc1"), ("-demo", "-rc1", "1.0.0")],
+    ids=["the-folder", "build-metadata", "another", "shell-text", "dash-name", "dash-folder", "both"])
+def test_export_records_the_version_its_package_states(tmp_path, shell, name, folder, stated):
+    """Export Skill's calls for one skill, as typed: `resolve`, the test report, the gotchas, the managed section, with
+    `--version` the `active` link, and `set`. The manifest records the `version` of the package's metadata.json as it
+    stands there, which no command holds, and the next `resolve` finds the folder by the `active` link when that version
+    names none. A skill and a version folder whose names start with a dash go through them all. The folder `-rc1` is
+    exported by `--version`: `active` names another one before."""
+    asked = folder != "1.0.0"
+    package = tmp_path / "skills" / name / folder / name
+    package.mkdir(parents=True)
+    (package / "SKILL.md").write_text("---\nname: demo\ndescription: Runs.\n---\n# demo\n", encoding="utf-8")
+    (package / "metadata.json").write_text(json.dumps({"name": name, "version": stated, "generated_by": "create-skill",
+                                                       "skill_type": "single"}), encoding="utf-8")
+    link = tmp_path / "skills" / name / "active"
+    link.symlink_to("0.9.0" if asked else folder, target_is_directory=True)
+    draft = tmp_path / "stage" / "drafts" / name / "context-snippet.md"
+    draft.parent.mkdir(parents=True)
+    draft.write_text(f"[{name} v1.0.0]|root: .claude/skills/{name}/\n|IMPORTANT: {name} v1.0.0: read SKILL.md first.\n",
+                     encoding="utf-8")
+    judged = tmp_path / "stage" / "gotchas" / f"{name}.json"
+    judged.parent.mkdir()
+    judged.write_text('{"backed": [], "new_gotchas": ["call it first"]}', encoding="utf-8")
+    values = {"{skillInventoryHelper}": "skf-skill-inventory.py", "{manifestOpsHelper}": "skf-manifest-ops.py",
+              "{rebuildManagedSectionsHelper}": "skf-rebuild-managed-sections.py",
+              "{findTestReportHelper}": "skf-find-test-report.py", "{atomicWriteHelper}": "skf-atomic-write.py"}
+    values = {f"uv run {helper}": f'{PYTHON} "{(SCRIPTS / script).as_posix()}"' for helper, script in values.items()}
+    values |= {"{skills_output_folder}": (tmp_path / "skills").as_posix(), "{skill-name}": name, "{requested_version}": folder,
+               "{forge_data_folder}": (tmp_path / "forge").as_posix(), "{ides_written}": "claude-code,cursor",
+               "{context_path}": (tmp_path / "CLAUDE.md").as_posix(), "{target_skill_root}": ".claude/skills/",
+               "{export_stage_dir}": (tmp_path / "stage").as_posix(), "{context_file}": "CLAUDE.md",
+               "{target_paths}": f'"{(tmp_path / "CLAUDE.md").as_posix()}"', "{orphan_mode}": "keep"}
+
+    def typed(path: str, needle: str) -> dict:
+        left_out = "skill-root-override|test-report" + ("" if asked else "|version")
+        command = re.sub(rf" \[--(?:{left_out})\b[^\]]*\]", "", _block_call(path, needle))
+        for placeholder, value in values.items():
+            command = command.replace(placeholder, value)
+        done = _in_shell(shell, re.sub(r"\[(--(?:ides|version)[= ][^\]]*)\]", r"\1", command), tmp_path / "work")
+        assert done.returncode == 0, (command, done.stdout, done.stderr)
+        return json.loads(done.stdout)
+
+    load, update = (f"skf-export-skill/references/{step}.md" for step in ("load-skill", "update-context"))
+    resolved = typed(load, "{skillInventoryHelper} resolve ")["resolve"]
+    assert resolved["chosen_version"] == folder
+    values |= {"{batch_includes}": f"{name}@{folder}", "{resolved_skill_package}": resolved["skill_package"],
+               "{resolved_version}": folder}
+    assert typed(load, "{findTestReportHelper} find ")["status"] == "not-found"
+    assert typed(NAMED[-1], " gotchas prior ")["is_first_export"] is True
+    assert typed(NAMED[-1], " gotchas resolve ")["line"] == "call it first"
+    assert "comma-joined `{skill-name}@{resolved_version}` of every skill in `skill_batch`" in _read(update)
+    body = Path(typed(update, "{rebuildManagedSectionsHelper} assemble ")["content_file"]).read_text(encoding="utf-8")
+    assert f"[{name} v1.0.0]" in body
+    if asked:
+        typed(update, "{atomicWriteHelper} flip-link ")
+        assert os.readlink(link) == folder
+    typed(update, "{manifestOpsHelper} ")
+    entry = json.loads((tmp_path / "skills" / ".export-manifest.json").read_text(encoding="utf-8"))["exports"][name]
+    assert (entry["active_version"], list(entry["versions"])) == (stated, [stated])
+    assert entry["versions"][stated]["ides"] == ["claude-code", "cursor"]
+    asked = False
+    after = typed(load, "{skillInventoryHelper} resolve ")["resolve"]
+    assert after["chosen_version"] == folder
+    lags = {"1.0.0": "manifest-lags-link", "1.0.0+build.5": "manifest-lags-link", "2.0.0": "manifest-lags-link"}
+    assert after["reason"] == {**lags, folder: "manifest-and-link"}.get(stated, "link"), "one no folder can have is not used"
+
+
+@POSIX
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_version_that_starts_with_a_dash_is_the_one_drop_names(tmp_path, shell):
+    """Drop Skill's `set` and `deprecate`, as typed: of two versions, the one named is kept, then marked, alone. With no
+    version, `deprecate` marks each one of the skill it names, here one whose own name starts with a dash."""
+    path, manifest = "skf-drop-skill/references/execute.md", tmp_path / "skills" / ".export-manifest.json"
+    manifest.parent.mkdir()
+    versions = {name: {"ides": [], "last_exported": "2026-01-01", "status": "active"} for name in ("1.0.0", "-2.0.0")}
+    manifest.write_text(json.dumps({"schema_version": "2", "exports": {
+        name: {"active_version": "1.0.0", "versions": versions} for name in ("demo", "-demo")}}), encoding="utf-8")
+    values = {"uv run {manifestOpsHelper}": f'{PYTHON} "{(SCRIPTS / "skf-manifest-ops.py").as_posix()}"',
+              "{skills_output_folder}": manifest.parent.as_posix(), "{keep_version}": "-2.0.0",
+              "{each version in target_versions, each in single quotes, space-separated}": "'-2.0.0'"}
+
+    def typed(needle: str, skill: str = "demo") -> dict:
+        command = _block_call(path, needle)
+        for name, value in (values | {"{target_skill}": skill}).items():
+            command = command.replace(name, value)
+        done = _in_shell(shell, command, tmp_path / "work")
+        assert done.returncode == 0, (command, done.stdout, done.stderr)
+        return json.loads(manifest.read_text(encoding="utf-8"))["exports"]
+
+    def deprecated(entry: dict) -> list[str]:
+        return [name for name, version in entry["versions"].items() if version["status"] == "deprecated"]
+
+    assert typed("{manifestOpsHelper} \"{skills_output_folder}\" set ")["demo"]["active_version"] == "-2.0.0"
+    after = typed("{each version in target_versions")
+    assert (deprecated(after["demo"]), deprecated(after["-demo"])) == (["-2.0.0"], [])
+    after = typed("deprecate -- '{target_skill}'\n", "-demo")
+    assert (deprecated(after["demo"]), deprecated(after["-demo"])) == (["-2.0.0"], ["1.0.0", "-2.0.0"])
+
+
+@POSIX
+@pytest.mark.parametrize("shell", SHELLS)
+@pytest.mark.parametrize("name", ["demo", "-demo"])
+@pytest.mark.parametrize("mode", ["deprecate", "purge"])
+def test_a_whole_skill_whose_name_starts_with_a_dash_is_dropped(tmp_path, shell, name, mode):
+    """Drop Skill's calls for one skill, as typed: the roster, the purge check, the manifest, the context file, the check
+    of what the drop left and the report. A name with a dash goes through each of them as another does."""
+    skills, claude, forge = tmp_path / "skills", tmp_path / "CLAUDE.md", tmp_path / "forge"
+    exports, rows = {}, []
+    for skill in (name, "other"):
+        package = skills / skill / "1.0.0" / skill
+        package.mkdir(parents=True)
+        (package / "SKILL.md").write_text("# it\n", encoding="utf-8")
+        (package / "metadata.json").write_text(json.dumps({"name": skill, "version": "1.0.0", "generated_by": "create-skill"}),
+                                               encoding="utf-8")
+        rows.append(f"[{skill} v1.0.0]|root: .claude/skills/{skill}/")
+        (package / "context-snippet.md").write_text(rows[-1] + "\n", encoding="utf-8")
+        exports[skill] = {"active_version": "1.0.0", "versions": {
+            "1.0.0": {"ides": ["claude-code"], "last_exported": "2026-01-01", "status": "active"}}}
+    manifest = skills / ".export-manifest.json"
+    manifest.write_text(json.dumps({"schema_version": "2", "exports": exports}), encoding="utf-8")
+    body = "\n|\n".join(["[SKF Skills]|2 skills|0 stack", *(f"|{row}" for row in rows)])
+    claude.write_text(f"<!-- SKF:BEGIN updated:2026-01-01 -->\n{body}\n<!-- SKF:END -->\n", encoding="utf-8")
+    helpers = {"{dropRosterHelper}": SKILLS / "skf-drop-skill" / "scripts" / "drop-roster.py",
+               "{skillInventoryHelper}": SCRIPTS / "skf-skill-inventory.py", "{manifestOpsHelper}": SCRIPTS / "skf-manifest-ops.py",
+               "{rebuildManagedSectionsHelper}": SCRIPTS / "skf-rebuild-managed-sections.py"}
+    values = {f"uv run {helper}": f'{PYTHON} "{script.as_posix()}"' for helper, script in helpers.items()}
+    values |= {"{skills_output_folder}": skills.as_posix(), "{forge_data_folder}": forge.as_posix(), "{skill_name}": name,
+               "{target_skill}": name, "{project-root}": tmp_path.as_posix(), "{ides}": "claude-code", "{drop_mode}": mode,
+               "{each file in context_files_updated, quoted}": f'"{claude.as_posix()}"'}
+
+    def typed(step: str, needle: str) -> dict:
+        command = _block_call(f"skf-drop-skill/references/{step}.md", needle)
+        command = re.sub(r" \[--(?:purge-version|version|skill-root-override)\b[^\]]*\]", "", command)
+        command = re.sub(r"\[(--skill=[^\]]*)\]", r"\1", command)
+        for placeholder, value in values.items():
+            command = command.replace(placeholder, value)
+        done = _in_shell(shell, command, tmp_path / "work")
+        assert done.returncode == 0, (command, done.stdout, done.stderr)
+        return json.loads(done.stdout)
+
+    [entry] = typed("select", "{dropRosterHelper} skills ")["skills"]
+    assert (entry["name"], entry["in_manifest"]) == (name, True)
+    check = typed("select", " --purge-check")["purge_check"]
+    assert (check["verdict"], check["affected_directories"]) == ("ok", [str(skills / name)])
+    typed("execute", "deprecate -- '{target_skill}'\n" if mode == "deprecate" else "{manifestOpsHelper} \"{skills_output_folder}\" remove ")
+    left = json.loads(manifest.read_text(encoding="utf-8"))["exports"]
+    assert (left.get(name) and left[name]["versions"]["1.0.0"]["status"]) == ("deprecated" if mode == "deprecate" else None)
+    assert left["other"]["versions"]["1.0.0"]["status"] == "active"
+    assert typed("execute", "{rebuildManagedSectionsHelper} rebuild ")["updated"] == [str(claude)]
+    assert re.findall(r"^\|\[(\S+) v", claude.read_text(encoding="utf-8"), re.M) == ["other"]
+    assert typed("execute", "{dropRosterHelper} verify ")["failures"] == []
+    if mode == "deprecate":
+        [entry] = typed("report", "{dropRosterHelper} skills ")["skills"]
+        assert [row["status"] for row in entry["versions"]] == ["deprecated"]
 
 
 # Each call of a workflow that reads metadata.json, the provenance map or the brief before the run goes on, with the
@@ -709,7 +1203,7 @@ def test_a_value_that_starts_with_a_dash_is_no_option():
 
 
 # --------------------------------------------------------------------------
-# A path the repository picked: in a file, never in a command
+# A path the repository picked, read from a file
 # --------------------------------------------------------------------------
 
 # How a command takes such a path from a file: `"$(cat "<file>")"`, an option of a helper, a tool's stdin.
@@ -727,7 +1221,7 @@ def _path_files() -> list[tuple[str, int, str, bool, str]]:
             if not OTHER_TEXTS_RE.search(named)]
 
 
-def test_no_command_holds_a_path_the_repository_picked():
+def test_the_listed_names_of_paths_stand_in_no_command():
     held = [(path, line, value) for path, line, command, _whole in _every_command() for value in PATH_VALUES
             if value in command]
     assert held == [], "write it to a file with a file write, and have the command read that file"
@@ -758,18 +1252,18 @@ def test_a_path_reaches_its_tool_as_the_file_holds_it(tmp_path, shell):
     for name in ("uv", "git", "ccc", "qmd"):
         (tools / name).write_text('#!/bin/sh\n{ printf \'%s\\036\' "$@"; cat; } >> "$ARGV_LOG"\n', encoding="utf-8")
         (tools / name).chmod(0o755)
-    log, work, checked = tmp_path / "argv.log", tmp_path / "work", 0
+    log, checked = tmp_path / "argv.log", 0
     for path, line, command, whole, named in _path_files():
         if f'cat "{named}"' not in command and "--stdin < " not in command:
             continue  # a helper reads the file itself: its own tests
-        text = _filled(path, command if whole else f"uv {command}")
-        target = work / PLACEHOLDER_RE.sub(lambda m: re.sub(r"\W+", "_", m.group(0)), named)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(f"{PATH_TEXT}\n", encoding="utf-8")
-        for folder in re.findall(r"(?:^|\s)cd \"?([\w/.-]+)", text):
-            (work / folder).mkdir(parents=True, exist_ok=True)
-            (work / folder / target.relative_to(work)).parent.mkdir(parents=True, exist_ok=True)
-            (work / folder / target.relative_to(work)).write_text(f"{PATH_TEXT}\n", encoding="utf-8")
+        text, _texts = _filled(command if whole else f"uv {command}", redirects=True)
+        work = tmp_path / f"work-{checked}"
+        work.mkdir()
+        file, *folders = [PLACEHOLDER_RE.sub(lambda _m: FOLDER, name)
+                          for name in [named, *re.findall(r'(?:^|\s)cd "([^"\n]+)"', command)]]
+        for target in [work / folder / file for folder in folders] or [work / file]:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(f"{PATH_TEXT}\n", encoding="utf-8")
         log.write_bytes(b"")
         subprocess.run([shutil.which(shell), "-c", text], cwd=work, capture_output=True, timeout=60,
                        stdin=subprocess.DEVNULL, env={"PATH": tools.as_posix(), "ARGV_LOG": log.as_posix(),
@@ -910,9 +1404,9 @@ RAW_TEXT_CALLS = [
     ("gather-intent.md", 'uv run {briefDraftsHelper} briefs --forge-data "{forge_data_folder}"', "draft-target"),
     ("headless-args.md", "uv run {checkUrlsHelper} --timeout 5 --urls-file", "urls"),
     ("scope-definition.md", "uv run {checkUrlsHelper} --timeout 5 --urls-file", "urls"),
-    ("portfolio-similarity-check.md", 'uv run {qmdPortfolioSimilarityHelper} similar --name "{name}"', "intent"),
+    ("portfolio-similarity-check.md", "uv run {qmdPortfolioSimilarityHelper} similar --name '{name}'", "intent"),
 ]
-TEXT = "it's `id` $(id)\nand \"a second line\"\nthe end"
+TEXT = f"it's {SUBSTITUTED}\nand \"a second line\"\nthe end"
 
 
 def _typed(shell: str, command: str, folder: Path) -> str:

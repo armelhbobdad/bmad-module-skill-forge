@@ -110,7 +110,7 @@ Stage it in the run folder, then run the writer on the file with the `--from-fla
 cat > "{run_dir}/brief-context.json" <<'SKF_JSON'
 <the brief context above, as one JSON object>
 SKF_JSON
-uv run {writeSkillBriefHelper} write --target {resolved-target-path} --held-amendments-only --from-flat < "{run_dir}/brief-context.json" > "{run_dir}/brief-write.json"
+uv run {writeSkillBriefHelper} write --target "{resolved-target-path}" --held-amendments-only --from-flat < "{run_dir}/brief-context.json" > "{run_dir}/brief-write.json"
 ```
 
 Pass every key, `null` when unset: the writer decides what reaches the YAML.
@@ -121,13 +121,13 @@ Pass every key, `null` when unset: the writer decides what reaches the YAML.
 cat > "{run_dir}/ratify-patch.json" <<'SKF_JSON'
 <one JSON object: each changed field under its brief key, the scope fields inside "scope">
 SKF_JSON
-uv run {writeSkillBriefHelper} write --target {resolved-target-path} --held-amendments-only --base-brief "{ratify_source_path}" --patch-file "{run_dir}/ratify-patch.json" > "{run_dir}/brief-write.json"
+uv run {writeSkillBriefHelper} write --target "{resolved-target-path}" --held-amendments-only --base-brief "{ratify_source_path}" --patch-file "{run_dir}/ratify-patch.json" > "{run_dir}/brief-write.json"
 ```
 
 When no field changed, as on a headless ratify run, whose step 4 takes `[C]`, write no patch and leave `--patch-file` out, so the brief is written from its own file alone:
 
 ```bash
-uv run {writeSkillBriefHelper} write --target {resolved-target-path} --held-amendments-only --base-brief "{ratify_source_path}" > "{run_dir}/brief-write.json"
+uv run {writeSkillBriefHelper} write --target "{resolved-target-path}" --held-amendments-only --base-brief "{ratify_source_path}" > "{run_dir}/brief-write.json"
 ```
 
 `--held-amendments-only` drops a `scope.amendments` entry whose change the patched scope no longer holds, as on the derive route.

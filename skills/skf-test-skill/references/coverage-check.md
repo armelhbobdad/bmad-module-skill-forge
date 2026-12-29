@@ -30,7 +30,7 @@ detectWorkspacesHelper: '{project-root}/_bmad/skf/scripts/skf-detect-workspaces.
 
 Compare what SKILL.md documents (exports, functions, classes, types, interfaces) with the source API surface: missing documentation, undocumented exports, signature mismatches, at the forge tier's depth.
 
-**Halt envelope.** Every HALT in this step names its `halt_reason` and phase and carries exit code 1. Before anything below, it stops an inventory reader still at work (SKILL.md Workflow Rules). It releases the run lock first, whatever the release prints: from `{project-root}`, run `uv run {runLockHelper} release --lock "{forge_version}/.test-skill.lock" --owner "{run_owner}"` (SKILL.md Workflow Rules). In headless mode it then writes `{"phase": "<phase>", "reason": "<the halt message>", "halt_reason": "<halt_reason>", "skill_name": "{skill_name}", "report_path": "{report_file}"}`, adding `"path"` when the halt names one, to `{run_dir}/halt.json` and runs:
+**Halt envelope.** Every HALT in this step names its `halt_reason` and phase and carries exit code 1. Before anything below, it stops an inventory reader still at work (SKILL.md Workflow Rules). It releases the run lock first, whatever the release prints: from `{project-root}`, run `uv run {runLockHelper} release --lock "{forge_version}/.test-skill.lock" --owner '{run_owner}'` (SKILL.md Workflow Rules). In headless mode it then writes `{"phase": "<phase>", "reason": "<the halt message>", "halt_reason": "<halt_reason>", "skill_name": "{skill_name}", "report_path": "{report_file}"}`, adding `"path"` when the halt names one, to `{run_dir}/halt.json` and runs:
 
 ```bash
 uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --run-dir "{run_dir}" --target stderr < "{run_dir}/halt.json"
@@ -249,9 +249,9 @@ Use `{verifyProvenanceCompletenessHelper}` (SKF's `skf-verify-provenance-complet
 
 ```bash
 uv run {verifyProvenanceCompletenessHelper} verify \
-    --metadata {resolved_skill_package}/metadata.json \
-    --provenance {forge_version}/provenance-map.json \
-    --source-root {source_path} \
+    --metadata "{resolved_skill_package}/metadata.json" \
+    --provenance "{forge_version}/provenance-map.json" \
+    --source-root "{source_path}" \
     -o "{run_dir}/provenance-verify.json"
 ```
 

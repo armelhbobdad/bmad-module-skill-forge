@@ -13,7 +13,11 @@ Commands:
   read:                           Read entire manifest
   get <skill-name>:               Get a single skill entry
   set <skill-name> <version> [--ides a,b] [--keep-last-exported]
+  set <skill-name> --version-of <metadata.json> [--ides a,b]
                                   Add/update skill with active version;
+                                  --version-of reads it from the `version` of
+                                  a metadata.json, as it stands there, and
+                                  takes no typed <version> beside it;
                                   --ides unions a comma-separated IDE list
                                   into the version entry (deduped, sorted);
                                   --keep-last-exported keeps the version's
@@ -159,6 +163,19 @@ def cmd_get(manifest_path, skill_name):
     if skill_name not in exports:
         return {"status": "not_found", "skill": skill_name, "available": sorted(exports.keys())}
     return {"status": "ok", "skill": skill_name, "entry": exports[skill_name]}
+
+
+def stated_version(metadata_path):
+    """(the `version` the metadata.json at `metadata_path` states, unchanged, None), or (None, error) when the file
+    cannot be read or states none: the test the export gate puts that field to (skf-validate-output.py)."""
+    try:
+        data = json.loads(Path(metadata_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return None, f"cannot read the version of {metadata_path}: {e}"
+    version = data.get("version") if isinstance(data, dict) else None
+    if not isinstance(version, str) or not version:
+        return None, f"{metadata_path} names no `version`"
+    return version, None
 
 
 def cmd_set(manifest_path, skill_name, version, ides=None, keep_last_exported=False):
@@ -319,7 +336,8 @@ def cmd_affected_versions(manifest_path, skills_folder, skill_name):
 
 
 USAGE = ("Usage: uv run skf-manifest-ops.py <skills-folder> <command> [args]\n"
-         "Commands: read, get <name>, set <name> <version> [--ides a,b] [--keep-last-exported], remove <name>, "
+         "Commands: read, get <name>, set <name> <version> [--ides a,b] [--keep-last-exported], "
+         "set <name> --version-of <metadata.json> [--ides a,b], remove <name>, "
          "deprecate <name> [version...], rename <old> <new>, affected-versions <name>")
 
 
@@ -332,7 +350,15 @@ class _Parser(argparse.ArgumentParser):
         raise ArgumentsError(message)
 
 
-def _build_parser() -> argparse.ArgumentParser:
+def _names_version_file(argv) -> bool:
+    """True when an option of this command line is --version-of. What follows `--` is no option."""
+    options = argv[:argv.index("--")] if "--" in argv else argv
+    return any(arg == "--version-of" or arg.startswith("--version-of=") for arg in options)
+
+
+def _build_parser(version_of: bool = False) -> argparse.ArgumentParser:
+    # `set` takes a typed version or --version-of, never both. The caller says which of the two this call is: argparse
+    # gives an optional positional its default as soon as an option follows the name, and drops the version after it.
     # A flag is spelled in full: an abbreviation (`--ide`, `--keep`) is an extra argument, ignored. argparse gives a
     # command's parser no allow_abbrev of the parent's, so each one is told.
     parser = _Parser(prog="skf-manifest-ops.py", allow_abbrev=False,
@@ -347,7 +373,11 @@ def _build_parser() -> argparse.ArgumentParser:
     command("get", "one skill's entry").add_argument("name")
     p_set = command("set", "add or update a skill with its active version")
     p_set.add_argument("name")
-    p_set.add_argument("version")
+    if version_of:
+        p_set.add_argument("--version-of", required=True, metavar="METADATA_JSON",
+                           help="read the version from the `version` of this metadata.json")
+    else:
+        p_set.add_argument("version")
     p_set.add_argument("--ides", help="a comma-separated IDE list to union into the version entry")
     p_set.add_argument("--keep-last-exported", action="store_true",
                        help="keep the version's last_exported date (today only when it has none)")
@@ -365,13 +395,14 @@ def _build_parser() -> argparse.ArgumentParser:
 def main(argv=None):
     """Exit 1 with the usage on stderr when the skills folder or the command is missing, and exit 1 with a JSON
     error for an unknown command or missing arguments, as before; extra arguments, an abbreviated flag among them,
-    are ignored."""
+    are ignored, except beside `set --version-of`, where one could be a version."""
     argv = sys.argv[1:] if argv is None else list(argv)
     if len(argv) < 2:
         print(USAGE, file=sys.stderr)
         sys.exit(1)
+    version_of = _names_version_file(argv)
     try:
-        args, _ = _build_parser().parse_known_args(argv)
+        args, extra = _build_parser(version_of).parse_known_args(argv)
     except ArgumentsError:
         print(json.dumps({"status": "error", "error": f"Unknown command or missing args: {argv[1]}"}, indent=2))
         sys.exit(1)
@@ -385,7 +416,11 @@ def main(argv=None):
         result = cmd_get(manifest_path, args.name)
     elif command == "set":
         ides_arg = [s for s in args.ides.split(",") if s] if args.ides is not None else None
-        result = cmd_set(manifest_path, args.name, args.version, ides_arg, keep_last_exported=args.keep_last_exported)
+        version, error = (args.version, None) if not version_of else (
+            (None, f"set --version-of takes no other argument, and got {extra}") if extra else
+            stated_version(args.version_of))
+        result = {"status": "error", "error": error} if error else cmd_set(
+            manifest_path, args.name, version, ides_arg, keep_last_exported=args.keep_last_exported)
     elif command == "remove":
         result = cmd_remove(manifest_path, args.name)
     elif command == "deprecate":

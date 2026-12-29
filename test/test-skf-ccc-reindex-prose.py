@@ -262,8 +262,8 @@ def test_deferred_discovery_needs_no_refresh_flag():
 def test_degraded_index_repair_targets_settings():
     section = _read(CCC_CHECK)
     for token in (
-        'uv run {mergeCccExclusionsHelper} --check-index "{ccc_root}" --language "{brief.language}" '
-        "--include-ext {ext}",
+        "uv run {mergeCccExclusionsHelper} --check-index \"{ccc_root}\" --language='{brief.language}' "
+        "--include-ext='{ext}'",
         "runs `ccc index` again (which waits for that pass, then makes a quick incremental one), up to 3 times",
         "index unverified",
         ".cocoindex_code/settings.yml",
@@ -345,7 +345,7 @@ def test_generate_6b_edits_include_patterns_only_in_skf_clones():
     assert "bind `{ccc_root}` ← `{remote_clone_path}` and `{ccc_settings_owner}` ← `skf`" in pick
     assert "bind `{ccc_root}` ← `{source_root}` and `{ccc_settings_owner}` ← `user`" in pick
     assert "`skf` when `{ccc_root}` is SKF's workspace clone of a remote source" in _read(CCC_CHECK)
-    assert 'uv run {mergeCccExclusionsHelper} --clone-root "{ccc_root}" --include-ext {ext}' in _check_branch("skf")
+    assert "uv run {mergeCccExclusionsHelper} --clone-root \"{ccc_root}\" --include-ext='{ext}'" in _check_branch("skf")
     assert "do not edit them" in _check_branch("user")
     assert "--clone-root" not in _check_branch("user")
 
@@ -757,7 +757,7 @@ def test_audit_reads_a_private_tree_and_moves_no_clone():
         for gone in ("cccGitHygiene", "git checkout", "git stash", "stash pop"):
             assert gone not in _read(path), (path.name, gone)
     upstream = _slice(_read(AUDIT_CHECKOUT), "**Gate handling:**", "**GATE [default: C]**")
-    assert 'uv run {sourceTreeHelper} resolve --source-repo=\'{source_repo}\'' in upstream
+    assert 'uv run {sourceTreeHelper} resolve --metadata "{resolved_skill_package}/metadata.json" --source-root' in upstream
     assert "--update-clone" not in upstream
     rules = _slice(_read(AUDIT_CHECKOUT), "## Rules", "## MANDATORY SEQUENCE")
     assert "SKF's clone at `{source_root}` keeps the commit it holds, and this step takes no lock" in rules

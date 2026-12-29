@@ -31,7 +31,7 @@ To validate the compiled SKILL.md content against the agentskills.io specificati
 
 - Focus only on validating compiled content against spec; only fix spec compliance issues
 - Validation and auto-fix modify files in the staging directory
-- `<staging-skill-dir>` resolves to `_bmad-output/.skf-stage/{skill-name}/` as created by step 5. Its last folder name must match the skill's frontmatter `name` field exactly, and every SKF Skill Check call passes that name as `--skill-dir-name {skill-name}`: its `frontmatter.name_matches_directory` rule rejects any suffix.
+- `<staging-skill-dir>` resolves to `_bmad-output/.skf-stage/{skill-name}/` as created by step 5. Its last folder name must match the skill's frontmatter `name` field exactly, and every SKF Skill Check call passes that name as `--skill-dir-name '{skill-name}'`: its `frontmatter.name_matches_directory` rule rejects any suffix.
 - SKF Skill Check ships with SKF, so it validates on every pass; when a call prints no JSON (§1), §3 checks the frontmatter in its place
 - For the validation verdict, ignore non-zero exit codes from SKF Skill Check if JSON output shows 0 errors
 - Tessl Review (§6b) is optional and advisory: it never halts, never asks the user anything and never changes the staged files, and SKF applies none of its suggestions
@@ -51,11 +51,11 @@ The deterministic phases are executed via `{descriptionGuardHelper}`: the callin
 
 **Empty-snapshot rule.** `verify-restore` refuses an empty or whitespace-only description in `{run_dir}/description-guard.json`, and a file it cannot read (exit 1, file untouched). Never re-run it with the empty value: writing it back would blank the field the guard protects. If the description compile §2a sanitized is still in context (an in-context copy of the description, not of the file), re-run `verify-restore` with that value: write `{"description": <that value as a JSON string>}` to `{run_dir}/description-guard.json` with a file write, never `echo` (the value can hold quotes, `$` or backticks), and run the same `verify-restore` line again, once. Otherwise, or when that re-run exits 1 too, record `description_guard_restored: false` and `description_guard_refused: empty-capture` with the tool name; the evidence report (§8) renders that as a fired guard, not as a clean run.
 
-**This skill's post-restore re-validation hook:** after `{descriptionGuardHelper}` reports `restored: true`, resolve `{frontmatterValidator}` from `{frontmatterValidatorHelper}` (SKF's `skf-validate-frontmatter.py` helper under the module root), run `uv run {frontmatterValidator} <staging-skill-dir>/SKILL.md` and capture `schema_revalidation_result` in context. If the validator exits non-zero OR reports failure for the `description` field, flip the Schema result back to `FAIL` in the evidence report (overriding any prior PASS/WARN from §2), record `description_guard_revalidation: FAIL` with the validator's diagnostic message, and continue; do not halt (step 9 health-check and result contract still need to run so the failure is surfaced through the normal artifact path).
+**This skill's post-restore re-validation hook:** after `{descriptionGuardHelper}` reports `restored: true`, resolve `{frontmatterValidator}` from `{frontmatterValidatorHelper}` (SKF's `skf-validate-frontmatter.py` helper under the module root), run `uv run {frontmatterValidator} "<staging-skill-dir>/SKILL.md"` and capture `schema_revalidation_result` in context. If the validator exits non-zero OR reports failure for the `description` field, flip the Schema result back to `FAIL` in the evidence report (overriding any prior PASS/WARN from §2), record `description_guard_revalidation: FAIL` with the validator's diagnostic message, and continue; do not halt (step 9 health-check and result contract still need to run so the failure is surfaced through the normal artifact path).
 
 ### 1. SKF Skill Check
 
-SKF Skill Check validates the staged skill on every pass: `{skillCheckHelper}` is SKF's `skf-skill-check.py` helper under the module root, a Python port of skill-check 1.2.0 that ships with SKF, so no download or probe comes first. It checks the frontmatter, the description, the body limits, the links and the file layout against the agentskills.io specification, scores them out of 100 and, with `--fix`, fixes what has one answer. Each of its calls in §2 and §4 runs with `--format json --profile parity --skill-dir-name {skill-name}` and writes its JSON to `{run_dir}/skill-check.json` and its stderr to `{run_dir}/skill-check.stderr`.
+SKF Skill Check validates the staged skill on every pass: `{skillCheckHelper}` is SKF's `skf-skill-check.py` helper under the module root, a Python port of skill-check 1.2.0 that ships with SKF, so no download or probe comes first. It checks the frontmatter, the description, the body limits, the links and the file layout against the agentskills.io specification, scores them out of 100 and, with `--fix`, fixes what has one answer. Each of its calls in §2 and §4 runs with `--format json --profile parity --skill-dir-name '{skill-name}'` and writes its JSON to `{run_dir}/skill-check.json` and its stderr to `{run_dir}/skill-check.stderr`.
 
 **Read the JSON, not the exit code.** SKF Skill Check exits 1 when `summary.errorCount` is above 0, and prints nothing after its JSON. Take the quality score (0-100) from `scores[].score`, matching the entry by `relativePath`/`skillId`, and the remaining issues from `diagnostics[]`. When `{run_dir}/skill-check.json` does not start with a JSON object, SKF Skill Check stopped before it validated (exit 2 on a usage or internal error, which prints nothing on stdout): record "Schema: not scored (SKF Skill Check failed: {the stderr line that names the cause, or its last line})" in the evidence report and check the frontmatter by §3.
 
@@ -67,22 +67,22 @@ Run SKF Skill Check with `--fix` against the compiled skill staging directory, w
 
 ```bash
 # Before the guard: hash SKILL.md
-uv run {hashContentHelper} hash <staging-skill-dir>/SKILL.md
+uv run {hashContentHelper} hash "<staging-skill-dir>/SKILL.md"
 # stash the returned `content_hash` as `skill_md_hash_before`
 
 # Phase 1: capture before the tool call
-uv run {descriptionGuardHelper} capture <staging-skill-dir>/SKILL.md > "{run_dir}/description-guard.json"
+uv run {descriptionGuardHelper} capture "<staging-skill-dir>/SKILL.md" > "{run_dir}/description-guard.json"
 # the snapshot lands in the run folder; read its `description` as `guarded_description`
 
 # Phase 2: run SKF Skill Check
-uv run {skillCheckHelper} check <staging-skill-dir> --fix --format json --profile parity --skill-dir-name {skill-name} > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"
+uv run {skillCheckHelper} check "<staging-skill-dir>" --fix --format json --profile parity --skill-dir-name '{skill-name}' > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"
 
 # Phases 3+4: verify and restore after the tool call
-uv run {descriptionGuardHelper} verify-restore <staging-skill-dir>/SKILL.md \
+uv run {descriptionGuardHelper} verify-restore "<staging-skill-dir>/SKILL.md" \
     --captured-file "{run_dir}/description-guard.json"
 
 # After the guard: hash SKILL.md again
-uv run {hashContentHelper} hash <staging-skill-dir>/SKILL.md
+uv run {hashContentHelper} hash "<staging-skill-dir>/SKILL.md"
 # stash the returned `content_hash` as `skill_md_hash_after`
 ```
 
@@ -112,14 +112,14 @@ Rely on the parsed JSON, not the exit code. Fix in the staged SKILL.md what each
 
 ```bash
 # Phase 1: capture before the split
-uv run {descriptionGuardHelper} capture <staging-skill-dir>/SKILL.md > "{run_dir}/description-guard.json"
+uv run {descriptionGuardHelper} capture "<staging-skill-dir>/SKILL.md" > "{run_dir}/description-guard.json"
 # the snapshot lands in the run folder; read its `description` as `guarded_description`
 
 # Phase 2: the split
-uv run {shardBodyHelper} <staging-skill-dir>/SKILL.md --budget 400
+uv run {shardBodyHelper} "<staging-skill-dir>/SKILL.md" --budget 400
 
 # Phases 3 and 4: verify and restore after the split
-uv run {descriptionGuardHelper} verify-restore <staging-skill-dir>/SKILL.md \
+uv run {descriptionGuardHelper} verify-restore "<staging-skill-dir>/SKILL.md" \
     --captured-file "{run_dir}/description-guard.json"
 ```
 
@@ -138,7 +138,7 @@ Then re-validate: the score refresh below is that call.
 **Score refresh.** A split or a §0 restore changes SKILL.md after §2 scored it. Once §4 is done, split or not, run SKF Skill Check again, without `--fix`; after a split, this call is the re-validation above:
 
 ```bash
-uv run {skillCheckHelper} check <staging-skill-dir> --format json --profile parity --skill-dir-name {skill-name} > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"
+uv run {skillCheckHelper} check "<staging-skill-dir>" --format json --profile parity --skill-dir-name '{skill-name}' > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"
 ```
 
 If its quality score differs from section 2's, update the evidence-report with the newer score. When the file does not start with a JSON object (exit 2, or a stopped call), keep section 2's score.
@@ -188,14 +188,14 @@ Rely on the JSON, not the exit code: bind `{tessl_status}` ← `status`, `{tessl
 **Re-derive the computed fields with `{renderMetadataStatsHelper}` in check mode** rather than re-doing the arithmetic by hand. Use `{renderMetadataStatsHelper}` (SKF's `skf-render-metadata-stats.py` helper under the module root; if it is missing, **HARD HALT** (exit code 3, `helper-missing`, phase `validate`): "Cannot check metadata.json: skf-render-metadata-stats.py is missing. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run create-skill."), then run it against the staged provenance-map and metadata.json:
 
 ```bash
-uv run {renderMetadataStatsHelper} <staging-skill-dir>/provenance-map.json \
-    --check <staging-skill-dir>/metadata.json --fix
+uv run {renderMetadataStatsHelper} "<staging-skill-dir>/provenance-map.json" \
+    --check "<staging-skill-dir>/metadata.json" --fix
 ```
 
 It takes the judgment values from `metadata.json` and infers the shape (`--shape` overrides it). Parse its JSON, not the exit code:
 
 - **`coherence.ok: true`**: the computed fields are internally consistent; record "Metadata: PASS", or the auto-fixed line below when an earlier call of this section listed fields in `fixed`.
-- **A `provenance.entries[<i>].*` violation** (handle these before any other): entry `<i>` of the staged provenance map (its `export_name` is in the violation) carries a label its `extraction_method` does not allow (one compile §4 did not settle): relabel it by the Relabel Rule in `{relabelRuleData}`, resolving `{verifyProvenanceCompletenessHelper}` (SKF's `skf-verify-provenance-completeness.py` helper under the module root) for its `kind-at` lookup. Write the relabeled map with `uv run {atomicWriteHelper} write --target <staging-skill-dir>/provenance-map.json`, then re-run the check above and act on its new result: a relabeled `signature_source` moves the distribution, so the computed-value fixes below come from the re-run, and a violation left as a WARN does not block them. Record the relabeled export names, and each WARN left, on the evidence report's `Provenance labels` line (§8).
+- **A `provenance.entries[<i>].*` violation** (handle these before any other): entry `<i>` of the staged provenance map (its `export_name` is in the violation) carries a label its `extraction_method` does not allow (one compile §4 did not settle): relabel it by the Relabel Rule in `{relabelRuleData}`, resolving `{verifyProvenanceCompletenessHelper}` (SKF's `skf-verify-provenance-completeness.py` helper under the module root) for its `kind-at` lookup. Write the relabeled map with `uv run {atomicWriteHelper} write --target "<staging-skill-dir>/provenance-map.json"`, then re-run the check above and act on its new result: a relabeled `signature_source` moves the distribution, so the computed-value fixes below come from the re-run, and a violation left as a WARN does not block them. Record the relabeled export names, and each WARN left, on the evidence report's `Provenance labels` line (§8).
 - **`coherence.ok: false`**: each `violations[]` entry is `{field, expected, actual}` where `expected` is the correct value. `--fix` already wrote the `expected` of each computed-value violation (`field` starting `stats.` or `confidence_distribution.`) into `metadata.json`, leaving every other field (e.g. `stats.notes` on a reference app) untouched, and lists those fields in `fixed`. While a `provenance.entries[<i>].signature_source` or `.extraction_method` violation is present it holds back the `confidence_distribution.*` fixes, since the distribution is binned from that label, and the re-run after the relabel above writes them; any other label violation holds back no fix. When `fixed` is not empty, in this call or an earlier one of this section, record "Metadata: auto-fixed {N} computed-value discrepanc(y|ies)" listing its fields and those of the earlier calls, {N} their count. These are computed values, so the helper is authoritative: a `confidence_distribution` violation is a per-entry mis-binning (T2 annotations + T3 doc items counted on top of the per-export tiers); the helper's per-entry counts replace them. The carve-out is handled by `--shape`: a **reference-app** distribution sums to the per-citation count, a consistent state, not a violation. A `provenance.file_entries.*` violation is not a computed metadata field: it means the provenance-map `file_entries` and metadata counts disagree; record it as a warning for manual reconciliation rather than auto-editing the count.
 
 Then verify the two fields the helper does not own (genuine constants/contract):
@@ -209,10 +209,10 @@ Check that each staged provenance entry's `source_line` is the line that defines
 ```bash
 rm -f "{verify_json}"
 uv run {verifyProvenanceCompletenessHelper} verify \
-    --metadata <staging-skill-dir>/metadata.json \
-    --provenance <staging-skill-dir>/provenance-map.json \
-    --source-root {source_root} \
-    --skill-dir <staging-skill-dir> \
+    --metadata "<staging-skill-dir>/metadata.json" \
+    --provenance "<staging-skill-dir>/provenance-map.json" \
+    --source-root "{source_root}" \
+    --skill-dir "<staging-skill-dir>" \
     --check-node-kinds \
     -o "{verify_json}"
 ```
@@ -226,12 +226,12 @@ Fix the findings that have one answer, in this order, then run the command above
    ```bash
    uv run {verifyProvenanceCompletenessHelper} fix \
        --verify "{verify_json}" \
-       --provenance <staging-skill-dir>/provenance-map.json \
-       --skill-dir <staging-skill-dir>
+       --provenance "<staging-skill-dir>/provenance-map.json" \
+       --skill-dir "<staging-skill-dir>"
    ```
 
    It gives each mismatched citation its `expected_prefix`, moves each `source_line` that has exactly one value in `definition_lines` there (not an item with `move_by_hand`), with the citations of the old line in SKILL.md and `references/` (a range by both ends, each citation at most once), writes each changed file through the atomic writer, and prints `applied[]`, `left_as_warn[]` (each finding it left, with its `why`), `files_written[]` and `summary`, on exit 0 and on exit 1 (it left a WARN) alike. A `stale[]` item that carries `folded_to` is a bookkeeping variant (`X_def`, `X_exact`, `a11y_X`) its file never names: its line was checked against that base, so its `definition_lines` are the base's. Exit 2 prints no JSON (its stderr line names any file it already wrote): list a WARN, `not fixed: verifier error` with that line, and go on to item 2.
-2. **Node kinds.** For each `node_kinds[]` item (`reason` is `invalid-kind` or `error-kind`), take the entry at its `entry_index` in the staged provenance map (its `export_name` and `source_file` confirm it; item 1's `fix` may have moved its `source_line`) and set its `ast_node_type` to the node kind the Relabel Rule in `{relabelRuleData}` gives: the kind of the recipe the export's `ast_recipe` names in the extraction inventory step 3 §5 wrote, `{project-root}/_bmad-output/.skf-stage/{skill-name}.inventory.json`, else its `kind-at` lookup at the entry's current `source_line`. When the rule gives no kind, list a WARN with its reason. Never invent a kind, and never change `extraction_method` to clear the finding. Write the map with `uv run {atomicWriteHelper} write --target <staging-skill-dir>/provenance-map.json`.
+2. **Node kinds.** For each `node_kinds[]` item (`reason` is `invalid-kind` or `error-kind`), take the entry at its `entry_index` in the staged provenance map (its `export_name` and `source_file` confirm it; item 1's `fix` may have moved its `source_line`) and set its `ast_node_type` to the node kind the Relabel Rule in `{relabelRuleData}` gives: the kind of the recipe the export's `ast_recipe` names in the extraction inventory step 3 §5 wrote, `{project-root}/_bmad-output/.skf-stage/{skill-name}.inventory.json`, else its `kind-at` lookup at the entry's current `source_line`. When the rule gives no kind, list a WARN with its reason. Never invent a kind, and never change `extraction_method` to clear the finding. Write the map with `uv run {atomicWriteHelper} write --target "<staging-skill-dir>/provenance-map.json"`.
 
 If that second run leaves no JSON at `{verify_json}`, record the fixes already applied and `second run: verifier error`, and continue to §8. Fix nothing else, and triage what is left:
 
@@ -243,7 +243,7 @@ Record the result on the evidence report's `Provenance lines` line (§8): `pass`
 
 ### 8. Update Evidence Report
 
-Write the validation results into the staged `<staging-skill-dir>/evidence-report.md`, in place of the `[PENDING: populated by step 6]` placeholders compile left and of the line under `## Auto-Fixed Issues`, which compile wrote before §2 ran, with `uv run {atomicWriteHelper} write --target <staging-skill-dir>/evidence-report.md`: step 7 promotes that file as it is. In the same write, add under `## Remaining Warnings` the notes steps 5a to 5c kept for the evidence report (the doc-sources note, `{temporal_feeder_notice}` when step 5c set it, because the Deep-tier temporal feeder held no files), the QMD warnings steps 3b and 3c recorded (an embed warning, for a collection registered as `pending`, and the warning that a collection indexes another checkout's folder, for one they left as it is) and, once each, the skipped authoritative-files scan when the inventory's `authoritative_files_scan` records `not_scanned` (a remote source that was never cloned; the `skipped` count of candidates the user skipped is not a warning). When no split ran and the staged `references/` holds no file, the Body line says `Tier-2 kept inline (references/ empty)`, so an audit can tell inline by design from a split that failed.
+Write the validation results into the staged `<staging-skill-dir>/evidence-report.md`, in place of the `[PENDING: populated by step 6]` placeholders compile left and of the line under `## Auto-Fixed Issues`, which compile wrote before §2 ran, with `uv run {atomicWriteHelper} write --target "<staging-skill-dir>/evidence-report.md"`: step 7 promotes that file as it is. In the same write, add under `## Remaining Warnings` the notes steps 5a to 5c kept for the evidence report (the doc-sources note, `{temporal_feeder_notice}` when step 5c set it, because the Deep-tier temporal feeder held no files), the QMD warnings steps 3b and 3c recorded (an embed warning, for a collection registered as `pending`, and the warning that a collection indexes another checkout's folder, for one they left as it is) and, once each, the skipped authoritative-files scan when the inventory's `authoritative_files_scan` records `not_scanned` (a remote source that was never cloned; the `skipped` count of candidates the user skipped is not a warning). When no split ran and the staged `references/` holds no file, the Body line says `Tier-2 kept inline (references/ empty)`, so an audit can tell inline by design from a split that failed.
 
 Fill the `## Validation Results`, `## Quality Score Breakdown`, `## Description Guard`, `## Auto-Fixed Issues`, `## Remaining Warnings` and `## Tessl Review` blocks of `{skillSectionsData}`'s evidence-report.md Structure (load that section) with what §1 to §7a recorded, and the Security row as §5 gives it.
 

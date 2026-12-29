@@ -1021,8 +1021,8 @@ BINDINGS = {
     "{tessl_content_suggestions}": "content_suggestions",
 }
 BINDING_RE = re.compile(r"^- `(\{[a-z_]+\})` ← `([a-z_.]+)`$", re.M)
-COLLECT_CMD = ('uv run {tesslReviewHelper} collect "{tessl_run_id}" --workspace "{tessl_workspace}" '
-               '--tessl-version "{tessl_version}"')
+COLLECT_CMD = ("uv run {tesslReviewHelper} collect '{tessl_run_id}' --workspace='{tessl_workspace}' "
+               "--tessl-version='{tessl_version}'")
 COUNT_WORDS = {3: ("three", "third"), 4: ("four", "fourth"), 5: ("five", "fifth"), 6: ("six", "sixth"),
                7: ("seven", "seventh"), 8: ("eight", "eighth")}
 VALIDATOR_CMD = 'uv run {frontmatterValidator} "<staging-skill-dir>/SKILL.md" --forbid-angle-brackets'

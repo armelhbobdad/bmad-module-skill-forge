@@ -539,6 +539,60 @@ class TestFlagsAreSpelledInFull:
             name: False for name in sub.choices}
 
 
+class TestVersionOf:
+    """`set --version-of <metadata.json>`: Export Skill's call, so that no command holds the version that file states."""
+
+    @pytest.fixture
+    def metadata(self, tmp_path):
+        """A package folder whose name is another version than the one its metadata.json states."""
+        path = tmp_path / "it's a skill" / "1.2.3" / "demo" / "metadata.json"
+        path.parent.mkdir(parents=True)
+        return path
+
+    @pytest.mark.parametrize("stated", ["1.2.3", "1.2.3+build.5", "1.2.4", "v1.2.3", " 1.2.3 ", "it's 1.2.3", "-1.2.3", "1.2.3 \u00e9",
+                                        "--ides=cursor", "--version-of=x"])
+    def test_it_records_what_the_typed_version_records(self, manifest_path, metadata, stated):
+        """The same entry as `set <name> <version>` with that text, whatever it holds."""
+        before = {"schema_version": "2", "exports": {"demo": {"active_version": "1.0.0", "versions": {
+            "1.0.0": {"ides": ["claude-code"], "last_exported": "2026-02-01", "status": "active"}}}}}
+        metadata.write_bytes(json.dumps({"name": "demo", "version": stated, "spec_version": "1.3"}).encode("utf-8"))
+        entries = []
+        for version in (["--version-of", str(metadata), "--", "demo"], [f"--version-of={metadata}", "--", "demo"], ["--", "demo", stated]):
+            manifest_path.write_bytes(json.dumps(before).encode("utf-8"))
+            code, out = _cli(manifest_path.parent, "set", "--ides=cursor", *version)
+            assert (code, out["status"], out["version"]) == (0, "ok", stated)
+            entry = mod.cmd_get(manifest_path, "demo")["entry"]
+            assert entry["versions"][stated].pop("last_exported") in _today()
+            entries.append(entry)
+        assert entries[0] == entries[1] == entries[2] == {"active_version": stated, "versions": {
+            "1.0.0": {"ides": ["claude-code"], "last_exported": "2026-02-01", "status": "archived"},
+            stated: {"ides": ["cursor"], "status": "active"}}}
+
+    @pytest.mark.parametrize(("held", "error"), [
+        (None, "cannot read the version of"), (b"{", "cannot read the version of"), (b"\xff", "cannot read the version of"),
+        (b'\xef\xbb\xbf{"version": "1.2.3"}', "cannot read the version of"),  # a byte order mark, as the gate reads it
+        (b"[]", "names no `version`"), (b"{}", "names no `version`"), (b'{"version": ""}', "names no `version`"),
+        (b'{"version": null}', "names no `version`"), (b'{"version": 1.4}', "names no `version`")])
+    def test_a_file_that_states_none_leaves_the_manifest_as_it_was(self, manifest_path, metadata, held, error):
+        """The export gate refuses each of these before the export starts, so only a file changed since then ends here."""
+        manifest_path.write_bytes(b'{"schema_version": "2", "exports": {}}')
+        if held is not None:
+            metadata.write_bytes(held)
+        code, out = _cli(manifest_path.parent, "set", "--version-of", str(metadata), "--", "demo")
+        assert (code, out["status"]) == (1, "error") and error in out["error"] and str(metadata) in out["error"]
+        assert manifest_path.read_bytes() == b'{"schema_version": "2", "exports": {}}'
+
+    @pytest.mark.parametrize("typed", [["demo", "2.0.0"], ["demo", "--ide", "cursor"], ["--", "demo", "--keep"], ["--", "demo", "-1.2.3"], []])
+    def test_it_takes_no_version_beside_it(self, manifest_path, metadata, typed):
+        metadata.write_bytes(b'{"version": "1.2.3"}')
+        code, out = _cli(manifest_path.parent, "set", "--version-of", str(metadata), *typed)
+        assert (code, out["status"]) == (1, "error") and not manifest_path.exists()
+
+    def test_a_typed_version_after_an_option_is_still_read(self, manifest_path):
+        code, out = _cli(manifest_path.parent, "set", "demo", "--ides", "cursor", "2.0.0", "--keep-last-exported")
+        assert (code, out["version"]) == (0, "2.0.0")
+
+
 class TestDropKeepAndOlderVersions:
     """#1160: Drop Skill's keep (`set --keep-last-exported`) and its one deprecate call over several versions."""
 

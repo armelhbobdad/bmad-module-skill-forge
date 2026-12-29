@@ -16,12 +16,12 @@ A pre-authored brief can be ratified instead: reviewed and written to `{forge_da
 ## Conventions
 
 - Bare paths (e.g. `references/<name>.md`) resolve from the skill root, inside a `references/` file too: only a stage's frontmatter `nextStepFile`, `reviseStepFile`, `analyzeStepFile` and `ratifyTargetFile` name a file beside it.
-- **Module-level path exception:** bare paths beginning with `knowledge/` or `shared/` resolve from the SKF module root ({project-root}/_bmad/skf/scripts/), not the skill root; e.g. `knowledge/tool-resolution.md` and `shared/health-check.md`.
+- **Module-level path exception:** bare paths beginning with `knowledge/` or `shared/` resolve from the SKF module root ({project-root}/_bmad/skf/scripts/), not the skill root.
 - **Other SKF skills:** no stage reads another skill's folder: files several skills read sit in `shared/references/`.
 - `{skill-root}` resolves to this skill's installed directory (where `customize.toml` lives, if present).
 - `{project-root}`-prefixed paths resolve from the project working directory.
 - `{skill-name}` is the brief's approved `name`, never this skill's folder name.
-- Commands need a POSIX shell: keep the single quotes they show around a value, each `'` in it written `'\''`, or its text may run.
+- Commands need a POSIX shell. Keep the quotes they show, or a value's text may run: in single quotes write its `'` as `'\''`, in double quotes put `\` before its `"`, `$`, `` ` `` and `\`. Put double quotes around a bare path, a helper's too.
 
 ## Role
 
@@ -35,7 +35,7 @@ These rules apply to every step in this workflow:
 - Agent calls: pass `run_in_background: false` where the tool offers it, parallel ones in one message. Read a subagent's output only after its completion result or notification, never at a launch acknowledgement; if that comes only in a later turn, end the turn and resume the step without dispatching again. Wait for each long-running command to exit; under `claude -p` or the SDK end no turn while either runs. A subagent silent an hour after launch failed: stop it if the host can, and wait no more.
 - **Lazy-load:** load a `references/*.md` or `assets/*.md` file in the section that needs it, never at step entry, and not at all when that section is skipped.
 - If `{headless_mode}` is true, auto-proceed through confirmation gates with their default action and log each auto-decision
-- Record each warning the moment it is raised, each `warn:` line a step logs included: `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "<text>"`, or `--warnings-file` on a helper's saved JSON. Text that quotes a helper or the user goes through a file: write it to `{run_dir}/warning.txt`, then pass `--warning "$(cat "{run_dir}/warning.txt")"`.
+- Record each warning the moment it is raised, each `warn:` line a step logs included: write it to `{run_dir}/warning.txt` with a file write, never `echo`, then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`, or `--warnings-file` on a helper's saved JSON.
 
 ## Halt Contract
 

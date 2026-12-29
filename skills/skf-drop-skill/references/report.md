@@ -34,7 +34,7 @@ Set `remaining_versions_display = "(skill fully removed)"`.
 Read the target skill's versions from the roster:
 
 ```bash
-uv run {dropRosterHelper} skills "{skills_output_folder}" --forge-data-folder "{forge_data_folder}" --skill "{target_skill}"
+uv run {dropRosterHelper} skills "{skills_output_folder}" --forge-data-folder "{forge_data_folder}" --skill='{target_skill}'
 ```
 
 List each `versions` row of its one `skills` entry whose `in_manifest` is true, in the roster's order (newest first, so `0.10.0` precedes `0.9.0`), with its `status`, and mark the row whose `active` is true with a trailing `*`; that list is `remaining_versions_display`.
@@ -43,7 +43,7 @@ When the call exits non-zero, or prints no JSON, set `remaining_versions_display
 
 ### 2. Render the Report
 
-Show the report in one block: the operation (Deprecate or Purge), `{target_skill}` and `target_versions` (or "ALL"); when `keep_version` is bound, that `{keep_version}` is now the active version; whether the manifest was updated (`manifest_updated`); the context files rebuilt (`context_files_updated`, or "(none)") and each one in `context_files_failed`; for a purge, the folders deleted (`files_deleted`, or "(none: nothing on disk)"), `disk_freed`, each `delete_failures` path with its error and its fix `rm -rf {path}`, and `forge_left_in_place` as "Left in place (not SKF output)" when it is set; `remaining_versions_display`; for a deprecate, that the files stay on disk and that setting the version's `status` back to `"active"` or `"archived"` in `{skills_output_folder}/.export-manifest.json`, then running `[EX] Export Skill`, reverses the drop; and each `verification_errors` entry with its manual fix.
+Show the report in one block: the operation (Deprecate or Purge), `{target_skill}` and `target_versions` (or "ALL"); when `keep_version` is bound, that `{keep_version}` is now the active version; whether the manifest was updated (`manifest_updated`); the context files rebuilt (`context_files_updated`, or "(none)") and each one in `context_files_failed`; for a purge, the folders deleted (`files_deleted`, or "(none: nothing on disk)"), `disk_freed`, each `delete_failures` path with its error and its fix `rm -rf "{path}"`, and `forge_left_in_place` as "Left in place (not SKF output)" when it is set; `remaining_versions_display`; for a deprecate, that the files stay on disk and that setting the version's `status` back to `"active"` or `"archived"` in `{skills_output_folder}/.export-manifest.json`, then running `[EX] Export Skill`, reverses the drop; and each `verification_errors` entry with its manual fix.
 
 ### Result Contract
 

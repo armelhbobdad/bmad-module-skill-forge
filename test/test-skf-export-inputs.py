@@ -319,7 +319,7 @@ def test_the_confirm_screen_renders_the_export_gate_verdict_without_restating_it
     for field in ("`export_status`", "`validation.metadata.recommended_missing`", "`validation.crossref_7b.orphans`"):
         assert field in summary, field
     # The verdict lost from context: §5 runs the gate again on that package.
-    assert ("Only when it is not in context, run `uv run {validateOutputHelper} {resolved_skill_package} "
+    assert ('Only when it is not in context, run `uv run {validateOutputHelper} "{resolved_skill_package}" '
             "--export-gate` again: the same package gives the same verdict.") in summary
     gate = _section(_read(LOAD), "**Validation (the export gate):**", "### 3. Read Skill Metadata")
     assert "**Retain this JSON as the export verdict**: §5 renders each skill's package status from it" in gate

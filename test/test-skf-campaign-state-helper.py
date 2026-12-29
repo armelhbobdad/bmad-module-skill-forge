@@ -605,7 +605,7 @@ class TestSetSkillExport:
         assert state["skills"][0]["status"] == "completed"
         assert mod.validation_errors(state) == []
         step = (REPO_ROOT / "skills" / "skf-campaign" / "references" / "step-10-export.md").read_text(encoding="utf-8")
-        assert "--skill {name} --export failed --export-halt-reason <reason>` (no exit code), `no-result` for no line" in step
+        assert "--skill '{name}' --export failed --export-halt-reason <reason>` (no exit code), `no-result` for no line" in step
         assert "`result-unreadable` for a line that does not parse or has no `exit_code`" in step
 
     @pytest.mark.parametrize(

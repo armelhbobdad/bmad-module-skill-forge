@@ -75,7 +75,7 @@ Skip to [Write the Kept Pairs](#3-write-the-kept-pairs) with these pairs: the [V
 **VS verdicts (architecture-document pairs).** Use `{validateFeasibilityReportHelper}` (SKF's `skf-validate-feasibility-report.py` helper under the module root) and locate the [VS] report through it (see `shared/references/feasibility-report-schema.md`):
 
 ```bash
-uv run {validateFeasibilityReportHelper} --locate "{forge_data_folder}" --project-name "{project_name}"
+uv run {validateFeasibilityReportHelper} --locate "{forge_data_folder}" --project-name='{project_name}'
 ```
 
 Act on the first of these that applies:

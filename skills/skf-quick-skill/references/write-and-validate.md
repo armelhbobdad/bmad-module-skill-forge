@@ -34,7 +34,7 @@ Resolve `{version}` ← the `version` of `{run_dir}/metadata.json`, which step 4
 **Ownership check.** Run it before creating any directory and before the overwrite prompt below. Use `{skillInventoryHelper}` (SKF's `skf-skill-inventory.py` helper under the module root) and run:
 
 ```bash
-uv run {skillInventoryHelper} {skills_output_folder} --skill {repo_name} --write-check --write-version '{version}' --forge-data-folder {forge_data_folder}
+uv run {skillInventoryHelper} "{skills_output_folder}" --skill '{repo_name}' --write-check --write-version '{version}' --forge-data-folder "{forge_data_folder}"
 ```
 
 `--forge-data-folder` only tells the helper whether both settings name one folder.
@@ -72,7 +72,7 @@ If `{skill_package}/metadata.json` exists, confirm with user before overwriting:
 - **If user selects Y:** when `{existing_generator}` is neither `quick-skill` nor null, remove the old package first, so none of its files (create-skill's `references/` and `extraction-rules.yaml`, for example) stays beside the quick skill, and set `{replaced_build}` ← `{existing_generator}` for step 6's summary. The `case` guard removes nothing unless the path is this skill's version package:
 
   ```bash
-  case "{skill_package}" in */{repo_name}/{version}/{repo_name}) rm -rf "{skill_package}" && mkdir -p "{skill_package}" ;; esac
+  case "{skill_package}" in *'/{repo_name}/{version}/{repo_name}') rm -rf "{skill_package}" && mkdir -p "{skill_package}" ;; esac
   ```
 
   Proceed to section 2.
@@ -157,7 +157,7 @@ Now use `{descriptionGuardHelper}` and `{hashContentHelper}` (SKF's `skf-hash-co
 ```bash
 uv run {hashContentHelper} hash "{skill_package}/SKILL.md" > "{run_dir}/skill-md-hash-before.json"
 uv run {descriptionGuardHelper} capture "{skill_package}/SKILL.md" > "{run_dir}/description-guard.json"
-uv run {skillCheckHelper} check "{skill_package}" --fix --format json --profile parity --skill-dir-name {repo_name} > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"; echo "skill-check exited $?"
+uv run {skillCheckHelper} check "{skill_package}" --fix --format json --profile parity --skill-dir-name '{repo_name}' > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"; echo "skill-check exited $?"
 uv run {descriptionGuardHelper} verify-restore "{skill_package}/SKILL.md" --captured-file "{run_dir}/description-guard.json"
 uv run {hashContentHelper} hash "{skill_package}/SKILL.md" > "{run_dir}/skill-md-hash-after.json"
 ```
@@ -168,7 +168,7 @@ uv run {hashContentHelper} hash "{skill_package}/SKILL.md" > "{run_dir}/skill-md
 
 **Rewrite note.** The two `hash` commands tell whether `--fix` changed SKILL.md. Bind `{skill_md_changed}` ← true when the `content_hash` in `{run_dir}/skill-md-hash-before.json` differs from the one in `{run_dir}/skill-md-hash-after.json`, taken after the last `verify-restore` (run the second `hash` command again after a `verify-restore` re-run). When `{hashContentHelper}` is missing (leave both `hash` commands out) or either file holds no `content_hash`, SKILL.md was not hashed: bind `{skill_md_changed}` ← true as well. When `{skill_md_changed}` is true, record the validation note "SKF Skill Check --fix rewrote SKILL.md", or "SKILL.md may have been rewritten (not hashed) by SKF Skill Check --fix" when it was not hashed, which §6 lists with the auto-fixed issues. When the block above did not run (the guard below is missing), `--fix` did not run: hash nothing and bind `{skill_md_changed}` ← false.
 
-**If `{descriptionGuardHelper}` is missing**, nothing rebuilds a frontmatter that does not parse, and never run `--fix` unguarded. Run `uv run {skillCheckHelper} check "{skill_package}" --format json --profile parity --skill-dir-name {repo_name}` instead, which validates without fixing, with the same capture (`> "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"`, its exit code noted), and log the validation issue "description guard unavailable (`skf-description-guard.py` missing): SKF Skill Check ran without `--fix`".
+**If `{descriptionGuardHelper}` is missing**, nothing rebuilds a frontmatter that does not parse, and never run `--fix` unguarded. Run `uv run {skillCheckHelper} check "{skill_package}" --format json --profile parity --skill-dir-name '{repo_name}'` instead, which validates without fixing, with the same capture (`> "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"`, its exit code noted), and log the validation issue "description guard unavailable (`skf-description-guard.py` missing): SKF Skill Check ran without `--fix`".
 
 **If `{run_dir}/skill-check.json` does not start with a JSON object**, SKF Skill Check stopped before it validated (exit 2 on a usage or internal error, which prints nothing on stdout): log "SKF Skill Check failed: {the stderr line that names the cause, or its last line}" and run the frontmatter validator below. Otherwise it validated: §6 reads the score and the remaining diagnostics from that JSON, and nothing follows the JSON on stdout.
 
@@ -177,7 +177,7 @@ uv run {hashContentHelper} hash "{skill_package}/SKILL.md" > "{run_dir}/skill-md
 **If SKF Skill Check printed no JSON**, run the shared frontmatter validator. `{frontmatterValidator}` is `{frontmatterValidatorHelper}`, SKF's `skf-validate-frontmatter.py` helper under the module root. If it is missing, nothing can check the frontmatter: HARD HALT with **exit code 3 (resolution-failure)**, in interactive mode too: "**`{skill_package}` was written but not validated.** SKF Skill Check printed no result and SKF's frontmatter validator (`skf-validate-frontmatter.py`) is missing from {project-root}/_bmad/skf/scripts/, so ask the bmad skill to run `bmad setup skf` from the project root, then re-run." Stage `{"phase": "write-and-validate", "halt_reason": "resolution-failure", "reason": "The skill was written but not validated: the frontmatter validator is missing.", "skill_package": "{skill_package}", "outputs": {<each deliverable §2 wrote, as "metadata", "skill_md" or "context_snippet" with its path>}, "details": {"cause": "frontmatter-validator-missing"}}` as `{run_dir}/halt.json` and run `uv run {emitEnvelopeHelper} emit-halt --workflow skf-quick-skill --run-dir "{run_dir}" --result-dir "{skill_package}" --target stderr < "{run_dir}/halt.json"`.
 
 ```bash
-uv run {frontmatterValidator} "{skill_package}/SKILL.md" --skill-dir-name {repo_name} > "{run_dir}/frontmatter.json"
+uv run {frontmatterValidator} "{skill_package}/SKILL.md" --skill-dir-name '{repo_name}' > "{run_dir}/frontmatter.json"
 ```
 
 The validator writes its JSON, with `status` (`pass`/`fail`), `issues[]` (each with `severity`, `field` and `message`) and `frontmatter` (the parsed name and description), to `{run_dir}/frontmatter.json`, where §6 reads the issues.

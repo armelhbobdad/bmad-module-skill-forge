@@ -18,7 +18,7 @@ Before invoking the tool, snapshot the on-disk `description` value into the run 
 
 ```bash
 uv run {descriptionGuardHelper} \
-    capture <skill-md-path> > <run-folder>/description-guard.json
+    capture "<skill-md-path>" > "<run-folder>/description-guard.json"
 ```
 
 The file holds `capture`'s output:
@@ -42,11 +42,11 @@ After the tool completes, run:
 
 ```bash
 uv run {descriptionGuardHelper} \
-    verify-restore <skill-md-path> \
-    --captured-file <run-folder>/description-guard.json
+    verify-restore "<skill-md-path>" \
+    --captured-file "<run-folder>/description-guard.json"
 ```
 
-`--captured-file <path>` reads the snapshot from a JSON file's `description`: `capture`'s output saved in the run folder, or another JSON file whose `description` holds the value (quick-skill re-runs with its `metadata.json`). Every calling step passes the file, so the description never passes through a shell string. An empty or whitespace-only `description` in the file is refused like an empty `--captured-description` (below), and so is a file the helper cannot read or that holds no string `description`.
+`--captured-file "<path>"` reads the snapshot from a JSON file's `description`: `capture`'s output saved in the run folder, or another JSON file whose `description` holds the value (quick-skill re-runs with its `metadata.json`). Every calling step passes the file, so the description never passes through a shell string. An empty or whitespace-only `description` in the file is refused like an empty `--captured-description` (below), and so is a file the helper cannot read or that holds no string `description`.
 
 The alternative, `--captured-description <value>`, is for a caller that holds no file and runs the helper with an argument list, without a shell. A shell string must never carry a description: inside double quotes the shell runs backticks and `$(...)`, expands `$name`, and a `"` ends the argument or drops out of it, so the call breaks, or the guard writes a changed description over one the tool never touched.
 
@@ -94,7 +94,7 @@ Splitting on whitespace and comparing token lists catches replaced words, trunca
 
 ```bash
 uv run {descriptionGuardHelper} \
-    rebuild <skill-md-path> --metadata <metadata.json>
+    rebuild "<skill-md-path>" --metadata "<metadata.json>"
 ```
 
 A frontmatter that parses is left alone (`{"rebuilt": false, ...}`, exit 0). One that does not is written again from those two fields, in the file's line ending, and the helper prints `{"rebuilt": true, "cause": "...", "note": "..."}`, the note one line that says what was wrong. That covers a SKILL.md that starts with a byte order mark, has no frontmatter, has one after blank lines, opens it with `--- ` or `----` or closes it with `--- `, `----` or `...`, has no closing line before the body's first Markdown heading, or holds one that is not valid YAML to PyYAML or to SKF Skill Check, which also refuses a repeated key, or one with no keys at all.
@@ -106,7 +106,7 @@ The helper reads the frontmatter line by line and keeps the body as written, tho
 Skills that run frontmatter compliance checks (e.g. `skf-create-skill validate.md`) should additionally re-validate the restored description against the frontmatter contract after restore: a restored value must still satisfy the length limit and required-field shape. (create-skill also checks the final description for angle brackets, in its validate §6, after every tool has run.) Run the frontmatter validator the calling step resolves (create-skill resolves `{frontmatterValidator}` from its `frontmatterValidatorHelper`):
 
 ```bash
-uv run {frontmatterValidator} <skill-md-path>
+uv run {frontmatterValidator} "<skill-md-path>"
 ```
 
 If the validator reports failure for the `description` field, flip the Schema row in the evidence report back to `FAIL` and record `description_guard_revalidation: FAIL` with the validator diagnostic. Do not halt; let the failure surface through the normal artifact path so step health-check and the result contract record it.

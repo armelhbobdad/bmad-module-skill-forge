@@ -150,7 +150,7 @@ Apply the first matching condition:
 
 ```
 .vue files (the Vue recipes), at any scope size
-  → CLI streaming with -c {scratch}/sgconfig.yml (find_code_by_rule cannot read them; see the Vue note in extraction-patterns-by-hand.md)
+  → CLI streaming with -c "{scratch}/sgconfig.yml" (find_code_by_rule cannot read them; see the Vue note in extraction-patterns-by-hand.md)
 
 Files in scope ≤ 500
   → Use ast-grep MCP tool: find_code_by_rule(yaml=<recipe>, max_results=150, output_format="json")
@@ -159,7 +159,7 @@ Files in scope ≤ 500
   → Merge the matches into extraction inventory
 
 Files in scope > 500
-  → CLI streaming: ast-grep scan -r {recipe_file} --json=stream + line-by-line Python processing
+  → CLI streaming: ast-grep scan -r "{recipe_file}" --json=stream + line-by-line Python processing
   → Process in directory batches, cap per-batch output
   → Merge batch results into extraction inventory
 ```
@@ -175,14 +175,14 @@ The `| head -N` at the end of the pipeline caps the exports kept, after the excl
 ```bash
 # {recipe_file}: one recipe's YAML in a scratch file (never inline: its regexes are quoted).
 # {recipe_id}, {node_kind}: its id and declared kind, each export's ast_recipe and ast_node_type.
-# .vue files: add -c {scratch}/sgconfig.yml (the by-hand file's Vue note). {HEAD_CAP}: the Recipe Runner's head cap.
+# .vue files: add -c "{scratch}/sgconfig.yml" (the by-hand file's Vue note). {HEAD_CAP}: the Recipe Runner's head cap.
 # {excludes_file}: the globs of the brief's scope.exclude, one per line, empty when it has none.
 # {paths_file}: the folder or the files to read, one per line. Write both with a file write: what a
 # file holds is never read as part of the command.
 # fnmatch is not the Files in scope rule above: its `*` also crosses `/`, and `**/x`
 # needs a folder before x, so add x too for a top-level file ('test_*' beside '**/test_*').
 # The patterns match ast-grep's file paths, relative to the root they name (no ./).
-tr '\n' '\0' < "{paths_file}" | xargs -0 ast-grep scan -r {recipe_file} --json=stream -- | uv run python -c "
+tr '\n' '\0' < "{paths_file}" | xargs -0 ast-grep scan -r "{recipe_file}" --json=stream -- | uv run python -c "
 import sys, json, fnmatch, signal
 if hasattr(signal, 'SIGPIPE'):  # POSIX only; Windows has no SIGPIPE
     signal.signal(signal.SIGPIPE, signal.SIG_DFL)

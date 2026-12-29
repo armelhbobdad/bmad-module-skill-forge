@@ -18,6 +18,7 @@ Renames a skill across all its versions with transactional safety: copy to the n
 - `{skill-name}` resolves to the skill directory's basename.
 - **Module-level path exception:** bare paths beginning with `knowledge/` or `shared/` resolve from the SKF module root ({project-root}/_bmad/skf/scripts/), not the skill root; e.g. `shared/health-check.md`, which the terminal step chains to. The envelope schema is the module root's `schemas/skf-rename-skill-result-envelope.v1.json`.
 - **Other SKF skills:** no stage reads another skill's folder: files several skills read sit in `shared/references/`.
+- Commands need a POSIX shell. Keep the quotes they show, or a value's text may run: in single quotes write its `'` as `'\''`, in double quotes put `\` before its `"`, `$`, `` ` `` and `\`. Put double quotes around a bare path, a helper's too.
 
 ## Role
 

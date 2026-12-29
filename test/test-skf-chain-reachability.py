@@ -488,7 +488,7 @@ def test_the_hook_runs_once_the_result_files_exist(skill: str) -> None:
     for path, line, after, before in _success_emits(skill):
         where = path.relative_to(SRC / skill).as_posix()
         if skill in HOOK_BEFORE_ENVELOPE:
-            if hook in after or (hook not in before and "complete: true" not in before[-600:]):
+            if hook in after or (hook not in before and "complete: true" not in before[-700:]):
                 wrong.append(f"{where}: campaign's hook must run before its envelope")
         elif "--result-dir" in line or skill in NO_RESULT_FILE:
             if hook not in after:

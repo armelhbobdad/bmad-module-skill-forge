@@ -116,7 +116,7 @@ def test_every_command_takes_a_repository_with_its_host():
     # The scan sees each form in the steps that hold it.
     seen = {(rel, form) for rel, form, _value in _taken(files)}
     assert seen >= {(RESOLUTION, "gh api"), (RESOLUTION, "helper"), (RESOLUTION, "gh_bridge"),
-                    (CREATE + "load-brief.md", "helper"), (CREATE + "component-extraction.md", "gh api"),
+                    (CREATE + "component-extraction.md", "gh api"),
                     (SHARED + "entry-points-by-hand.md", "gh api"), (SHARED + "source-resolution-protocols.md", "helper"),
                     (BRIEF + "analyze-target.md", "helper"), (BRIEF + "analyze-target.md", "git or curl"),
                     (BRIEF + "analyze-target.md", "docs or pins"), (BRIEF + "headless-args.md", "gh api"),
@@ -233,7 +233,7 @@ def test_only_a_helpers_answer_to_the_whole_address_fills_the_repository():
             assert files[rel].count(binding) == 1, (rel, binding)
     load = files[CREATE + "load-brief.md"]
     assert load.index("Bind `{github_repo}` ← null first") < load.index("**If `source_type: \"docs-only\"`:** Skip source")
-    assert "uv run {githubProbeHelper} repo --repo='{source_repo}'\n" in load
+    assert 'uv run {githubProbeHelper} repo --brief "{brief_path}"\n' in load
     for rel in (BRIEF + "headless-args.md", BRIEF + "analyze-target.md"):
         assert files[rel].count('uv run {resolvePackageHelper} parse-target --local-first --target-file "{run_dir}/target.txt"') == 1
 
@@ -351,13 +351,15 @@ def _command(rel: str, start: str) -> str:
     return command
 
 
-def _probe(address: str, monkeypatch, capsys) -> tuple[dict, list]:
-    """load-brief.md's check, typed with `address`, over probes that only note what they are asked."""
+def _probe(address: str, tmp_path: Path, monkeypatch, capsys) -> tuple[dict, list]:
+    """load-brief.md's check, typed for a brief that names `address`, over probes that only note what they are asked."""
     module, asked = _load(SCRIPTS / "skf-github-probe.py"), []
     found, missing = ("ok", json.dumps({"private": False, "default_branch": "main"}), ""), ("not-found", "", "HTTP 404")
     for name, answer in (("_gh", found), ("_api", missing), ("_git", missing)):
         monkeypatch.setattr(module, name, lambda *args, _name=name, _answer=answer: asked.append((_name, args)) or _answer)
-    command = _command(CREATE + "load-brief.md", "uv run {githubProbeHelper} repo").replace("{source_repo}", address)
+    brief = tmp_path / "skill-brief.yaml"
+    brief.write_text(json.dumps({"name": "widgets", "source_repo": address}), encoding="utf-8")
+    command = _command(CREATE + "load-brief.md", "uv run {githubProbeHelper} repo").replace("{brief_path}", brief.as_posix())
     module.main(shlex.split(command)[3:])
     return json.loads(capsys.readouterr().out), asked
 
@@ -374,9 +376,9 @@ GITHUB_FORMS = [
 
 
 @pytest.mark.parametrize("address", GITHUB_FORMS)
-def test_a_github_address_binds_its_repository(address, monkeypatch, capsys):
+def test_a_github_address_binds_its_repository(address, tmp_path, monkeypatch, capsys):
     """One grammar reads them all, for the probe of Create Skill and for the target of Brief Skill and Quick Skill."""
-    result, asked = _probe(address, monkeypatch, capsys)
+    result, asked = _probe(address, tmp_path, monkeypatch, capsys)
     assert (result["status"], result["repo"], result["default_branch"]) == ("ok", "acme/widgets", "main")
     assert asked and asked[0][0] == "_gh"
     resolver = _load(SCRIPTS / "skf-resolve-package.py")
@@ -407,8 +409,8 @@ def test_git_is_given_the_repository_the_probe_bound(hosts):
     "https://g\u0131thub.com/acme/widgets", "https://G\u0130THUB.COM/acme/widgets", "git@g\u0131thub.com:acme/widgets.git",
     "g\u0131thub.com:acme/widgets", "g\u0130thub.com/acme/widgets",
 ])
-def test_a_host_that_only_looks_like_github_binds_nothing(address, monkeypatch, capsys):
-    result, asked = _probe(address, monkeypatch, capsys)
+def test_a_host_that_only_looks_like_github_binds_nothing(address, tmp_path, monkeypatch, capsys):
+    result, asked = _probe(address, tmp_path, monkeypatch, capsys)
     assert (result["cause"], result["repo"], asked) == ("invalid-repo", None, [])
     assert _load(SCRIPTS / "skf-resolve-package.py").parse_target(address)["kind"] != "github"
     docs, pins = _load(SCRIPTS / "skf-detect-docs.py"), _load(SCRIPTS / "skf-validate-pins.py")
@@ -418,8 +420,8 @@ def test_a_host_that_only_looks_like_github_binds_nothing(address, monkeypatch, 
 
 @pytest.mark.parametrize("address, repo", [("git@github.com:22/widgets.git", "22/widgets"), ("github.com:443/widgets/", "443/widgets"),
                                            ("git@github.com:2222/widgets.git", "2222/widgets")])
-def test_a_number_is_the_owner_when_only_a_name_follows(address, repo, monkeypatch, capsys):
-    assert _probe(address, monkeypatch, capsys)[0]["repo"] == repo
+def test_a_number_is_the_owner_when_only_a_name_follows(address, repo, tmp_path, monkeypatch, capsys):
+    assert _probe(address, tmp_path, monkeypatch, capsys)[0]["repo"] == repo
 
 
 @pytest.mark.parametrize("address, repo, ref", [
@@ -441,17 +443,17 @@ def test_a_number_is_a_port_when_exactly_an_owner_and_a_name_follow(address, rep
 
 @pytest.mark.parametrize("address", ["https://github.com/acme", "github.com:acme", "https://www.github.com/", "github.com/acme",
                                      "ssh://git@ssh.github.com:443/acme", "git@ssh.github.com:acme"])
-def test_a_github_address_with_no_repository_is_no_other_host(address, monkeypatch, capsys):
+def test_a_github_address_with_no_repository_is_no_other_host(address, tmp_path, monkeypatch, capsys):
     """Brief Skill and Quick Skill ask for a repository then, and never say that the address is on another host."""
-    assert _probe(address, monkeypatch, capsys)[0]["repo"] is None
+    assert _probe(address, tmp_path, monkeypatch, capsys)[0]["repo"] is None
     assert _load(SCRIPTS / "skf-resolve-package.py").parse_target(address)["kind"] == "unparsed"
 
 
 @pytest.mark.parametrize("address", [GITLAB, GITLAB + ".git", "https://gitlab.com/group/sub/widgets", "gitlab.com/acme/widgets",
                                      "git@gitlab.com:acme/widgets.git", "https://git.example.com/acme/widgets.git",
                                      "https://ghe.example.com/acme/widgets", "ssh://git@ghe.example.com/acme/widgets"])
-def test_another_host_binds_no_repository_and_asks_nothing(address, monkeypatch, capsys):
-    result, asked = _probe(address, monkeypatch, capsys)
+def test_another_host_binds_no_repository_and_asks_nothing(address, tmp_path, monkeypatch, capsys):
+    result, asked = _probe(address, tmp_path, monkeypatch, capsys)
     assert (result["status"], result["cause"], result["repo"], asked) == ("unavailable", "invalid-repo", None, [])
 
 
@@ -502,13 +504,13 @@ def test_another_host_git_cannot_read_gives_the_halt_its_message(hosts):
 
 @pytest.mark.parametrize("address", ["https://git.example.com/widgets.git", "https://git.example.com/widgets",
                                      "git.example.com/widgets", "git@git.example.com:/srv/git/widgets.git"])
-def test_an_address_with_no_owner_ends_in_the_same_halt(address, hosts, monkeypatch, capsys):
+def test_an_address_with_no_owner_ends_in_the_same_halt(address, hosts, tmp_path, monkeypatch, capsys):
     """No GitHub repository and none git is asked for: the run stops there, and never reads the address as a folder."""
     brief = hosts / "brief.yaml"
     brief.write_text(f"name: widgets\nsource_repo: {address}\ntarget_version: '1.0.0'\n", encoding="utf-8")
     code, out = _resolve(address, brief)
     assert (code, out["status"], out["skip_reason"], out["message"], out["tree"]) == (0, "skipped", "not-remote", None, None)
-    assert _probe(address, monkeypatch, capsys)[0]["repo"] is None
+    assert _probe(address, tmp_path, monkeypatch, capsys)[0]["repo"] is None
     [skipped] = [line for line in _read(CREATE + "remote-source-access.md").splitlines() if line.startswith("- **`skipped`** (exit 0)")]
     halt = ("When `{github_repo}` is null and `{source_repo}` is no local folder, it is an address git cannot be given: halt as "
             "step 3 §2a says for a repository on another host that git could not read, with `{source_resolve_message}` = \"an "
@@ -536,11 +538,11 @@ HALT = ("**HARD HALT** (exit code 3, `source-not-found`, phase `extract`): \"Cou
         "{source_resolve_message}. Skill Forge reads a repository on another host than github.com only through git. Clone it and "
         "set `source_repo` in the brief to that folder. {access} Then re-run create-skill.\" `{host}` is the host the address "
         "names, without a port, and `{access}` goes by the kind of address:\n\n"
-        "- `https://`, or no scheme and a `/` after the host or its port: \"If `gh` is signed in to the host, `gh auth setup-git --hostname "
-        "{host}` lets git read it too.\"\n"
+        "- `https://`, or no scheme and a `/` after the host or its port: \"If `gh` is signed in to the host, `gh auth setup-git "
+        "--hostname='{host}'` lets git read it too.\"\n"
         "- SSH (`ssh://`, or a `:` after the host as in `git@{host}:owner/name`): \"Or check that your SSH key has access to "
         "{host}. If `gh` is signed in to the host, you can also write the address in its `https://` form and run `gh auth "
-        "setup-git --hostname {host}`, which has no effect on an SSH address.\"\n- Any other: leave it out.\n\n"
+        "setup-git --hostname='{host}'`, which has no effect on an SSH address.\"\n- Any other: leave it out.\n\n"
         "When `{source_resolve_status}` is `skipped`, leave `{access}` out. When `{source_resolve_reason}` is `git-unavailable`, "
         "leave it out too and put \"Install git, or clone the repository on another machine and set `source_repo` in the brief to "
         "a copy of that folder.\" in place of the \"Clone it\" sentence.\n")
@@ -565,8 +567,8 @@ def test_create_skill_goes_on_without_github_for_another_host_and_stops_for_no_a
     load = _read(CREATE + "load-brief.md")
     assert load.count("\n**If source_repo is a local path** (a folder that exists, a path that starts with `/`, `./`, `../` or `~`, or a "
                       "`file://` URL):\n- Verify path exists") == 1
-    assert load.count("and give it the address whole, never an owner and a name cut out of it:\n\n```bash\nuv run {githubProbeHelper} "
-                      "repo --repo='{source_repo}'\n```\n") == 1
+    assert load.count("and give it the brief, from which it reads the address whole, never an owner and a name cut out of it:\n\n"
+                      "```bash\nuv run {githubProbeHelper} repo --brief \"{brief_path}\"\n```\n") == 1
     assert load.count("\n**If source cannot be resolved:**\n**HARD HALT** (exit code 3, `source-not-found`, phase `load-brief`): \"Source "
                       "not found: `{source_repo}`. Verify the repository exists and is accessible.\"\n") == 1
     assert load.count(
@@ -750,7 +752,8 @@ def test_quick_skill_asks_the_host_of_any_other_path_and_searches_for_none():
         "`repo_name` ← `skill_name`; when its `target_version` is set, `target_version` ← it; and when `subdir`, the package's "
         "folder, is set and no scope hint was given, `scope_hint` ← `subdir`, which §4 looks up in the repository's files. When "
         '`version_query` is set, log "`{version_query}` names no release tag; auto-detecting the version". When `warning` is set, '
-        "record it with `uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning '{warning}'`. Skip to §3a, then §4, as "
+        "record it: write it to `{run_dir}/warning.txt` with a file write, then run `uv run {emitEnvelopeHelper} record --run-dir "
+        "\"{run_dir}\" --warning \"$(cat \"{run_dir}/warning.txt\")\"`. Skip to §3a, then §4, as "
         'for `github`. On `status: "none"` (exit 1), show the `other-host` redirect. When its `reason` is `no-answer`, add to it: '
         '"The host of `{module_path}` gave no answer, so Quick Skill could not ask it for the repository. Try again later, or paste '
         'the GitHub URL."\n\n')
@@ -881,8 +884,9 @@ def test_quick_skill_looks_the_folder_of_a_module_path_up():
         "listing is `truncated`.\n"
         "- The listing is `truncated`: keep `scope_hint`.\n"
         "- Otherwise clear `scope_hint`, set `repo_name` ← `{repo}` in kebab-case, so the skill covers the whole repository under the "
-        "repository's name, and record it with `uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning "
-        "'folder_not_found: {owner}/{repo} has no folder {subdir}; read the whole repository'`.\n\n")
+        "repository's name, and record it: write `folder_not_found: {owner}/{repo} has no folder {subdir}; read the whole repository` "
+        "to `{run_dir}/warning.txt` with a file write, then run `uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning "
+        "\"$(cat \"{run_dir}/warning.txt\")\"`.\n\n")
 
 
 def test_quick_skill_says_when_the_default_branch_holds_another_major_version():
@@ -893,9 +897,10 @@ def test_quick_skill_says_when_the_default_branch_holds_another_major_version():
     assert rule == (
         "**If step 1 §4 set `fallback_module` and `source_ref` is unset:** the path the user gave names a major version, and this step "
         "reads the default branch, which may hold another one. Compare `{fallback_module}` with the `module` line of each `go.mod` "
-        "fetched above. When a line names the same path with another `/v<N>` at its end, or with none, record once `uv run "
-        "{emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning 'other_major_version: the default branch holds another major "
-        "version than {fallback_module}; to read that one, give the path with one of its versions'`.")
+        "fetched above. When a line names the same path with another `/v<N>` at its end, or with none, record it once: "
+        "write `other_major_version: the default branch holds another major version than {fallback_module}; to read that one, give the "
+        "path with one of its versions` to `{run_dir}/warning.txt` with a file write, then run `uv run {emitEnvelopeHelper} record "
+        "--run-dir \"{run_dir}\" --warning \"$(cat \"{run_dir}/warning.txt\")\"`.")
     # Both go.mod files are fetched before it, the root's and the folder's.
     assert text.index("| Go | `go.mod` |") < text.index("fetch the manifest under `{scope_hint}/`") < text.index(rule)
     assert text.index(rule) < text.index("### 3. Parse Manifest and Scan Exports")
@@ -925,10 +930,11 @@ def test_test_skill_asks_another_host_only_when_gh_is_signed_in_there():
     [state] = [line for line in _read(SHARED + "source-access-protocol.md").splitlines() if line.startswith("`access.json` gives `state` null")]
     for sentence in (
         "a repository of the same name on another host never stands in for it.",
-        "On github.com, use `skf-github-fetch.py`, which takes the whole `{source_repo}` as its `--repo` and refuses any other host. "
-        "Its `--tree-file` is the listing that `skf-github-probe.py tree --repo='{source_repo}' --ref='<ref>' --out <file>` writes, at "
-        "the same ref.",
-        "On another host, use `gh api --hostname <host>`, and only when gh is signed in there: gh sends an enterprise token to "
+        "On github.com, use `skf-github-fetch.py`. Its `--tree-file` is the listing that `skf-github-probe.py tree --metadata "
+        "\"{resolved_skill_package}/metadata.json\" --out \"{run_dir}/tree.json\"` writes: the probe reads the whole `source_repo` and "
+        "that ref from metadata.json, and refuses any other host. Its `--repo` and `--ref` are the `repo` and the `ref` the probe "
+        "prints, each in single quotes after a `=`.",
+        "On another host, use `gh api --hostname='<host>'`, and only when gh is signed in there: gh sends an enterprise token to "
         "whatever host a call names, so run `gh auth status --json hosts` first, with no `--hostname`, and look for the host in "
         "its `hosts`. When that check fails or does not list the host, this is State 5.",
         "The tool must read the host `source_repo` names, and",
@@ -941,15 +947,24 @@ def test_test_skill_asks_another_host_only_when_gh_is_signed_in_there():
 def test_test_skill_can_make_the_listing_the_fetch_needs(tmp_path, monkeypatch, capsys):
     """State 4's own words, typed: the probe writes the listing the fetch helper takes."""
     [command] = re.findall(r"`skf-github-probe\.py (tree [^`]+)`", _read(SHARED + "source-access-protocol.md"))
-    listing = tmp_path / "tree.json"
-    typed = command.replace("{source_repo}", GITHUB).replace("<ref>", "v1.0.0").replace("<file>", listing.as_posix())
+    listing, metadata = tmp_path / "tree.json", tmp_path / "metadata.json"
+    typed = command.replace("{resolved_skill_package}", tmp_path.as_posix()).replace("{run_dir}", tmp_path.as_posix())
     probe, asked = _load(SCRIPTS / "skf-github-probe.py"), []
     tree = json.dumps({"tree": [{"path": "widgets.py", "type": "blob"}], "truncated": False})
     monkeypatch.setattr(probe, "_gh", lambda *args: asked.append(args) or ("ok", tree, ""))
-    assert probe.main(shlex.split(typed)) == 0
-    assert asked[-1][-1] == "repos/acme/widgets/git/trees/v1.0.0?recursive=1"
-    assert _load(SCRIPTS / "skf-detect-language.py").read_tree_file(str(listing)) == (["widgets.py"], False)
-    capsys.readouterr()
+    for recorded, ref in (({"source_commit": "0" * 40, "source_ref": "v1.0.0"}, "0" * 40), ({"source_ref": "v1.0.0"}, "v1.0.0"),
+                          ({"source_commit": "", "source_ref": "v1.0.0"}, "v1.0.0"), ({"source_commit": "local"}, "HEAD"),
+                          ({"source_commit": None, "source_ref": "HEAD"}, "HEAD"), ({}, "HEAD")):
+        metadata.write_text(json.dumps({"source_repo": GITHUB, **recorded}), encoding="utf-8")
+        assert probe.main(shlex.split(typed)) == 0
+        assert asked[-1][-1] == f"repos/acme/widgets/git/trees/{ref}?recursive=1"
+        printed = json.loads(capsys.readouterr().out)
+        assert (printed["repo"], printed["ref"]) == ("acme/widgets", ref)
+        assert _load(SCRIPTS / "skf-detect-language.py").read_tree_file(str(listing)) == (["widgets.py"], False)
+    asked.clear()
+    metadata.write_text(json.dumps({"source_repo": GITLAB, "source_ref": "v1.0.0"}), encoding="utf-8")
+    assert probe.main(shlex.split(typed)) == 3
+    assert (json.loads(capsys.readouterr().out)["cause"], asked) == ("invalid-repo", [])
 
 
 def test_the_contract_and_the_docs_say_where_another_host_ends():

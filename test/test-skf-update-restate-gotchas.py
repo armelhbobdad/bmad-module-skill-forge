@@ -52,7 +52,7 @@ P9_START = "**Priority 9:"
 P9_END = "### 4. Check for Conflicts"
 # write.md §5's `gotchas prior` call, which Priority 9 runs verbatim.
 PRIOR_CALL = ('uv run {rebuildManagedSectionsHelper} gotchas prior "{skill_package}/context-snippet.md" '
-              '--skills-folder "{skills_output_folder}" --skill {skill_name}')
+              "--skills-folder \"{skills_output_folder}\" --skill '{skill_name}'")
 PRIOR_CALL_RE = re.compile(r"uv run \{rebuildManagedSectionsHelper\} gotchas prior [^`\n]+")
 
 HEADING_CLAUSE = "**Priority 9: Restate the prior snippet's joined gotchas (every mode):**"

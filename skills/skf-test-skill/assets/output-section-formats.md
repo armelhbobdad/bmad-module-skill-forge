@@ -65,7 +65,7 @@ Every gap a stage finds is one JSON record in the run's gap ledger, `{forge_vers
 
 ## Gap Report
 
-`uv run "{skill-root}/scripts/gap-ledger.py" render --ledger <ledger> --heading` prints the Gap Report, its effort column included, and report.md §4c writes it unchanged: it is never written by hand.
+`uv run "{skill-root}/scripts/gap-ledger.py" render --ledger "<ledger>" --heading` prints the Gap Report, its effort column included, and report.md §4c writes it unchanged: it is never written by hand.
 
 ## Discovery Quality Subsection
 

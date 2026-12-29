@@ -43,7 +43,7 @@ Label every export by the tool that produced it, never by the tier: T1 with `ext
 
 **Tier degradation:** a file ast-grep cannot parse is read by eye alone, and the runner's exports in other files stay T1; with no ast-grep, every export is T1-low. Silent degradation is forbidden: the snapshot names each file's status, and the run names each file read after an ast-grep failure, and why (§3, §4).
 
-**Tool resolution:** `gh_bridge` → direct file I/O under `{source_root}`, never the GitHub API: the audit compares the skill with that folder, and GitHub would answer with its default branch. `ast_bridge`, only when the runner cannot run (the protocol's **When the Runner Cannot Run**): the ast-grep MCP tool `find_code_by_rule` with a recipe and `output_format="json"`, or the protocol's CLI streaming template (`ast-grep scan -r {recipe_file} --json=stream`); `find_code` only as the fallback of Known Limitation #4. See `knowledge/tool-resolution.md`.
+**Tool resolution:** `gh_bridge` → direct file I/O under `{source_root}`, never the GitHub API: the audit compares the skill with that folder, and GitHub would answer with its default branch. `ast_bridge`, only when the runner cannot run (the protocol's **When the Runner Cannot Run**): the ast-grep MCP tool `find_code_by_rule` with a recipe and `output_format="json"`, or the protocol's CLI streaming template (`ast-grep scan -r "{recipe_file}" --json=stream`); `find_code` only as the fallback of Known Limitation #4. See `knowledge/tool-resolution.md`.
 
 ### 2. Build Bounded Scan List
 

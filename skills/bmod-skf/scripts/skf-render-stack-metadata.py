@@ -182,8 +182,10 @@ Export records (--records <json-file>, or '-' for library-tiers): the
 file parallel-extract section 3a writes and relabels,
   {"entries": [{"source_library": "<library>",
                 "extraction_method": "ast_bridge|source_reading", ...}, ...]}
-and, for library-tiers, --libraries, the stack's libraries, comma-separated.
-Every record names one of them; a library with no record is T1-low.
+and, for library-tiers, --libraries, the stack's libraries, comma-separated,
+or --bundle, the extraction bundle whose per_library_extractions[] holds
+them, so no command holds a library's name. Every record names one of them;
+a library with no record is T1-low.
 
 Subcommands:
   relabel     relabels the records against the label check, rewrites the
@@ -204,7 +206,7 @@ Subcommands:
               only that check is left out, and the JSON adds
                 "importer_check": "skipped: <why>"
   library-tiers
-              each library's tier, in the order --libraries gives
+              each library's tier, in the order --libraries or --bundle gives
               (parallel-extract section 3a):
                 {"libraries": [{"name": "<library>", "tier": "T1|T1-low",
                                 "export_count": N, "ast_bridge_count": M}, ...]}
@@ -371,6 +373,7 @@ CLI:
   uv run skf-render-stack-metadata.py relabel --records export-records.json
   uv run skf-render-stack-metadata.py relabel --records export-records.json --imports import-counts.json --source-root .
   uv run skf-render-stack-metadata.py library-tiers --records export-records.json --libraries "react,zod"
+  uv run skf-render-stack-metadata.py library-tiers --records export-records.json --bundle extraction-bundle.json
   uv run skf-render-stack-metadata.py pair-tiers --input -
   uv run skf-render-stack-metadata.py pair-tiers --bundle extraction-bundle.json --pairs -
   uv run skf-render-stack-metadata.py metadata --input stack.json
@@ -721,6 +724,22 @@ def bundle_stack(bundle, pairs=None) -> tuple[str, list[dict], list[tuple[str, s
     return mode, libraries, _parse_pairs(pairs, names, "", "--pairs")
 
 
+def bundle_library_names(bundle) -> list[str]:
+    """The `library` of each per_library_extractions[] entry, each name once. Raises InputError."""
+    entries = bundle.get("per_library_extractions") if isinstance(bundle, dict) else None
+    if not isinstance(entries, list) or not entries:
+        raise InputError("the extraction bundle must have a non-empty `per_library_extractions` array")
+    names: list[str] = []
+    for i, entry in enumerate(entries):
+        name = entry.get("library") if isinstance(entry, dict) else None
+        if not isinstance(name, str) or not name.strip():
+            raise InputError(f"the bundle's per_library_extractions[{i}].library must be a non-empty string")
+        if name in names:
+            raise InputError(f"library {name!r} is listed twice in the bundle's per_library_extractions")
+        names.append(name)
+    return names
+
+
 def parse_library_names(value: str) -> list[str]:
     """The comma-separated --libraries list, each name once. Raises InputError."""
     names = [name.strip() for name in value.split(",") if name.strip()]
@@ -734,18 +753,19 @@ def parse_library_names(value: str) -> list[str]:
     return names
 
 
-def library_tiers(data, names: list[str]) -> list[dict]:
+def library_tiers(data, names: list[str], listed: str = "--libraries") -> list[dict]:
     """Each library of `names` with its tier and record counts, from the export records.
 
     `data` is the parsed records file, {"entries": [...]}. Raises InputError
-    on a record that names no library, or one --libraries does not list.
+    on a record that names no library, or one that is not in `names`, which
+    the message calls `listed`.
     """
     methods: dict[str, list[str]] = {name: [] for name in names}
     for i, record in enumerate(parse_records(data)):
         where = f"entries[{i}]"
         library = record.get("source_library")
         if not isinstance(library, str) or library not in methods:
-            raise InputError(f"{where}.source_library {library!r} is not one of --libraries")
+            raise InputError(f"{where}.source_library {library!r} is not one of {listed}")
         method = record.get("extraction_method")
         methods[library].append(method.strip().lower() if isinstance(method, str) else "")
     return [
@@ -2026,8 +2046,10 @@ def _cmd_relabel(args: argparse.Namespace) -> tuple[dict, int]:
 
 
 def _cmd_library_tiers(args: argparse.Namespace) -> dict:
-    names = parse_library_names(args.libraries)
-    return {"libraries": library_tiers(_read_input(args.records), names)}
+    if args.bundle is None:
+        return {"libraries": library_tiers(_read_input(args.records), parse_library_names(args.libraries))}
+    names = bundle_library_names(_read_input(args.bundle))
+    return {"libraries": library_tiers(_read_input(args.records), names, "the bundle's libraries")}
 
 
 def _stack(args: argparse.Namespace, command: str) -> tuple[str, list[dict], list[tuple[str, str]]]:
@@ -2263,10 +2285,14 @@ def _build_parser() -> argparse.ArgumentParser:
         required=True,
         help="path to the export records JSON ({entries: [...]}), or '-' for stdin",
     )
-    command.add_argument(
+    libraries = command.add_mutually_exclusive_group(required=True)
+    libraries.add_argument(
         "--libraries",
-        required=True,
         help="the stack's libraries, comma-separated; a library with no record is T1-low",
+    )
+    libraries.add_argument(
+        "--bundle",
+        help="path to the extraction bundle JSON whose per_library_extractions[] holds them, in place of --libraries",
     )
     command.set_defaults(func=_cmd_library_tiers)
     for name, func, text, bundle_help in (

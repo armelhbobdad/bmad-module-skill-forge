@@ -19,7 +19,7 @@ To present a complete export summary showing all files written, token counts, an
 
 ### 1. Compile Export Summary
 
-First, from `{project-root}`, run `uv run "{driftSentinelHelper}" line --project-root "{project-root}" --skill "<name>"...`, with one `--skill` for each skill in `skill_batch` whose `active` link names the version this run exports: the script reads their saved results with no network and no git, and prints one line per skill, `<name>: <line>`. A skill's link names that version when step 1 §2's `resolve` object names its `{resolved_version}` as its `symlink_target`, or when step 3 §9b pointed the link at it (a `--version` run that is not a dry run): `line` reads the version the link names, so no other version's line is shown. With no such skill, run nothing. A missing helper, a non-zero exit or no output keeps none, and the run goes on. Those lines are for this message alone, never for the result contract.
+First, from `{project-root}`, run `uv run "{driftSentinelHelper}" line --project-root "{project-root}" --skill='<name>'...`, with one `--skill` for each skill in `skill_batch` whose `active` link names the version this run exports: the script reads their saved results with no network and no git, and prints one line per skill, `<name>: <line>`. A skill's link names that version when step 1 §2's `resolve` object names its `{resolved_version}` as its `symlink_target`, or when step 3 §9b pointed the link at it (a `--version` run that is not a dry run): `line` reads the version the link names, so no other version's line is shown. With no such skill, run nothing. A missing helper, a non-zero exit or no output keeps none, and the run goes on. Those lines are for this message alone, never for the result contract.
 
 "**Export summary{if dry-run: ' (Dry Run)'}**
 
@@ -61,7 +61,7 @@ Your skill is ready to share from a public GitHub repository. There is no regist
 
 **Others can install with** (`<owner>` and `<repo>` are your GitHub repository's, `<ref>` the branch or tag you pushed):
 ```
-npx skills@~1.12.2 add https://github.com/<owner>/<repo>/tree/<ref>/{package_path}
+npx skills@~1.12.2 add 'https://github.com/<owner>/<repo>/tree/<ref>/{package_path}'
 ```
 
 When your repository holds one version of each skill, `<owner>/<repo>` is enough as the address. With several versions, that short form installs only one of them: the one whose folder name sorts first, which may not be the newest.
@@ -106,7 +106,7 @@ Always show this section (regardless of `source_authority`) so the author can in
 To install this skill into the current project right now, run:
 
 ```
-npx skills@~1.12.2 add {resolved_skill_package}
+npx skills@~1.12.2 add "{resolved_skill_package}"
 ```
 
 For other source formats (registry name, git URL, tarball, etc.), see the **Installation → Source Formats** section at <https://www.npmjs.com/package/skills>.

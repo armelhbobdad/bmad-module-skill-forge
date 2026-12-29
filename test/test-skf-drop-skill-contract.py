@@ -1130,7 +1130,7 @@ def _write_manifest(skills: Path, name: str, active: str, statuses: dict) -> Non
 def _roster_entry(skills: Path, forge: Path, name: str) -> dict:
     """The roster entry of `name`, from select.md §2's documented call with its `--skill` group kept."""
     command = _one_command(_section(_read(SELECT), "### 2. Read the Roster", "### 3. "), "{dropRosterHelper} skills")
-    command = command.replace('[--skill "{skill_name}"]', '--skill "{skill_name}"')
+    command = command.replace("[--skill='{skill_name}']", "--skill='{skill_name}'")
     proc = _run(command, {"dropRosterHelper": str(ROSTER), "skills_output_folder": str(skills),
                           "forge_data_folder": str(forge), "skill_name": name})
     result = json.loads(proc.stdout.decode("utf-8"))
@@ -1253,9 +1253,9 @@ def _export_resolve(skills: Path, forge: Path, name: str, version: str | None = 
     """The version Export Skill exports: its load step's documented `resolve` call, with `--version` when given."""
     load = _section(_read(EXPORT_LOAD), "### 2. Load and Validate Skill Artifacts", "### 3. ")
     command = _one_command(load, "{skillInventoryHelper} resolve")
-    group = " [--version {requested_version}]"
+    group = " [--version '{requested_version}']"
     assert command.endswith(group), "§2 passes `--version` only when step 1 bound it"
-    command = command[:-len(group)] + (" --version {requested_version}" if version is not None else "")
+    command = command[:-len(group)] + (" --version '{requested_version}'" if version is not None else "")
     proc = _run(command.replace("{skill-name}", "{skill_name}"),
                 {"skillInventoryHelper": str(INVENTORY), "skills_output_folder": str(skills),
                  "forge_data_folder": str(forge), "skill_name": name, "requested_version": version})
@@ -1293,11 +1293,10 @@ def test_the_guard_recovery_lets_the_drop_through(tmp_path):
                  "skill_name": "cognee", "requested_version": keep})
     assert proc.returncode == 0, proc.stderr
     assert json.loads(proc.stdout)["points_to"] == "0.5.0"
-    metadata = json.loads((Path(resolved["skill_package"]) / "metadata.json").read_text(encoding="utf-8"))
-    command = _one_command(update, "{manifestOpsHelper}").replace(" [--ides {ides_written}]", "")
+    command = _one_command(update, "{manifestOpsHelper}").replace(" [--ides='{ides_written}']", "")
     proc = _run(command.replace("{skill-name}", "{skill_name}"),
                 {"manifestOpsHelper": str(MANIFEST_OPS), "skills_output_folder": str(skills),
-                 "skill_name": "cognee", "version": metadata["version"]})
+                 "skill_name": "cognee", "resolved_skill_package": resolved["skill_package"]})
     assert proc.returncode == 0, proc.stderr
     entry = _roster_entry(skills, forge, "cognee")
     assert entry["active_version"] == "0.5.0"
@@ -1349,8 +1348,8 @@ def test_the_repair_is_one_helper_call_with_one_fallback_fix():
             ) in delete
     assert ('When the helper is missing, or it prints no JSON, record the same way the manual repair "if `active` '
             'still names `{version}`, run `uv run {atomicWriteHelper} flip-link --link '
-            '"{skills_output_folder}/{target_skill}/active" --target <the version the manifest lists as active, else the '
-            'newest one it does not list as deprecated>`, or remove the link when there is none", followed by its last '
+            "\"{skills_output_folder}/{target_skill}/active\" --target='<the version the manifest lists as active, else the "
+            "newest one it does not list as deprecated>'`, or remove the link when there is none\", followed by its last "
             'stderr line in parentheses, or '
             "by `(exit <code>)` when it prints nothing on stderr.") in delete
     assert "`{atomicWriteHelper}` is SKF's `skf-atomic-write.py` helper under the module root." in delete
@@ -1468,11 +1467,13 @@ def test_the_roster_comes_from_one_helper_call():
     roster = _section(select, "### 2. Read the Roster", "### 3. ")
     assert _one_command(roster, "{dropRosterHelper} skills") == (
         'uv run {dropRosterHelper} skills "{skills_output_folder}" --forge-data-folder "{forge_data_folder}" '
-        '[--skill "{skill_name}"]')
+        "[--skill='{skill_name}']")
     assert "dropRosterHelper: 'scripts/drop-roster.py'" in select.split("\n---\n", 1)[0]
-    for stale in ("{manifestOpsHelper}", "affected-versions", "{skillInventoryHelper} {skills_output_folder}",
-                  "manifest.exports", "result.skills[]", "result.not_skf_output"):
+    for stale in ("{manifestOpsHelper}", "affected-versions", "manifest.exports", "result.skills[]",
+                  "result.not_skf_output"):
         assert stale not in select, stale
+    inventory_calls = re.findall(r"uv run \{skillInventoryHelper\}[^\n`]*", select)
+    assert inventory_calls and all("--purge-check" in call for call in inventory_calls), inventory_calls
     assert 'HALT (exit code 3, `halt_reason: "manifest-corrupt"`, phase `select:manifest-read`' in roster
     assert 'HALT (exit code 4, `halt_reason: "write-failed"`, phase `select:roster`)' in roster
     exit_4 = next(line for line in _exit_codes_table().splitlines() if line.startswith("| 4 "))
@@ -1662,7 +1663,7 @@ def test_each_verification_failure_names_its_manual_fix():
     assert ("If any verification fails, record it in `verification_errors` with its manual fix, record the warning "
             "`verification_failed: {what failed}: {its manual fix}`") in verify
     rendered = _section(report, "### 2. Render the Report", "### Result Contract")
-    assert "each `delete_failures` path with its error and its fix `rm -rf {path}`" in rendered
+    assert 'each `delete_failures` path with its error and its fix `rm -rf "{path}"`' in rendered
 
 
 def test_the_context_check_reads_no_snippet_text():
@@ -1670,7 +1671,7 @@ def test_the_context_check_reads_no_snippet_text():
     determinism-4: the manifest check is the same call, never `get` JSON read by hand."""
     verify = _section(_read(EXECUTE), "### 5. Verify Final State", "### 7. ")
     assert _one_command(verify, "{dropRosterHelper} verify") == (
-        'uv run {dropRosterHelper} verify "{skills_output_folder}" --skill {target_skill} --mode {drop_mode} '
+        "uv run {dropRosterHelper} verify \"{skills_output_folder}\" --skill='{target_skill}' --mode {drop_mode} "
         "[--version='{version}'] {each file in context_files_updated, quoted}")
     for gone in ("orphan-detect", "orphan_managed_rows", "{manifestOpsHelper}", "entry.versions", '"not_found"'):
         assert gone not in verify, gone
@@ -1714,8 +1715,8 @@ def test_no_step_decides_what_a_helper_computes():
             assert gone not in text, f"{rel}: {gone}"
     rebuild = _section(_read(EXECUTE), "### 3. Rebuild Context Files", "### 4. ")
     assert _one_command(rebuild, "{rebuildManagedSectionsHelper}") == (
-        'uv run {rebuildManagedSectionsHelper} rebuild --project-root "{project-root}" --ides "{ides}" '
-        '--skills-folder "{skills_output_folder}" --dropped {target_skill} '
+        "uv run {rebuildManagedSectionsHelper} rebuild --project-root \"{project-root}\" --ides='{ides}' "
+        "--skills-folder \"{skills_output_folder}\" --dropped='{target_skill}' "
         '[--skill-root-override "{snippet_skill_root_override}"]')
     assert ("`rebuild` resolves `target_context_files` again from the same `{ides}` (the comma-joined `ides` list of "
             "SKF's config, as select.md §9b passed it), so it rebuilds the files §10 counted") in rebuild
@@ -1726,7 +1727,7 @@ def test_no_step_decides_what_a_helper_computes():
     remaining = _section(_read(REPORT), "### 1. Determine Remaining Versions", "### 2. ")
     assert _one_command(remaining, "{dropRosterHelper}") == (
         'uv run {dropRosterHelper} skills "{skills_output_folder}" --forge-data-folder "{forge_data_folder}" '
-        '--skill "{target_skill}"')
+        "--skill='{target_skill}'")
     assert "whose `in_manifest` is true, in the roster's order" in remaining
     assert "dropRosterHelper: 'scripts/drop-roster.py'" in _read(REPORT).split("\n---\n", 1)[0]
 
@@ -1851,7 +1852,7 @@ def test_the_displays_name_what_they_show():
                  'the context files rebuilt (`context_files_updated`, or "(none)")',
                  "each one in `context_files_failed`", "`disk_freed`",
                  'the folders deleted (`files_deleted`, or "(none: nothing on disk)")',
-                 "each `delete_failures` path with its error and its fix `rm -rf {path}`",
+                 'each `delete_failures` path with its error and its fix `rm -rf "{path}"`',
                  '`forge_left_in_place` as "Left in place (not SKF output)" when it is set',
                  "`remaining_versions_display`",
                  "setting the version's `status` back to `\"active\"` or `\"archived\"` in "
@@ -1908,8 +1909,8 @@ def _version_level_calls() -> dict:
     level = _section(manifest, "**If `is_skill_level == false` (version-level drop):**",
                      "**If `is_skill_level == true`")
     return {"update": _one_command(level, "{updateActiveSymlinkHelper} update"),
-            "set": _one_command(level, "{manifestOpsHelper} {skills_output_folder} set "),
-            "deprecate": _one_command(level, "{manifestOpsHelper} {skills_output_folder} deprecate ")}
+            "set": _one_command(level, '{manifestOpsHelper} "{skills_output_folder}" set '),
+            "deprecate": _one_command(level, '{manifestOpsHelper} "{skills_output_folder}" deprecate ')}
 
 
 def _values(skills: Path, **extra) -> dict:

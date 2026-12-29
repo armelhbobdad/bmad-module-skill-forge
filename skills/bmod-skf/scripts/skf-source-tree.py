@@ -20,34 +20,38 @@ have read through GitHub, so that the run reads its files at that ref.
 
 CLI:
 
-  uv run skf-source-tree.py open --source-repo <repo> --source-root <path> \\
-      --metadata <metadata.json> | --source-ref <ref> --pinned-commit <sha> \\
+  uv run skf-source-tree.py open --source-root <path> \\
+      --metadata <metadata.json> | --source-repo <repo> --source-ref <ref> --pinned-commit <sha> \\
       [--target-ref <ref>] [--timeout <seconds>]
-  uv run skf-source-tree.py resolve --source-repo <repo> \\
-      [--source-root <path>] [--brief <skill-brief.yaml>] [--target-ref <ref>] \\
+  uv run skf-source-tree.py resolve \\
+      --brief <skill-brief.yaml> | --metadata <metadata.json> | --source-repo <repo> \\
+      [--source-root <path>] [--target-ref <ref>] \\
       [--version <version> [--name <name>] [--implicit]] \\
       [--update-clone] [--hygiene-helper <path>] \\
       [--lock-timeout <seconds>] [--timeout <seconds>]
-  uv run skf-source-tree.py ref --source-repo <repo> \\
-      [--brief <skill-brief.yaml>] [--target-ref <ref>] \\
+  uv run skf-source-tree.py ref --brief <skill-brief.yaml> | --source-repo <repo> \\
+      [--target-ref <ref>] \\
       [--version <version> [--name <name>] [--implicit]] [--timeout <seconds>]
-  uv run skf-source-tree.py advance --clone <path> --source-repo <repo> \\
-      --target <sha> [--metadata <metadata.json> | --expect-commit <sha>] \\
+  uv run skf-source-tree.py advance --clone <path> --target <sha> \\
+      --metadata <metadata.json> | --source-repo <repo> [--expect-commit <sha>] \\
       [--target-ref <ref>] [--tree <path>] [--hygiene-helper <path>] [--drift-helper <path>] \\
       [--lock-timeout <seconds>] [--timeout <seconds>]
   uv run skf-source-tree.py close --tree <path>
-  uv run skf-source-tree.py classify --source-repo <repo> --source-root <path>
+  uv run skf-source-tree.py classify --metadata <metadata.json> | --source-repo <repo> --source-root <path>
 
 --tree (advance and close) takes the `tree` path open or resolve printed,
 or the run folder that holds it.
 
-A caller passes the file that records a ref, a commit or a version, so no
-command holds the value: --metadata gives open the skill's `source_ref` and
-`source_commit` (--source-ref and --pinned-commit below) and advance the
-`source_commit` the clone must still hold (--expect-commit), and --brief
-gives resolve and ref the brief's `target_ref`, and its `target_version` with its
+A caller passes the file that records a repository, a ref, a commit or a
+version, so no command holds the value: --metadata and --brief give the
+file's `source_repo` where --source-repo (below) is not given, an empty one
+when the file names none. --metadata gives open the skill's `source_ref` and
+`source_commit` too (--source-ref and --pinned-commit below), and advance the
+`source_commit` the clone must still hold (--expect-commit); --brief gives
+resolve and ref the brief's `target_ref`, and its `target_version` with its
 `name`, else its `version` as an --implicit one. A --target-ref, or a
---version, on the command line stands in place of everything --brief gives.
+--version, on the command line stands in place of the ref and the version
+--brief gives.
 
 Time limit. open, resolve and advance finish within --timeout seconds
 (100 by default, so a shell tool that stops commands after two minutes
@@ -2005,10 +2009,10 @@ def _build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_open = sub.add_parser("open", help="prepare this run's private source tree")
-    p_open.add_argument("--source-repo", default="", help="metadata.json source_repo")
+    p_open.add_argument("--source-repo", help="metadata.json source_repo")
     p_open.add_argument("--source-root", default="", help="metadata.json source_root")
     p_open.add_argument("--metadata", default="",
-                        help="the skill's metadata.json, in place of --source-ref and --pinned-commit")
+                        help="the skill's metadata.json, in place of --source-repo, --source-ref and --pinned-commit")
     p_open.add_argument("--source-ref", default="", help="metadata.json source_ref")
     p_open.add_argument("--pinned-commit", default="", help="metadata.json source_commit")
     p_open.add_argument("--target-ref", default="", help="tag, branch, HEAD or commit to read instead")
@@ -2017,11 +2021,14 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_resolve = sub.add_parser("resolve",
                                help="pick the ref a new run reads and prepare its private source tree")
-    p_resolve.add_argument("--source-repo", required=True, help="the remote repository (URL or owner/repo)")
+    p_resolve.add_argument("--source-repo", help="the remote repository (URL or owner/repo)")
     p_resolve.add_argument("--source-root", default="",
                            help="SKF's clone of it, when not at the workspace path (metadata.json source_root)")
-    p_resolve.add_argument("--brief", default="",
-                           help="the skill brief, in place of --target-ref, --version, --name and --implicit")
+    recorded = p_resolve.add_mutually_exclusive_group()
+    recorded.add_argument("--brief", default="",
+                          help="the skill brief, in place of --source-repo, --target-ref, --version, --name and "
+                               "--implicit")
+    recorded.add_argument("--metadata", default="", help="the skill's metadata.json, in place of --source-repo")
     p_resolve.add_argument("--target-ref", default="", help="tag, branch, HEAD or commit to read")
     p_resolve.add_argument("--version", default="", help="version to find among the tags")
     p_resolve.add_argument("--name", default="", help="skill name, for the monorepo tag forms")
@@ -2036,9 +2043,9 @@ def _build_parser() -> argparse.ArgumentParser:
                            help="seconds resolve may take (default 100)")
 
     p_ref = sub.add_parser("ref", help="find the ref resolve would read through GitHub, without git")
-    p_ref.add_argument("--source-repo", required=True, help="the github.com repository (URL or owner/repo)")
+    p_ref.add_argument("--source-repo", help="the github.com repository (URL or owner/repo)")
     p_ref.add_argument("--brief", default="",
-                       help="the skill brief, in place of --target-ref, --version, --name and --implicit")
+                       help="the skill brief, in place of --source-repo, --target-ref, --version, --name and --implicit")
     p_ref.add_argument("--target-ref", default="", help="tag, branch, HEAD or commit to look for")
     p_ref.add_argument("--version", default="", help="version to find among the tags")
     p_ref.add_argument("--name", default="", help="skill name, for the monorepo tag forms")
@@ -2049,10 +2056,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_advance = sub.add_parser("advance", help="move the workspace clone to the recorded commit")
     p_advance.add_argument("--clone", required=True, help="the workspace clone open reported")
-    p_advance.add_argument("--source-repo", required=True, help="metadata.json source_repo")
+    p_advance.add_argument("--source-repo", help="metadata.json source_repo")
     p_advance.add_argument("--target", required=True, help="the 40-hex commit the update recorded")
     p_advance.add_argument("--metadata", default="",
-                           help="the metadata.json the update started from, in place of --expect-commit")
+                           help="the metadata.json the update started from, in place of --source-repo and "
+                                "--expect-commit")
     p_advance.add_argument("--expect-commit", default="", help="the skill's previous source_commit")
     p_advance.add_argument("--target-ref", default="", help="the ref the update read")
     p_advance.add_argument("--tree", default="",
@@ -2070,7 +2078,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_classify = sub.add_parser("classify",
                                 help="say whether the source is a remote repository, and SKF's clone of it, "
                                      "with no network call")
-    p_classify.add_argument("--source-repo", default="", help="metadata.json source_repo")
+    p_classify.add_argument("--source-repo", help="metadata.json source_repo")
+    p_classify.add_argument("--metadata", default="", help="the skill's metadata.json, in place of --source-repo")
     p_classify.add_argument("--source-root", default="", help="metadata.json source_root, or the folder to read")
     return parser
 
@@ -2100,22 +2109,28 @@ def _parse_brief(raw: bytes):
 
 
 def _read_recorded(args: argparse.Namespace) -> None:
-    """Fill the arguments --metadata (open, advance) or --brief (resolve, ref) stands for. Raises ValueError."""
-    path = getattr(args, "metadata", "") or getattr(args, "brief", "")
+    """Fill the arguments --metadata or --brief stands for (see the module docstring). Raises ValueError."""
+    if args.cmd == "close":
+        return
+    brief = getattr(args, "brief", "")
+    path = getattr(args, "metadata", "") or brief
     if not path:
+        args.source_repo = args.source_repo or ""
         return
     try:
         raw = Path(path).read_bytes()
-        data = _parse_brief(raw) if args.cmd in ("resolve", "ref") else json.loads(raw)
+        data = _parse_brief(raw) if brief else json.loads(raw)
     except (OSError, ValueError, RecursionError) as exc:
         raise ValueError(f"cannot read {Path(path).as_posix()}: {exc}") from exc
     if not isinstance(data, dict):
         raise ValueError(f"{Path(path).as_posix()} holds no object of fields")
+    if args.source_repo is None:
+        args.source_repo = _text(data.get("source_repo"))
     if args.cmd == "open":
         args.source_ref, args.pinned_commit = _text(data.get("source_ref")), _text(data.get("source_commit"))
     elif args.cmd == "advance":
         args.expect_commit = _text(data.get("source_commit"))
-    elif not (args.target_ref or args.version):
+    elif brief and not (args.target_ref or args.version):
         args.target_ref, args.version = _text(data.get("target_ref")), _text(data.get("target_version"))
         if args.version:
             args.name = _text(data.get("name"))
@@ -2124,7 +2139,11 @@ def _read_recorded(args: argparse.Namespace) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _build_parser().parse_args(argv)
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if args.cmd in ("resolve", "ref", "advance") and args.source_repo is None and not (
+            getattr(args, "metadata", "") or getattr(args, "brief", "")):
+        parser.error(f"{args.cmd} needs --source-repo, or the file that records it")
     try:
         _read_recorded(args)
         if args.cmd == "open":

@@ -149,13 +149,13 @@ uv run {renderStackMetadataHelper} relabel --records "{exportRecordsFile}" --imp
 
 Keep its `confidence_distribution` (one count per record, never `metadata.json`'s) as §4's export label counts. When its `relabeled[]` is not empty, append one `workflow_warnings[]` entry (`step: "step-04"`, `severity: "info"`, `code: "export-labels-relabeled"`) naming each relabeled export and its library. When it exits `1` (a violation it could not fix, in its `coherence.violations[]`) or `2` (no JSON: its stderr says why), or prints an `importer_check` (the check of the files that import each library did not run), append a `workflow_warnings[]` entry (`step: "step-04"`, `severity: "warn"`, `code: "label-check-skipped"`, `message`: those violations, its stderr or that value) and go on. With the import counts, it also sets to `source_reading` an ast-grep match in a project file that imports the library, unless the match is the library's definition, in a package of this project or in a Python copy installed inside it.
 
-**Library tiers.** Run the same helper on the checked records, with every library of the bundle's `per_library_extractions[]`, comma-separated:
+**Library tiers.** Run the same helper on the checked records and the bundle, whose `per_library_extractions[]` names the libraries:
 
 ```bash
-uv run {renderStackMetadataHelper} library-tiers --records "{exportRecordsFile}" --libraries='<names>'
+uv run {renderStackMetadataHelper} library-tiers --records "{exportRecordsFile}" --bundle "{bundleFile}"
 ```
 
-Set each library's `per_library_extractions[].confidence` in `{bundleFile}` to its `tier`, the helper's one rule for a code-mode library. On exit `2` its stderr names the input it refused, such as a record whose `source_library` is not a stack library: fix the record or the list and run it again. Step 5 takes each integration's tier from these tiers, and step 7 bins each library once by them.
+Set each library's `per_library_extractions[].confidence` in `{bundleFile}` to its `tier`, the helper's one rule for a code-mode library. On exit `2` its stderr names the input it refused, such as a record whose `source_library` is not a stack library: fix the record or the bundle and run it again. Step 5 takes each integration's tier from these tiers, and step 7 bins each library once by them.
 
 ### 4. Display Extraction Summary
 

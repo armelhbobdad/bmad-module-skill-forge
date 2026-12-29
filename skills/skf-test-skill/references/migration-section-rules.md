@@ -56,7 +56,7 @@ field: this is the authoritative count, not the narrative body.
 # Extract t2_future_count from frontmatter. Requires a `---` delimiter pair;
 # a trailing CR is stripped first, so a CRLF report reads the same.
 awk '{sub(/\r$/,"")} /^---$/{c++;next} c==1 && /^t2_future_count:/{print $2; exit}' \
-    {forge_evidence_report}
+    "{forge_evidence_report}"
 ```
 
 - **Frontmatter missing, OR `t2_future_count` absent or not a non-negative

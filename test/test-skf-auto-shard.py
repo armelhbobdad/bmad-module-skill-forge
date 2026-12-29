@@ -80,7 +80,7 @@ class TestThresholdConstant:
         )
 
     def test_budget_is_passed_to_the_script(self, text: str) -> None:
-        assert "uv run {shardBodyHelper} <staging-skill-dir>/SKILL.md --budget 400" in text, (
+        assert 'uv run {shardBodyHelper} "<staging-skill-dir>/SKILL.md" --budget 400' in text, (
             "step-auto-shard.md must run the shard script with the 400-line budget"
         )
 

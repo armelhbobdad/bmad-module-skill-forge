@@ -35,7 +35,7 @@ Identify the skill the user wants to rename, validate the new name against the a
 1. Once §4b has bound `{lock_owner}`, release the run lock (a release never removes a lock another run holds). From `{project-root}`:
 
    ```bash
-   uv run {runLockHelper} release --lock "{forge_data_folder}/.skf-rename-{old_name}.lock" --owner "{lock_owner}"
+   uv run {runLockHelper} release --lock "{forge_data_folder}/.skf-rename-{old_name}.lock" --owner '{lock_owner}'
    ```
 
    When it exits non-zero or prints no JSON, tell the user in one line that the lock file stays. In `{headless_mode}`, also record that in the run sink, where the emitter reads it for the halt's envelope; when `record` exits non-zero, show its message in one line and go on with the halt:
@@ -47,7 +47,7 @@ Identify the skill the user wants to rename, validate the new name against the a
 2. In `{headless_mode}`, pass the halt to the shared emitter, which builds the payload from the options and prints its envelope on **stderr**. The heredoc holds the message the halt displays, unescaped and on one line, each line break in it a space, so none of it can end the heredoc: helper JSON values, the lists it printed, the user's argument and paths included. Where that message quotes the stderr of the call that just failed, write `<message>` in its place: the emitter takes the diagnostic from `--stderr-from "{run_dir}/call.err"` and folds it to one line. Leave out `--stderr-from` for a halt that quotes no stderr, `--path` for a halt that names none (`<path>` written with `/`), `--old-name` until §4 binds `{old_name}` and `--new-name` until §5 binds `{new_name}`, and pass `--run-dir "{run_dir}"` once §1 has bound it, even when the folder could not be created:
 
    ```bash
-   uv run {emitEnvelopeHelper} emit-halt --workflow skf-rename-skill --run-dir "{run_dir}" --target stderr --phase '<phase>' --halt-reason '<halt_reason>' --path "<path>" --old-name "{old_name}" --new-name "{new_name}" --stderr-from "{run_dir}/call.err" --reason - <<'SKF_REASON'
+   uv run {emitEnvelopeHelper} emit-halt --workflow skf-rename-skill --run-dir "{run_dir}" --target stderr --phase '<phase>' --halt-reason '<halt_reason>' --path "<path>" --old-name '{old_name}' --new-name '{new_name}' --stderr-from "{run_dir}/call.err" --reason - <<'SKF_REASON'
    <the message the halt displays, on one line>
    SKF_REASON
    ```
@@ -100,7 +100,7 @@ The roster's `skills` holds only the skills SKF generated: rename copies and the
 
 **If `empty` is true** (no skill SKF generated):
 
-- When `{old_name_arg}` is set and it is in `{not_skf_output}`, take the §4a refusal for a folder SKF did not generate first, in either mode (exit code 5, `halt_reason: "not-skf-output"`, `emit-halt` phase `select:ownership-check`, with `--old-name "{old_name}"`).
+- When `{old_name_arg}` is set and it is in `{not_skf_output}`, take the §4a refusal for a folder SKF did not generate first, in either mode (exit code 5, `halt_reason: "not-skf-output"`, `emit-halt` phase `select:ownership-check`, with `--old-name '{old_name}'`).
 - Otherwise halt with "**Rename Skill: nothing to rename.** No skill SKF generated was found in `{skills_output_folder}/`. Run `[CS] Create Skill` first." When `{not_skf_output}` is non-empty, append: "Left untouched (not SKF output): {not_skf_output}." HALT (exit code 3, `halt_reason: "nothing-to-rename"`, `emit-halt` phase `select:list-skills`).
 
 Display the list only when §4 asks for the skill, one line per entry of `skills` as `{name} ({version_count} versions, active: {active_version})`, with "(not in manifest)" appended when its `in_manifest` is false:
@@ -138,12 +138,12 @@ Store the selection as `old_name`.
 Rename copies the whole `{skills_output_folder}/{old_name}/` folder and its forge folder, then deletes the old ones, so it only renames a skill SKF generated in the versioned layout. The inventory helper decides that; never decide by hand whether SKF generated a folder. Run:
 
 ```bash
-uv run {skillInventoryHelper} "{skills_output_folder}" --skill {old_name} --rename-check --forge-data-folder "{forge_data_folder}"
+uv run {skillInventoryHelper} "{skills_output_folder}" --skill '{old_name}' --rename-check --forge-data-folder "{forge_data_folder}"
 ```
 
 From its `rename_check`, bind `{rename_verdict}` ← `verdict`, `{rename_reason}` ← `reason`, `{rename_detail}` ← `detail`, `{rename_entries}` ← `offending_entries`, `{target_errors}` ← `errors`, `{forge_move}` ← `forge_move`, `{forge_left_in_place}` ← `forge_left_in_place` and `{same_folder}` ← `same_folder`. The helper applies the rules below in order, to the skill folder and, unless both settings name one folder, to its forge folder, and returns the first that refuses. When the call exits non-zero, or its result has no `rename_check` (an installed `skf-skill-inventory.py` older than the flag), refuse with rule 1.
 
-When `{rename_verdict}` is not `"ok"`, display the message of the rule that applies and HALT (exit code 5, `halt_reason: "{rename_verdict}"`, `emit-halt` phase `select:ownership-check`, with `--old-name "{old_name}"`): `not-skf-output`, or `flat-layout` for rule 4. No lock is held yet (§4b takes it), so the halt releases none.
+When `{rename_verdict}` is not `"ok"`, display the message of the rule that applies and HALT (exit code 5, `halt_reason: "{rename_verdict}"`, `emit-halt` phase `select:ownership-check`, with `--old-name '{old_name}'`): `not-skf-output`, or `flat-layout` for rule 4. No lock is held yet (§4b takes it), so the halt releases none.
 
 1. No verdict (a failed call, or no `rename_check`) → `not-skf-output`: "**SKF cannot check that it generated `{old_name}`:** the rename check of `skf-skill-inventory.py` failed, or the installed one has none. Nothing was changed. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run the rename."
 2. `{rename_reason}` is `foreign`, `reserved-name` or `absent` (no skill SKF generated at `{skills_output_folder}/{old_name}`) → `not-skf-output`: "**`{old_name}` is not SKF output: nothing was changed.** `{skills_output_folder}/{old_name}/` has no SKF marker in its `metadata.json`, so SKF will not rename it. A shared `{skills_output_folder}` is supported: SKF leaves the skills it did not generate alone, so manage `{old_name}` yourself. Only if `{skills_output_folder}` holds a module's own source rather than skills, set `skills_output_folder` under `[modules.skf]` in `{project-root}/_bmad/custom/config.toml` to a folder of its own, move your SKF skills there and re-run `/skf-init-forge`." When `{target_errors}` is non-empty (for example, the folder is a link), or the reason is `reserved-name` or `absent`, show `{rename_detail}` in place of the marker sentence.
@@ -163,7 +163,7 @@ Two concurrent rename runs against the same `old_name` would corrupt state mid-c
 ```bash
 uv run {runLockHelper} acquire \
     --lock "{forge_data_folder}/.skf-rename-{old_name}.lock" \
-    --owner "rename-skill:{old_name}:{run_id}" \
+    --owner 'rename-skill:{old_name}:{run_id}' \
     --stale-after 60 2> "{run_dir}/call.err"
 ```
 
@@ -171,10 +171,10 @@ The helper creates `{forge_data_folder}` when it is missing.
 
 It prints one JSON line. Dispatch on its exit code:
 
-- **0** (`acquired` true): bind `{lock_owner}` ← `owner`; every renewal and release passes that value. When `stale_replaced` is not null, a run that stopped without releasing its lock left it: display the helper's `message` and record the warning in the run sink, with `an unnamed owner` for a null `held_by` (a lock file an older SKF version wrote):
+- **0** (`acquired` true): bind `{lock_owner}` ← `owner`; every renewal and release passes that value. When `stale_replaced` is not null, a run that stopped without releasing its lock left it: display the helper's `message`, write `run-lock-replaced: {stale_replaced.held_by} since {stale_replaced.held_since}`, with `an unnamed owner` for a null `held_by` (a lock file an older SKF version wrote), to `{run_dir}/warning.txt` with a file write, never `echo`, and record it in the run sink:
 
   ```bash
-  uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "run-lock-replaced: {stale_replaced.held_by} since {stale_replaced.held_since}"
+  uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"
   ```
 
   When `record` exits non-zero, show its message and go on: the warning is advisory.
@@ -197,9 +197,9 @@ Wait for user input. Trim whitespace.
 
 ```bash
 uv run {renameNameValidator} \
-  --old-name {old_name} --new-name {candidate} \
-  --skills-output-folder {skills_output_folder} \
-  --forge-data-folder {forge_data_folder} 2> "{run_dir}/call.err"
+  --old-name '{old_name}' --new-name '{candidate}' \
+  --skills-output-folder "{skills_output_folder}" \
+  --forge-data-folder "{forge_data_folder}" 2> "{run_dir}/call.err"
 ```
 
 When it prints no JSON, HALT (exit code 4, `halt_reason: "write-failed"`, `emit-halt` phase `select:validate-new-name`) with "**Rename Skill cannot check the new name:** {the validator's stderr}. Nothing was changed. Add Skill Forge again with the skills CLI at the installed version (`npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v<version>" --skill "*"`, with -g for a global install; a person runs it and reads the security findings before answering, in their own terminal, not one a coding agent opened, where the skills CLI asks nothing, and an agent never runs it with a flag that skips them; `<version>` is the `version` under `[bmod]` in `bmod-skf/bmod.toml` in your skills folder), then ask the bmad skill to run `bmad setup skf` from the project root, and re-run." An interactive run reads that stderr in `{run_dir}/call.err`.
@@ -218,7 +218,7 @@ Read `valid`, `first_failure`, `checks`, `interrupted_rename`, `interrupted_afte
 Take `source_authority` from the `metadata.json` of the version `resolve` picks (the manifest's `active_version`, or the `active` link's when the manifest lags it), never by opening the file:
 
 ```bash
-uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill {old_name} --forge-data-folder "{forge_data_folder}"
+uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill '{old_name}' --forge-data-folder "{forge_data_folder}"
 ```
 
 From its `resolve` object bind `{source_authority}` ← `source_authority` (null when that version has no `metadata.json`, or the file gives no such string). When the call fails with `code` `UNUSABLE_VERSION`, the skill's version has a name no command can hold: HALT (exit code 4, `halt_reason: "write-failed"`, `emit-halt` phase `select:source-authority`) with "**Rename Skill cannot rename `{old_name}`:** {its `error`}. Nothing was changed." When it fails any other way, treat `source_authority` as absent.
@@ -262,7 +262,7 @@ When `record` exits non-zero, the decision cannot reach the audit trail: HALT (e
 Enumerate every version the rename must touch, the manifest's and the ones on disk, through the `affected-versions` action of `{manifestOpsHelper}`:
 
 ```bash
-uv run {manifestOpsHelper} {skills_output_folder} affected-versions {old_name} > "{run_dir}/affected-versions.json" 2> "{run_dir}/call.err"
+uv run {manifestOpsHelper} "{skills_output_folder}" affected-versions '{old_name}' > "{run_dir}/affected-versions.json" 2> "{run_dir}/call.err"
 ```
 
 It writes its JSON to that file, from which the rewrite reads the versions. Store `affected_versions` ← its `affected_versions` (newest first) and `affected_versions_count` ← its `count`. When it prints no JSON, or its `status` is not `"ok"`, HALT (exit code 4, `halt_reason: "write-failed"`, `emit-halt` phase `select:affected-versions`) with "**Rename Skill cannot list the versions of `{old_name}`:** {its `error`, or the helper's stderr}. Nothing was changed." An interactive run reads that stderr in `{run_dir}/call.err`.
@@ -281,7 +281,7 @@ Step 2 §5 rolls the rename back when `{old_name}` stays where it must not. Chec
 ```bash
 uv run {rewriteSkillNameHelper} --predict --skill-group "{old_skill_group}" \
   --versions-file "{run_dir}/affected-versions.json" \
-  --old-name {old_name} --new-name {new_name} --moved-folder "{skills_output_folder}" \
+  --old-name '{old_name}' --new-name '{new_name}' --moved-folder "{skills_output_folder}" \
   [--forge-group "{old_forge_group}" --moved-folder "{forge_data_folder}"] 2> "{run_dir}/call.err"
 ```
 

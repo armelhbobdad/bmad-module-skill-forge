@@ -211,8 +211,9 @@ def test_skill_md_routes_unresolved_helpers_through_halt_contract():
     missing helper halts before any step runs; the step halts stay as a backstop."""
     conventions = _section(_read(SKILL_MD), "## Conventions")
     probe_line = next(line for line in conventions.splitlines() if "`<stem>Helper` scalar" in line)
-    assert ("On Activation item 4 resolves them all and halts (`on-activation:helper-missing`) on any helper "
-            "that is missing.") in probe_line
+    activation = _section(_read(SKILL_MD), "## On Activation")
+    assert ("- `code` starting `HELPERS_` (a helper of some step is missing, or a step's `*Helper` path cannot be read): "
+            "halt with phase `on-activation:helper-missing` for the helpers. No step file loads.") in activation
     # The Done when shortens the bullet: shorter than its 389 bytes before #1117.
     assert len(probe_line.encode("utf-8")) < 389
     assert "Run the first that exists" not in probe_line
@@ -308,7 +309,7 @@ def test_halt_contract_runs_one_uv_command_for_the_activation_halts():
     `uv run`, with no chain of bare interpreters: the halts run one guarded command as written (#1117),
     and without uv the reason alone is the run's one line."""
     halt_contract = _halt_contract()
-    assert ("run `uv run <helper> emit-blocked --phase '<phase>' --reason '<reason>' --path \"<path>\"`"
+    assert ("run `uv run \"<helper>\" emit-blocked --phase '<phase>' --reason '<reason>' --path \"<path>\"`"
             in halt_contract)
     assert "<runner>" not in halt_contract and "runner" not in halt_contract
     assert ("so they run the command below as written, dropping `--path` or the `--stderr-from -` heredoc as the "
@@ -541,10 +542,10 @@ def _contract_call(text: str, run_dir: pathlib.Path | None = None) -> str:
     bash command: single-quoted phase and reason, the text in a quoted heredoc,
     and, with `run_dir`, the file option that names item 6's saved reason."""
     halt_contract = _halt_contract()
-    call = re.search(r"run `(uv run <helper> emit-blocked [^`]+)`", halt_contract).group(1)
-    assert call == "uv run <helper> emit-blocked --phase '<phase>' --reason '<reason>' --path \"<path>\"", call
+    call = re.search(r'run `(uv run "<helper>" emit-blocked [^`]+)`', halt_contract).group(1)
+    assert call == "uv run \"<helper>\" emit-blocked --phase '<phase>' --reason '<reason>' --path \"<path>\"", call
     runner = f"{shlex.quote(sys.executable)} {shlex.quote(EMIT_HELPER.as_posix())}"
-    command = (call.replace("uv run <helper>", runner)
+    command = (call.replace('uv run "<helper>"', runner)
                .replace("<phase>", "on-activation:config-malformed")
                .replace("<reason>", "Setup cannot proceed: <message>")
                .replace("<path>", "/project/_bmad"))
@@ -1267,7 +1268,7 @@ def test_require_tier_is_bound_raw_and_checked_by_the_detector():
     detect = _section(_read(REFS / "detect-and-tier.md"), "### 1.")
     # The = form: a raw value that starts with a dash is still the flag's
     # value, so the detector's own message names the valid tiers.
-    assert '[--tier-override="{tier_override}"] [--require-tier="{require_tier}"]' in detect
+    assert "[--tier-override='{tier_override}'] [--require-tier='{require_tier}']" in detect
     assert "with the value exactly as activation bound it, even when it names no tier" in detect
 
 
