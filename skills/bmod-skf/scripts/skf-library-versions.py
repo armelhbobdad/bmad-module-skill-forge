@@ -152,11 +152,14 @@ CHECKSUM = re.compile(r"(?:sha\d+|md5)=[0-9a-fA-F]+")
 DIGEST = re.compile(r"/[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f]{60}(?=/)")
 VERSION = re.compile(r"v?\d[\w.+!-]{0,99}")
 CLAUSE = re.compile(r"(>=|<=|~=|={1,3}|[<>^~]?)(v?(?!\d+-)\d[\w.*+-]*)")  # `5-latest` is a tag, not a version
+# A `%` that escapes a character with a meaning in an address, one of `% / : @ \ ? #`, or that escapes nothing: a login
+# or a key can stand behind it. Any other escape is a letter of a name (`%20`, `%2B`).
+MEANT = r"%(?:25|2f|3a|40|5c|3f|23|(?![0-9a-f]{2}))"
 # The texts that are known to hold no login, no key and no absolute path, once `rebuilt` has read an ADDRESS; every
 # other one counts as one that can. A `/` stands only behind a name or another `/`, never where a path could start, and
-# a `%` only before the code of a character that means nothing in an address: none of `% / : @ \ ? #`. Behind a `#`, an
-# `@` starts a scope (`#@me/lib`) or stands before a version (`#lib@4.1.0`), never both, so each text is read once.
-INSIDE = r"(?<=[\w.~)\]}+/-])/|%(?!25|2f|3a|40|5c|3f|23)[0-9a-f]{2}"
+# a `%` only where it is not MEANT. Behind a `#`, an `@` starts a scope (`#@me/lib`) or stands before a version
+# (`#lib@4.1.0`), never both, so each text is read once.
+INSIDE = rf"(?<=[\w.~)\]}}+/-])/|(?!{MEANT})%[0-9a-f]{{2}}"
 SOFT = rf"(?:[^:/\\@%?#]|{INSIDE}|(?<![^/:])@)"
 PIECE = rf"(?:semver:|path:/?)?(?:[^:/\\@%?#&]|{INSIDE}|(?<=[/#&=])@|(?<![/#&=])@(?={TAG}(?:[&:]|\Z)))*"
 TAIL = rf"(?:#{PIECE}(?:(?:&|::){PIECE})*)?"  # `#v4.1.0`, `#lib@4.1.0`, `#semver:^4&path:/packages/a`
@@ -175,7 +178,7 @@ KNOWN = re.compile(
     r"(?:(?:file|link|portal|workspace):(?:/{1,2}(?=\.\.?/|~/))?|(?:github|gitlab|bitbucket|gist):|"
     rf"(?:(?:git\+)?ssh://)?[\w.-]+@[\w.-]+:)?{SOFT}*(?:@{TAG})?{TAIL}|"
     rf"(?:patch:{PACKAGE}@(?:npm(?:%3A|:))?|jsr:|workspace:)(?:{PACKAGE}@)?{RANGE}*{TAIL}|"
-    rf"(?:{RANGE}*@(?:stable|rc|beta|alpha|dev|aar|jar|zip|war|pom)(?!\w))+{RANGE}*|[\w.+-]+ // indirect", re.I)
+    rf"(?:{RANGE}*@(?:stable|rc|beta|alpha|dev|aar|jar|zip|war|pom)(?![\w.-]))+{RANGE}*|[\w.+-]+ // indirect", re.I)
 # The fields of a query that name the source: words of uv and Cargo, and of the archives of GitLab, GitHub and Bitbucket.
 SOURCE_FIELDS = frozenset({"rev", "tag", "branch", "ref", "sha", "commit", "at", "path", "subdirectory", "version", "v"})
 
@@ -415,7 +418,7 @@ def _hashable(text, library: str, kind: str):
         return text
     if address := ADDRESS.fullmatch(text):
         return rebuilt(address, "&".join(filter(names, (address["query"] or "").split("&"))))
-    if re.search(r"(?s:.)@|[%?]|(?<!file)://", text):
+    if re.search(rf"(?s:.)@|\?|{MEANT}|(?<!file)://", text, re.I):
         raise ValueError("a text that can hold a login")
     return text
 

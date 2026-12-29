@@ -202,6 +202,12 @@ ROWS = {
         MOVED, {PJ: package("https://registry.npmjs.org/@me/lib/-/lib-4.1.0.tgz")}, {PJ: package("https://registry.npmjs.org/@me/lib/-/lib-5.0.0.tgz")}),
     "npm, another key and another major version": (
         MOVED, {PJ: package("git+https://u:s3cr3t@x.io/lib.git#v4")}, {PJ: package("git+https://u:s3cr3tt@x.io/lib.git#v5")}),
+    # a wheel of this machine as `pip freeze` writes it, and a folder with a space in its name
+    "pip, a local wheel with a local version moves": (
+        MOVED, *({"requirements.txt": f"lib @ file:///srv/wheels/lib-{version}%2Bcu121-py3-none-any.whl#sha256=0a1b\n"} for version in ("4.1.0", "5.0.0"))),
+    "pip, a local wheel in a folder with a space moves": (
+        MOVED, *({"requirements.txt": f"lib @ file:///C:/Users/Jane%20Doe/lib-{version}-py3-none-any.whl\n"} for version in ("4.1.0", "5.0.0"))),
+    "npm, a local tarball in a folder with a space moves": (MOVED, *({PJ: package(f"file:///srv/my%20libs/lib-{version}.tgz")} for version in ("4.1.0", "5.0.0"))),
     # a login or a key that was not there when the stack was built is no other source either
     "npm, an address gets a login": (SAME, {PJ: package("https://x.io/lib-4.1.0.tgz")}, {PJ: package("https://u:s3cr3t@x.io/lib-4.1.0.tgz")}),
     "npm, an address gets a login and another major version": (
@@ -826,9 +832,9 @@ ROWS = {
 
 # Forms that hold an `@`, a `%` or a `?` where a login or a key could stand: nothing is recorded of them.
 REFUSED = ("git+file:///x/m@v4.1.0", "https://h.io/x/m/releases/download/lib%404.1.0/lib-4.1.0.tgz", "https://h.io/x/m/releases/download/lib@4.1.0/lib-4.1.0.tgz",
-           "https://h.io/lib@4.1.0/x.tgz", *(f"https://h.io/a%{code}b" for code in ("25", "2F", "2f", "3A", "40", "5C", "5c", "3F", "23")), "https://h/lib.tgz#a?b", "file:../lib?x", "x/lib?y", "git+ssh:git@h/x/lib#v4.1.0", "github:jane:s3cr3t@x/lib#v4.1.0", "jane:s3cr3t@h.io:x/lib.git",
+           "https://h.io/lib@4.1.0/x.tgz", *(f"https://h.io/a%{code}b" for code in ("25", "2F", "2f", "3A", "40", "5C", "5c", "3F", "23")), "https://h/lib.tgz#a?b", "file:../lib?x", *(f"file:/srv/a%{code}b" for code in ("25", "2f", "3A", "40", "5C", "3F", "23", "zz")), "file:///srv/100%/a", "file:/srv/@me/lib", "/srv/a?b", "x/lib?y", "git+ssh:git@h/x/lib#v4.1.0", "github:jane:s3cr3t@x/lib#v4.1.0", "jane:s3cr3t@h.io:x/lib.git",
            "https:/jane:s3cr3t@h.io/lib-4.1.0.tgz", "https://jane:s3cr3t@h.io", "https://jane:s3", "HTTPS://s3", "https://h.io", "https://h.io/a:b.tgz", "https://h.io/a\\b.tgz", "https://h.io/x.git#a\\b", "https://h.io/x.git#a:b", "https://h.io/x.git#a#b",
-    "x/lib#ken@4.1.0/x", "jane:s3cr3t@dev", "https://jane:s3cr3t@dev", "4.1.0@s3cr3t", "workspace:jane:s3cr3t@h.io/x", "workspace:lib@file:/home/jane/x", "lib@file:/home/jane/lib",
+    "x/lib#ken@4.1.0/x", "jane:s3cr3t@dev", "https://jane:s3cr3t@dev", "4.1.0@s3cr3t", "s3cr3t@dev.h.io", "s3cr3t@dev-h.io", "workspace:jane:s3cr3t@h.io/x", "workspace:lib@file:/home/jane/x", "lib@file:/home/jane/lib",
     "https://h.io//jane:s3cr3t@x/lib", "git@h.io:/srv/lib.git#v4.1.0", "github:x/lib#lib@next", "git+https://h.io/x.git#lib@next", "file:./vendor/lib@4.1.0.tgz", "https://h.io/a;/lib-4.1.0.tgz", "https://h.io/a https://s3cr3t@h.io/b", "patch:lib@https%3A//jane%3As3cr3t@h.io/lib-4.1.0.tgz#~/a.patch",
            "patch:lib@https%3A//h.io/lib-4.1.0.tgz?token=s3cr3t#~/a.patch", "patch:lib@https://h.io/lib-4.1.0.tgz?k=#~/a.patch")
 # one declaration of `lib`: (the file, what is recorded of it, with `#` for a hash). A text the file does not have would be a loss
@@ -1544,6 +1550,11 @@ def test_an_address_without_a_login_or_a_key_keeps_the_hash_of_14_6():
              "https://esm.sh/@me/lib", "git+ssh://git@h:x/lib.git", *(f"https://h/a.zip?{field}=a&{field.upper()}=b" for field in reader.SOURCE_FIELDS),
              "https://h/get?file=lib.tgz", "https://h/get?file=dist%2Flib.whl&ref=a", "https://h/get?name=lib%404.1.0"]
     assert [reader._shown(text, "lib", "npm") for text in whole] == [hashed(text) for text in whole]
+    files = {("python", "@file:///srv/wheels/lib-4.1.0%2Bcu121-py3-none-any.whl#sha256=0a1b"): "4.1.0 sha256:be476fd987507ffa19421a549baa3e5b81a162b589149223945d41368058b937",
+             ("python", "@file:///C:/Users/Jane%20Doe/lib-4.1.0-py3-none-any.whl"): "4.1.0 sha256:ec08d4cfc61ceb8d07e8e0bd2b0aaa70d983146d605cf1815bcd1329f9b1d500",
+             ("npm", "file:///srv/my%20libs/lib-4.1.0.tgz"): "4.1.0 sha256:02a0b11240114eba733493ff8117a56b467dd0ac88c4c8204852ed7e606fab14",
+             ("npm", "file:/srv/my%20libs/lib"): "sha256:aac11bb3b050bc6463b8414460ea9c41f00539f772f05b203529c568e0f0bb1b", ("python", "@git+file:///srv/a%20b"): hashed("@git+file:///srv/a%20b")}
+    assert {(kind, text): reader._shown(text, "lib", kind) for kind, text in files} == files
     assert reader._shown("https://h/a?name=lib-v4.1.0&for=4.1.0", "lib", "npm") == hashed("https://h/a?name=lib-v4.1.0&for=4.1.0")
     assert reader._shown("https://h/get?token=x&file=lib-4.1.0.tgz", "lib", "npm") == f"4.1.0 {hashed(chr(0).join(('https://h/get?file=lib-', '.tgz')))}"
     assert reader._source("rust", {"registry-index": "sparse+https://h/i/", "version": "4"}, "lib") == f"4 {hashed(json.dumps({'registry-index': 'sparse+https://h/i/'}))}"

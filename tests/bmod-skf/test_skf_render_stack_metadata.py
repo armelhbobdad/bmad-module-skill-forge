@@ -1670,7 +1670,7 @@ VERSION_FORMS = [
     ("lib[x,y] @ https://jane:s3cr3t@h.io/lib-4.1.0.tgz", "lib[x,y] @ https://h.io/lib-4.1.0.tgz"),
     ("patch:lib@npm%3A1.0.0#/home/jane/app/a.patch", None), ("patch:lib@/home/jane/lib#~/a.patch", None), ("https://h.io/a.tgz,/home/jane/lib", None),
     # An `@` stands before one of the words that Composer and Gradle write there, a version or a range, and no other text.
-    ("jane:s3cret@dev", None), ("https://jane:s3cret@dev", None), ("16.0.1@s3cret", None), ("^1.2@devs3cret", None), ("workspace:jane:s3cret@h.io/x", None),
+    ("jane:s3cret@dev", None), ("https://jane:s3cret@dev", None), ("16.0.1@s3cret", None), ("^1.2@devs3cret", None), ("s3cret@dev.h.io", None), ("s3cret@dev-h.io", None), ("workspace:jane:s3cret@h.io/x", None),
     ("workspace:lib@file:/home/jane/x", None), ("lib@file:/home/jane/lib", None), ("https://h.io//jane:s3cret@x/lib", None), ("file:////home/jane/lib", None),
     ("file:./vendor/lib@4.1.0.tgz", None), ("github:x/lib#lib@next", None),
     # Everything else stays byte for byte.
