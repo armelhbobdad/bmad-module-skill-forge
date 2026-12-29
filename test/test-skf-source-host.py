@@ -820,16 +820,45 @@ def test_the_step_shows_the_redirects_as_they_stand():
 
 def test_quick_skill_takes_the_module_s_own_tag():
     text = _read("skf-quick-skill/references/resolve-target.md")
-    rule = text[text.index("Pass `--want` when"):text.index('- **`status: "ok"` with `match` set**')]
+    rule = text[text.index("Pass one `--want` for"):text.index('- **`status: "ok"` with `match` set**')]
     assert rule == (
-        "Pass `--want` when §2's `ask-module-host` gave a `version_tag`: the tag of a Go module that lies in a folder, such as "
-        "`service/s3/v1.50.0`, which comes before the repository's own `v1.50.0`. When a `version_tag` was given and `match` is another "
-        "tag, go by `version_tag_required`:\n\n"
+        "Pass one `--want` for each of the `version_tags` §2's `ask-module-host` gave, in their order: the tags of a Go module that "
+        "lies in a folder, the nearest folder first, such as `service/s3/types/v1.50.0` and `service/s3/v1.50.0`, which come before the "
+        "repository's own `v1.50.0`. The probe's `found` names those the repository has, and its `version_match` the repository's own; "
+        "§4 checks a tag that `needs_go_mod` holds and can take another of them. When a `version_tag`, the first of them, was given and "
+        "`match` is another tag, go by "
+        "`version_tag_required`:\n\n"
         "- `true`: the page names the module, so no other tag is its version. Go on as for `match` null below, but name `{version_tag}` in "
         "place of `{target_version}` in the message's first line and in the halt it stages, write \"the repository has no tag "
         "`{version_tag}`\" in place of \"no tag of the resolved repository names it\", and leave the tag in `match` out of the tags "
         "shown. When no other is left, show \"(none but `{match}`, which is not this module's)\".\n"
         "- `false`: log \"`{owner}/{repo}` has no tag `{version_tag}`; reading `{match}`\" and go on with `match`.\n\n")
+
+
+def test_quick_skill_checks_the_tag_of_a_folder_above_the_package():
+    """Only while the target's version stands: a tag the user picks at §3a's prompt, which clears it, is read as it is."""
+    text = _read("skf-quick-skill/references/resolve-target.md")
+    assert text.count("**The tag of a folder above the package:**") == 1
+    rule = text[text.index("**The tag of a folder above the package:**"):text.index("**The folder of a module path:**")]
+    assert text.index('--ref=\'{source_ref or HEAD}\' > "{run_dir}/tree.json"') < text.index(rule)
+    assert rule == (
+        "**The tag of a folder above the package:** a repository can tag a folder that is no Go module, or one whose module does not hold "
+        "the package, and such a tag is not the package's version. So while `target_version` is set and `source_ref` is a key of §2's "
+        "`needs_go_mod` other than §3a's `version_match`, look in `{run_dir}/tree.json`, without printing the listing, for one of the files "
+        "that key lists and for the package: a `.go` file right in `subdir`, or right in the `subdir` of one of `fallbacks`. When it holds "
+        "both, and the package's folder and those between it and the tag's folder (the key without its last part) hold no `go.mod` but the "
+        "ones that key lists, go on below: with another one the package is another module's. Else take the first of these that applies:\n\n"
+        "- Another tag of §3a's answer is left: the next key of `found` after `source_ref`, else `version_match`. A `truncated` listing "
+        "proves nothing, so after one take `version_match` alone. Log \"`{source_ref}` is not known to be the tag of the package's module; "
+        "reading `{that tag}`\", set `source_ref` ← that tag, list the files again with the command above, and do this check again.\n"
+        "- The listing holds a file below one of those folders: keep the tag.\n"
+        "- Otherwise the repository has no tag for the package's version: clear `source_ref` and go on as for `match` null in §3a.\n\n")
+    assert ("- **`status: \"unavailable\"`, any other exit, or a missing `{githubProbe}`**: nothing could list the files at that ref. When "
+            "`source_ref` is a key of §2's `needs_go_mod` and §3a's `version_match` is another tag, nothing shows that `source_ref` is the "
+            "package's tag: log \"`{source_ref}` could not be listed; reading `{version_match}`\", set `source_ref` ← `version_match` and "
+            "list the files again with the command above. Otherwise HARD HALT with **exit code 3 (resolution-failure)**: \"**Could not list "
+            "the files of `{owner}/{repo}`.**") in text
+    assert "- **IF 1 to n**: set `source_ref` ← that tag, which replaces a `/tree/` URL's ref, and clear `target_version`:" in text
 
 
 def test_quick_skill_looks_the_folder_of_a_module_path_up():
@@ -841,13 +870,32 @@ def test_quick_skill_looks_the_folder_of_a_module_path_up():
         "**The folder of a module path:** when `scope_hint` came from the `subdir` of `ask-module-host` (§2), look in "
         "`{run_dir}/tree.json` whether a file lies below that folder. Search the file for it, and do not print the listing. When none "
         "does, take the first of these that applies:\n\n"
-        "- One of `fallbacks` holds. Try them in their order: one holds when a file lies below its `subdir`, or when its `subdir` is "
-        "null, which is the repository's root. For the first that holds, set `scope_hint` ← its `subdir` (clear `scope_hint` when that is "
-        "null) and `repo_name` ← its `skill_name`.\n"
+        "- One of `fallbacks` holds. Try them in their order, but first the one whose `version_tag` is `source_ref`, the tag §3a found, "
+        "if any: one holds when a file lies below its `subdir`, or when its `subdir` is null, which is the repository's root. For the "
+        "first that holds, set `scope_hint` ← its `subdir` (clear `scope_hint` when that is null), `repo_name` ← its `skill_name` and "
+        "`fallback_module` ← its `module`, which step 3 reads. Log \"`{owner}/{repo}` has no folder `{subdir}`; reading `{that entry's "
+        "subdir, or / for the root}`\", with \"the part GitHub lists of `{owner}/{repo}`\" in place of \"`{owner}/{repo}`\" when the "
+        "listing is `truncated`.\n"
         "- The listing is `truncated`: keep `scope_hint`.\n"
         "- Otherwise clear `scope_hint`, set `repo_name` ← `{repo}` in kebab-case, so the skill covers the whole repository under the "
         "repository's name, and record it with `uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning "
         "'folder_not_found: {owner}/{repo} has no folder {subdir}; read the whole repository'`.\n\n")
+
+
+def test_quick_skill_says_when_the_default_branch_holds_another_major_version():
+    """Step 1 names the module of the folder it took, and step 3, which reads that branch's go.mod, compares the two."""
+    assert "`fallback_module` ← its `module`, which step 3 reads." in _read("skf-quick-skill/references/resolve-target.md")
+    text = _read("skf-quick-skill/references/quick-extract.md")
+    [rule] = [line for line in text.splitlines() if "fallback_module" in line]
+    assert rule == (
+        "**If step 1 §4 set `fallback_module` and `source_ref` is unset:** the path the user gave names a major version, and this step "
+        "reads the default branch, which may hold another one. Compare `{fallback_module}` with the `module` line of each `go.mod` "
+        "fetched above. When a line names the same path with another `/v<N>` at its end, or with none, record once `uv run "
+        "{emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning 'other_major_version: the default branch holds another major "
+        "version than {fallback_module}; to read that one, give the path with one of its versions'`.")
+    # Both go.mod files are fetched before it, the root's and the folder's.
+    assert text.index("| Go | `go.mod` |") < text.index("fetch the manifest under `{scope_hint}/`") < text.index(rule)
+    assert text.index(rule) < text.index("### 3. Parse Manifest and Scan Exports")
 
 
 def test_the_command_quick_skill_types_reads_the_target_file(tmp_path):
@@ -863,10 +911,10 @@ def test_the_command_quick_skill_types_reads_the_target_file(tmp_path):
         out = json.loads(done.stdout)
         assert (done.returncode, out["resolved_url"], out["reason"]) == (code, url, reason)
         assert out["version_query"] == ("latest" if code == 0 else None)
-        read = set(re.findall(r"`\{?(version_tag(?:_required)?|version_query|warning|subdir|skill_name|fallbacks|module_path"
+        read = set(re.findall(r"`\{?(version_tag(?:s|_required)?|version_query|warning|subdir|skill_name|fallbacks|module_path"
                               r"|target_version|repo_owner|repo_name|resolved_url|reason)\}?`",
                               _read("skf-quick-skill/references/resolve-target.md")))
-        assert len(read) == 13 and read <= set(out)
+        assert len(read) == 14 and read <= set(out)
 
 
 def test_test_skill_asks_another_host_only_when_gh_is_signed_in_there():

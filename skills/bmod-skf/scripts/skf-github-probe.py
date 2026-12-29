@@ -68,8 +68,9 @@ Output (one ASCII JSON line; every key of the command is always present):
   tags:  tags (names, newest version first, then the others by name, at
          most --limit, 20 by default, 0 for all), count (every tag),
          match (the first --want tag that exists, else the first tag
-         that names --version, else null), found ({tag: commit} for the
-         --want tags that exist), missing (the --want tags the listing
+         that names --version, else null), version_match (the first tag
+         that names --version, whatever --want finds, else null), found
+         ({tag: commit} for the --want tags that exist), missing (the --want tags the listing
          lacks), nearest (with --version, up to five tags that sort next
          to it by version, newest first, else empty), release (the tag a
          version is read from, {"tag", "version"}, the version being the
@@ -78,13 +79,15 @@ Output (one ASCII JSON line; every key of the command is always present):
          with no pre-release or build; at another --ref, that ref when the
          listing holds it as a tag whose name is a version, a pre-release
          included, so a branch or a commit names none). When the listing
-         could not be read, found, missing and nearest are empty and
-         release is null: only a listing says a tag is absent.
+         could not be read, found, missing and nearest are empty,
+         version_match and release null: only a listing says a tag is absent.
          A tag names --version in the forms skf-source-tree.py's
          match_tags tries, in its order: the version as given,
          `v<version>` and, with --name, `<name>@<v>`,
          `@<scope>/<name>@<v>` (any scope), `<name>/v<v>`, `<name>/<v>`
          and `<name>-v<v>`, where <v> drops a leading `v` of the version.
+         A version that ends in `+incompatible`, Go's mark for a module
+         without a go.mod, is looked for without it when no tag has it.
          A monorepo's package tags (`astro@4.16.0`) match through --name.
          A tag whose name holds a character a shell reads inside quotes
          (git takes `v1$(...)`) or starts with `-` is read as absent: a
@@ -495,7 +498,8 @@ class Probe:
 # found and missing stay empty then, since no listing says a tag is absent.
 _EMPTY = {
     "repo": {"private": None, "default_branch": None},
-    "tags": {"tags": [], "count": 0, "match": None, "found": {}, "missing": [], "nearest": [], "release": None},
+    "tags": {"tags": [], "count": 0, "match": None, "version_match": None, "found": {}, "missing": [], "nearest": [],
+             "release": None},
     "tree": {"ref": "HEAD", "tree": [], "count": 0, "truncated": False},
 }
 
@@ -623,8 +627,11 @@ def probe_tags(owner: str, repo: str, wants: list[str], limit: int, version: str
     wanted = list(dict.fromkeys(wants))
     found = {tag: tags[tag] for tag in wanted if tag in tags}
     named = _sibling().match_tags(tags, version, package or None) if version else []
+    if version and not named:
+        named = _sibling().match_tags(tags, version.removesuffix("+incompatible"), package or None)
     return p.output("ok", via, tags=ordered[:limit] if limit > 0 else ordered, count=len(ordered),
-                    match=next((tag for tag in (*wanted, *named) if tag in tags), None), found=found,
+                    match=next((tag for tag in (*wanted, *named) if tag in tags), None),
+                    version_match=named[0] if named else None, found=found,
                     missing=[tag for tag in wanted if tag not in tags],
                     nearest=_sibling().nearest_tags(tags, version) if version else [],
                     release=release_of(ordered, ref))
