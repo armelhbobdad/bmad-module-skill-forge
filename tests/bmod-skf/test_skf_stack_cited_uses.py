@@ -76,6 +76,8 @@ CASES = {
             "app.use('/users', lazy(require('./routes')));", "const a = require('./a'), b = lazy();")},
     "Python, a call around an import of another module": (
         {"a.py": PY + "x = requests.patch(importlib.import_module('conf').URL)\n"}, "requests", "requests.patch", "a.py", 15, USE),
+    "Python, a call behind an import of another module": (
+        {"a.py": PY + "import mock; requests.patch(1)\n"}, "requests", "requests.patch", "a.py", 15, USE),
     "a call on another object, whose last word is the same": (
         {"a.py": PY + "cache.get('x')\n"}, "requests", "requests.get", "a.py", 15, USE),
     "a commented import": ({"a.js": "import ms from 'ms';\n/*\nimport 'ms'\n*/\n"}, "ms", "msFormat", "a.js", 3, missed()),
@@ -84,6 +86,8 @@ CASES = {
     "the first line of another list": (
         {"a.js": "import {\n  a,\n} from '../../out';\nimport {\n  config,\n} from 'dotenv';\n"}, "dotenv", "dotenv", "a.js", 1,
         missed()),
+    "the first line of a list below other imports": (
+        {"a.js": "import a from 'a';\nimport b from 'b';\nimport {\n  config,\n} from 'dotenv';\n"}, "dotenv", "dotenv", "a.js", 3, USE),
     "a require": ({"a.js": DOTENV}, "dotenv", "dotenv", "a.js", 1, USE),
     "a call of a required name": ({"a.js": DOTENV}, "dotenv", "config", "a.js", 4, USE),
     "a call in an export": ({"a.js": DOTENV}, "ms", "ms", "a.js", 5, USE),
@@ -152,7 +156,7 @@ def test_the_line_of_a_record(tmp_path, case):
 # whether a line declares the name, takes most of them, with the flag and without it.)
 BOUND = [("a.ts", ZOD, "zod", "z.string", line) for line in (
     "import { string } from './types';", "import string from './types';", "import * as string from './types';",
-    "import a, { string } from './types';", "import type { string } from './types';", "export { string } from './types';",
+    "import a, { string } from './types';", "import type { string } from './types';", "import type string from './types';", "export { string } from './types';",
     "export * as string from './types';", "const { string } = require('./types');", "const string = require('./types');",
     "exports.string = require('./types');", "const { a: string } = await import('./types');", "import string = require('./types');",
     "module.exports = { string: require('./types') };", "const a = require('./types').string;", "import x from 'pg'; import { string } from 'x';",

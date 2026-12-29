@@ -1111,14 +1111,13 @@ def importer_check(entries: list[dict], imports_file: str, source_root: str,
     return None
 
 
-# An import statement in the code of a file, over all its lines, with what it binds: `import a, { b } from 'm'`,
-# `import 'm'`, `export { a } from 'm'`, `const { a } = require('m')`, `a: await import('m')`, and a member taken from
+# An import statement that binds a name, in the code of a file, over all its lines: `import a, { b } from 'm'`,
+# `export { a } from 'm'`, `const { a } = require('m')`, `a: await import('m')`, and a member taken from
 # the module (`require('m').a`). A call in the middle of an expression is matched alone, less what stands around it.
 _JS_IMPORTED_RE = re.compile(
     r"""(?:^|;)[ \t]*(?:
           import(?:\s+type)?(?:\s+[\w$]+(?:\s*,)?)?(?:\s*\*\s*as\s+[\w$]+|\s*\{[^{}()=;]*\})?
             \s*from\s*['"][^'"\n]*['"]
-        | import\s*['"][^'"\n]*['"]
         | export(?:\s+type)?\s*(?:\*(?:\s*as\s+[\w$]+)?|\{[^{}()=;]*\})\s*from\s*['"][^'"\n]*['"]
         )
       | (?:(?:(?<![\w$.])[\w$.]+|\{[^{}()=;]*\})\s*[=:]\s*)?(?:await\s+)?
