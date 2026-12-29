@@ -3915,11 +3915,11 @@ _READS_A_COMMIT = re.compile(r"source_commit|(?<!pre-)\bcommits?\b(?!-dir)|rev-p
                              r"|commit_sha|branches/|git/refs?/|\b(?-i:HEAD)\b|\bgit\b[^\n`]*\b(?:log|show|describe)\b", re.I)
 _CHECKS_THE_TREE = re.compile(r"uncommitted|not (?:yet )?committed|local(?:ly)? modif|--porcelain|update-index|\bdirty\b|\bworking[- ]tree\b"
                               r"|\bgit\b[^\n`]*\b(?:status|diff|stash|ls-files)\b", re.I)
-# What Stack Skill and its render script say of a commit today, each once: a field that no step fills, the folder swap, and the
-# commit that a project's manifest pins a library to, which is none of the project's own.
+# What Stack Skill and its render script say of a commit today, each once: the map's field and what goes there, the folder swap,
+# and the commit that a project's manifest pins a library to, which is none of the project's own.
 _STACK_COMMIT_WORDS = dict.fromkeys((
     '"source_commit": {"{repo_1}": "{hash_1}", "{repo_2}": "{hash_2}"}', '"source_commit": null', "(`source_repo` / `source_commit` / `source_ref`)",
-    "`source_repo` and `source_commit` capture the upstream anchor(s)", "(`source_repo`, `source_commit`, `source_ref`) are `null`",
+    "`source_repo` and `source_commit` capture the upstream anchor(s)", "and the commit that is checked out", "(`source_repo`, `source_commit`, `source_ref`) are `null`",
     "`source_repo`, `source_commit` and `generated_at`", "source_commit, source_ref and generated_at)", "which §9 commits whole",
     "### 9. Commit Staging Directory", "a second sha256 of its commit, its branch or what stands beside the version in its tag"), 1)
 # What Create Skill's extract step says of one, and how often: where the capture is described, the field of the run's record,
@@ -4014,7 +4014,7 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
     assert '"source_ref"' not in unavailable, "a failed clone keeps no ref: the docs say source_ref names it"
     assert _beyond({**create, **stack, "protocols": protocols, "render": render}, _CHECKS_THE_TREE) == [], _DOCS_FOLLOW
     assert _beyond({"extract": extract}, _READS_A_COMMIT, _EXTRACT_COMMIT_WORDS) == [], _DOCS_FOLLOW
-    # Stack Skill: the map's field, no field in metadata.json, no step that fills the map's, the two citation forms.
+    # Stack Skill: the map's field and what goes there, no field in metadata.json, the two citation forms.
     schema = stack["skills/skf-create-stack-skill/assets/provenance-map-schema.md"]
     assert '"source_commit": {"{repo_1}": "{hash_1}"' in schema and '"source_commit": null' in schema
     contract = _slice(stack["skills/skf-create-stack-skill/assets/metadata-contract.md"], "```json", "\n```\n")
@@ -4068,7 +4068,8 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
         "Create Skill, docs only": ("(`[EXT:...]`) | `null`",),
         "Stack Skill, from your project's code": (
             "in your own code or in a library's installed copy | Not in `metadata.json`.",
-            "no step of the workflow says which commit goes there, so do not rely on it"),
+            "names the commit that was checked out when the stack was built, or `null` outside git", "In a stack that an older release built, do not rely on "
+            "this field"),
         "Stack Skill, composed from other skills": ("(`[from skill: ...]`) | None",),
         "Quick Skill": ("Nothing for its exports, and it keeps no provenance map.", "Only the tag or ref Quick Skill read (empty for the default branch)"),
     }.items():
