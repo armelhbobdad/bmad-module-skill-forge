@@ -143,9 +143,9 @@ TEST_SKILL = "Update Skill refuses every stack"
                   "When the offer names `US` for a stack skill, which refuses it, drop the offer, run "
                   "`@Ferris SS <name>` as [Reruns](#stack-skill-ss) says, then `@Ferris TS[<name>] EX`."), id="docs"),
     pytest.param("skills/skf-forger/SKILL.md",
-                 ("For a recommended `SS <name>`, say in one line that the run does not read the `project_path`, `skills` "
-                  "or `architecture_doc_path` the stack was built with from the published stack, so the user "
-                  "passes them again.",),
+                 ("For a recommended `SS <name>`, say in one line that the user must pass the inputs the stack was built "
+                  "with (its project path, skills and architecture document) again, since the run does not read them from "
+                  "the published stack.",),
                  id="workflow-status"),
     pytest.param("docs/verifying-a-skill.md",
                  ("or `@Ferris SS <name>` for a stack skill, which Update Skill does not take (with `mode=compose` "
@@ -195,15 +195,16 @@ def test_the_name_of_a_stack_without_the_ending_is_taken_as_it_stands(tmp_path):
             "appended, when a stack skill SKF made has it (Rename Skill can leave one): `uv run "
             "{skillInventoryHelper} {skills_output_folder} --skill {the name}` (the helper Ownership, phase 1 below "
             "names) lists it under `skills` with `skf_skill` true, and the `metadata.json` in its `active_path` has "
-            "`skill_type` `\"stack\"`. Any other bare name, such as one the helper fails on or does not list, does "
-            "not name the stack: say in one line \"SKF could not confirm `{the name}` as a stack it made, so this run uses the stack "
+            "`skill_type` `\"stack\"`. Any other bare name that the run does not take for `skills` or "
+            "`project_path` (`SS hono` can name a library, `SS apps/web` a folder), such as one the helper fails on or does "
+            "not list, does not name the stack: say in one line \"SKF could not confirm `{the name}` as a stack it made, so this run uses the stack "
             "name `{stack_name}`.\" and append `{step: \"step-01\", severity: \"warn\", code: \"stack-name-not-used\", "
             "message: <that line>}` to `workflow_warnings[]`. When the input or a bare name gave the bound name, check "
             "it with the name rule step 7's pre-commit check applies to the stack's folder.")
     assert init.index("**Warnings.** Each `workflow_warnings[]` entry") < init.index(rule)
     assert rule in init and "with `-stack` appended when it does not already end in it" in init
-    assert ("and one without that ending that names a stack skill SKF made is that stack's name as it stands; any other does "
-            "not name the stack, and the run warns which stack name it takes.") in _read(
+    assert ("and one without that ending that names a stack skill SKF made is that stack's name as it stands; any other that "
+            "the run does not take for `skills` or `project_path` does not name the stack, and the run warns which stack name it takes.") in _read(
         "skills/skf-create-stack-skill/references/invocation-contract.md")
 
     made = {"generated_by": "create-stack-skill", "skill_type": "stack"}
@@ -246,8 +247,8 @@ def test_the_release_note_says_when_the_offer_names_update_skill():
     for sentence in (
             "and after a failed test or a drift stop of a stack, the offer the pipeline leaves, and so `WS`, still names "
             "`US <name>`. Drop that offer and run `SS <name>` on its own, then `TS[<name>] EX`.",
-            "With any other name typed alone, the run takes the default stack name, says so and records the warning "
-            "`stack-name-not-used`.",
+            "With any other name typed alone that it does not take for `skills` or `project_path`, the run takes the default "
+            "stack name, says so and records the warning `stack-name-not-used`.",
             "For any skill still in the flat layout, not only a stack, Rename Skill's message now names Test Skill, Audit "
             "Skill and Export Skill as the ways to move it, and Update Skill no longer.") if fragment.exists() else ():
         assert sentence in fragment.read_text(encoding="utf-8"), sentence
