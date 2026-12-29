@@ -84,6 +84,7 @@ import importlib.util
 import json
 import os
 import re
+import stat
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -422,13 +423,45 @@ def _counts(state: Any) -> Dict[str, Any]:
     }
 
 
+# One function, held by campaign-report.py, skf-preapply.py and skf-write-skill-brief.py: keep the three identical
+# (tests/bmod-skf/test_skf_in_place_writes.py pins them).
+def _write_whole(path: Path, data: bytes) -> None:
+    """Write `data` to `path`. When that fails, put the earlier text back, or leave no file when there was none.
+
+    The write itself is the plain one, in place, so the file keeps its owner, mode and links. It empties the file first,
+    which usually gives its room back, so the earlier text fits again. When it does not (another process took the room,
+    or a snapshot or an image layer still holds it), the file is left cut.
+    """
+    there, opened, earlier = True, False, None
+    try:
+        if stat.S_ISREG(os.stat(path).st_mode):  # reading a device or a pipe can wait for ever
+            earlier = path.read_bytes()
+    except FileNotFoundError:
+        there = False
+    except (OSError, MemoryError):  # a file this user may only write
+        pass
+    try:
+        with path.open("wb") as file:
+            opened = True
+            file.write(data)
+    except OSError:
+        if opened:  # a file that could not be opened is untouched
+            with contextlib.suppress(OSError):  # the user reads the error of the write
+                if not there:
+                    os.unlink(os.path.realpath(path))
+                elif earlier is not None:
+                    path.write_bytes(earlier)
+        raise
+
+
 def _write_context(path: Optional[str], payload: Dict[str, Any]) -> None:
     """Write the emitter payload; a failed write leaves step 11 its fallback."""
     if not path:
         return
     try:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        Path(path).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        text = json.dumps(payload, indent=2) + "\n"
+        _write_whole(Path(path), text.replace("\n", os.linesep).encode("utf-8"))
     except OSError as exc:
         _emit_error(f"Failed to write the envelope context: {exc}", "CONTEXT_WRITE_ERROR")
 
@@ -491,7 +524,7 @@ def run(
 
     try:
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text(report, encoding="utf-8")
+        _write_whole(output_path, report.replace("\n", os.linesep).encode("utf-8"))
     except Exception as exc:
         return fail(f"Failed to write report: {exc}", "WRITE_ERROR")
 

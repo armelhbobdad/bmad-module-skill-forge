@@ -255,11 +255,13 @@ skf-forge-tier-rw.py.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import importlib.util
 import json
 import os
 import re
+import stat
 import sys
 from pathlib import Path
 from typing import Any
@@ -799,6 +801,37 @@ def atomic_write(target: Path, content: str) -> int:
     return len(encoded)
 
 
+# One function, held by campaign-report.py, skf-preapply.py and skf-write-skill-brief.py: keep the three identical
+# (tests/bmod-skf/test_skf_in_place_writes.py pins them).
+def _write_whole(path: Path, data: bytes) -> None:
+    """Write `data` to `path`. When that fails, put the earlier text back, or leave no file when there was none.
+
+    The write itself is the plain one, in place, so the file keeps its owner, mode and links. It empties the file first,
+    which usually gives its room back, so the earlier text fits again. When it does not (another process took the room,
+    or a snapshot or an image layer still holds it), the file is left cut.
+    """
+    there, opened, earlier = True, False, None
+    try:
+        if stat.S_ISREG(os.stat(path).st_mode):  # reading a device or a pipe can wait for ever
+            earlier = path.read_bytes()
+    except FileNotFoundError:
+        there = False
+    except (OSError, MemoryError):  # a file this user may only write
+        pass
+    try:
+        with path.open("wb") as file:
+            opened = True
+            file.write(data)
+    except OSError:
+        if opened:  # a file that could not be opened is untouched
+            with contextlib.suppress(OSError):  # the user reads the error of the write
+                if not there:
+                    os.unlink(os.path.realpath(path))
+                elif earlier is not None:
+                    path.write_bytes(earlier)
+        raise
+
+
 # Top-level keys that get folded into the nested `scope` sub-object; every
 # other top-level key passes through unchanged so future additions to the
 # schema don't require a translator update.
@@ -1166,7 +1199,7 @@ def cmd_amend(target: Path) -> int:
 
     backup = target.with_name(target.name + ".bak")
     try:
-        backup.write_bytes(original)
+        _write_whole(backup, original)
     except OSError as e:
         _die(f"amend: cannot write {backup}: {e}", code=2)
     bytes_written = atomic_write(target, render_yaml(brief))

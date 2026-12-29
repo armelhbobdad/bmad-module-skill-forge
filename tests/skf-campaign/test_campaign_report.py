@@ -455,14 +455,14 @@ class TestContextFile:
         # Step 11 falls back only when the file is missing: an earlier run's payload must not stand in.
         context = tmp_path / "_result-context.json"
         context.write_text('{"status": "success", "skills_completed": 99}', encoding="utf-8")
-        real_write = Path.write_text
+        real_write = mod._write_whole
 
-        def refuse_context(self, *args, **kwargs):
-            if self.name == context.name:
+        def refuse_context(path, data):
+            if path.name == context.name:
                 raise OSError("disk full")
-            return real_write(self, *args, **kwargs)
+            return real_write(path, data)
 
-        monkeypatch.setattr(Path, "write_text", refuse_context)
+        monkeypatch.setattr(mod, "_write_whole", refuse_context)
         rc = mod.run(str(_write_state(tmp_path, _minimal_state())), str(_write_template(tmp_path)),
                      str(tmp_path / "r.md"), str(context), "ws/log.md")
         assert rc == 0

@@ -157,7 +157,10 @@ Operations:
                     _campaign-state.yaml beside the log counts: an overwrite
                     archives the state but leaves the log, so an earlier
                     campaign's line never stands for this one's (with no
-                    readable state there, every line counts).
+                    readable state there, every line counts). An entry that
+                    does not fit on the disk is taken off again; when it
+                    cannot be, the error says that a part may be left. The
+                    next entry then starts on a line of its own.
   halt-payload      Print the payload of a HARD HALT's error envelope for
                     skf-emit-result-envelope.py emit-halt (read-only): the
                     phase, the halt reason, the halt message read from stdin,
@@ -1237,6 +1240,56 @@ def logged_line(path: Path, kind: str, text: str, since: datetime | None = None)
     return None
 
 
+def _ends_open(path: Path) -> bool:
+    """Whether the last line of the file has no end, as an entry that was cut has none."""
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(-1, os.SEEK_END)
+            return fh.read(1) != b"\n"
+    except OSError:  # no file, an empty one, or one this user may only write
+        return False
+
+
+def _take_back(fd: int, end: int, wrote: int) -> bool:
+    """Take the `wrote` bytes of a failed append off the file again; False when they may still be there.
+
+    They stay when another process has changed the file since: a cut could take a line of its own.
+    """
+    if not wrote:
+        return True
+    try:
+        if os.fstat(fd).st_size != end + wrote:
+            return False
+        os.ftruncate(fd, end)
+    except OSError:
+        return False
+    return True
+
+
+def _append_line(path: Path, line: str) -> None:
+    """Append `line` as a line of its own. One that does not reach the disk whole is taken off again."""
+    data = (("\n" if _ends_open(path) else "") + line + "\n").encode("utf-8")
+    # O_BINARY (Windows only; 0 elsewhere) keeps the LF line endings.
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_BINARY", 0), 0o666)
+    try:
+        end = os.fstat(fd).st_size
+        rest = memoryview(data)
+        try:
+            while rest:
+                rest = rest[os.write(fd, rest):]  # os.write may write fewer bytes than asked
+            os.fsync(fd)
+        except OSError as exc:
+            if not _take_back(fd, end, len(data) - len(rest)):
+                raise StateError(EXIT_INPUT, "write-failed",
+                                 f"Write failed: {exc}; a part of the entry may be left in {path.as_posix()}") from exc
+            raise
+    except BaseException:
+        with contextlib.suppress(OSError):  # the caller reads the error of the write
+            os.close(fd)
+        raise
+    os.close(fd)
+
+
 def op_log(args: argparse.Namespace) -> dict:
     text = " ".join(args.text.split())
     if not text:
@@ -1248,10 +1301,7 @@ def op_log(args: argparse.Namespace) -> dict:
             return {"op": "log", "log_file": path.as_posix(), "entry": held, "skipped": True}
     entry = f"- {now()} ({args.type}) {text}"
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a", encoding="utf-8", newline="\n") as fh:
-        fh.write(entry + "\n")
-        fh.flush()
-        os.fsync(fh.fileno())
+    _append_line(path, entry)
     return {"op": "log", "log_file": path.as_posix(), "entry": entry, "skipped": False}
 
 

@@ -45,6 +45,7 @@ Output, one JSON object on stdout, exit 0:
 On failure, one JSON object on stderr, {"status": "error", "message": str},
 and exit 1 (2 for a usage error). A failure after preferences.yaml was
 created leaves it in place, so a re-run reports it `kept` and retries the rest.
+A preferences.yaml that did not fit whole is removed, so a re-run creates it.
 A line that did not fit whole into .gitignore is taken off again; when it
 cannot be, the message says that the line may be left cut in the file.
 """
@@ -123,18 +124,18 @@ def seed_preferences(sidecar: Path, seed: Path) -> str:
         sidecar.mkdir(parents=True, exist_ok=True)
     except OSError as error:
         raise SeedError(f"the sidecar folder {sidecar} could not be created ({error.strerror or error})") from None
+    made = False
     try:
         # "x": never replace a file that appeared since the check above.
         with open(target, "xb") as out:
-            try:
-                out.write(data)
-            except OSError:
-                out.close()
-                target.unlink(missing_ok=True)
-                raise
+            made = True
+            out.write(data)
     except FileExistsError:
         return "kept"
     except OSError as error:
+        if made:  # a small file reaches the disk, and fails, only when it is closed
+            with contextlib.suppress(OSError):
+                target.unlink()  # the next run would keep a cut one as the user's own
         raise SeedError(f"{target} could not be written ({error.strerror or error})") from None
     return "created"
 
