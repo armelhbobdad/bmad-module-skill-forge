@@ -157,6 +157,7 @@ def test_the_line_of_a_record(tmp_path, case):
 BOUND = [("a.ts", ZOD, "zod", "z.string", line) for line in (
     "import { string } from './types';", "import string from './types';", "import * as string from './types';",
     "import a, { string } from './types';", "import type { string } from './types';", "import type string from './types';", "export { string } from './types';",
+    "export type { string } from './types';", "const a = require('./types')?.string;", "const { string } = require(`./types`);",
     "export * as string from './types';", "const { string } = require('./types');", "const string = require('./types');",
     "exports.string = require('./types');", "const { a: string } = await import('./types');", "import string = require('./types');",
     "module.exports = { string: require('./types') };", "const a = require('./types').string;", "import x from 'pg'; import { string } from 'x';",
@@ -260,6 +261,12 @@ def test_without_the_flag_nothing_changes(tmp_path):
     assert [(item["definition_lines"], "move_by_hand" in item) for item in found["stale"]] == [([1], False)]
 
 
+def test_a_line_of_a_name_that_cannot_be_looked_for_is_listed_and_not_moved(tmp_path):
+    counts = project(tmp_path, {"a.js": "import ms from 'ms';\nexport { default } from 'ms';\n\nexport const t = ms('1s');\n"})
+    found, _fixed, lines = verify_and_fix(tmp_path, [entry("ms", "default", "a.js", 4)], "--imports", str(counts))
+    assert [item["move_by_hand"] for item in found["stale"]] == [True] and lines == [4]
+
+
 @pytest.mark.parametrize("text, why", [(None, "cannot read the input"), ("{", "is not valid JSON"), ("[]", "`dependencies` array")])
 def test_import_counts_that_cannot_be_read_stop_nothing_and_move_nothing(tmp_path, text, why):
     counts = project(tmp_path, {"a.js": DOTENV})
@@ -272,13 +279,17 @@ def test_import_counts_that_cannot_be_read_stop_nothing_and_move_nothing(tmp_pat
     assert [(item["definition_lines"], item["move_by_hand"]) for item in found["stale"]] == [([1], True)] and lines == [4]
 
 
+@pytest.mark.parametrize("unreadable", [False, True], ids=["missing", "unreadable"])
 @pytest.mark.parametrize("missing", ["skf-render-stack-metadata.py", "skf-count-imports.py", "skf-stack-citations.py"])
-def test_a_missing_helper_stops_nothing_and_moves_nothing(tmp_path, missing):
+def test_a_missing_helper_stops_nothing_and_moves_nothing(tmp_path, missing, unreadable):
     counts, scripts = project(tmp_path / "p", {"a.js": DOTENV}), tmp_path / "scripts"
     shutil.copytree(SCRIPTS, scripts, ignore=shutil.ignore_patterns("__pycache__", missing))
+    if unreadable:
+        (scripts / missing).write_text("raise PermissionError(13, 'Permission denied', __file__)\n", encoding="utf-8")
     found, _fixed, lines = verify_and_fix(
         tmp_path / "p", [entry("dotenv", "config", "a.js", 4)], "--imports", str(counts), script=scripts / VERIFIER.name)
     assert found["summary"]["use_check"].startswith("skipped: ") and missing in found["summary"]["use_check"] and lines == [4]
+    assert tmp_path.name not in found["summary"]["use_check"], "step 7 copies it into the evidence report"
 
 
 def test_a_source_root_that_is_not_there_is_named(tmp_path):

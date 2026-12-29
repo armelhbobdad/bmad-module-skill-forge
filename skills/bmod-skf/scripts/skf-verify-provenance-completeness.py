@@ -5600,14 +5600,16 @@ def _cited_uses(
     an entry to for each one that cites a file listed for its library, the
     `use_check` of the summary), by skf-render-stack-metadata.py's rule. When
     that cannot be told, (no entry, None, `skipped: <why>`): then no script
-    moves an entry. The reason names the counts file without its folder."""
+    moves an entry. The reason names the counts file and a helper without
+    their folder, since step 7 copies it into a report."""
     try:
         rules = _load_sibling_module(STACK_RULES_HELPER, "skf_render_stack_metadata_uses")
         return *rules.cited_uses(entries if isinstance(entries, list) else [], imports_file, str(source_root)), "checked"
     except (ImportError, OSError, SyntaxError, ValueError) as exc:
         why = str(exc)
-        for given in (imports_file, repr(imports_file)[1:-1]):
-            why = why.replace(given, Path(imports_file).name)
+        scripts = f"{Path(__file__).resolve().parent}{os.sep}"
+        for given, name in ((imports_file, Path(imports_file).name), (scripts, "")):
+            why = why.replace(given, name).replace(repr(given)[1:-1], name)
         return set(), None, f"skipped: {' '.join(why.split())}"
 
 
@@ -7057,7 +7059,8 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "path to the skf-count-imports.py count JSON of a code-mode "
             "stack: a line that imports or uses its library, in a file that "
-            "imports it, passes as a definition line does."
+            "the counts list for it (tests and config files are not counted), "
+            "passes as a definition line does."
         ),
     )
     p.add_argument(

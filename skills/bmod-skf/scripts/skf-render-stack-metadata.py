@@ -1175,7 +1175,8 @@ def cited_uses(entries: list, imports_file: str, source_root: str) -> tuple[set[
     records whose cited line uses their library, and of each record that cites
     a file the import counts list for its library the lines it may be moved
     to: those that import the library, and none when its own line, comments
-    and strings included, names the export.
+    and strings included, names the export, or when its name has no part to
+    look for (`default`).
 
     Which files those are is relabel's rule (its docstring): a file that
     imports a library holds its imports and calls, unless the file is part of
@@ -1184,8 +1185,9 @@ def cited_uses(entries: list, imports_file: str, source_root: str) -> tuple[set[
     neither a comment nor a string counted (_code_lines), nor an import of
     another module and what that binds (_split_imports): a call, a member or a
     type. Of a dotted name only the last part is looked for. A statement
-    broken over several lines counts with each of them. Python, TypeScript
-    and JavaScript only.
+    broken over several lines counts with each of them, but a destructured
+    `require()` or `import()` with its last line only when its list is nested
+    or holds a default. Python, TypeScript and JavaScript only.
 
     Raises InputError, ImportError or OSError as _importer_records does.
     """
@@ -1213,7 +1215,7 @@ def cited_uses(entries: list, imports_file: str, source_root: str) -> tuple[set[
         parts = citations.parts_of(entries[index].get("export_name"))
         if line in importing or parts and citations._holds(left[line - 1], parts[-1]):
             uses.add(index)
-        if parts and citations._holds(raw[line - 1], parts[-1]):
+        if not parts or citations._holds(raw[line - 1], parts[-1]):
             targets[index] = set()
     return uses, targets
 
