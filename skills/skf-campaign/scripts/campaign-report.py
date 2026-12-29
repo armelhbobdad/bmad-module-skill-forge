@@ -430,53 +430,70 @@ def _write_whole(path: Path, data: bytes) -> None:
     """Write `data` to `path`. When it does not fit, the earlier file stays as it was, or no file when there was none.
 
     The file is written in place, so it keeps its owner, mode and links. It is not emptied first: the part beyond its
-    earlier end goes first, since only that part needs room, and is cut off again when it does not fit. Then comes the
-    part over the earlier bytes. When that fails, on a disk that never writes in place, the earlier bytes are put back.
-    A run killed in between can leave a mixed file.
+    earlier end goes first, since only that part needs room, and is cut off again when it does not fit. Then the whole
+    text is written from the start, which also mends an end that another run cut meanwhile. When that fails, on a disk
+    that never writes in place, the earlier bytes are put back. What takes no such write gets the plain one, which
+    empties the file first. A run killed in between can leave a mixed file.
     """
-    def put(content: bytes, start: int, stop: int) -> None:
+    begun = over = made = False
+
+    def put(content: bytes, start: int = 0) -> None:
+        nonlocal begun
         os.lseek(fd, start, os.SEEK_SET)
-        rest = memoryview(content)[start:stop]
+        rest = memoryview(content)[start:]
         while rest:
             rest = rest[os.write(fd, rest):]  # os.write may write fewer bytes than asked
+            begun = True
+        if os.fstat(fd).st_size > len(content):  # asked now, so that a cut never makes the file longer
+            os.ftruncate(fd, len(content))
+            begun = True
         try:
             os.fsync(fd)  # some disks say only now that they are full
         except OSError as exc:
             if exc.errno not in (errno.EINVAL, errno.ENOTSUP):  # a disk that knows no fsync
                 raise
 
-    try:
+    found = earlier = None
+    with contextlib.suppress(FileNotFoundError):
         found = os.stat(path)
-    except FileNotFoundError:
-        found = None
-    if found is not None and not stat.S_ISREG(found.st_mode):
-        path.write_bytes(data)  # a device or a pipe; a folder is an error
+    plain = found is not None and not stat.S_ISREG(found.st_mode)  # a device or a pipe; a folder is an error
+    for stream in (1, 2) if found is not None else ():  # a file that this run's own output goes to
+        with contextlib.suppress(OSError):  # the stream can be closed
+            plain = plain or os.path.samestat(found, os.fstat(stream))
+    if plain:
+        path.write_bytes(data)
         return
-    earlier = b""
-    if found is not None:
-        with contextlib.suppress(OSError):  # a file this user may only write
-            earlier = path.read_bytes()
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o666)
-    end, over = os.fstat(fd).st_size, False
+    with contextlib.suppress(OSError):  # no file, or one this user may only write
+        earlier = path.read_bytes()
     try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o666)
         try:
-            put(data, end, len(data))
+            end = os.fstat(fd).st_size
+            made = found is None and not end
+            if end < len(data):
+                put(data, end)
             over = True
-            put(data, 0, end)
-            os.ftruncate(fd, len(data))
+            put(data)
         except OSError:
             with contextlib.suppress(OSError):
-                os.ftruncate(fd, end)
-                if over:
-                    put(earlier, 0, end)
+                if begun and os.fstat(fd).st_size > end:
+                    os.ftruncate(fd, end)
+            if begun and over and earlier is not None:
+                with contextlib.suppress(OSError):  # the user reads the error of the write
+                    put(earlier)
             raise
         finally:
             os.close(fd)
-    except OSError:
-        if found is None and not end:
-            with contextlib.suppress(OSError):
-                os.unlink(os.path.realpath(path))
-        raise
+    except OSError as exc:
+        try:
+            if begun or exc.errno in (errno.ENOSPC, errno.EDQUOT, errno.EFBIG, errno.EIO):
+                raise
+            path.write_bytes(data)  # a disk that takes a file only emptied; a file that is refused is refused again
+        except OSError:
+            if made:
+                with contextlib.suppress(OSError):
+                    os.unlink(os.path.realpath(path))
+            raise
 
 
 def _write_context(path: Optional[str], payload: Dict[str, Any]) -> None:
