@@ -108,7 +108,7 @@ def stack(tmp_path: Path, files: dict, entries: list, end: str = "\n", stamped: 
 @pytest.fixture(autouse=True)
 def no_libraries(monkeypatch):
     """What a stack's libraries say is test_skf_library_versions.py's."""
-    monkeypatch.setattr(citations, "library_versions", lambda *_args: (([], [], []), None))
+    monkeypatch.setattr(citations, "library_versions", lambda *_args: (([], [], [], 0), None))
 
 
 def audit(tmp_path: Path) -> dict:
@@ -584,6 +584,7 @@ def test_each_spelling_of_a_name_is_looked_for(tmp_path, name):
 @pytest.mark.parametrize("name", ["default", "lib.default", "default()", "color helpers", "helpers (kleur)", "GET /users", "/users", "v1.2",
                                   "example.com/api/2", "size()I", "NewClient(ctx)error", "use<Endpoint>Query", "Nullable<T>?", "f(x) -> T",
                                   "(a)b", "<T as Into<U>>::into", "get(): (a) => b", "App\\Models\\User::class", "Foo<T>::class", "\u2764\ufe0fkleur", "operator<",
+                                  "V.operator[]", "operator []", "operator==", "operator()", "operator!", "V.operator [](int i)",
                                   "<T as Trait>::method", "::<T>", "Foo.<init>", "[Symbol.iterator]", "(x)", "@", ".", "a.", "", None, 7])
 def test_a_label_names_nothing(tmp_path, name, file="a.x"):
     """Its record is compared by its line alone: never graded while the file is there, and the report says why."""
@@ -598,7 +599,7 @@ def test_a_label_names_nothing(tmp_path, name, file="a.x"):
 @pytest.mark.parametrize("file", ["a.cpp", "a.H", "lib/a.hpp"])
 @pytest.mark.parametrize("name", ["operator()", "Foo::operator[]", "operator!", "Foo::operator!()", "Foo::operator"])
 def test_an_operator_of_c_names_nothing(tmp_path, name, file):
-    """The word `operator` stands before each of them there; elsewhere it is a name like any other (SPELLINGS)."""
+    """The word `operator` stands before each of them there; elsewhere it is a name when nothing follows it (SPELLINGS)."""
     test_a_label_names_nothing(tmp_path, name, file)
 
 

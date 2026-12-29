@@ -24,9 +24,9 @@ Python environment, a clone or a linked worktree. `record` keeps for each place
   also      {word of ASIDE: [version text]}, the entries of the same manifest that are never graded, beside one that is
 
 and null for a manifest of any other kind. `files` names the manifests, lock files and settings files that were read;
-`unread` gives each one that is there and is not, with the sha256 of its bytes (null when they cannot be read
-either). What is recorded is a text of the project or a fixed word, never a sentence of ours: a later release may say
-a thing better, and an unchanged project must still read the same.
+`unread` gives each one that is there and is not, with the sha256 of its bytes, a CRLF read as LF (null when they
+cannot be read either). What is recorded is a text of the project or a fixed word, never a sentence of ours: a later
+release may say a thing better, and an unchanged project must still read the same.
 
 `compare` gives a library the first status that one of its places has:
 
@@ -316,7 +316,7 @@ PARSERS = {
     "package-lock.json": _package_lock, "pnpm-lock.yaml": _pnpm_lock, "yarn.lock": _yarn_lock, "bun.lock": _bun_lock,
     "uv.lock": _uv_lock, "Cargo.lock": _cargo_lock, "package.json": json.loads, "Cargo.toml": tomllib.loads,
     "pyproject.toml": tomllib.loads, "go.mod": _replaced, "pnpm-workspace.yaml": _pnpm_workspace,
-    "go.work": lambda text: [("*", "go.work"), *_replaced(text)], ".git": str.strip}
+    "go.work": lambda text: [("*", "go.work"), *_replaced(text)]}
 
 
 # --- Recording ------------------------------------------------------------------------------------------------------
@@ -362,7 +362,8 @@ class _Files:
 
     def not_read(self, file: str) -> None:
         try:
-            self.unread[file] = f"sha256:{hashlib.sha256((self.top / file).read_bytes()).hexdigest()}"
+            data = (self.top / file).read_bytes().replace(b"\r\n", b"\n")  # git writes either, as the machine asks
+            self.unread[file] = f"sha256:{hashlib.sha256(data).hexdigest()}"
         except OSError:
             self.unread[file] = None
 
@@ -610,7 +611,11 @@ def record(top, scan_root, libraries) -> dict:
         folder = "" if Path(path) == top else Path(path).relative_to(top).as_posix()
         if path != str(start) and _custom._marked(folders, held):
             # a clone, a linked worktree or a Python environment is not the project's; a submodule is
-            if re.match(r"(?!.*/modules/).*/worktrees/[^/]+$", files.load(folder, ".git") or "/worktrees/x"):
+            try:
+                link = files.text(f"{folder}/.git").strip()  # not through `load`: it is no file of the record
+            except (OSError, ValueError):
+                link = "/worktrees/x"
+            if re.match(r"(?!.*/modules/).*/worktrees/[^/]+$", link):
                 folders.clear()
                 continue
             submodules += (f"{folder}/",)
@@ -780,16 +785,18 @@ def _row(library: str, built: dict, today: dict) -> dict:
         if place in places or not held or _kind(place) not in kinds - old or _aside(place, built, held):
             continue
         majors = _majors(place, held)
-        told = held["locked"] or not held.get("rules") and all(
-            _before_hash(text) and not text.startswith((*ALIASES, "catalog:", "workspace:", "$")) or not text
-            for text in held["declared"])
+        told = held["locked"] or majors and not held.get("rules") and not any(
+            text.startswith((*ALIASES, "catalog:", "workspace:", "$", "sha256:")) for text in held["declared"])
         known = told and (majors <= used if majors else not used or any(
             _lets_in(text, major, place) for text in held["declared"] for major in used))
         if not known:
             judged.append(("not_compared", f"{place} declares it only now ({_said(held['declared'])}), with a "
                            + ("major version no other manifest is known to have used" if told else
                               "version that cannot be told"), None))
-    nowhere = ": no manifest that Skill Forge compares declared it" if library in built["libraries"] else ""
+    broken = _few(unread_manifests(built), ", ", " and")
+    nowhere = "" if library not in built["libraries"] else (
+        f": {broken} could not be read then, and no other manifest declared it" if broken else
+        ": no manifest that Skill Forge compares declared it")
     said = judged or silent or [
         ("not_compared", f"no version of it was recorded when the stack was built{nowhere}", None)]
     status = next(status for status in STATUSES if any(status == each for each, *_ in said))
@@ -807,9 +814,10 @@ def unread_manifests(record: dict) -> list[str]:
         posixpath.basename(file) in _scan.MANIFEST_ECOSYSTEMS or OTHER_REQUIREMENTS.search(file))]
 
 
-def compare(built: dict, top, names=()) -> tuple[list[dict], list[str], list[str]]:
+def compare(built: dict, top, names=()) -> tuple[list[dict], list[str], list[str], int]:
     """(one row for each library of a `record`, and of `names`: its status, and why; what they leave out, a sentence
-    each; the same for what cannot be read and did not change). Raises for what is no record."""
+    each; the same for what cannot be read and did not change; how many manifests the first of the two names). Raises
+    for what is no record."""
     if not isinstance(built["reader"], dict):
         raise ValueError("no record that this release of Skill Forge can compare")
     rows, today = [], record(top, built["scan_root"] or ".", built["libraries"])
@@ -828,4 +836,4 @@ def compare(built: dict, top, names=()) -> tuple[list[dict], list[str], list[str
     if any(built["reader"].get(kind) != number for places in built["libraries"].values()
            for kind, number in READER.items() if kind in map(_kind, places)):
         notes.append("another release of Skill Forge recorded some of the versions: build the stack again")
-    return rows, notes, quiet
+    return rows, notes, quiet, len(broken) - len(still)

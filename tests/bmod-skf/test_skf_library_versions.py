@@ -508,15 +508,26 @@ ROWS = {
     **{f"npm, a new package on {asked}": (status, {PJ: package("^4")}, {PJ: package("^4"), "b/package.json": package(asked), **more})
        for status, asked, more in (
            (UNSURE, "npm:lib-ng@^4", {}), (UNSURE, "catalog:", {"pnpm-workspace.yaml": "catalog:\n  lib: ^5\n"}), (UNSURE, "x/lib", {}),
-           (UNSURE, "x/lib#v5.0.0", {}), (SAME, "x/lib#v4.2.0", {}), (SAME, "^4.2", {}), (SAME, "*", {}), (SAME, "npm:lib@^4", {}))},
+           (UNSURE, "x/lib#v5.0.0", {}), (SAME, "x/lib#v4.2.0", {}), (SAME, "^4.2", {}), (SAME, "npm:lib@^4", {}),
+           (UNSURE, "*", {}), (UNSURE, "latest", {}), (UNSURE, ">=4", {}), (UNSURE, "", {}))},  # as in a manifest that was there
+    **{f"npm, a new package on * that a lock file holds at {held}": (
+        SAME, {PJ: package("^4")}, {PJ: package("^4"), "b/package.json": package("*"), "b/pnpm-lock.yaml": pnpm(held)})
+       for held in ("4.2.0", "0.0.0-canary-1")},
     "npm, a new package on 5 beside one on a snapshot": (
         UNSURE, {PJ: package("canary"), LOCK: npm("0.0.0-canary-1")},
         {PJ: package("canary"), LOCK: npm("0.0.0-canary-1"), "b/package.json": package("^5"), "b/pnpm-lock.yaml": pnpm("5.0.0")}),
     "npm, a new package beside an example": (
         UNSURE, {"demo/package.json": package("^4")}, {"demo/package.json": package("^4"), PJ: package("^4")}),
     "npm, a new package that takes any version, beside one on a snapshot": (
-        SAME, {PJ: package("canary"), LOCK: npm("0.0.0-canary-1")},
+        UNSURE, {PJ: package("canary"), LOCK: npm("0.0.0-canary-1")},
         {PJ: package("canary"), LOCK: npm("0.0.0-canary-1"), "b/package.json": package("*"), "b/yarn.lock": yarn("x", "x")}),
+    "npm, a new package on a snapshot beside one on a snapshot": (
+        SAME, {PJ: package("canary"), LOCK: npm("0.0.0-canary-1")},
+        {PJ: package("canary"), LOCK: npm("0.0.0-canary-1"), "b/package.json": package("canary"),
+         "b/pnpm-lock.yaml": pnpm("0.0.0-canary-1")}),
+    "pyproject.toml, a new package on 4 from an address and a range": (
+        UNSURE, {"pyproject.toml": python("lib>=4,<5")}, {"pyproject.toml": python("lib>=4,<5"), "b/pyproject.toml": python(
+            "lib>=4,<5", more='[project.optional-dependencies]\ndev = ["lib @ https://x/lib.zip"]\n')}),
     "npm, a new optional entry is not mentioned": (
         SAME, {PJ: package("^4")}, {PJ: package("^4"), "b/package.json": package("^5", "optionalDependencies")}),
     # what the lock file cannot show
@@ -666,7 +677,7 @@ def test_a_raised_reader_number_leaves_out_its_own_language_only(tmp_path, monke
     held = build(tmp_path, {PJ: package("^4"), "requirements.txt": "other==4.1\n"}, ("lib", "other"))["library_versions"]
     with monkeypatch.context() as patched:
         patched.setitem(reader.READER, "python", 2)
-        found, notes, _ = reader.compare(held, tmp_path / "proj")
+        found, notes, *_ = reader.compare(held, tmp_path / "proj")
         assert [row["status"] for row in found] == [SAME, UNSURE] and notes[0].endswith("build the stack again")
     monkeypatch.setitem(reader.READER, "go", 2)
     assert reader.compare(held, tmp_path / "proj")[1] == []
@@ -688,10 +699,21 @@ def test_a_manifest_that_cannot_be_read_is_a_warning_only_when_it_changed(tmp_pa
         assert result["libraries"][0]["status"] == SAME and BROKEN in result["tables"], what
         assert [each.split(": ")[0] for each in result["warnings"] if BROKEN in each] == ["library_versions_not_compared"] * warned, what
         assert len(result["warnings"]) == warned, what
+        assert (result["score"], result["beside_score"]) == ("CLEAN", "1 manifest not read" if warned else ""), what
+
+
+def test_a_library_that_only_an_unread_manifest_declared_is_said_to_be_so(tmp_path):
+    files = {BROKEN: "{", "b/package.json": "{", "examples/a/package.json": "{"}
+    build(tmp_path, files)
+    for now in (files, {BROKEN: package("^4")}):
+        (row,) = audit(tmp_path, now)["libraries"]
+        assert row["status"] == UNSURE and row["why"].endswith(
+            f"built: b/package.json, {BROKEN} could not be read then, and no other manifest declared it")
 
 
 def test_a_manifest_that_breaks_after_the_build_is_a_warning(tmp_path):
     build(tmp_path, {PJ: package("^4")})
+    assert audit(tmp_path, {PJ: package("^4"), BROKEN: "{", "b/package.json": "{"})["beside_score"] == "2 manifests not read"
     result = audit(tmp_path, {PJ: package("^4"), BROKEN: "<<<<<<< HEAD", "templates/a/package.json": "{{x}}"})
     (warning,) = result["warnings"]
     assert BROKEN in warning and "templates" not in warning + result["tables"] and BROKEN in result["tables"]
@@ -804,6 +826,18 @@ def test_an_unchanged_project_gives_the_same_bytes_whatever_order_its_folders_ar
         given.append(json.dumps(reader.record(tmp_path, ".", names)))
     assert given[0] == given[1] and given[0] == json.dumps(json.loads(given[0]), sort_keys=True)
     assert len(json.loads(given[0])["libraries"]["lib"]) == 13 and len(json.loads(given[0])["unread"]) == 4
+
+
+def test_the_record_holds_nothing_of_one_machine(tmp_path):
+    """A linked worktree, a `.git` file and the line ends git gives a checkout there are not the project's."""
+    files = {PJ: package("^4"), BROKEN: "{\n<<<<<<< HEAD\n", "pnpm-workspace.yaml": "overrides: {lib: ^4}\ncatalog:\n  lib: ^4\n",
+             "requirements.txt": "lib>=4, \\\n  <5\n", "sub/.git": "gitdir: ../.git/modules/sub\n", "sub/package.json": package("^4")}
+    here = reader.record(write(tmp_path / "a", files), ".", ["lib"])
+    assert here["files"] == [PJ, "pnpm-workspace.yaml", "requirements.txt", "sub/package.json"] and [*here["unread"]] == [BROKEN]
+    there = {name: text.replace("\n", "\r\n") for name, text in files.items()}
+    for folder, link in (("linked", "gitdir: /r/.git/worktrees/linked\n"), ("odd", b"\0\xff"), ("merge", "<<<<<<< HEAD\n")):
+        there |= {f"{folder}/.git": link, f"{folder}/package.json": package("^5")}
+    assert reader.record(write(tmp_path / "b", there), ".", ["lib"]) == here
 
 
 @pytest.mark.parametrize("word", ["optional", "a word of a later release"])

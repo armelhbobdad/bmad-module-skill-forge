@@ -120,7 +120,7 @@ _RETURNS = re.compile(r"(?<=\))\s*:(?!:)[^()]*$")  # `parse(text: string): Confi
 _ARITY = re.compile(r"([^/]+)/\d+")  # `Enum.map/2`, never the last folder of `example.com/api/2`
 _MACRO_LINE = re.compile(r"(?:pub(?:\([^)]*\))? )?use |.*\bmacro_rules!")
 _HASH = re.compile(r"sha256:[0-9a-f]{64}")
-# Where `operator` is a reserved word: `Foo::operator()` and `operator!` say which operator only after it.
+# Where `operator` is a reserved word. Elsewhere it is a name when nothing follows it: Dart has an `operator []`.
 C_FAMILY = frozenset({".c", ".h", ".cc", ".hh", ".cpp", ".hpp", ".cxx", ".hxx", ".c++", ".h++", ".cppm", ".ixx", ".inl", ".ipp",
                       ".tpp", ".cu", ".m", ".mm"})
 
@@ -160,7 +160,7 @@ def _in_word(line: str, at: int) -> bool:
 def parts_of(name, in_c: bool = False) -> list[str]:
     """The parts of an export's name, its own last; [] for one that cannot be looked for (`in_c`: in a C or C++ file)."""
     name, before = _RETURNS.sub("", name.strip()) if isinstance(name, str) else "", None
-    name = _RECEIVER.sub(r"\1", name).replace("::<", "<")  # Rust's `foo::<T>()`
+    name, bare = _RECEIVER.sub(r"\1", name).replace("::<", "<"), name.endswith("operator")  # Rust's `foo::<T>()`
     while name != before:
         name, before = _GROUP.sub("\0", name), name
     name = _GROUPS.sub("", name)
@@ -170,7 +170,9 @@ def parts_of(name, in_c: bool = False) -> list[str]:
         return []
     parts = [part for part in re.split(_SEPARATORS, name.removeprefix("@")) if part]
     own = parts[-1]
-    return [] if own == "default" or own.isdigit() or in_c and own.rstrip("!") == "operator" else parts
+    if own.rstrip("!") == "operator" and (in_c or not bare):
+        return []
+    return [] if own == "default" or own.isdigit() else parts
 
 
 def _holds(line: str, part: str) -> bool:
@@ -323,8 +325,8 @@ def compare(record: dict, line_hash, file_hash, file: File | None) -> dict:
     return {**row, "status": "same"}
 
 
-def _beside(stats: dict) -> str:
-    """What the drift score leaves out, for the line it stands on; "" for nothing."""
+def _beside(stats: dict, unread: int) -> str:
+    """What the drift score leaves out, `unread` manifests included, for the line it stands on; "" for nothing."""
     changed, skipped, unseen, files = (stats[key] for key in ("changed", "not_compared", "not_found_today", "files_changed"))
     parts = [f"{changed} of {stats['total']} citations {'reads' if changed == 1 else 'read'} differently" if changed else "",
              f"{skipped} of {stats['total']} citations not compared" + (f" ({unseen} not found today)" if unseen else "")
@@ -337,7 +339,8 @@ def _beside(stats: dict) -> str:
     else:
         inside, skipped, total = libraries["changed"], libraries["not_compared"], libraries["total"]
         parts += [f"{inside} of {total} libraries changed inside one major version" if inside else "",
-                  f"{skipped} of {total} library versions not compared" if skipped else ""]
+                  f"{skipped} of {total} library versions not compared" if skipped else "",
+                  f"{unread} {'manifest' if unread == 1 else 'manifests'} not read" if unread else ""]
     return ", ".join(filter(None, parts))
 
 
@@ -355,7 +358,7 @@ def audit(provenance: dict, root: Path) -> dict:
              "files_compared": len(compared), "files_changed": len(changed)}
     named = {name for _, record in records if (name := record["source_library"]) and isinstance(name, str)}
     found, why = library_versions("compare", provenance.get("library_versions"), root, named)
-    libraries, notes, quiet = found or (None, [why], [])
+    libraries, notes, quiet, unread = found or (None, [why], [], 0)
     # a folder's name that is no UTF-8 would stop the emitter, which writes them into the result
     notes, quiet = ([note.encode("utf-8", "backslashreplace").decode() for note in each] for each in (notes, quiet))
     stats["libraries"] = None if libraries is None else {"total": len(libraries), **{
@@ -367,7 +370,7 @@ def audit(provenance: dict, root: Path) -> dict:
         warnings.append(f"library_versions_not_compared: {stats['libraries']['not_compared']} of {len(libraries)}")
     warnings += [f"library_versions_not_compared: {note}" for note in notes]
     return {"built": provenance.get("generated_at"), "compared": count, "not_compared": sorted(left_out),
-            "warnings": warnings, "stats": stats, "beside_score": _beside(stats), "files_changed": sorted(changed),
+            "warnings": warnings, "stats": stats, "beside_score": _beside(stats, unread), "files_changed": sorted(changed),
             "libraries": libraries, "library_notes": [*notes, *quiet],
             "records": sorted(rows, key=lambda row: row["today"] not in (NOT_THERE, NOT_NAMED))}
 
