@@ -167,9 +167,9 @@ Input (--input <json-file-or-'-'>, where '-' reads stdin):
   pair names two different libraries of `libraries`, once in either order,
   and a file_count is a whole number. A version that is no string that is
   not blank reads as null. A version that is an address is read without its
-  query and without its login, by the rule of skf-drift-sentinel.py. Of one whose login cannot be
-  cut, and of an absolute path, only the version that it names is read, by
-  the rule of skf-library-versions.py, else null.
+  query and without its login, by the rule of skf-library-versions.py. Of one
+  whose login that rule cannot cut, and of an absolute path, only the version
+  that it names is read, else null.
 
 Or the extraction bundle (--bundle <json-file>, never stdin, in place of
 --input), which gives pair-tiers and metadata the same data: its mode, one
@@ -263,13 +263,12 @@ Subcommands:
               source_ref, is written as skf-source-root.py beside this script
               records one: a folder is `.` for the project root, `./<path>`
               inside it, `~/<path>` under the home folder, else its absolute
-              path. An http(s) URL loses its login, by the rule of
-              skf-drift-sentinel.py; the user of an ssh address (`git@`)
-              belongs to it and stays. Every address loses its query.
-              Repositories that become the same are kept once, with the first
-              one's value. None of this stops the call: a path that no helper
-              could change is left out, and so is any address that still
-              holds a login. A `warning:` line on
+              path. An address loses its login and its query, by the rule of
+              skf-library-versions.py; the user of an ssh address (`git@`)
+              belongs to it and stays. Repositories that become the same are
+              kept once, with the first one's value. None of this stops the
+              call: a path that no helper could change is left out, and so is
+              any address that can still hold a login. A `warning:` line on
               stderr says so, and says when two that became the same had
               different values, and when the map, an entry's file included,
               still names the project root or the home folder by its absolute
@@ -484,18 +483,11 @@ _QUICK_HELPER = "skf-render-quick-metadata.py"
 # skf-verify-provenance-completeness.py's, both beside this script.
 _IMPORTS_HELPER = "skf-count-imports.py"
 _LINES_HELPER = "skf-verify-provenance-completeness.py"
-# How a map records a repository (record_repositories): the form of a local folder, and an address without its login.
+# How a map records a repository (record_repositories): the form of a local folder.
 _SOURCE_ROOT_HELPER = "skf-source-root.py"
-_LOGIN_HELPER = "skf-drift-sentinel.py"
-# What stands before the `@` of an address, ahead of its path: a login, but for the user of an ssh address.
-_USER_RE = re.compile(r"\s*(?:(?P<scheme>[a-z][a-z0-9+.-]*)://)?(?P<user>[^/\\?#]*)@", re.IGNORECASE)
-_SSH_SCHEMES = (None, "ssh", "git+ssh")
-# How a stack's files hold a version that is an address or a folder (_version_form): each address of the text, each part
-# of it that can be a path, and the helper that says which version it names.
+# The helper that takes the login and the query out of an address, and says which version one names; and each part of a
+# version text that can be a path (_version_form).
 _VERSIONS_HELPER = "skf-library-versions.py"
-_SCHEME_RE = re.compile(r"(?<![a-z0-9+.-])[0-9+.-]*([a-z][a-z0-9+.-]*)://", re.IGNORECASE)
-# An address behind its scheme, up to its query or `#`, then the query. A quote ends it where a closing one can stand.
-_ADDRESS_RE = re.compile(r"""([^\s?#]*)(?:\?(?:[^\s#"'`]|["'`](?![\s,;)\]}]|$))*)?""")
 _PART_RE = re.compile(r"""[^\s"'`,;@<>|(){}\[\]]+""")
 _FOLDER_WORD_RE = re.compile(r"^(?:[a-z]+\+)?(?:file|link|portal|exec):(?://(?=\.))?", re.IGNORECASE)
 # Whether a line names an export (cited_uses): the rule of the hashes that step 7 takes of the same lines.
@@ -1459,22 +1451,6 @@ def provenance_map(base, entries: list[dict], integrations: list[dict] | None = 
     return out
 
 
-def _holds_login(address: str) -> bool:
-    user = _USER_RE.match(address)
-    return user is not None and (":" in user["user"] or (user["scheme"] or "ssh").lower() not in _SSH_SCHEMES)
-
-
-def _without_queries(text: str) -> str:
-    """`text`, each address in it (`scheme://...`) without its query, where a key can stand under any name."""
-    kept, at = [], 0
-    for scheme in _SCHEME_RE.finditer(text):
-        if scheme.end() > at:  # else it stands in the address before it
-            address = _ADDRESS_RE.match(text, scheme.end())
-            kept.append(text[at:address.end(1)])
-            at = address.end()
-    return "".join(kept) + text[at:]
-
-
 def _holds_folder(text: str) -> bool:
     """Whether a text names a folder or a file by its absolute path."""
     paths = [_FOLDER_WORD_RE.sub("", part, count=1) for part in _PART_RE.findall(text)]
@@ -1482,25 +1458,20 @@ def _holds_folder(text: str) -> bool:
                for path in paths if path.strip("/"))  # the `//` of go.mod's `// indirect` is no folder
 
 
-def _must_not_stand(version: str) -> bool:
-    return _holds_folder(version) or any(_holds_login(version[at.start(1):]) for at in _SCHEME_RE.finditer(version))
-
-
 def _version_form(version: str, library: str) -> str | None:
     """A library's version text as a stack's files hold it: an address without its login and its query. Of one whose
     login cannot be cut, and of an absolute path, only the version it names (None for none). Any other text as it is."""
-    version = _without_queries(version)
-    if not _must_not_stand(version):
+    if not _holds_folder(version) and not ("://" in version and re.search("[@?]", version)):
         return version
-    for helper, name, form_by in (
-            (_LOGIN_HELPER, "skf_login_rules", lambda rules: rules._without_user(version)),
-            (_VERSIONS_HELPER, "skf_library_versions_rules", lambda rules: rules._cut(version, library, "npm")[0])):
-        try:
-            form = form_by(_load_sibling(helper, name, "a version may read as none"))
-        except Exception:  # noqa: BLE001 - nothing about a version's form stops a build
-            continue
-        if form and not _must_not_stand(form):
-            return form
+    try:
+        rules = _load_sibling(_VERSIONS_HELPER, "skf_library_versions_rules", "a version may read as none")
+        version = rules.bare(version)
+        for form in (version, rules._cut(version, library, "npm")[0]):
+            if form and not _holds_folder(form) and not any(  # a login with a blank in it is not cut
+                    rules.holds_login(form[at.start(1):]) for at in re.finditer(f"(?i){rules.SCHEME}", form)):
+                return form
+    except Exception:  # noqa: BLE001 - nothing about a version's form stops a build
+        pass
     return None
 
 
@@ -1514,16 +1485,18 @@ def _clean_versions(data, field: str, name_key: str) -> None:
 
 def _named(repo: str) -> str:
     """A repository as a warning may print it."""
-    return "a repository" if _USER_RE.match(repo) else f"the repository {repo.strip()}"
+    return "a repository" if "@" in repo else f"the repository {repo.strip()}"
 
 
 def _repository_form(value: str, project_root: str) -> tuple[str | None, str | None]:
     """(`value`, a repository, as a map records it, or None when it must stay out; what to tell the user, or None)."""
-    why, value = "no rule of SKF cuts it", _without_queries(value)
+    why, login = "no rule of SKF cuts it", "@" in value or "?" in value  # it can hold one until the rule has read it
     try:
-        if _holds_login(value) and value.strip().lower().startswith("http"):
-            value = _load_sibling(_LOGIN_HELPER, "skf_login_rules", "no login can be cut")._without_user(value)
-        if not _holds_login(value):
+        if login:
+            rules = _load_sibling(_VERSIONS_HELPER, "skf_library_versions_rules", "no login can be cut")
+            value = rules.bare(value)
+            login = rules.holds_login(value)
+        if not login:
             rules = _load_sibling(_SOURCE_ROOT_HELPER, "skf_source_root_rules", "no folder can be written in its form")
             return rules.record_repo(value, project_root), None
     except Exception as exc:  # noqa: BLE001 - nothing about a repository's form stops a build
@@ -1531,8 +1504,8 @@ def _repository_form(value: str, project_root: str) -> tuple[str | None, str | N
         if folders := _folders_of_this_machine(project_root):  # a warning goes into the evidence report
             why = re.sub(rf"{folders.pattern}[^'\"]*", "a path of this machine", why)
     path = value.strip()
-    if _holds_login(value):
-        return None, f"the map leaves out a repository whose address holds a login: {why}"
+    if login:
+        return None, f"the map leaves out a repository whose address can hold a login: {why}"
     if path.lower().startswith("file:") or _holds_folder(path):
         return None, f"the map leaves out a repository that is a folder of this machine: {why}"
     return value, f"the map holds {_named(path)} as given: {why}"
