@@ -101,7 +101,9 @@ import ast
 import importlib.util
 import itertools
 import json
+import ntpath
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -1221,7 +1223,7 @@ def _write_map(tmp_path, repos, commits, *flags, without=(), entries=(), **more)
     ("acme/app", "acme/app"), ("packages/a", "./packages/a"), ("app", "app"), ("https://esm.sh/@me/lib", "https://esm.sh/@me/lib"),
     ("https://jane:s3cret@github.com/acme/app", REPO), ("https://ghp_s3cret@gitea/acme/app", "https://gitea/acme/app"),
     ("HTTPS://jane:s3cret@github.com/acme/app", "HTTPS://github.com/acme/app"), ("jane@nas:/srv/app.git", "jane@nas:/srv/app.git"),
-    ("git+ssh://git@github.com/acme/app", "git+ssh://git@github.com/acme/app"),
+    ("git+ssh://git@github.com/acme/app", "git+ssh://git@github.com/acme/app"), ("SSH://git@github.com/acme/app", "SSH://git@github.com/acme/app"),
 ], ids=lambda value: value)
 def test_a_code_mode_map_names_no_folder_of_this_machine_and_no_login(tmp_path, given, written):
     if os.name == "nt" and given.startswith("file:"):
@@ -1315,18 +1317,22 @@ def test_a_path_of_this_machine_that_stays_in_the_map_is_named_by_its_field(tmp_
     assert stderr == "", "nothing is looked at without --project-root"
 
 
-def test_a_windows_path_is_found_in_both_its_forms(monkeypatch, tmp_path):
-    folder = {"root": "C:\\work\\app", "home": "C:\\Users\\jane"}
-    monkeypatch.setattr(mod.os, "path", __import__("ntpath"))
-    monkeypatch.setattr(mod.os.path, "expanduser", lambda _path: folder["home"])
-    monkeypatch.setattr(mod.os.path, "abspath", lambda path: path)
+def test_a_windows_path_is_found_in_both_its_forms(monkeypatch):
     prov = {"a": "C:\\work\\app\\a.ts", "b": "file:///C:/work/app", "c": ["C:/Users/jane"], "d": "C:\\Users\\janet", "e": "work/app"}
-    assert mod.fields_with_a_path_of_this_machine(prov, folder["root"]) == ["a", "b", "c"]
+    with monkeypatch.context() as patch:  # pytest itself needs os.path as it is
+        patch.setattr(mod.os, "path", ntpath)
+        patch.setattr(ntpath, "expanduser", lambda _path: "C:\\Users\\jane")
+        patch.setattr(ntpath, "abspath", lambda path: path)
+        found = mod.fields_with_a_path_of_this_machine(prov, "C:\\work\\app")
+    assert found == ["a", "b", "c"]
 
 
 def test_a_home_folder_that_is_the_root_of_the_disk_is_no_path_to_look_for(monkeypatch):
-    monkeypatch.setattr(mod.os.path, "expanduser", lambda _path: "/")
-    assert mod.fields_with_a_path_of_this_machine({"a": "https://h/a", "b": "/app/x", "c": "h/app"}, "/app") == ["b"]
+    with monkeypatch.context() as patch:
+        patch.setattr(mod.os, "path", posixpath)
+        patch.setattr(posixpath, "expanduser", lambda _path: "/")
+        found = mod.fields_with_a_path_of_this_machine({"a": "https://h/a", "b": "/app/x", "c": "h/app"}, "/app")
+    assert found == ["b"]
 
 
 def test_an_address_with_no_login_needs_no_helper_to_cut_one(tmp_path):
