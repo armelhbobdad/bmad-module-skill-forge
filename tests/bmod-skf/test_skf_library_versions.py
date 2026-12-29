@@ -1160,6 +1160,13 @@ def test_a_folder_whose_name_is_no_utf_8_leaves_warnings_that_can_be_written(tmp
     "".join(found["warnings"]).encode("utf-8")
 
 
+def test_a_library_whose_name_is_no_utf_8_keeps_its_tables(tmp_path):
+    build(tmp_path, {PJ: package("^4")}, ("lib", "\udce9"))
+    result = audit(tmp_path)
+    assert {row["library"]: row["status"] for row in result["libraries"]} == {"lib": SAME, "\\udce9": UNSURE}
+    assert "udce9" in result["tables"].encode("utf-8").decode()
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="the file system refuses such a name")
 def test_a_library_that_moved_in_such_a_folder_keeps_its_tables(tmp_path):
     own = tmp_path / "proj" / os.fsdecode(b"caf\xe9") / PJ
