@@ -590,7 +590,7 @@ def _tag_of_the_step(probe, monkeypatch, out, tags, truncated=False):
     tag, found = listing["match"], list(listing["found"])
     if tag is None or (own and tag != own and out["version_tag_required"]):
         return None
-    lines = [f"no tag {own}; reading {tag}"] if own and tag != own else []
+    lines, held = [f"no tag {own}; reading {tag}"] if own and tag != own else [], []
     folders = [entry["subdir"] for entry in (out, *out["fallbacks"]) if entry["subdir"]]
     while isinstance(tags, dict):
         checked = tag in out["needs_go_mod"] and tag != listing["version_match"]
@@ -609,9 +609,14 @@ def _tag_of_the_step(probe, monkeypatch, out, tags, truncated=False):
                 and not _in_another_module(folder, tag, tags[tag], listed) for folder in folders for name in tags[tag]):
             break
         left = next(iter([] if truncated else found[found.index(tag) + 1:]), listing["version_match"])
-        if left is None and not package:
+        held += [tag] if package else []
+        if left is None and not held:
             return None
+        if left is None and package:
+            break
         if left is None:
+            lines.append(f"{tag} does not hold the package; reading {held[0]}")
+            tag = held[0]
             break
         lines.append(f"{tag} is not known; reading {left}")
         tag = left
@@ -726,6 +731,11 @@ IN_A_FOLDER = ["go.mod", "y/go.mod", "y/z/w/a.go"]
     # No other tag: that run stopped before, and it goes on when the package is there.
     ("op-node/rollup@v1.10.0", {"op-node/v1.10.0": ONE_MODULE}, "op-node/v1.10.0"),
     ("y/z/w@v1.2.0", {"y/z/v1.2.0": ["y/z/w/a.go"], "y/v1.2.0": ["y/z/w/a.go"]}, "y/v1.2.0"),
+    # The last one lacks the package: back to the first that holds it.
+    ("y/z/w@v1.2.0", {"y/z/v1.2.0": ["y/z/w/a.go"], "y/v1.2.0": ["y/a.go"]}, "y/z/v1.2.0"),
+    ("x/y/z/w@v1.2.0", {"x/y/z/v1.2.0": ["x/a.go"], "x/y/v1.2.0": ["x/y/z/w/a.go"], "x/v1.2.0": ["x/a.go"]}, "x/y/v1.2.0"),
+    ("x/y/z/w@v1.2.0", {"x/y/z/v1.2.0": ["x/y/z/w/a.go"], "x/y/v1.2.0": ["x/y/z/w/a.go"], "x/v1.2.0": []}, "x/y/z/v1.2.0"),
+    ("y/z/w@v1.2.0", {"y/z/v1.2.0": ["y/a.go"], "y/v1.2.0": ["y/a.go"]}, None),
     ("docs/gen@v1.0.0", {"docs/v1.0.0": ["go.mod", "docs/x.md"]}, None),
     ("docs/gen@v1.0.0", {"docs/v1.0.0": ["docs/go.mod", "docs/x.md"]}, None),
     # A module of version 2 on, in a folder named for it or not, and the package in a folder that leaves the number out.
@@ -743,6 +753,7 @@ IN_A_FOLDER = ["go.mod", "y/go.mod", "y/z/w/a.go"]
     # A folder that holds Go files only further down is no package.
     ("y/z/w@v1.2.0", {"v1.2.0": [], "y/v1.2.0": ["y/go.mod", "y/z/w/x/a.go", "y/z/w/README.md"]}, "v1.2.0"),
     ("y/z/w@v1.2.0", {"y/v1.2.0": ["y/go.mod", "y/z/w/x/a.go"]}, "y/v1.2.0"),
+    ("gopls/internal@v0.16.0", {"v0.16.0": [], "gopls/v0.16.0": ["gopls/go.mod", "gopls/internal/server/a.go"]}, "v0.16.0"),
     # The files at the folder's tag cannot be listed: the repository's own tag, the only other one, is read when it can be.
     ("y/z/w@v1.2.0", {"v1.2.0": [], "y/v1.2.0": None}, "v1.2.0"),
     ("y/z/w@v1.2.0", {"v1.2.0": [], "y/z/v1.2.0": None, "y/v1.2.0": IN_A_FOLDER}, "v1.2.0"),
