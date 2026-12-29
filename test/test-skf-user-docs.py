@@ -1337,8 +1337,22 @@ def test_quick_skill_walkthrough_names_the_registry_lookup():
     step = _paragraph(_read(HOW_IT_WORKS), "Ferris turns your input into a GitHub repository.")
     for token in ("looked up on every registry of npm, PyPI and crates.io",
                   "(a language hint asks only that language's registry)", "an interactive run lists every candidate",
-                  "keeps the first registry's pick (npm, then PyPI, then crates.io)", "an `also_found_in` warning"):
+                  "keeps the first registry's pick (npm, then PyPI, then crates.io)", "an `also_found_in` warning",
+                  "For a Go module path such as `go.uber.org/zap`, he asks the path's own host and takes a GitHub repository only "
+                  "when that host names it."):
         assert token in step, token
+    assert ("GitHub URLs, or a Go module path (`go.uber.org/zap`, or its `pkg.go.dev` page) whose own host names a GitHub "
+            "repository. A path or page of one package, such as `cloud.google.com/go/storage`, gives a skill of that package's "
+            "folder. When the repository has no folder of the whole path, QS leaves out a major version in it (such as `v5`); when it "
+            "has none of these folders, QS reads the whole repository and records a warning. A path on github.com gives the whole repository: for one folder of it, give its `pkg.go.dev` page or a "
+            "`/tree/<ref>/<folder>` URL.") in _read(DOCS / "workflows.md")
+    assert ("A `pkg.go.dev` page can show the version of a commit, `v0.0.0-<time>-<commit>`, which has no tag: when a package, a `?` or a "
+            "`#` follows it, QS records a warning and reads the default branch. With nothing after it, QS looks for its tag as for any "
+            "version, finds none, and a headless run stops.") in _read(DOCS / "workflows.md")
+    assert ("When no registry gives a GitHub repository and the package's own entry names one on another host, such as gitlab.com, he "
+            "stops and shows you that address in place of a search.") in step
+    assert ("When none gives a GitHub repository and the package's own entry names one on another host, QS stops, shows that address "
+            "and makes no web search (a headless run exits with `3`).") in _read(DOCS / "workflows.md")
 
 
 def test_forge_auto_entry_names_every_verdict_that_stops_ts():

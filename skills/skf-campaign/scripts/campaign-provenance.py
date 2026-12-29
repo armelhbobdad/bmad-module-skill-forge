@@ -126,18 +126,28 @@ def parse_owner_repo(repo_url: str) -> Optional[Tuple[str, str]]:
     return None
 
 
-def parse_host(repo_url: str) -> str:
+def parse_host(repo_url: str) -> Optional[str]:
     """The host a repository address names, as `gh api --hostname` takes it.
 
     github.com for the bare `owner/repo` shorthand, as everywhere in SKF, and
     for the names it also answers to. gh otherwise asks the host it is set up
     for, which need not be this one. No port: gh refuses a host with one.
+    None when the address names no host this script can read and is no
+    `owner/repo` either, such as `gitserver/acme/widgets`. An owner holds no
+    dot, so `git.example.com/widgets` is none.
     """
     url = repo_url.strip()
     match = (re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^@/]+@)?(?P<host>[^/]+)/", url)
              or re.match(r"^(?:[^@/:]+@)(?P<host>[^/:]+):", url)
-             or re.match(r"^(?P<host>[^/@]+\.[^/@]+)/[^/]+/[^/]", url))
-    host = match.group("host").lower().partition(":")[0] if match else "github.com"
+             # `//<host>/...` is an address, and `/srv.d/...` a path, unless it holds a name of github.com.
+             or re.match(r"^(?://|/+(?=(?i:(?:www\.|ssh\.)?github\.com)/))?(?:[^@/:]+@)?"
+                         r"(?P<host>[A-Za-z0-9][^/@]*\.[^/@]+)/+[^/]+/+[^/]", url))
+    if match:
+        host = match.group("host").lower().partition(":")[0]
+    elif re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*/+[^/:@]+/*", url):
+        host = "github.com"
+    else:
+        return None
     return "github.com" if host in ("www.github.com", "ssh.github.com") else host
 
 
@@ -267,9 +277,13 @@ def run(state_file: str, brief_file: str, runner: Runner = _default_runner) -> i
         if parsed is None:
             fail(f"Could not parse owner/repo from '{repo_url}'", "other")
             continue
+        host = parse_host(repo_url)
+        if host is None:
+            fail(f"Cannot tell which host '{repo_url}' is on: give it as `owner/repo` for github.com, "
+                 "or with its `https://` address", "other")
+            continue
         owner, repo = parsed
         record["owner"], record["repo"] = owner, repo
-        host = parse_host(repo_url)
         api = ["gh", "api", "--hostname", host]
 
         # One REST call proves access and names the default branch.
