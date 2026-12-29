@@ -537,10 +537,14 @@ SPELLINGS = {
     "Foo(a)::bar": ("bar", "Foo(a)::bar", "Foo(a)::baz"),
     "obj():send()": ("send", "obj():send()", "obj():post()"),
     "Foo::<T>::bar": ("bar", "Foo::<u8>::bar();", "Foo::<u8>::baz();"),
+    "Foo::<T>::bar::<U>()": ("bar", "Foo::<u8>::bar::<u16>();", "Foo::<u8>::baz::<u16>();"),
     "foo::<T>()": ("foo", "foo::<u8>();", "food::<u8>();"),
     "foo(Bar).baz": ("baz", "foo(Bar).baz", "foo(Bar).bat"),
     "dataclass": ("dataclass", "@dataclass", "class A:"),
     "operator.itemgetter": ("itemgetter", "operator.itemgetter(1)", "operator.attrgetter(1)"),
+    "kopf.operator": ("operator", "kopf.operator(ns)", "kopf.operators(ns)"),
+    "rxjs.operators": ("operators", "import { map } from 'rxjs/operators'", "import { operator } from 'rxjs'"),
+    "default!": ("default!", "default!(a)", "default(a)"),
     "Foo.class": ("class", "load(Foo.class)", "load(Foo)"),
     "Enum.map/2": ("map", "Enum.map(all, f)", "Enum.each(all, f)"),
     "frame(width:height:)": ("frame", ".frame(width: 1, height: 2)", ".padding(width: 1)"),
@@ -579,16 +583,23 @@ def test_each_spelling_of_a_name_is_looked_for(tmp_path, name):
 
 @pytest.mark.parametrize("name", ["default", "lib.default", "default()", "color helpers", "helpers (kleur)", "GET /users", "/users", "v1.2",
                                   "example.com/api/2", "size()I", "NewClient(ctx)error", "use<Endpoint>Query", "Nullable<T>?", "f(x) -> T",
-                                  "(a)b", "<T as Into<U>>::into", "get(): (a) => b", "App\\Models\\User::class", "Foo<T>::class", "\u2764\ufe0fkleur", "operator<", "operator()", "Foo::operator[]",
+                                  "(a)b", "<T as Into<U>>::into", "get(): (a) => b", "App\\Models\\User::class", "Foo<T>::class", "\u2764\ufe0fkleur", "operator<",
                                   "<T as Trait>::method", "::<T>", "Foo.<init>", "[Symbol.iterator]", "(x)", "@", ".", "a.", "", None, 7])
-def test_a_label_names_nothing(tmp_path, name):
+def test_a_label_names_nothing(tmp_path, name, file="a.x"):
     """Its record is compared by its line alone: never graded while the file is there, and the report says why."""
-    assert citations.parts_of(name) == []
-    stack(tmp_path, {"a.x": "first\nsecond\n"}, [record(name, "a.x", 2)])
+    assert citations.parts_of(name, file != "a.x") == []
+    stack(tmp_path, {file: "first\nsecond\n"}, [record(name, file, 2)])
     for text, status, today in (("second\n", "same", "line 1 reads the same"), ("", "changed", NO_NAME)):
-        write(tmp_path / "proj", {"a.x": text})
+        write(tmp_path / "proj", {file: text})
         result = audit(tmp_path)
         assert [(row["status"], row["today"]) for row in result["records"]] == [(status, today)] and result["score"] == "CLEAN"
+
+
+@pytest.mark.parametrize("file", ["a.cpp", "a.H", "lib/a.hpp"])
+@pytest.mark.parametrize("name", ["operator()", "Foo::operator[]", "operator!", "Foo::operator!()", "Foo::operator"])
+def test_an_operator_of_c_names_nothing(tmp_path, name, file):
+    """The word `operator` stands before each of them there; elsewhere it is a name like any other (SPELLINGS)."""
+    test_a_label_names_nothing(tmp_path, name, file)
 
 
 def test_many_names_in_a_long_file_take_no_search_each(tmp_path, monkeypatch):
@@ -871,11 +882,32 @@ def test_a_stack_built_with_no_text_recorded_is_only_ever_told_to_build_again(tm
     write(tmp_path / "proj", {"a.js": JS})  # readable now
     result = audit(tmp_path)
     assert result["compared"] == 0 and len(result["not_compared"]) == 3
-    build_again, otherwise = step_1d_rules()[0].split("`{advice}` is ")[1].split(" Otherwise it is ")
-    start = re.search(r"when every reason begins with `([^`]+)`", build_again)[1]
-    assert all(item.split(": ", 1)[1].startswith(start) for item in result["not_compared"])
-    assert build_again.startswith('"Build the stack again with `[SS] Create Stack Skill`."') and "Run the audit again" not in build_again
-    assert "Run the audit again once those files can be read" in otherwise and "or build the stack again" in otherwise
+    assert advice_for(result["not_compared"]) == "Build the stack again with `[SS] Create Stack Skill`."
+
+
+def advice_for(items: list[str]) -> str:
+    """What the halt of step 1d says last, by the rule as it is written."""
+    message, rule = step_1d_rules()[0].split(" `{advice}` is ")
+    assert message.endswith(' {advice}"')
+    build_again, rerun = re.findall(r'"((?:Build|Run)[^"]+)"', rule.split("When `stats.libraries`")[0])
+    assert rule.startswith(f'"{build_again}"') and "Run the audit again" not in build_again
+    said, folder = re.search(r"Only when an item says `([^`]+)` or names (a folder that package managers fill), it is ", rule).groups()
+    assert (said, folder in NOT_INSTALLED) == (NO_TEXT_NOW, True)
+    return rerun if any(item.endswith(said) or folder in item for item in items) else build_again
+
+
+def test_the_halt_offers_another_audit_only_where_one_can_read_more(tmp_path):
+    """A path out of the project, and a record without a file, are the stack's: no file read tomorrow changes them."""
+    entries = [record("a", "../x.js", 1), record("a", None, 1), record("absent", "b.js", 1)]
+    path = stack(tmp_path, {"b.js": JS, "c.js": JS, VENV: PY}, [*entries, record("kleur", "c.js", 1), record("yaml", VENV, 1)])
+    write(tmp_path / "proj", {"c.js": b"\0", VENV: None})
+    whole = json.loads(path.read_text(encoding="utf-8"))
+    for keep, again in (([0, 1, 2], False), ([0, 3], True), ([1, 4], True), ([3], True), ([4], True)):
+        path.write_text(json.dumps({**whole, "entries": [whole["entries"][n] for n in keep]}), encoding="utf-8")
+        result = audit(tmp_path)
+        assert result["compared"] == 0 and len(result["not_compared"]) == len(keep)
+        advice = advice_for(result["not_compared"])
+        assert ("Run the audit again once those files can be read" in advice) == again and "uild the stack again" in advice
 
 
 def test_a_stack_of_installed_copies_only_stops_until_they_are_installed(tmp_path):

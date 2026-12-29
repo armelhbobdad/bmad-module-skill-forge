@@ -118,6 +118,9 @@ _RETURNS = re.compile(r"(?<=\))\s*:(?!:)[^()]*$")  # `parse(text: string): Confi
 _ARITY = re.compile(r"([^/]+)/\d+")  # `Enum.map/2`, never the last folder of `example.com/api/2`
 _MACRO_LINE = re.compile(r"(?:pub(?:\([^)]*\))? )?use |.*\bmacro_rules!")
 _HASH = re.compile(r"sha256:[0-9a-f]{64}")
+# Where `operator` is a reserved word: `Foo::operator()` and `operator!` say which operator only after it.
+C_FAMILY = frozenset({".c", ".h", ".cc", ".hh", ".cpp", ".hpp", ".cxx", ".hxx", ".c++", ".h++", ".cppm", ".ixx", ".inl", ".ipp",
+                      ".tpp", ".cu", ".m", ".mm"})
 
 
 class CitationError(Exception):
@@ -152,8 +155,8 @@ def _in_word(line: str, at: int) -> bool:
     return at >= 0 and _letter(line[at])
 
 
-def parts_of(name) -> list[str]:
-    """The parts of an export's name, its own last; [] for one that cannot be looked for."""
+def parts_of(name, in_c: bool = False) -> list[str]:
+    """The parts of an export's name, its own last; [] for one that cannot be looked for (`in_c`: in a C or C++ file)."""
     name, before = _RETURNS.sub("", name.strip()) if isinstance(name, str) else "", None
     name = _RECEIVER.sub(r"\1", name).replace("::<", "<")  # Rust's `foo::<T>()`
     while name != before:
@@ -164,7 +167,8 @@ def parts_of(name) -> list[str]:
     if not _NAME.fullmatch(shape) or name.endswith("::class"):
         return []
     parts = [part for part in re.split(_SEPARATORS, name.removeprefix("@")) if part]
-    return [] if parts[-1] in ("default", "operator") or parts[-1].isdigit() else parts
+    own = parts[-1]
+    return [] if own == "default" or own.isdigit() or in_c and own.rstrip("!") == "operator" else parts
 
 
 def _holds(line: str, part: str) -> bool:
@@ -187,7 +191,7 @@ class File:
 
     def __init__(self, path: Path) -> None:
         self.digest, self.lines, self.state, self._naming = None, [], None, {}
-        self.rust = path.suffix == ".rs"
+        self.rust, self.in_c = path.suffix == ".rs", path.suffix.lower() in C_FAMILY
         try:
             if not stat.S_ISREG(os.stat(path).st_mode):
                 raise FileNotFoundError
@@ -252,7 +256,8 @@ def stamp(provenance: dict, root: Path) -> dict:
     """Write the hashes into the map; returns what was recorded."""
     records, files = records_of(provenance, root)
     for entry, record in records:
-        text = files[record["file"]].cited(record["line"], parts_of(record["name"])) if record["file"] in files else ""
+        file = files.get(record["file"])
+        text = file.cited(record["line"], parts_of(record["name"], file.in_c)) if file else ""
         entry["source_line_hash"] = line_digest(text) if text else None
     provenance["cited_files"] = {file: files[file].digest for file in sorted(files)}
     return {"entries": len(records), "recorded": sum(entry["source_line_hash"] is not None for entry, _ in records),
@@ -293,7 +298,7 @@ def compare(record: dict, line_hash, file_hash, file: File | None) -> dict:
     row = {**record, "status": "not_compared", "why": None, "today": None}
     if file is None:
         return {**row, "why": "the path leads out of the project" if record["file"] else "the record names no file"}
-    parts = parts_of(record["name"])
+    parts = parts_of(record["name"], file.in_c)
     row["today"] = _today(file, parts)
     if line_hash is None and (file_hash is None or _is_hash(file_hash)):
         return {**row, "why": "when the stack was built, " + (
