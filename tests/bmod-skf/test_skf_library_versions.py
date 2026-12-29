@@ -501,7 +501,21 @@ ROWS = {
     **{f"pip, the archive of the tag {name}v4.1.0 moves": (
         status, *({"requirements.txt": f"lib @ https://h/x/m/archive/refs/tags/{name}{version}.zip#subdirectory=lib\n"} for version in ("v4.1.0", "v5.0.0")))
        for name, status in (("", MOVED), ("lib-", MOVED), ("other-", UNSURE))},
+    # a repository and a package in it number their releases apart
+    "npm, only the new tag names the library": (UNSURE, {PJ: package("x/m#v4.1.0")}, {PJ: package("x/m#lib-v5.0.0")}),
+    "npm, only the old tag names the library, the lock file moves": (
+        MOVED, {PJ: package("x/m#lib-v4.1.0"), LOCK: npm("4.1.0")}, {PJ: package("x/m#v5.0.0"), LOCK: npm("5.0.0")}),
+    "npm, only the new tag names the library, the lock file as before": (
+        UNSURE, {PJ: package("x/m#v4.1.0"), LOCK: npm("4.1.0")}, {PJ: package("x/m#lib-v4.2.0"), LOCK: npm("4.1.0")}),
     "Poetry, a tag with == moves": (MOVED, poetry('{ git = "x", tag = "lib==0.3.0" }'), poetry('{ git = "x", tag = "lib==1.0.0" }')),
+    # another source while the lock file waits, and one that only the lock file shows
+    "npm, a tag to a range, the lock file still on the tag's own number": (
+        UNSURE, {PJ: package("x/lib#v5.0.0"), LOCK: npm("1.0.0+aaaaaaa")}, {PJ: package("^5.0.0"), LOCK: npm("1.0.0+aaaaaaa")}),
+    "uv, a fork from a file that is not read": (UNSURE, {"pyproject.toml": python("lib"), "uv.lock": uv("4.1.5")}, {"pyproject.toml": python("lib"), "uv.lock": uv("0.1.0+aaaaaaa")}),
+    "uv, a fork moves": (MOVED, {"pyproject.toml": python("lib"), "uv.lock": uv("4.1.5+bbbbbbb")}, {"pyproject.toml": python("lib"), "uv.lock": uv("5.1.0+aaaaaaa")}),
+    # a lock file that did not fit the declaration at the build
+    "npm, a stale lock file, and another major version is asked for": (UNSURE, {PJ: package("^5"), LOCK: npm("4.1.0")}, {PJ: package("^6"), LOCK: npm("4.1.0")}),
+    "npm, a stale lock file, and the same major version is asked for": (SAME, {PJ: package("^5"), LOCK: npm("4.1.0")}, {PJ: package("^5.1"), LOCK: npm("4.1.0")}),
     # a file of the same source: its host, its checksum, its folder in an index and its tags may say a number too
     "npm, a host with the old version in it": (MOVED, {PJ: package("http://10.1.0.5/lib-1.0.tgz")}, {PJ: package("http://10.1.0.5/lib-2.0.tgz")}),
     **{f"pip, {what} moves": (MOVED, *({"requirements.txt": f"lib @ https://h/{path}\n"} for path in paths)) for what, *paths in (

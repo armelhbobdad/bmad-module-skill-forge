@@ -779,6 +779,16 @@ def _step(then: list[str], now: list[str], major, place: str) -> str | None:
     return None if old != new else "same" if then == now else "changed"
 
 
+def _edited(then: list[str], now: list[str], place: str) -> str | None:
+    """`_step` of a declaration; None too when only one side's tag names a package (`v4.1.0`, then `lib-v5.0.0`): the
+    releases of a repository and of a package in it have numbers of their own."""
+    return _step(then, now, _fixed, place) if _names(then) == _names(now) else None
+
+
+def _names(texts: list[str]) -> set[bool]:
+    return {text.count("sha256:") > 1 for text in texts if _before_hash(text)}
+
+
 def _shut_out(declared: list[str], locked: list[str], place: str) -> bool:
     """Whether the declarations let none of the locked major versions in (`^5`, and the lock file holds 4.1.5)."""
     held = {_major(version, place) or (1000,) for version in locked}
@@ -809,7 +819,7 @@ def _by_declaration(place: str, then: dict, now: dict, unread: list[str]) -> tup
     if not rules and len({"sha256:" in text for text in old + new}) == 1:  # a git tag and a range are two things
         # an alias is compared with itself only: another range may come with another package
         same = [re.sub(r"^(?:npm|package):(?:@[^/@]*/)?[^@]*@?", "", text) for text in old] if old == new else None
-        stated = _step(same or old, same or new, _fixed, place)
+        stated = _edited(same or old, same or new, place)
         if stated == "moved" and _origins(then) != _origins(now):
             return "not_compared", f"{place}: {said}: {OTHER_SOURCE}"
         if stated:
@@ -817,7 +827,7 @@ def _by_declaration(place: str, then: dict, now: dict, unread: list[str]) -> tup
     folders, locks = _up(posixpath.dirname(place)), LOCKS.get(posixpath.basename(place), ())
     lost = [file for file in unread if posixpath.basename(file) in locks and posixpath.dirname(file) in folders]
     fixed = "names another package" if any(text.startswith(ALIASES) for text in old + new) else (
-        "does not fix one major version")
+        "does not fix one major version" if _names(old) == _names(new) else "names a package in only one of two tags")
     return "not_compared", (
         f"{place}: " + (f"{lost[0]} is not read" if lost else "no lock file gave a version to compare both times")
         + (f", and {SETTLED} ({said})" if rules else f", and its declaration ({said}) {fixed}"))
@@ -845,7 +855,9 @@ def _judge(place: str, then: dict | None, now: dict | None, unread: list[str]) -
         return "not_compared", f"{why}: more than one major version is in use there, or its lock files do not agree"
     if "dated" in steps:
         return "not_compared", f"{why}: {DATED}"
-    elsewhere = _origins(then) != _origins(now)
+    pinned = [{bool(re.search(r"\+[0-9a-f]{7}$", version)) for lock in both for version in side[lock]}
+              for side in (held, holds)]  # a lock file gives the commit of a git source only
+    elsewhere = _origins(then) != _origins(now) or pinned[0] != pinned[1]
     if "moved" in steps and elsewhere:
         return "not_compared", f"{why}: {OTHER_SOURCE}"
     # a setting that spoke at the build explains a lock file that does not fit the declaration
@@ -861,7 +873,8 @@ def _judge(place: str, then: dict | None, now: dict | None, unread: list[str]) -
         # a lock file that changed along with a commit tells what it holds, unless two tags name other major versions;
         # one that reads as before can be stale
         stated = [{_fixed(text, place) for text in texts} - {None} for texts in (before, after)]
-        unsure = _step(before, after, _fixed, place) not in ("same", "changed") if elsewhere or "same" in steps else (
+        edited = _edited(before, after, place) in ("same", "changed")
+        unsure = not edited if elsewhere or "same" in steps else (
             all(stated) and stated[0] != stated[1])
         if None in numbers or max(map(max, numbers)) >= 1000 or unsure and any(
                 "sha256:" in text for text in before + after):  # without a major version it cannot show it still fits
@@ -869,11 +882,11 @@ def _judge(place: str, then: dict | None, now: dict | None, unread: list[str]) -
         if after is new and any(text.startswith("catalog:") for text in new) and any(  # which catalog is not recorded
                 _shut_out([rule], holds[lock], place) for rule in rules[1] for lock in both):
             return "not_compared", f"{why}, while {changed}, and {SETTLED}"
-        if fitted and all(_shut_out(after, holds[lock], place) for lock in both):
+        if (fitted or not edited) and all(_shut_out(after, holds[lock], place) for lock in both):
             still = f"{place}: {changed}, while {both[0]} still holds {', '.join(holds[both[0]])}"
-            if after is new and any(rules):
-                still += f", and {SETTLED}"
-            return "moved" if after is new and not any(rules) else "not_compared", still
+            doubt = SETTLED if after is new and any(rules) else OTHER_SOURCE if elsewhere else "" if fitted else (
+                "that lock file did not fit the declaration when the stack was built")
+            return "not_compared" if doubt or after is not new else "moved", still + (f", and {doubt}" if doubt else "")
     return "changed" if "changed" in steps else "same", why
 
 
