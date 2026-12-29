@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
 import json
 import os
 import re
@@ -87,17 +88,21 @@ def _merge_registries(
 def _write_whole(path: Path, data: bytes) -> None:
     """Write `data` to `path`. When it does not fit, the earlier file stays as it was, or no file when there was none.
 
-    The data goes into a file beside it, which is then renamed over it. A link stays a link, and the file keeps its
-    mode. When that fails, or the file has a second hard link, it is written over in place, which can still work: in a
-    folder that takes no new file, over a mounted file, on a disk without room for both. It is not emptied first, so
-    when the new data does not fit, the room it has still takes the earlier bytes.
+    The file is written in place, so it keeps its owner, mode and links. It is not emptied first: the part beyond its
+    earlier end goes first, since only that part needs room, and is cut off again when it does not fit. Then comes the
+    part over the earlier bytes. When that fails, on a disk that never writes in place, the earlier bytes are put back.
+    A run killed in between can leave a mixed file.
     """
-    def fill(fd: int, content: bytes) -> None:
-        os.lseek(fd, 0, os.SEEK_SET)
-        rest = memoryview(content)
+    def put(content: bytes, start: int, stop: int) -> None:
+        os.lseek(fd, start, os.SEEK_SET)
+        rest = memoryview(content)[start:stop]
         while rest:
             rest = rest[os.write(fd, rest):]  # os.write may write fewer bytes than asked
-        os.ftruncate(fd, len(content))
+        try:
+            os.fsync(fd)  # some disks say only now that they are full
+        except OSError as exc:
+            if exc.errno not in (errno.EINVAL, errno.ENOTSUP):  # a disk that knows no fsync
+                raise
 
     try:
         found = os.stat(path)
@@ -106,45 +111,30 @@ def _write_whole(path: Path, data: bytes) -> None:
     if found is not None and not stat.S_ISREG(found.st_mode):
         path.write_bytes(data)  # a device or a pipe; a folder is an error
         return
-    target = Path(os.path.realpath(path))
-    flags = os.O_WRONLY | getattr(os, "O_BINARY", 0)
+    earlier = b""
     if found is not None:
-        os.close(os.open(path, flags))  # a read-only file is an error, and is not replaced
-    if found is None or found.st_nlink < 2:
-        tmp = target.with_name(target.name + ".skf-tmp")
-        try:
-            fd = os.open(tmp, flags | os.O_CREAT, 0o666)
-            try:
-                fill(fd, data)
-                os.fsync(fd)
-            finally:
-                os.close(fd)
-            if found is not None:
-                os.chmod(tmp, stat.S_IMODE(found.st_mode))
-            os.replace(tmp, target)
-            return
-        except OSError:
-            with contextlib.suppress(OSError):
-                tmp.unlink()
-    earlier = None
-    if found is not None:
-        with contextlib.suppress(OSError):
-            earlier = target.read_bytes()
-    fd = os.open(path, flags | os.O_CREAT, 0o666)
+        with contextlib.suppress(OSError):  # a file this user may only write
+            earlier = path.read_bytes()
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o666)
+    end, over = os.fstat(fd).st_size, False
     try:
         try:
-            fill(fd, data)
+            put(data, end, len(data))
+            over = True
+            put(data, 0, end)
+            os.ftruncate(fd, len(data))
         except OSError:
-            if earlier is not None:
-                with contextlib.suppress(OSError):
-                    fill(fd, earlier)
+            with contextlib.suppress(OSError):
+                os.ftruncate(fd, end)
+                if over:
+                    put(earlier, 0, end)
             raise
         finally:
             os.close(fd)
     except OSError:
-        if found is None:
+        if found is None and not end:
             with contextlib.suppress(OSError):
-                target.unlink()
+                os.unlink(os.path.realpath(path))
         raise
 
 

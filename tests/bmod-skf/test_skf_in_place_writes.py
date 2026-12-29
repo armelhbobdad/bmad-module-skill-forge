@@ -1,11 +1,10 @@
 """A full disk never costs the file a script writes over.
 
 campaign-report.py, skf-preapply.py and `skf-write-skill-brief.py amend` (its .bak copy) opened their target in place,
-which empties it before the first byte is written. They now share _write_whole: a file beside the target, renamed over
-it, and, where that cannot be done, the target written over in place and put back when the new data does not fit.
-skf-github-fetch.py takes the cut copy of a file it lists as failed away again. So does Setup Forge with a cut
-preferences.yaml and a cut .gitignore of the run root, which every later run would keep, and `campaign-state.py log`
-with a cut entry.
+which empties it before the first byte is written. They now share _write_whole, which writes in place too, but first the
+part beyond the earlier end, and only when that fits the part over the earlier bytes. skf-github-fetch.py takes the cut
+copy of a file it lists as failed away again. So does Setup Forge with a cut preferences.yaml and a cut .gitignore of the
+run root, which every later run would keep, and `campaign-state.py log` with a cut entry.
 """
 
 from __future__ import annotations
@@ -29,45 +28,63 @@ CAMPAIGN = REPO / "skills" / "skf-campaign"
 NO_SPACE = "No space left on device"
 POSIX = pytest.mark.skipif(os.name == "nt", reason="POSIX modes, links and devices")
 
-# Runs a script on a disk that has room for ROOM bytes of any one file. MODE is what stands in the way of the file
-# beside NAME: `one`, no room for both; `no-new`, the folder takes no new file; `mounted`, NAME cannot be replaced.
-# With `stopped`, the run is killed at the first byte it writes over NAME itself. When NAME is emptied, another
-# process takes its room at once.
+# Runs a script on a disk that has room for the first ROOM bytes of the file TARGET (`*`: of each file). MODE holds what
+# else there is to it:
+#   slow     it takes 7 bytes at a time
+#   late     it says only at the flush that it is full
+#   moves    it never writes in place: of the bytes over the earlier ones 5 fit, or, with `late`, none are flushed. What
+#            is written after that fits
+#   stopped  the run is killed at the first byte over the earlier ones
+#   EINVAL, ENOTSUP  the error of a disk that knows no flush
+# Room a file gives up when it is emptied goes to another process at once.
 DRIVER = """
-import errno, os, runpy, stat, sys
-mode, room, name, script = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
+import errno, os, runpy, sys
+mode, room, target, script = sys.argv[1].split(), int(sys.argv[2]), sys.argv[3], sys.argv[4]
 sys.argv = sys.argv[4:]
-real_open, real_write, real_replace, opened, taken = os.open, os.write, os.replace, {}, []
+real_open, real_write, real_fsync, ends, state = os.open, os.write, os.fsync, {}, {"over": 0, "flushed": 0, "failed": False}
 
-def beside(path):
-    return os.path.basename(os.fsdecode(path)) == name + ".skf-tmp"
+def no_space():
+    state["failed"] = True
+    raise OSError(errno.ENOSPC, "No space left on device")
 
 def open_(path, flags, *args, **kwargs):
-    if mode == "no-new" and beside(path):
-        raise PermissionError(errno.EACCES, "Permission denied")
+    global room
     fd = real_open(path, flags, *args, **kwargs)
-    opened[fd] = os.fsdecode(path)
-    if flags & os.O_TRUNC and os.path.basename(opened[fd]) == name:
-        taken.append(name)
+    ends.pop(fd, None)
+    if flags & (os.O_WRONLY | os.O_RDWR) and target in ("*", os.path.realpath(path)):
+        ends[fd] = os.fstat(fd).st_size
+        if flags & os.O_TRUNC:
+            room = 0
     return fd
 
 def write(fd, data):
-    if not stat.S_ISREG(os.fstat(fd).st_mode):
+    if fd not in ends:
         return real_write(fd, data)
-    itself = os.path.basename(opened.get(fd, "")) == name
-    if mode == "stopped" and itself:
-        os._exit(9)
-    left = 0 if itself and taken else room - os.lseek(fd, 0, os.SEEK_CUR)
-    if left <= 0 or (mode == "one" and beside(opened.get(fd, ""))):
-        raise OSError(errno.ENOSPC, "No space left on device")
-    return real_write(fd, bytes(data[:left]))
+    at, left = os.lseek(fd, 0, os.SEEK_CUR), len(data)
+    if at < ends[fd] and not state["failed"]:
+        if "stopped" in mode:
+            os._exit(9)
+        if "moves" in mode and "late" not in mode:
+            left = 5 - state["over"]
+            state["over"] = 5
+    elif at >= ends[fd] and "late" not in mode:
+        left = room - at
+    if left <= 0:
+        no_space()
+    return real_write(fd, bytes(data[:min(left, 7) if "slow" in mode else left]))
 
-def replace(source, target):
-    if mode == "mounted" and beside(source):
-        raise OSError(errno.EBUSY, "Device or resource busy")
-    real_replace(source, target)
+def fsync(fd):
+    if fd in ends:
+        for name in ("EINVAL", "ENOTSUP"):
+            if name in mode:
+                raise OSError(getattr(errno, name), name)
+        state["flushed"] += 1
+        if "late" in mode and not state["failed"] and (
+                state["flushed"] == 2 if "moves" in mode else os.fstat(fd).st_size > room):
+            no_space()
+    real_fsync(fd)
 
-os.open, os.write, os.replace = open_, write, replace
+os.open, os.write, os.fsync = open_, write, fsync
 runpy.run_path(script, run_name="__main__")
 """
 ENOUGH = 10**9
@@ -93,15 +110,19 @@ def _campaign(tmp_path: Path) -> SimpleNamespace:
                            earlier="# Spring\n\nA line somebody added.\n".encode())
 
 
-def _preapply(tmp_path: Path) -> SimpleNamespace:
+def _preapply(tmp_path: Path, **entry) -> SimpleNamespace:
+    entry = {"fingerprint": "OLD", "fix": "new words, é, " * 40, "severity": "low", **entry}
     registry = tmp_path / "registry.yaml"
-    registry.write_text(json.dumps({"version": 1, "workarounds": [
-        {"fingerprint": "OLD", "fix": "new words, é, " * 40, "severity": "low"}]}), encoding="utf-8")
+    registry.write_text(json.dumps({"version": 1, "workarounds": [entry]}), encoding="utf-8")
     file = tmp_path / "skill" / "SKILL.md"
     file.parent.mkdir()
     argv = ["--target-dir", file.parent, "--registry", registry]
-    return SimpleNamespace(script=SHARED / "skf-preapply.py", argv=argv, stdin="", file=file, code=1,
-                           earlier="# Skill\r\n\r\nOLD, and a hand-written line.\r\n".encode())
+    return SimpleNamespace(script=SHARED / "skf-preapply.py", argv=argv, stdin="", file=file, code=1, entry=entry,
+                           registry=registry, earlier="# Skill\r\n\r\nOLD, and a hand-written line.\r\n".encode())
+
+
+def _preapply_regex(tmp_path: Path) -> SimpleNamespace:
+    return _preapply(tmp_path, fingerprint="O[L]D", regex=True)
 
 
 def _amend(tmp_path: Path) -> SimpleNamespace:
@@ -114,16 +135,16 @@ def _amend(tmp_path: Path) -> SimpleNamespace:
                            file=brief.with_name("skill-brief.yaml.bak"), code=2, brief=brief, earlier=b"# an earlier brief\n")
 
 
-@pytest.fixture(params=[_campaign, _preapply, _amend], ids=["campaign-report", "preapply", "amend"])
+@pytest.fixture(params=[_campaign, _preapply, _preapply_regex, _amend],
+                ids=["campaign-report", "preapply", "preapply-regex", "amend"])
 def case(request, tmp_path):
     """One script, the file it writes over with its earlier bytes, and `run`, which gives (exit code, stderr)."""
     made = request.param(tmp_path)
     made.file.write_bytes(made.earlier)
-    made.name = request.param.__name__[1:]
 
     def run(mode: str = "", room: int = ENOUGH) -> tuple[int, str]:
-        name = Path(os.path.realpath(made.file)).name
-        argv = [sys.executable, "-X", "utf8", "-c", DRIVER, mode, str(room), name, str(made.script), *map(str, made.argv)]
+        target = os.path.realpath(made.file)
+        argv = [sys.executable, "-X", "utf8", "-c", DRIVER, mode, str(room), target, str(made.script), *map(str, made.argv)]
         proc = subprocess.run(argv, input=made.stdin.encode(), capture_output=True, timeout=120)
         return proc.returncode, proc.stderr.decode("utf-8")
 
@@ -134,88 +155,79 @@ def case(request, tmp_path):
 
 def _written(case) -> bytes:
     """What the script writes when nothing is in its way, by the rules of the write it replaced."""
-    if case.name == "amend":
+    if hasattr(case, "brief"):
         return case.brief.read_bytes()
-    if case.name == "preapply":
-        text = case.earlier.decode().replace("\r\n", "\n").replace("OLD", "new words, é, " * 40)
+    if hasattr(case, "entry"):
+        text = case.earlier.decode().replace("\r\n", "\n").replace("OLD", case.entry["fix"])
     else:
         text = "# autumn\n" + "é, one line of the report\n" * 40
     return text.replace("\n", os.linesep).encode()
 
 
-# Each way to write: a file beside it; no room for both; a folder that takes no new file; a file nothing can replace.
-WAYS = pytest.mark.parametrize("mode", ["", "one", "no-new", "mounted"])
+def _first(case) -> None:
+    """The script writes a file that is not there yet."""
+    if hasattr(case, "entry"):
+        pytest.skip("it writes over files it has read")
+    case.file.unlink()
 
 
-@WAYS
-def test_the_file_is_written_whole(case, mode):
+# What a disk that is full does, with the room it has: some, none at all, or enough but never in place.
+FULL = pytest.mark.parametrize("mode, room", [
+    ("", 200), ("", 0), ("slow", 200), ("late", 200), ("moves", ENOUGH), ("moves late", ENOUGH)])
+
+
+@pytest.mark.parametrize("mode", ["", "slow", "EINVAL", "ENOTSUP"])
+def test_the_file_is_written_whole_with_room_for_no_more_than_itself(case, mode):
     expected, before = _written(case), case.files()
-    code, said = case.run(mode)
+    code, said = case.run(mode, len(expected))
     assert code == 0, said
     assert case.file.read_bytes() == expected != case.earlier
     assert case.files() == before
 
 
-def test_the_file_itself_is_not_written_when_one_beside_it_can_replace_it(case):
-    """A run killed while it writes leaves the earlier file. The longer file beside it is what such a run left."""
-    case.file.with_name(case.file.name + ".skf-tmp").write_bytes(b"x" * 9000)
-    expected = _written(case)
-    code, said = case.run("stopped")
-    assert code == 0, said
-    assert case.file.read_bytes() == expected
-    assert case.file.name + ".skf-tmp" not in case.files()
-
-
-@WAYS
-def test_a_full_disk_leaves_the_earlier_file(case, mode):
+@FULL
+def test_a_full_disk_leaves_the_earlier_file(case, mode, room):
     before = case.files()
-    code, said = case.run(mode, room=200)
+    code, said = case.run(mode, room)
     assert code == case.code and NO_SPACE in said
     assert case.file.read_bytes() == case.earlier
     assert case.files() == before
 
 
-@WAYS
-def test_a_shorter_text_leaves_no_rest_of_the_longer_one(case, mode):
-    if case.name == "preapply":
-        case.earlier = b"OLD\n" + case.earlier + b"OLD\n" * 3
-        registry = Path(case.argv[-1])
-        registry.write_text(json.dumps({"version": 1, "workarounds": [{"fingerprint": "OLD", "fix": ""}]}), encoding="utf-8")
+def test_the_earlier_bytes_are_written_over_last(case):
+    """A run killed before that leaves them, with the rest of the new text behind."""
+    expected = _written(case)
+    assert case.run("stopped")[0] == 9
+    assert case.file.read_bytes() == case.earlier + expected[len(case.earlier):]
+
+
+@pytest.mark.parametrize("mode", ["", "slow"])
+def test_a_shorter_text_needs_no_room_and_leaves_no_rest_of_the_longer_one(case, mode):
+    if hasattr(case, "entry"):
+        case.entry["fix"], case.earlier = "", b"OLD\n" + case.earlier + b"OLD\n" * 3
+        case.registry.write_text(json.dumps({"version": 1, "workarounds": [case.entry]}), encoding="utf-8")
         case.file.write_bytes(case.earlier)
-        expected = case.earlier.decode().replace("\r\n", "\n").replace("OLD", "").replace("\n", os.linesep).encode()
+        expected = _written(case)
     else:
         expected = _written(case)
         case.file.write_bytes(b"x" * (len(expected) + 500))
-    code, said = case.run(mode)
+    code, said = case.run(mode, room=0)
     assert code == 0, said
     assert case.file.read_bytes() == expected
 
 
-@pytest.mark.parametrize("mode", ["", "one"])
-def test_a_first_file_that_does_not_fit_is_not_left_cut(case, mode):
-    if case.name == "preapply":
-        pytest.skip("it writes over files it has read")
-    case.file.unlink()
+@pytest.mark.parametrize("mode, room", [("", 200), ("", 0), ("late", 200)])
+def test_a_first_file_that_does_not_fit_is_not_left_cut(case, mode, room):
+    _first(case)
     before = case.files()
-    code, said = case.run(mode, room=200)
+    code, said = case.run(mode, room)
     assert code == case.code and NO_SPACE in said
     assert case.files() == before
 
 
 @POSIX
-@WAYS
-@pytest.mark.parametrize("room", [ENOUGH, 200])
-def test_the_file_keeps_its_mode(case, mode, room):
-    case.file.chmod(0o640)
-    case.run(mode, room)
-    assert stat.S_IMODE(case.file.stat().st_mode) == 0o640
-
-
-@POSIX
 def test_a_first_file_gets_the_mode_of_the_umask(case):
-    if case.name == "preapply":
-        pytest.skip("it writes over files it has read")
-    case.file.unlink()
+    _first(case)
     umask = os.umask(0o002)
     try:
         code, said = case.run()
@@ -226,15 +238,32 @@ def test_a_first_file_gets_the_mode_of_the_umask(case):
 
 
 @POSIX
-@WAYS
+@pytest.mark.parametrize("mode, room", [("", ENOUGH), ("", 200), ("moves", ENOUGH)])
+def test_it_stays_the_same_file_with_its_owner_and_mode(case, tmp_path, mode, room):
+    """So its other hard link still names it, and a second user's run does not take it from the first."""
+    other = tmp_path / "other-name.md"
+    os.link(case.file, other)
+    group = next((gid for gid in os.getgroups() if gid != case.file.stat().st_gid), None)
+    if group is not None:
+        os.chown(case.file, -1, group)
+    case.file.chmod(0o600)
+    before = case.file.stat()
+    case.run(mode, room)
+    after = case.file.stat()
+    assert (after.st_ino, after.st_uid, after.st_gid, after.st_mode) == (
+        before.st_ino, before.st_uid, before.st_gid, before.st_mode)
+    assert case.file.samefile(other)
+
+
+@POSIX
 @pytest.mark.parametrize("room", [ENOUGH, 200])
-def test_a_link_stays_a_link_and_its_file_is_written(case, tmp_path, mode, room):
+def test_a_link_stays_a_link_and_its_file_is_written(case, tmp_path, room):
     real = tmp_path / "elsewhere" / "real.md"
     real.parent.mkdir()
     case.file.rename(real)
     case.file.symlink_to(real)
     expected = _written(case) if room == ENOUGH else case.earlier
-    code, said = case.run(mode, room)
+    code, said = case.run(room=room)
     assert code == (0 if room == ENOUGH else case.code), said
     assert case.file.is_symlink() and os.readlink(case.file) == str(real)
     assert real.read_bytes() == expected
@@ -243,12 +272,27 @@ def test_a_link_stays_a_link_and_its_file_is_written(case, tmp_path, mode, room)
 
 @POSIX
 @pytest.mark.parametrize("room", [ENOUGH, 200])
-def test_a_second_hard_link_still_names_the_same_file(case, tmp_path, room):
-    other = tmp_path / "other-name.md"
-    os.link(case.file, other)
-    expected = _written(case) if room == ENOUGH else case.earlier
-    case.run(room=room)
-    assert case.file.samefile(other) and other.read_bytes() == expected
+def test_a_link_to_a_file_that_is_not_there_yet(case, tmp_path, room):
+    _first(case)
+    real = tmp_path / "elsewhere" / "real.md"
+    real.parent.mkdir()
+    case.file.symlink_to(real)
+    code, said = case.run(room=room)
+    assert code == (0 if room == ENOUGH else case.code), said
+    assert case.file.is_symlink() and [p.name for p in real.parent.iterdir()] == (["real.md"] if room == ENOUGH else [])
+
+
+@POSIX
+def test_nothing_is_written_beside_the_file(case, tmp_path):
+    """A link of a temporary name leads nowhere, and a folder that takes no new file is enough."""
+    mine, beside = tmp_path / "mine.txt", case.file.with_name(case.file.name + ".skf-tmp")
+    mine.write_bytes(b"mine\n")
+    beside.symlink_to(mine)
+    expected = _written(case)
+    code, said = case.run()
+    assert code == 0, said
+    assert case.file.read_bytes() == expected and not case.file.is_symlink()
+    assert mine.read_bytes() == b"mine\n" and os.readlink(beside) == str(mine)
 
 
 def test_a_read_only_file_is_refused_and_not_replaced(case):
@@ -264,6 +308,20 @@ def test_a_read_only_file_is_refused_and_not_replaced(case):
 
 
 @POSIX
+def test_a_file_this_user_may_only_write_is_written(case):
+    if hasattr(case, "entry"):
+        pytest.skip("it writes over files it has read")
+    expected = _written(case)
+    case.file.chmod(0o200)
+    if os.access(case.file, os.R_OK):
+        pytest.skip("this user may read a file of mode 0200")
+    code, said = case.run()
+    case.file.chmod(0o600)
+    assert code == 0, said
+    assert case.file.read_bytes() == expected
+
+
+@POSIX
 def test_a_report_can_go_to_a_device(tmp_path):
     case = _campaign(tmp_path)
     case.argv[case.argv.index(case.file)] = "/dev/stdout"
@@ -272,15 +330,74 @@ def test_a_report_can_go_to_a_device(tmp_path):
     assert proc.stdout.startswith("# autumn\n".encode()) and b'"status":"success"' in proc.stdout
 
 
+@POSIX
+def test_a_report_can_go_to_the_file_its_result_goes_to(tmp_path):
+    """`--output-file /dev/stdout >> run.log`: the result line lands behind the report."""
+    case = _campaign(tmp_path)
+    case.argv[case.argv.index(case.file)] = "/dev/stdout"
+    log = tmp_path / "run.log"
+    with open(log, "ab") as out:
+        proc = subprocess.run([sys.executable, str(case.script), *map(str, case.argv)], stdout=out, timeout=120)
+    assert proc.returncode == 0
+    report, result = log.read_bytes()[:len(_written(case))], log.read_bytes()[len(_written(case)):]
+    assert report == _written(case) and json.loads(result)["status"] == "success"
+
+
 def test_a_payload_that_does_not_fit_leaves_no_file_for_step_11(tmp_path):
     """Step 11 takes its fallback only when the payload is missing; a cut one would break the emitter."""
     case = _campaign(tmp_path)
     case.context.write_text('{"status": "success"}', encoding="utf-8")
-    argv = [sys.executable, "-X", "utf8", "-c", DRIVER, "", "100", "-", str(case.script), *map(str, case.argv)]
+    argv = [sys.executable, "-X", "utf8", "-c", DRIVER, "", "100", "*", str(case.script), *map(str, case.argv)]
     proc = subprocess.run(argv, capture_output=True, timeout=120)
     assert proc.returncode == 2
     assert [json.loads(line)["code"] for line in proc.stderr.splitlines()] == ["WRITE_ERROR", "CONTEXT_WRITE_ERROR"]
     assert not case.context.exists()
+
+
+def test_each_text_gets_the_line_ends_of_the_system(tmp_path, monkeypatch):
+    """As the text writes they replace gave it: CRLF on Windows."""
+    case, preapply = _campaign(tmp_path), _load(SHARED / "skf-preapply.py")
+    monkeypatch.setattr(os, "linesep", "\r\n")
+    options = dict(zip(case.argv[::2], map(str, case.argv[1::2])))
+    assert _load(case.script).run(options["--state-file"], options["--template-file"], options["--output-file"],
+                                  options["--context-file"], None) == 0
+    preapply._write_text(tmp_path / "SKILL.md", "one\ntwo\n")
+    for file in (case.file, case.context, tmp_path / "SKILL.md"):
+        data = file.read_bytes()
+        assert data.endswith(b"\r\n") and data.count(b"\n") == data.count(b"\r\n") > 1
+
+
+@pytest.fixture
+def writer(tmp_path, monkeypatch):
+    """_write_whole on a file that holds `theirs`; `full` lets every flush say that the disk is full."""
+    module, file = _load(SHARED / "skf-preapply.py"), tmp_path / "file.md"
+    file.write_bytes(b"theirs\n")
+
+    def fsync(fd):
+        raise OSError(errno.ENOSPC, NO_SPACE)
+
+    return SimpleNamespace(write=module._write_whole, file=file, full=lambda: monkeypatch.setattr(os, "fsync", fsync))
+
+
+def test_a_file_another_process_makes_meanwhile_is_not_taken_away(writer, monkeypatch):
+    def stat_(path, **kwargs):
+        raise FileNotFoundError(errno.ENOENT, "No such file or directory")
+
+    writer.full()
+    with monkeypatch.context() as patch, pytest.raises(OSError, match=NO_SPACE):
+        patch.setattr(os, "stat", stat_)
+        writer.write(writer.file, b"a longer text of this run\n")
+    assert writer.file.read_bytes() == b"theirs\n"
+
+
+def test_a_file_that_cannot_be_looked_at_is_an_error_and_is_not_written(writer, monkeypatch):
+    def stat_(path, **kwargs):
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    with monkeypatch.context() as patch, pytest.raises(PermissionError):
+        patch.setattr(os, "stat", stat_)
+        writer.write(writer.file, b"a longer text of this run\n")
+    assert writer.file.read_bytes() == b"theirs\n"
 
 
 def test_the_three_copies_are_one_function():
@@ -449,7 +566,7 @@ def test_a_part_that_stays_is_named_and_the_next_entry_has_a_line_of_its_own(log
 
 
 @pytest.mark.parametrize("earlier, start", [
-    (None, b""), (b"", b""), (b"a line\n", b"a line\n"), (b"a line\r\n", b"a line\r\n"),
+    (None, b""), (b"", b""), (b"a line\n", b"a line\n"), (b"a line\r\n", b"a line\r\n"), (b"a line\r", b"a line\r\n"),
     (b"- 2026-01-01T00:00:00+00:00 (ev", b"- 2026-01-01T00:00:00+00:00 (ev\n"), (b"\xc3", b"\xc3\n")])
 def test_an_entry_starts_on_a_line_of_its_own(log, earlier, start):
     log.file.unlink()
