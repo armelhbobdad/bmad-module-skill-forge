@@ -1229,6 +1229,8 @@ def _write_map(tmp_path, repos, commits, *flags, without=(), unreadable=(), entr
     ("acme/app", "acme/app"), ("packages/a", "./packages/a"), ("app", "app"), ("https://esm.sh/@me/lib", "https://esm.sh/@me/lib"),
     ("https://jane:s3cret@github.com/acme/app", REPO), ("https://ghp_s3cret@gitea/acme/app", "https://gitea/acme/app"),
     ("HTTPS://jane:s3cret@github.com/acme/app", "HTTPS://github.com/acme/app"), ("jane@nas:/srv/app.git", "jane@nas:/srv/app.git"),
+    (f"{REPO}?token=s3cret", REPO), (f"{REPO}?token=s3cret#main", f"{REPO}#main"), ("https://jane:s3cret@github.com/acme/app?t=s3cret", REPO),
+    ("ssh://git@h.io/acme/app?t=s3cret", "ssh://git@h.io/acme/app"),
     ("git+ssh://git@github.com/acme/app", "git+ssh://git@github.com/acme/app"), ("SSH://git@github.com/acme/app", "SSH://git@github.com/acme/app"),
 ], ids=lambda value: value)
 def test_a_code_mode_map_names_no_folder_of_this_machine_and_no_login(tmp_path, given, written):
@@ -1360,7 +1362,7 @@ def test_a_repository_the_helper_refuses_is_left_out(tmp_path):
 def test_no_warning_holds_the_project_root_the_home_folder_or_a_login(tmp_path, helper, how):
     """Step 7 copies each warning into the evidence report, beside the map."""
     given = ["{project}", "{home}/src/lib", "file://{home}/src/lib", "git+file://{home}/src/lib", " {project}/packages/a ",
-             "https://jane:s3cret@github.com/acme/app", "ssh://jane:s3cret@h.io/a", REPO]
+             "https://jane:s3cret@github.com/acme/app", "ssh://jane:s3cret@h.io/a", f"{REPO}?token=s3cret"]
     _fields, stderr = _write_map(tmp_path, given, dict.fromkeys(given, "abc123"), "--project-root", "{project}", **{how: (helper,)})
     assert "warning: " in stderr and "Traceback" not in stderr
     for held in ("{home}", str(tmp_path), json.dumps(str(tmp_path))[1:-1], tmp_path.as_posix(), "_bmad", "s3cret"):
@@ -1597,6 +1599,17 @@ VERSION_FORMS = [
     ("https://jane:s3cret'x@h.io/lib-1.0.0.tgz", "1.0.0"),
     ("https://jane:s3cret'x@h.io/lib.tgz", None),
     ("git+https://s3cret'x@github.com/x/lib.git#semver:^8.0.0", "^8.0.0"),
+    # A key can stand in the query of an address, under any name.
+    ("https://h.io/lib-1.0.0.tgz?token=s3cret", "https://h.io/lib-1.0.0.tgz"), ("https://h.io/lib.tgz?download=1", "https://h.io/lib.tgz"),
+    ("https://h.io/lib-1.0.0.tgz?token=s3cret#sha512-abc", "https://h.io/lib-1.0.0.tgz#sha512-abc"),
+    ("https://h.io/lib.tgz?a=1?b=s3cret&c=/home/jane", "https://h.io/lib.tgz"), ("https://h.io/lib.tgz?", "https://h.io/lib.tgz"),
+    ("git+https://jane:s3cret@github.com/x/lib.git?token=s3cret#v1.2.3", "git+https://github.com/x/lib.git#v1.2.3"),
+    ("git+ssh://git@github.com/x/lib.git?token=s3cret#v1.0.0", "git+ssh://git@github.com/x/lib.git#v1.0.0"),
+    ("https://jane:s3cret'x@h.io/lib-1.0.0.tgz?token=s3cret", "1.0.0"), ("lib@https://h.io/lib.tgz?token=s3cret", "lib@https://h.io/lib.tgz"),
+    ("https://h.io/a.tgz?t=s3cret https://h.io/b.tgz?t=s3cret#c d?e", "https://h.io/a.tgz https://h.io/b.tgz#c d?e"),
+    ("https://h.io/a.tgz#u=https://h.io/b?t=s3cret", "https://h.io/a.tgz#u=https://h.io/b"), ("x?u=https://h.io/b?t=s3cret", "x?u=https://h.io/b"),
+    ('{ url = "https://h.io/a.tgz?t=s3cret", tag = "v1?" }', '{ url = "https://h.io/a.tgz", tag = "v1?" }'),
+    ("['https://h.io/a.tgz?t=s3cret','b']", "['https://h.io/a.tgz','b']"), ("https://h.io/a.tgz?t=ab's3cret", "https://h.io/a.tgz"),
     # An absolute path, alone, behind a word, or inside a longer text.
     ("/home/jane/lib-7.0.0.tgz", "7.0.0"), ("/home/jane/lib", None), ("file:/home/jane/lib", None), ("link:/home/jane/lib", None),
     ("portal:/home/jane/lib", None), ("exec:/home/jane/make.js", None), ("file:///home/jane/lib-7.0.0.tgz", "7.0.0"),
@@ -1611,7 +1624,7 @@ VERSION_FORMS = [
         "file:../lib", "file:./lib-1.0.0.tgz", "file://../lib", "link:../lib", "workspace:*", "workspace:./packages/lib", "catalog:react",
         "npm:other@^9.0.0", "npm:@scope/other@^9.0.0", "jsr:@scope/lib@1", "github:x/lib#v5.0.0", "x/lib#path:/packages/lib",
         "git@github.com:x/lib.git#v1.0.0", "git+ssh://git@github.com/x/lib.git#v6.0.0", "ssh://git@h.io/x/lib.git", "https://h.io/lib-1.0.0.tgz",
-        "https://h.io/@scope/lib-1.0.0.tgz", "https://h.io/x?path=/lib", "v1.0.0 // indirect", "git+https://github.com/x/lib.git@v1.0.0", "file:~/lib", '{ path = "../lib" }')),
+        "https://h.io/@scope/lib-1.0.0.tgz", "https://h.io/lib.tgz#a?b", "https://h.io/lib.tgz or 1.0 ?", ">=1 ?", "1.0?x=1", "v1.0.0 // indirect", "git+https://github.com/x/lib.git@v1.0.0", "file:~/lib", '{ path = "../lib" }')),
 ]
 
 
@@ -1622,9 +1635,9 @@ def test_a_version_text_loses_a_login_and_an_absolute_path(version, written):
 
 def test_a_long_version_text_takes_no_time():
     """Each rule reads a text once: a manifest's text can have any length."""
-    for text in ("a" * 200_000, "a.1-" * 50_000, "://" * 60_000, "file:" * 40_000):
+    for text in ("a" * 200_000, "a.1-" * 50_000, "://" * 60_000, "file:" * 40_000, "aa://" * 40_000, "aa://b?'" * 25_000, "aa://b?c " * 20_000):
         start = time.process_time()
-        assert mod._version_form(text, "lib") in (text, None)
+        assert len(mod._version_form(text, "lib") or "") <= len(text)
         assert time.process_time() - start < 5
 
 
