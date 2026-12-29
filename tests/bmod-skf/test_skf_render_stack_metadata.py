@@ -13,7 +13,12 @@ section 3, generate-output sections 6 and 7):
     changed, prints each relabeled export and the label counts, exits 1
     when a violation no rule fixes is left, and exits 2 with nothing
     written when the stats helper is not beside it or the records are
-    malformed
+    malformed; with --imports and --source-root, a record of an ast-grep
+    match that cites a file importing its own library becomes
+    source_reading / T1-low, unless the cited line defines the export in a
+    package of the project or in an installed copy of the library, a file
+    the library's own RECORD lists, and a check that cannot run is left out
+    and named in `importer_check`
   - `provenance` writes the map in the bundle's mode, its entries from the
     records and its integrations from the extraction bundle's pairs (a, b,
     type and tier renamed to the schema's fields, and the detection_method
@@ -408,6 +413,672 @@ def test_relabel_needs_the_stats_helper_beside_it(tmp_path):
     assert (result.returncode, result.stdout) == (2, "")
     assert "skf-render-metadata-stats.py not found" in result.stderr
     assert path.read_bytes() == data
+
+
+# --------------------------------------------------------------------------
+# relabel --imports: a match on a project's import or call is no definition
+# --------------------------------------------------------------------------
+
+COUNT_IMPORTS = SCRIPTS / "skf-count-imports.py"
+DEFINITION_LINES = SCRIPTS / "skf-verify-provenance-completeness.py"
+LOW = ("source_reading", "T1-low", "T1-low")
+AST = ("ast_bridge", "T1", "T1")
+
+# The project of the run that showed the fault: three dependencies, none of them installed, and the
+# ten records step 4 wrote for them, each an ast-grep match on an import or a call.
+APP = {
+    "package.json": '{"name": "skf-accept-app", "type": "module"}\n',
+    "src/config.js": "import dotenv from 'dotenv';\nimport ms from 'ms';\n\ndotenv.config();\n\n"
+                     "export function loadConfig() {\n  return {\n    interval: ms('5m'),\n  };\n}\n",
+    "src/log.js": "import kleur from 'kleur';\nimport ms from 'ms';\n\nexport function logStart(name) {\n"
+                  "  console.log(kleur.cyan(`start ${name}`));\n}\n\nexport function logDone(name, took) {\n"
+                  "  console.log(kleur.green(`done ${name} in ${ms(took, { long: true })}`));\n}\n\n"
+                  "export function logError(name, err) {\n  console.error(kleur.red().bold(`${name}: ${err}`));\n}\n",
+    "src/retry.js": "import kleur from 'kleur';\nimport ms from 'ms';\n\n"
+                    "export const warn = (wait) => console.warn(kleur.yellow(`retrying in ${ms(wait)}`));\n",
+    "src/run.js": "import dotenv from 'dotenv';\nimport kleur from 'kleur';\n\n"
+                  "dotenv.config({ override: true });\nconsole.log(kleur.dim('next run'));\n",
+}
+APP_EXPORTS = [
+    ("ms", "ms", "src/config.js", 2),
+    ("kleur", "kleur", "src/log.js", 1),
+    ("kleur.cyan", "kleur", "src/log.js", 5),
+    ("kleur.green", "kleur", "src/log.js", 9),
+    ("kleur.red", "kleur", "src/log.js", 13),
+    ("kleur.bold", "kleur", "src/log.js", 13),
+    ("kleur.yellow", "kleur", "src/retry.js", 4),
+    ("kleur.dim", "kleur", "src/run.js", 5),
+    ("dotenv", "dotenv", "src/config.js", 1),
+    ("dotenv.config", "dotenv", "src/config.js", 4),
+]
+
+
+def project(root: Path, files: dict[str, str], *deps, scope: str = "") -> Path:
+    """Write `files` under `root`, count the imports of `deps` as step 3 does, and return the counts file."""
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode("utf-8"))
+    counted = subprocess.run(
+        [sys.executable, str(COUNT_IMPORTS), "count", str(root / scope), "--deps", "-", "--relative-to", str(root)],
+        input=json.dumps(list(deps)), capture_output=True, text=True, encoding="utf-8")
+    assert counted.returncode == 0, counted.stderr
+    counts = root / "import-counts.json"
+    counts.write_bytes(counted.stdout.encode("utf-8"))
+    return counts
+
+
+def matched(name, library, file, line, method="ast_bridge", **extra) -> dict:
+    """A record of an ast-grep match at `file`:`line`, labeled T1."""
+    return record(name, method, "T1", "T1", library=library, source_file=file, source_line=line, **extra)
+
+
+def labels(entry: dict) -> tuple:
+    return entry["extraction_method"], entry["confidence"], entry["signature_source"]
+
+
+def relabel_with_imports(root: Path, counts: Path, entries: list[dict]) -> tuple[dict, list[dict]]:
+    """(the printed JSON, the records after it) of a `relabel --imports` run that exits 0."""
+    path = root / "export-records.json"
+    path.write_bytes(json.dumps({"entries": entries}).encode("utf-8"))
+    result = run("relabel", "--records", str(path), "--imports", str(counts), "--source-root", str(root))
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout), json.loads(path.read_bytes().decode("utf-8"))["entries"]
+
+
+def test_a_match_on_the_projects_imports_and_calls_is_read_by_eye(tmp_path):
+    """The run that showed the fault: ten exports of three libraries, none installed, all printed as T1."""
+    counts = project(tmp_path, APP, "ms", "kleur", "dotenv")
+    entries = [matched(*export) for export in APP_EXPORTS]
+    entries[0] = dict(entries[0], extraction_method="ast-grep", ast_node_type="import_statement")
+    assert mod.relabel(stats_mod, json.loads(json.dumps(entries)))[0] == [], "without --imports they keep T1"
+    out, after = relabel_with_imports(tmp_path, counts, entries)
+    low = [{"field": "extraction_method", "from": "ast_bridge", "to": "source_reading"},
+           {"field": "confidence", "from": "T1", "to": "T1-low"},
+           {"field": "signature_source", "from": "T1", "to": "T1-low"}]
+    kind = [dict(low[0], **{"from": "ast-grep"}), *low[1:],
+            {"field": "ast_node_type", "from": "import_statement", "to": None}]
+    assert out["relabeled"] == [
+        {"entry_index": i, "export_name": name, "source_library": library, "changes": low if i else kind}
+        for i, (name, library, _file, _line) in enumerate(APP_EXPORTS)]
+    assert out["confidence_distribution"] == {"t1": 0, "t1_low": 10, "t2": 0, "t3": 0}
+    assert out["coherence"] == {"ok": True, "violations": []} and "importer_check" not in out
+    # Only the labels moved.
+    assert after == [dict(matched(*export), extraction_method=LOW[0], confidence=LOW[1], signature_source=LOW[2])
+                     for export in APP_EXPORTS]
+    assert relabel_with_imports(tmp_path, counts, after)[0]["relabeled"] == [], "a second run relabels nothing"
+    assert [(row["tier"], row["ast_bridge_count"]) for row in
+            mod.library_tiers({"entries": after}, ["ms", "kleur", "dotenv"])] == [("T1-low", 0)] * 3
+
+
+# A package of the project that imports itself by name, in Python and in TypeScript, beside a consumer.
+IN_PROJECT = {
+    "libs/liba/pyproject.toml": '[project]\nname = "LibA"\n',
+    "libs/liba/liba/__init__.py": "from liba.api import (\n    connect,\n)\nfrom liba.client import Client as Conn\n",
+    "libs/liba/liba/client.py": "class Client:\n    pass\n",
+    "libs/liba/liba/api.py": "from liba.client import Client\n\n\ndef connect(url: str):\n    return Client()\n"
+                             "\n\nclass Api:\n    def open(self):\n        return connect('')\n\n\nconnect('warm')\n",
+    "libs/liba/liba/cli.py": "import liba\n\nconnect = liba.connect\n",
+    "libs/liba/tools/demo.py": "import liba\n\n\ndef connect(url: str):\n    return liba.connect(url)\n",
+    "libs/lib-b/pyproject.toml": '[project]\nversion = "1"\n\n[tool.poetry]\nname = "lib-b"\n',
+    "libs/lib-b/src/lib_b.py": "import lib_b\n\n\ndef parse(text: str) -> dict:\n    return {}\n",
+    # A package whose import name has two parts, and another folder of the first part beside it.
+    "libs/auth/pyproject.toml": '[project]\nname = "google-auth"\n',
+    "libs/auth/google/auth/api.py": "import google.auth\n\n\ndef default():\n    return None\n",
+    "libs/auth/google/cloud/api.py": "import google.auth\n\n\ndef default():\n    return google.auth.default()\n",
+    "app/main.py": "from liba import connect\n\nconnect('x')\n",
+    "app/wrap.py": "import liba\n\n\ndef connect(url: str):\n    return liba.connect(url)\n",
+    "packages/ui/package.json": '\ufeff{"name": "@acme/ui"}\n',
+    "packages/ui/src/button.ts": "import { cx } from '@acme/ui/cx';\n\nexport function Button() {\n  return cx();\n}\n"
+                                 "export { cx };\n",
+    # A line of an import list that reads like the declaration `type Size`.
+    "packages/ui/src/size.ts": "import {\ntype Size,\n} from '@acme/ui/types';\n\nexport const small: Size = 1;\n",
+    "web/package.json": '{"name": "web"}\n',
+    "web/page.ts": "import { Button } from '@acme/ui';\n\nexport const page = Button();\n",
+}
+
+
+@pytest.mark.parametrize("name, library, file, line, kept", [
+    ("connect", "liba", "libs/liba/liba/api.py", 4, True),
+    ("connect", "liba", "libs/liba/liba/api.py", "4", True),
+    ("Api.open", "liba", "libs/liba/liba/api.py", 9, True),
+    ("connect", "liba", "libs/liba/liba/cli.py", 3, True),
+    ("parse", "lib-b", "libs/lib-b/src/lib_b.py", 4, True),
+    ("default", "google-auth", "libs/auth/google/auth/api.py", 4, True),
+    ("Button", "@acme/ui", "packages/ui/src/button.ts", 3, True),
+    ("Client", "liba", "libs/liba/liba/api.py", 1, False),
+    ("connect", "liba", "libs/liba/liba/api.py", 13, False),
+    ("connect", "liba", "libs/liba/liba/api.py", None, False),
+    ("connect", "liba", "libs/liba/liba/__init__.py", 2, False),
+    ("Conn", "liba", "libs/liba/liba/__init__.py", 4, False),
+    ("cx", "@acme/ui", "packages/ui/src/button.ts", 6, False),
+    ("Size", "@acme/ui", "packages/ui/src/size.ts", 2, False),
+    ("connect", "liba", "libs/liba/tools/demo.py", 4, False),
+    ("default", "google-auth", "libs/auth/google/cloud/api.py", 4, False),
+    ("connect", "liba", "app/main.py", 1, False),
+    ("connect", "liba", "app/wrap.py", 4, False),
+    ("Button", "@acme/ui", "web/page.ts", 3, False),
+], ids=["python-def", "line-as-text", "python-method", "alias-in-the-package", "import-name-of-its-own",
+        "import-name-of-two-parts", "typescript-function", "python-import", "python-call", "no-line",
+        "python-import-item", "python-import-renamed", "typescript-re-export", "typescript-import-item",
+        "tool-beside-the-package", "same-first-part-only", "consumer-import", "consumer-wrapper", "consumer-call"])
+def test_a_package_of_the_project_keeps_t1_only_at_its_definitions(tmp_path, name, library, file, line, kept):
+    """A package of the project can import itself by name, so its own files are among its importers."""
+    counts = project(tmp_path, IN_PROJECT, "liba", "lib-b", "@acme/ui", {"name": "google-auth", "ecosystem": "python"})
+    listed = {row["name"]: [f["path"] for f in row["files"]]
+              for row in json.loads(counts.read_text(encoding="utf-8"))["dependencies"]}
+    assert file in listed[library], "the case does not reach the importer check"
+    out, (after,) = relabel_with_imports(tmp_path, counts, [matched(name, library, file, line)])
+    assert labels(after) == (AST if kept else LOW)
+    assert "importer_check" not in out
+
+
+@pytest.mark.parametrize("library, file, text, name, line, by_package", [
+    # The lines that kept T1 under the first two rules alone, as they are. The last value: only the package
+    # condition demotes the line, as a declaration of the name that is no import statement.
+    ("express", "a.js", "const express = require('express');\nconst { Router } = express;\n", "Router", 2, True),
+    ("react", "a.js", "import React from 'react';\nconst { useState } = React;\n", "useState", 2, True),
+    ("axios", "a.js", "import axios from 'axios';\nconst get = axios.get;\n", "get", 2, True),
+    ("ms", "a.js", "import ms from 'ms';\nexport { ms };\n", "ms", 2, False),
+    ("requests", "a.py", "import requests\nget = requests.get\n", "get", 2, True),
+    ("dotenv", "a.js", "const {\n  config,\n} = require('dotenv');\n", "config", 2, False),
+    ("requests", "a.py", "from requests import (\n    get,\n)\n", "get", 2, False),
+    ("requests", "a.py", "import requests\ndef get(u): return requests.get(u)\n", "get", 2, True),
+    # An import on one line, which the definition-line rules pass too.
+    ("ms", "a.js", "const ms = require('ms');\nms('1s');\n", "ms", 1, False),
+    ("requests", "a.py", "from requests import get\nget('u')\n", "get", 1, False),
+], ids=["destructured-from-require", "destructured-from-import", "alias", "re-export", "python-alias",
+        "require-over-lines", "from-import-over-lines", "wrapper", "require", "from-import"])
+def test_a_call_site_that_reads_as_a_definition_is_demoted(tmp_path, library, file, text, name, line, by_package):
+    """Each cited line binds the export's name, so the definition-line rules pass it, and it is no definition of
+    the library's. An alias, a destructuring and a wrapper declare the name too: these are why a file must be part
+    of the library to keep T1. An import, a re-export and an import list are demoted in the library's files as well."""
+    counts = project(tmp_path, {"package.json": '{"name": "app"}\n', "pyproject.toml": '[project]\nname = "app"\n',
+                                file: text}, library)
+    lines = _load(DEFINITION_LINES, "skf_definition_lines_for_stack_metadata")
+    assert lines.definition_lines_report(file, name, tmp_path, line)["line_is_definition"] is True
+    imports = _load(COUNT_IMPORTS, "skf_count_imports_for_stack_metadata")
+    entry = matched(name, library, file, line)
+    assert mod._cites_definition(entry, file, tmp_path, imports, lines, lines._SourceCache(), {}) is by_package
+    out, (after,) = relabel_with_imports(tmp_path, counts, [matched(name, library, file, line)])
+    assert labels(after) == LOW and len(out["relabeled"]) == 1
+
+
+# The folders relabel's docstring names. ANYWHERE: no package of the project has a file under one. FIRST: only the
+# first folder below a package.json counts.
+ANYWHERE = ("node_modules bower_components venv site-packages dist-packages __pypackages__ vendor vendored _vendor "
+            "third_party third-party thirdparty test tests __tests__ spec specs e2e fixture fixtures __fixtures__ "
+            "testdata mock mocks __mocks__ stub stubs example examples demo demos sample samples").split()
+FIRST = ("docs scripts migrations playground bench benchmark benchmarks testing env esm cjs umd dist build out target "
+         "coverage __pycache__").split()
+
+
+def test_the_docstring_gives_the_two_folder_lists_exactly():
+    lines = _load(DEFINITION_LINES, "skf_definition_lines_for_stack_metadata")
+    anywhere = (lines._VENDORED_SEGMENTS | lines.TEST_FOLDERS | lines.LOOKUP_WALK_FOLDERS
+                | mod._COPY_AND_SAMPLE_FOLDERS)
+    first = (lines.LOOKUP_SKIPPED_FOLDERS | lines.LOOKUP_TOP_FOLDERS) - anywhere
+    first = {name for name in first if not name.startswith(".")}  # the rule names hidden folders as a kind
+    assert (sorted(ANYWHERE), sorted(FIRST)) == (sorted(anywhere), sorted(first))
+    rule = " ".join(mod.__doc__.split()).partition("no folder of the file's path, above or below that manifest,")[2]
+    above, _, below = rule.partition("; - for a package.json, the first folder below it is none of ")
+    groups = re.findall(r"\(([^()]*)\)", above)
+    assert [len(group.split(", ")) for group in groups] == [12, 10, 11], "the copies, the tests, the samples"
+    assert sorted(", ".join(groups).split(", ")) == sorted(ANYWHERE)
+    named = below.partition(", and no hidden folder.")[0]
+    assert sorted(named.replace(" and ", ", ").split(", ")) == sorted(FIRST)
+
+
+def test_a_folder_name_counts_by_where_it_lies(tmp_path):
+    """Each folder of the two lists above a package's manifest, as the first folder below it, and deeper in it."""
+    button = "import { cx } from 'ui/cx';\n\nexport function Button() {\n  return cx();\n}\n"
+    module = "import ui.cx\n\n\ndef button():\n    return ui.cx.cx()\n"
+    folders = [*ANYWHERE, *FIRST, ".storybook", "Examples", "Docs"]
+    places = {
+        "above": ("{0}/pkg", "src/button.ts"), "python above": ("{0}/pkg", "ui/api.py"),
+        "first": ("n{1}/pkg", "{0}/button.ts"), "deeper": ("n{1}/pkg", "src/{0}/button.ts"),
+        "python deeper": ("n{1}/pkg", "src/ui/{0}/api.py"),
+    }
+    files, cited = {}, []
+    for number, folder in enumerate(folders):
+        for place, (package, file) in places.items():
+            package = package.format(folder, number)
+            path = f"{package}/{file.format(folder)}"
+            files[f"{package}/package.json"] = '{"name": "ui"}'
+            files[f"{package}/pyproject.toml"] = '[project]\nname = "ui"\n'
+            files[path] = module if "python" in place else button
+            cited.append((folder, place, path))
+    counts = project(tmp_path, files, "ui")
+    # Step 3 counts no file of a tests/ or dist/ folder, among others: list every file by hand.
+    counts.write_text(json.dumps({"dependencies": [
+        {"name": "ui", "import_names": ["ui"], "files": [{"path": path, "line": 1} for *_, path in cited]}]}),
+        encoding="utf-8")
+    _out, after = relabel_with_imports(tmp_path, counts, [
+        matched(*(("button", "ui", path, 4) if "python" in place else ("Button", "ui", path, 3)))
+        for _folder, place, path in cited])
+    kept = {}
+    for (folder, place, _path), entry in zip(cited, after, strict=True):
+        if labels(entry) != LOW:
+            kept.setdefault(folder, []).append(place)
+    assert kept == dict.fromkeys([*FIRST, ".storybook", "Docs"], [place for place in places if place != "first"])
+
+
+def test_a_python_package_can_have_the_name_of_a_listed_folder(tmp_path):
+    """`bench/` beside bench's own pyproject.toml is the package, not a folder of benchmarks."""
+    files = {"pyproject.toml": '[project]\nname = "bench"\n',
+             "bench/api.py": "import bench.core\n\n\ndef run():\n    pass\n"}
+    counts = project(tmp_path, files, "bench")
+    _out, (after,) = relabel_with_imports(tmp_path, counts, [matched("run", "bench", "bench/api.py", 4)])
+    assert labels(after) == AST
+
+
+# Files of installed packages. A library's own module, which imports its package by name as FastAPI's applications.py
+# does, and what another package of the namespace holds: a subclass, a wrapper and an alias of the library's exports.
+OWN = "from {0} import util\n\n\ndef connect(url: str):\n    return util.open(url)\n\n\nconnect('')\n"
+OTHERS = ("from {0} import connect as _connect\n\n\ndef connect(url: str, retries: int = 3):\n"
+          "    return _connect(url)\n\n\nopen = _connect\n")
+SITE = "env/lib/python3.11/site-packages"
+
+
+def installed(root: Path, folder: str, dist: str, *files: str, extra: str = "") -> None:
+    """Write what an installer does beside `files`: the package's dist-info folder with its RECORD."""
+    info = root / folder / f"{dist}.dist-info"
+    info.mkdir(parents=True)
+    (info / "METADATA").write_bytes(b"Metadata-Version: 2.1\n")
+    rows = [f"{file},sha256=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU,12\n" for file in files]
+    (info / "RECORD").write_bytes(("".join(rows) + extra + f"{dist}.dist-info/RECORD,,\n").encode("utf-8"))
+
+
+@pytest.mark.parametrize("library, imported, folder, dist, own, other", [
+    ("opentelemetry-api", "opentelemetry", SITE, "opentelemetry_api-1.27.0", "opentelemetry/trace/__init__.py",
+     ("opentelemetry_sdk-1.27.0", "opentelemetry/sdk/trace/__init__.py")),
+    ("opentelemetry-api", "opentelemetry", "lib", "opentelemetry_api-1.27.0", "opentelemetry/trace/__init__.py",
+     ("opentelemetry_instrumentation_requests-0.48b0", "opentelemetry/instrumentation/requests/__init__.py")),
+    ("apache-airflow", "airflow", SITE, "apache_airflow-2.10.0", "airflow/models/dag.py",
+     ("apache_airflow_providers_http-4.13.0", "airflow/providers/http/hooks/http.py")),
+    # An older installer keeps the dashes of the name.
+    ("google-auth", "google.auth", SITE, "google-auth-2.35.0", "google/auth/default.py",
+     ("google_auth_httplib2-0.2.0", "google/auth/compat.py")),
+    ("lib-b", "lib_b", "myenv/Lib/site-packages", "Lib_B-1.0+cu118", "lib_b.py", ("requests_b-1.0", "requests_b.py")),
+    ("liba", "liba", "__pypackages__/3.11/lib", "liba-1.2.0", "liba/api.pyi", ("libb-1.0", "libb/api.py")),
+    ("liba", "liba", ".", "liba-1.2.0", "liba/api.py", ("liba_extra-1.2.0", "liba/extra.py")),
+], ids=["opentelemetry-sdk", "opentelemetry-instrumentation-pip-t", "airflow-provider", "google", "windows-venv",
+        "pypackages", "in-the-root"])
+def test_an_installed_copy_is_what_the_librarys_own_record_lists(tmp_path, library, imported, folder, dist, own, other):
+    """Step 3 skips venv/ but counts env/, a pip -t folder and __pypackages__/. The packages of a namespace share its
+    folders, so only the library's RECORD tells its files from another package's."""
+    other_dist, other_file = other
+    paths = [os.path.normpath(f"{folder}/{file}").replace(os.sep, "/") for file in (own, other_file)]
+    installed(tmp_path, folder, dist, own)
+    installed(tmp_path, folder, other_dist, other_file)
+    counts = project(tmp_path, {"pyproject.toml": '[project]\nname = "app"\n', paths[0]: OWN.format(imported),
+                                paths[1]: OTHERS.format(imported)}, {"name": library, "ecosystem": "python"})
+    (row,) = json.loads(counts.read_text(encoding="utf-8"))["dependencies"]
+    assert {item["path"] for item in row["files"]} >= set(paths), "the case does not reach the importer check"
+    out, after = relabel_with_imports(tmp_path, counts, [
+        matched("connect", library, paths[0], 4), matched("util", library, paths[0], 1),
+        matched("connect", library, paths[0], 8), matched("connect", library, paths[1], 4),
+        matched("open", library, paths[1], 8)])
+    # Its own definition; its import and its call; the other package's wrapper and alias.
+    assert [labels(entry) for entry in after] == [AST, LOW, LOW, LOW, LOW]
+    assert "importer_check" not in out
+
+
+@pytest.mark.parametrize("file, dists, kept", [
+    (f"{SITE}/requests/api.py", [], False),
+    (f"{SITE}/requests/api.py", [("requests-2.31.0", None)], False),
+    (f"{SITE}/requests/api.py", [("requests-2.31.0", ["requests/models.py"])], False),
+    (f"{SITE}/requests/api.py", [("requests_oauthlib-2.0.0", ["requests/api.py"])], False),
+    # An upgrade in place can leave the older version's folder: a file of either version is the library's.
+    (f"{SITE}/requests/api.py", [("requests-2.30.0", ["requests/api.py"]), ("requests-2.31.0", None)], True),
+    (f"{SITE}/requests/api.py", [("requests-2.30.0", ["requests/api.py"]), ("requests-2.31.0", [])], True),
+    (f"{SITE}/requests/api.py", [("requests-2.30.0", []), ("requests-2.31.0", ["requests/api.py"])], True),
+    (f"{SITE}/requests/api.py", [("requests-2.30.0", []), ("requests-2.31.0", ["requests/a.py"])], False),
+    # A folder that only looks like an install, and a module of the project beside a dist-info folder.
+    ("fixtures/env/lib/python3.11/site-packages/requests/api.py", [], False),
+    ("mocks/site-packages/requests/__init__.py", [], False),
+    ("src/requests/__init__.py", [("requests-2.31.0", None)], False),
+    ("requests.py", [("requests-2.31.0", None)], False),
+], ids=["no-dist-info", "no-record", "not-listed", "listed-by-another", "newer-version-has-no-record",
+        "older-version-lists-it", "newer-version-lists-it", "no-version-lists-it", "fixture-tree", "mock-tree",
+        "project-module", "project-root-module"])
+def test_a_file_that_no_record_of_the_library_lists_gets_t1_low(tmp_path, file, dists, kept):
+    folder = file.partition("/requests")[0] if "/" in file else "."
+    for dist, listed in dists:
+        installed(tmp_path, folder, dist, *(listed or []))
+        if listed is None:
+            (tmp_path / folder / f"{dist}.dist-info" / "RECORD").unlink()
+    files = {"pyproject.toml": '[project]\nname = "app"\n', file: OWN.format("requests")}
+    counts = project(tmp_path, files, "requests")
+    out, (after,) = relabel_with_imports(tmp_path, counts, [matched("connect", "requests", file, 4)])
+    assert labels(after) == (AST if kept else LOW)
+    assert "importer_check" not in out
+
+
+@pytest.mark.parametrize("data, kept", [
+    # As pip writes it on Windows: CRLF, a script outside the folder, a name with a comma in quotes, and a name in an
+    # old code page.
+    (b'../../../bin/liba,sha256=a,1\r\nliba/caf\xe9.py,,\r\n\r\n"liba/a,b/api.py",sha256=b,2\r\n./liba/core.py,,\r\n',
+     ["liba/a,b/api.py", "liba/core.py"]),
+    (b"liba/../liba/core.py,,\n", ["liba/core.py"]),
+    (b"liba/core.py\n", ["liba/core.py"]),
+    (b"", []),
+    (b"liba/core.py,,\n" + b"x" * 200_000 + b",,\n", []),
+    (None, []),
+], ids=["quotes-crlf-and-bytes", "dot-dot", "path-alone", "empty", "field-too-long", "record-is-a-folder"])
+def test_a_record_is_read_as_installers_write_it(tmp_path, data, kept):
+    files = ["liba/a,b/api.py", "liba/core.py", "liba/other.py"]
+    info = tmp_path / SITE / "liba-1.2.0.dist-info"
+    info.mkdir(parents=True)
+    if data is None:
+        (info / "RECORD").mkdir()
+    else:
+        (info / "RECORD").write_bytes(data)
+    counts = project(tmp_path, {f"{SITE}/{file}": OWN.format("liba") for file in files}, "liba")
+    out, after = relabel_with_imports(tmp_path, counts, [
+        matched("connect", "liba", f"{SITE}/{file}", 4) for file in files])
+    assert [file for file, entry in zip(files, after, strict=True) if labels(entry) == AST] == kept
+    assert "importer_check" not in out
+
+
+@pytest.mark.parametrize("both", [False, True], ids=["one-folder", "two-folders"])
+def test_a_record_is_compared_in_letter_case_as_the_file_system_does(tmp_path, both):
+    """A RECORD that spells the folder `Liba`: the same file where letter case is ignored, another one elsewhere."""
+    (tmp_path / "Probe").mkdir()
+    ignored = (tmp_path / "probe").is_dir()
+    installed(tmp_path, SITE, "liba-1.2.0", "Liba/api.py")
+    files = {f"{SITE}/liba/api.py": OWN.format("liba")}
+    if both:
+        files[f"{SITE}/Liba/api.py"] = OWN.format("liba")
+    counts = project(tmp_path, files, "liba")
+    listed = json.loads(counts.read_text(encoding="utf-8"))["dependencies"][0]["files"]
+    _out, after = relabel_with_imports(tmp_path, counts, [
+        matched("connect", "liba", item["path"], 4) for item in listed])
+    assert {item["path"]: labels(entry) for item, entry in zip(listed, after, strict=True)} == {
+        item["path"]: AST if ignored or "/Liba/" in item["path"] else LOW for item in listed}
+
+
+def test_an_installed_copy_is_python_only(tmp_path):
+    """A Python package can ship a script: it is no copy of the npm library of that name."""
+    installed(tmp_path, SITE, "express-1.0.0", "express/index.js")
+    file = f"{SITE}/express/index.js"
+    counts = project(tmp_path, {file: WRAPS_EXPRESS}, "express")
+    _out, (after,) = relabel_with_imports(tmp_path, counts, [matched("Router", "express", file, 3)])
+    assert labels(after) == LOW
+
+
+WRAPS_REQUESTS = "import requests\n\n\ndef get(url: str):\n    return requests.get(url)\n"
+WRAPS_EXPRESS = "const express = require('express');\n\nfunction Router() {\n  return express.Router();\n}\n"
+
+
+@pytest.mark.parametrize("manifest, text, file", [
+    (None, None, "adapters/requests/client.py"),
+    ("pyproject.toml", '[project]\nname = "app"\n', "adapters/requests/client.py"),
+    ("pyproject.toml", '[project]\nname = "app"\n', "requests/client.py"),
+    ("pyproject.toml", '[project]\nname = "requests"\n', "adapters/requests/client.py"),
+    ("fixtures/requests/pyproject.toml", '[project]\nname = "requests"\n', "fixtures/requests/requests/api.py"),
+    ("adapters/express/package.json", '{"name": "adapters"}', "adapters/express/index.js"),
+    ("fixtures/express/package.json", '{"name": "express"}', "fixtures/express/index.js"),
+    ("web/__fixtures__/express/package.json", '{"name": "express"}', "web/__fixtures__/express/index.js"),
+    ("testdata/express/package.json", '{"name": "express"}', "testdata/express/index.js"),
+    ("third_party/express/package.json", '{"name": "express"}', "third_party/express/index.js"),
+    ("vendor/express/package.json", '{"name": "express"}', "vendor/express/index.js"),
+    ("node_modules/express/package.json", '{"name": "express"}', "node_modules/express/index.js"),
+], ids=["no-manifest", "folder-of-another-package", "top-folder-of-another-package", "not-where-it-is-imported-from",
+        "python-fixture", "folder-only-named-like-it", "fixture", "jest-fixture", "testdata", "third-party", "vendor",
+        "node-modules"])
+def test_a_folder_named_like_the_library_is_not_its_package(tmp_path, manifest, text, file):
+    """A wrapper whose folder has the library's name, and a copy no project code is part of, prove nothing."""
+    python = file.endswith(".py")
+    library, name = ("requests", "get") if python else ("express", "Router")
+    line = 4 if python else 3
+    files = {file: WRAPS_REQUESTS if python else WRAPS_EXPRESS}
+    if manifest:
+        files[manifest] = text
+    counts = project(tmp_path, files, library)
+    if file.startswith(("vendor/", "node_modules/")):  # step 3 never counts a file there: list it by hand
+        counts.write_text(json.dumps({"dependencies": [
+            {"name": library, "import_names": [library], "files": [{"path": file, "line": 1}]}]}), encoding="utf-8")
+    out, (after,) = relabel_with_imports(tmp_path, counts, [matched(name, library, file, line)])
+    assert labels(after) == LOW and len(out["relabeled"]) == 1
+
+
+@pytest.mark.parametrize("manifest, data", [
+    ("package.json", b"{"),
+    ("package.json", b"[]"),
+    ("package.json", b'{"type": "module"}'),
+    ("package.json", b'{"name": ["ui"]}'),
+    ("package.json", b'{"name": "ui\xff"}'),
+    ("package.json", b"[" * 200_000),
+    ("package.json", None),
+    ("pyproject.toml", b"[project"),
+    ("pyproject.toml", b"[build-system]\n"),
+    ("pyproject.toml", b"project = 1\ntool = 1\n"),
+    ("pyproject.toml", None),
+], ids=["not-json", "not-an-object", "no-name", "name-not-text", "not-utf-8", "nested-too-deep", "folder",
+        "not-toml", "no-table", "tables-not-tables", "pyproject-folder"])
+def test_a_manifest_that_names_no_package_gives_t1_low(tmp_path, manifest, data):
+    """What cannot be told claims less: the record takes T1-low, and the run neither stops nor skips the check,
+    whatever a manifest further up names."""
+    python = manifest == "pyproject.toml"
+    file, text, line = (("ui/ui.py", "import ui\n\n\ndef open(): pass\n", 4) if python else
+                        ("ui/ui.js", "import 'ui/x';\n\nexport function open() {}\n", 3))
+    counts = project(tmp_path, {file: text, "package.json": '{"name": "ui"}',
+                                "pyproject.toml": '[project]\nname = "ui"\n'}, "ui")
+    out, (after,) = relabel_with_imports(tmp_path, counts, [matched("open", "ui", file, line)])
+    assert labels(after) == AST, "the control: the manifest further up names the library"
+    if data is None:
+        (tmp_path / "ui" / manifest).mkdir()
+    else:
+        (tmp_path / "ui" / manifest).write_bytes(data)
+    out, (after,) = relabel_with_imports(tmp_path, counts, [matched("open", "ui", file, line)])
+    assert labels(after) == LOW and "importer_check" not in out
+
+
+def test_a_package_in_a_language_with_no_definition_rules_gives_t1_low(tmp_path):
+    """The definition-line rules read Python, TypeScript and JavaScript: nothing shows a Go match is a definition."""
+    text = 'package api\n\nimport "acme.com/liba/core"\n\nfunc Connect() { core.Dial() }\n'
+    files = {"liba/go.mod": "module acme.com/liba\n", "liba/package.json": '{"name": "acme.com/liba"}',
+             "liba/api/api.go": text}
+    counts = project(tmp_path, files, {"name": "acme.com/liba", "ecosystem": "go"})
+    out, (after,) = relabel_with_imports(tmp_path, counts, [matched("Connect", "acme.com/liba", "liba/api/api.go", 5)])
+    assert labels(after) == LOW and "importer_check" not in out
+
+
+@pytest.mark.parametrize("spelled", ["./src/log.js", "src\\log.js", "src/../src/log.js", " src/log.js ", None],
+                         ids=["dot", "backslash", "dot-dot", "spaces", "absolute"])
+def test_a_source_file_is_matched_however_it_is_spelled(tmp_path, spelled):
+    counts = project(tmp_path, APP, "kleur")
+    spelled = spelled or str(tmp_path / "src" / "log.js")
+    out, (after,) = relabel_with_imports(tmp_path, counts, [matched("kleur.cyan", "kleur", spelled, 5)])
+    assert labels(after) == LOW and after["source_file"] == spelled, "only the labels move"
+
+
+@pytest.mark.parametrize("rooted_at, cited_from", [("link", "real"), ("real", "link")])
+def test_a_source_file_is_matched_through_a_symlink(tmp_path, rooted_at, cited_from):
+    """macOS reaches /private/tmp through /tmp: an agent can cite the resolved path, or the other way round."""
+    project(tmp_path / "real", APP, "kleur")
+    try:
+        (tmp_path / "link").symlink_to(tmp_path / "real", target_is_directory=True)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"symlinks unavailable: {exc}")
+    root, spelled = tmp_path / rooted_at, str(tmp_path / cited_from / "src" / "log.js")
+    installed(tmp_path / "real", SITE, "liba-1.2.0", "liba/api.py")
+    counts = project(root, {f"{SITE}/liba/api.py": OWN.format("liba")}, "kleur", "liba")
+    _out, after = relabel_with_imports(root, counts, [
+        matched("kleur.cyan", "kleur", spelled, 5), matched("ms", "kleur", str(tmp_path / "log.js"), 1),
+        matched("connect", "liba", str(tmp_path / cited_from / SITE / "liba" / "api.py"), 4)])
+    assert [labels(entry) for entry in after] == [LOW, AST, AST]
+
+
+def test_a_path_no_file_can_have_is_no_importer(tmp_path):
+    counts = project(tmp_path, APP, "kleur")
+    entry = matched("kleur.cyan", "kleur", "src/log.js\0", 5)
+    out, after = relabel_with_imports(tmp_path, counts, [entry])
+    assert (out["relabeled"], after) == ([], [entry])
+
+
+def test_each_cited_file_is_read_and_parsed_once(tmp_path, monkeypatch):
+    """A big file of an in-project package can hold hundreds of cited definitions."""
+    counts = project(tmp_path, IN_PROJECT, "liba", "@acme/ui")
+    real, reads, parses = mod._load_sibling, [], []
+
+    def load(filename, *rest):
+        module = real(filename, *rest)
+        name, seen = (("extract_records", parses) if filename == COUNT_IMPORTS.name else ("_read_lines", reads))
+        made = getattr(module, name)
+
+        def counting(*args):
+            seen.append(args[-1])
+            return made(*args)
+
+        setattr(module, name, counting)
+        return module
+
+    monkeypatch.setattr(mod, "_load_sibling", load)
+    entries = [matched(name, library, file, line) for name, library, file, line in [
+        ("connect", "liba", "libs/liba/liba/api.py", 4), ("Api", "liba", "libs/liba/liba/api.py", 8),
+        ("Api.open", "liba", "libs/liba/liba/api.py", 9), ("Button", "@acme/ui", "packages/ui/src/button.ts", 3),
+        ("Button", "@acme/ui", "packages/ui/src/button.ts", 3)]]
+    assert mod.importer_check(entries, str(counts), str(tmp_path), {}) is None
+    assert [labels(entry) for entry in entries] == [AST] * 5
+    files = ["libs/liba/liba/api.py", "packages/ui/src/button.ts"]
+    assert parses == files
+    assert reads == [(tmp_path / file).resolve() for file in files]
+
+
+def test_each_install_record_is_read_once(tmp_path, monkeypatch):
+    files = ["liba/api.py", "liba/core.py", "liba/deep/api.py"]
+    installed(tmp_path, SITE, "liba-1.2.0", *files)
+    counts = project(tmp_path, {f"{SITE}/{file}": OWN.format("liba") for file in files}, "liba")
+    real, read = mod._recorded_files, []
+
+    def recorded(folder, library, imports):
+        read.append((folder, library))
+        return real(folder, library, imports)
+
+    monkeypatch.setattr(mod, "_recorded_files", recorded)
+    entries = [matched("connect", "liba", f"{SITE}/{file}", 4) for file in files]
+    assert mod.importer_check(entries, str(counts), str(tmp_path), {}) is None
+    assert [labels(entry) for entry in entries] == [AST] * 3
+    assert read.count((tmp_path / SITE, "liba")) == 1 and len(read) == len(set(read))
+
+
+@pytest.mark.parametrize("entry", [
+    matched("ms", "ms", "node_modules/ms/index.js", 1),
+    matched("ms", "ms", "src/run.js", 5),
+    matched("ms", "other", "src/config.js", 2),
+    matched("ms", ["ms"], "src/config.js", 2),
+    matched("ms", "ms", None, 2),
+    record("ms", "source_reading", "T1-low", "T1-low", library="ms", source_file="src/config.js", source_line=2),
+    # The other spelling of a read by eye is as good a label.
+    record("ms", "source-read", "T1-low", "T1-low", library="ms", source_file="src/config.js", source_line=2),
+    record("ms", "qmd_bridge", "T2", "T1-low", library="ms", source_file="src/config.js", source_line=2),
+], ids=["library-source", "imports-another-library", "library-not-counted", "library-not-a-name", "no-file",
+        "read-by-eye", "read-by-eye-other-spelling", "history"])
+def test_any_other_record_is_left_as_it_is(tmp_path, entry):
+    counts = project(tmp_path, dict(APP, **{"node_modules/ms/index.js": "module.exports = function ms(v) {};\n"}),
+                     "ms", "kleur", "dotenv")
+    out, after = relabel_with_imports(tmp_path, counts, [entry])
+    assert (out["relabeled"], after) == ([], [entry])
+
+
+def test_the_importer_check_leaves_every_other_relabel_rule_as_it_is(tmp_path):
+    counts = project(tmp_path, APP, "ms")
+    for before, _after in RELABEL_CASES:
+        entry = dict(before, source_library="ms", source_file="node_modules/ms/index.js", source_line=1)
+        plain = [dict(entry)]
+        relabeled, distribution, coherence = mod.relabel(stats_mod, plain)
+        out, after = relabel_with_imports(tmp_path, counts, [entry])
+        assert (out, after) == ({"relabeled": relabeled, "confidence_distribution": distribution,
+                                 "coherence": coherence}, plain), before["export_name"]
+
+
+def test_a_half_labeled_record_lists_only_what_changed(tmp_path):
+    """The importer check and the label check note their changes on one record, each field once."""
+    counts = project(tmp_path, APP, "ms")
+    half = matched("ms", "ms", "src/config.js", 2)
+    del half["signature_source"]
+    out, (after,) = relabel_with_imports(tmp_path, counts, [dict(half, confidence="T1-low")])
+    assert [(c["field"], c["from"], c["to"]) for c in out["relabeled"][0]["changes"]] == [
+        ("extraction_method", "ast_bridge", "source_reading"), ("signature_source", None, "T1-low")]
+    assert labels(after) == LOW
+
+
+@pytest.mark.parametrize("counts, why", [
+    (None, "cannot read the input"),
+    ("{", "not valid JSON"),
+    ("[]", "`dependencies` array"),
+    ('{"dependencies": [{"name": "ms"}]}', "dependencies[0]"),
+    ('{"dependencies": [{"name": "ms", "files": ["src/config.js"]}]}', "dependencies[0]"),
+    ('{"dependencies": ["ms"]}', "dependencies[0]"),
+], ids=["missing", "not-json", "not-an-object", "no-files", "files-not-objects", "row-not-an-object"])
+def test_unreadable_import_counts_leave_out_only_the_importer_check(tmp_path, counts, why):
+    project(tmp_path, APP, "ms")
+    path = tmp_path / "broken.json"
+    if counts is not None:
+        path.write_text(counts, encoding="utf-8")
+    entries = [matched("ms", "ms", "src/config.js", 2), record("magic", "regex", "T1", "T1")]
+    out, after = relabel_with_imports(tmp_path, path, entries)
+    assert out["importer_check"].startswith("skipped: ") and why in out["importer_check"]
+    assert "\n" not in out["importer_check"]
+    # The label check still ran, as it does without the flags.
+    assert [r["entry_index"] for r in out["relabeled"]] == [1]
+    assert [labels(entry) for entry in after] == [AST, LOW]
+
+
+def test_a_source_root_that_is_no_folder_leaves_out_the_importer_check(tmp_path):
+    counts = project(tmp_path, APP, "ms")
+    records_file = tmp_path / "export-records.json"
+    data = json.dumps({"entries": [matched("ms", "ms", "src/config.js", 2)]}).encode("utf-8")
+    records_file.write_bytes(data)
+    result = run("relabel", "--records", str(records_file), "--imports", str(counts),
+                 "--source-root", str(tmp_path / "gone"))
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["importer_check"].startswith("skipped: --source-root is not a folder")
+    assert records_file.read_bytes() == data
+
+
+@pytest.mark.parametrize("missing", [COUNT_IMPORTS, DEFINITION_LINES], ids=["import-rules", "definition-lines"])
+def test_a_missing_helper_leaves_out_only_the_importer_check(tmp_path, missing):
+    """An install without one of the two helpers the importer check reads still checks the labels."""
+    counts = project(tmp_path / "app", APP, "ms")
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    for path in {SCRIPT, STATS, COUNT_IMPORTS, DEFINITION_LINES} - {missing}:
+        (scripts / path.name).write_bytes(path.read_bytes())
+    records_file = tmp_path / "export-records.json"
+    entries = [matched("ms", "ms", "src/config.js", 2), record("magic", "regex", "T1", "T1")]
+    records_file.write_bytes(json.dumps({"entries": entries}).encode("utf-8"))
+    result = subprocess.run(
+        [sys.executable, str(scripts / SCRIPT.name), "relabel", "--records", str(records_file),
+         "--imports", str(counts), "--source-root", str(tmp_path / "app")], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    assert out["importer_check"].startswith(f"skipped: {missing.name} not found")
+    assert [r["entry_index"] for r in out["relabeled"]] == [1]
+
+
+@pytest.mark.parametrize("flags, needle", [
+    (["--imports", "counts.json"], "--imports and --source-root go together"),
+    (["--source-root", "."], "--imports and --source-root go together"),
+    (["--imports", "-", "--source-root", "."], "relabel reads --imports from a file, not stdin"),
+], ids=["no-root", "no-imports", "stdin"])
+def test_a_half_given_importer_check_is_a_usage_error(tmp_path, flags, needle):
+    path = tmp_path / "export-records.json"
+    data = json.dumps({"entries": [record("magic", "regex", "T1", "T1")]}).encode("utf-8")
+    path.write_bytes(data)
+    result = run("relabel", "--records", str(path), *flags, stdin="{}")
+    assert (result.returncode, result.stdout) == (2, "")
+    assert needle in result.stderr
+    assert path.read_bytes() == data
+
+
+def test_a_name_two_ecosystems_list_keeps_both(tmp_path):
+    """An npm and a Python dependency of one name are two rows of the import counts."""
+    rows = [{"name": "ms", "import_names": ["ms"], "files": [{"path": "a.js", "line": 1}]},
+            {"name": "ms", "import_names": ["millis"], "files": [{"path": "b.py", "line": 1}]}]
+    assert mod.importing_files({"dependencies": rows}) == {"ms": ({"a.js", "b.py"}, {"ms", "millis"})}
 
 
 def _skf_record(skills: Path, version: str) -> None:
@@ -1968,11 +2639,11 @@ def _sink(run_dir: Path, decisions=(), warnings=(), extra_warning_lines=()) -> N
 
 
 MAP = {"provenance_version": "2.0", "skill_name": "demo-stack", "skill_type": "stack", "entries": [
-    {"export_name": "useState", "source_library": "react", "signature_source": "T1"},
-    {"export_name": "Component", "source_library": "react", "signature_source": "T1"},
-    {"export_name": "Fragment", "source_library": "react", "signature_source": "T1-low"},
-    {"export_name": "z", "source_library": "zod", "signature_source": "T3"},
-]}
+    {"export_name": "useState", "source_library": "react", "signature_source": "T1", "source_line_hash": "sha256:" + "0" * 64},
+    {"export_name": "Component", "source_library": "react", "signature_source": "T1", "source_line_hash": None},
+    {"export_name": "Fragment", "source_library": "react", "signature_source": "T1-low", "source_line_hash": None},
+    {"export_name": "z", "source_library": "zod", "signature_source": "T3", "source_line_hash": None},
+], "cited_files": {}}
 
 
 def _evidence(tmp_path, *extra: str, script: Path = SCRIPT, provenance=MAP, pairs=True, bundle=None):
@@ -2012,6 +2683,33 @@ def test_the_evidence_report_lists_every_section(tmp_path):
     assert report.endswith("Provenance entries by `signature_source` (`metadata.json` counts libraries): "
                            "T1: 2, T1-low: 1, T2: 0, T3: 1\n")
     assert sorted(p.name for p in target.parent.iterdir()) == ["evidence-report.md", "provenance-map.json"]
+
+
+@pytest.mark.parametrize("provenance", [
+    {key: value for key, value in MAP.items() if key != "cited_files"},
+    dict(MAP, entries=[*MAP["entries"], {"export_name": "late", "source_library": "zod"}]),
+], ids=["no-file-hashes", "an-entry-with-no-hash"])
+def test_a_code_mode_map_that_was_not_stamped_is_refused(tmp_path, provenance):
+    """#1496: Audit Skill would take such a stack for one built before the hashes existed, and compare nothing."""
+    result, target = _evidence(tmp_path, provenance=provenance)
+    assert result.returncode == 2 and result.stdout == ""
+    assert "run skf-stack-citations.py stamp on it, then this call again" in result.stderr
+    assert not target.exists()
+
+
+@pytest.mark.parametrize("entries", [[dict(entry, source_line_hash=None) for entry in MAP["entries"]],
+                                     [dict(MAP["entries"][0], source_line_hash=None)], []], ids=["none", "its-one", "no-entry"])
+def test_a_code_mode_map_with_no_line_recorded_still_builds(tmp_path, entries):
+    """#1496: `stamp` ran and could read none of the cited lines (a library installed outside the project). Such a stack
+    was built before the hashes existed, so it still is, with a warning."""
+    result, target = _evidence(tmp_path, provenance=dict(MAP, entries=entries))
+    assert result.returncode == 0 and target.is_file(), result.stderr
+
+
+def test_a_compose_mode_map_needs_no_hashes(tmp_path):
+    result, target = _evidence(tmp_path, provenance={**MAP, "entries": [], "cited_files": None}, pairs=False,
+                               bundle=_compose_bundle(tmp_path))
+    assert result.returncode == 0 and target.is_file(), result.stderr
 
 
 def test_the_report_bins_what_the_stats_helper_bins(tmp_path):

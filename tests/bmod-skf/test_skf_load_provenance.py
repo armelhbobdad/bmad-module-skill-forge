@@ -240,6 +240,7 @@ class TestNormalize:
             "is_stack_skill": False,
             "legacy_stack_provenance": False,
             "compose_mode_stack": False,
+            "code_mode_stack": False,
             "source_root": "/path/to/src",
             "baseline_commit": "abc123",
             "baseline_ref": "v1.0.0",
@@ -293,6 +294,18 @@ class TestNormalize:
     def test_not_a_compose_mode_stack(self, data) -> None:
         assert mod.normalize(data)["compose_mode_stack"] is False
 
+    @pytest.mark.parametrize("change, code_mode", [
+        ({}, True), ({"entries": []}, True), ({"entries": None}, True), ({"skill_type": None, "libraries": []}, True),
+        ({"provenance_version": "1"}, False), ({"provenance_version": None}, False), ({"skill_type": "single"}, False),
+        ({"constituents": []}, False), ({"constituents": "lib-a"}, False),
+        ({"entries": [{"source_file": "a.ts"}, {"extraction_method": "compose-from-skill"}]}, False),
+    ], ids=["built-from-a-project", "no-entry", "null-entries", "by-libraries", "v1", "no-version", "single",
+            "compose", "constituents-not-a-list", "composed-with-no-constituents"])
+    def test_code_mode_stack(self, change, code_mode) -> None:
+        data = {"provenance_version": "2.0", "skill_type": "stack",
+                "entries": [{"source_file": "a.ts", "extraction_method": "ast_bridge"}], **change}
+        assert mod.normalize(data)["code_mode_stack"] is code_mode
+
     def test_legacy_v1_stack(self) -> None:
         data = {
             "provenance_version": "1",
@@ -310,6 +323,7 @@ class TestNormalize:
             "is_stack_skill": False,
             "legacy_stack_provenance": False,
             "compose_mode_stack": False,
+            "code_mode_stack": False,
             "source_root": None,
             "baseline_commit": None,
             "baseline_ref": None,
@@ -693,10 +707,11 @@ class TestBaselineCommand:
         ({"confidence_tier": "Forge+"}, "Forge+", FRESH_MAP, False),
         ({"confidence_tier": "Forge"}, "Deep", FRESH_MAP, False),
         ({"forge_tier": "Forge+"}, "Forge", COMPOSE_MAP, False),
-        ({"forge_tier": "Deep"}, "Quick", CODE_STACK_MAP, True),
+        ({"forge_tier": "Deep"}, "Quick", CODE_STACK_MAP, False),
+        ({"forge_tier": "Deep"}, "Quick", {**CODE_STACK_MAP, "provenance_version": "1"}, True),
         ({}, "Quick", FRESH_MAP, False),
     ], ids=["compiled-forge-plus-run-forge", "compiled-deep-run-quick", "same-tier", "higher-tier",
-            "compose-stack", "code-mode-stack", "no-original-tier"])
+            "compose-stack", "code-mode-stack", "v1-stack", "no-original-tier"])
     def test_tier_dropped(self, tmp_path: Path, metadata, tier, provenance, dropped) -> None:
         payload = _baseline(_skill(tmp_path, metadata, provenance), tier)
         assert payload["tier_dropped"] is dropped

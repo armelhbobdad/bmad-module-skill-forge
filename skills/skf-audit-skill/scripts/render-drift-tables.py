@@ -6,7 +6,8 @@
 """SKF render drift tables: the drift report's per-item tables, from the JSON
 audit-skill saved.
 
-Step 1c (references/constituent-freshness.md section 2), step 3
+Step 1c (references/constituent-freshness.md section 2), step 1d
+(references/stack-citations.md section 2), step 3
 (references/structural-diff.md section 5), step 4
 (references/semantic-diff.md section 4), step 5
 (references/severity-classify.md section 3) and step 5a
@@ -17,9 +18,9 @@ tables is a field of the JSON an earlier step saved, or of the report's
 frontmatter, so this script prints them, rather than the model copying
 hundreds of rows by hand, where a row can be dropped or mis-matched and a
 `|` in a value breaks the table. The model keeps only what the files do not
-hold: each section's heading, the Comparison and Method lines of steps 1c
-and 3, step 4's Method and QMD Collection lines, step 1c's Semantic Drift
-skip and step 6's Confidence Legend.
+hold: each section's heading, the Comparison and Method lines of steps 1c,
+1d and 3, step 4's Method and QMD Collection lines, the Semantic Drift skip
+of steps 1c and 1d, and step 6's Confidence Legend.
 
 structural DIFF [--file-drift FILE]
   DIFF is the skf-structural-diff.py result step 3 section 1 saved
@@ -152,6 +153,29 @@ constituents FRESHNESS
   then the **Missing constituents:** line (each missing[] entry's name,
   else its path, with its reason, or none) and the **Not compared (no compose-time hash):** line
   (each skipped_null_hash[] entry, or none). The counts come from stats.
+
+citations CITATIONS
+  CITATIONS is the skf-stack-citations.py compare result step 1d section 1
+  saved (stack-citations.json), for a stack built from the project. Prints
+    **Compared with:**          when the stack was built
+    **Cited files changed since the build:** (stats.files_changed of
+                                stats.files_compared, and their names)
+                                Citations | Count, one row per status and
+                                **Total**, stats.total
+    ### No Longer Named (N)     Export | Cited At | Today
+    ### Citations That Read Differently (not graded) (N)
+                                Export | Cited At | Today
+    ### Not Compared (not graded) (N)
+                                Export | Cited At | Why | Today
+    ### Citations That Read The Same (N)
+                                Export | Cited At | Today
+    ### Library Versions        one line: the count of each status, or that
+                                none could be compared, then
+                                Library | Version | Compared, one row per
+                                library that is not the same, then the
+                                manifests that could not be read
+    **What this does not say:** what the comparison leaves out
+  Each table prints only when it has rows, which keep the file's order.
 
 provenance REPORT --stage-data DIR [--project-root ROOT]
   REPORT is the drift report, whose frontmatter holds the run context
@@ -986,6 +1010,63 @@ def render_constituents(data) -> str:
 
 
 # --------------------------------------------------------------------------
+# citations
+# --------------------------------------------------------------------------
+
+
+CITATION_TABLES = (("missing", "No Longer Named"), ("changed", "Citations That Read Differently (not graded)"),
+                   ("not_compared", "Not Compared (not graded)"), ("same", "Citations That Read The Same"))
+
+
+LIBRARY_STATUSES = (("moved", "another major version"), ("not_compared", "not compared (not graded)"),
+                    ("changed", "changed inside one major version (not graded)"), ("same", "the same"))
+
+
+def _library_versions(libraries, notes) -> list[str]:
+    """The Library Versions part of a code-mode stack's section, from the result's `libraries` and `library_notes`."""
+    notes = [f"Not compared: {text(note)}." for note in (notes if isinstance(notes, list) else [])]
+    if not isinstance(libraries, list):
+        return ["", "### Library Versions", "", *notes]
+    rows = [r for r in libraries if isinstance(r, dict)]
+    counts = ", ".join(f"{sum(r.get('status') == status for r in rows)} {title}" for status, title in LIBRARY_STATUSES)
+    listed = [[code(r.get("library")), title, text(r.get("why"))] for status, title in LIBRARY_STATUSES[:3] for r in rows
+              if r.get("status") == status]
+    return ["", "### Library Versions", "",
+            f"Of {len(rows)} libraries, as this project uses them now and when the stack was built: {counts}.",
+            *(["", _table(("Library", "Version", "Compared"), listed)] if listed else []), *(["", *notes] if notes else [])]
+
+
+def render_citations(data) -> str:
+    """The Structural Drift section of a code-mode stack, from a skf-stack-citations.py result: what was
+    compared, the count of each status, a table for each that has records, and what the comparison leaves out."""
+    if not isinstance(data, dict) or not isinstance(data.get("stats"), dict) or not isinstance(data.get("records"), list):
+        raise RenderError("not a stack citations result: expected an object with stats and records (the output of "
+                          "skf-stack-citations.py compare)")
+    stats, records = data["stats"], _records(data, "records")
+    changed = ", ".join(code(file) for file in data.get("files_changed") or [])
+    out = [f"**Compared with:** the text each cited line had when the stack was built ({text(data.get('built'))}). The "
+           "stack holds it as a hash, so the old text is not shown.", "",
+           f"**Cited files changed since the build:** {_count(stats, 'files_changed')} of "
+           f"{_count(stats, 'files_compared')}{': ' + changed if changed else ''}."]
+    out += ["", _table(("Citations", "Count"), [[title, str(_count(stats, status))] for status, title in CITATION_TABLES]
+                       + [["**Total**", f"**{_count(stats, 'total')}**"]])]
+    for status, title in CITATION_TABLES:
+        why = status == "not_compared"
+        rows = [[export_cell(r), where(r.get("file"), r.get("line")), *([text(r.get("why"))] if why else []),
+                 text(r.get("today"))] for r in records if r.get("status") == status]
+        if rows:
+            header = ("Export", "Cited At", *(["Why"] if why else []), "Today")
+            out += ["", f"### {title} ({len(rows)})", "", _table(header, rows)]
+    out += _library_versions(data.get("libraries"), data.get("library_notes"))
+    out += ["", "**What this does not say:** the stack cites lines of this project, and only their text was compared; for a "
+                "cited line that did not name its export, the nearest line that did. A name counts wherever it stands in "
+                "its file, comments included, and a longer hyphenated name counts too (`react-dom` for `react`). Whether a "
+                "line still defines or calls the export, its signature, new exports and the files that show the "
+                "integrations (`co_import_files`) were not checked. A library that kept its major version can still have changed."]
+    return "\n".join(out) + "\n"
+
+
+# --------------------------------------------------------------------------
 # provenance
 # --------------------------------------------------------------------------
 
@@ -1111,7 +1192,8 @@ def render_provenance(front: dict, stage_data: str, project_root: str | None = N
                             f"(fetch: {text(front.get('upstream_fetch'))})"),
         ("Upstream Moved", moved_cell),
         ("Stage Data", f"{code(folder)}: the JSON this run saved and classified (the structural diff, the "
-                       "constituents' freshness or the documents' comparison, the findings and their classification)"),
+                       "constituents' freshness, the comparison of the cited lines (`stack-citations.json`) or the "
+                       "documents' comparison, the findings and their classification)"),
     ]
     return _table(("Field", "Value"), [[f"**{name}**", value] for name, value in rows]) + "\n"
 
@@ -1170,6 +1252,11 @@ def _constituents(args) -> str:
     return _named(path, render_constituents, load_json(path, "the constituent freshness result"))
 
 
+def _citations(args) -> str:
+    path = Path(args.citations)
+    return _named(path, render_citations, load_json(path, "the stack citations result"))
+
+
 def _provenance(args) -> str:
     path = Path(args.report)
     front = _named(path, read_frontmatter, load_text(path, "the drift report"))
@@ -1210,6 +1297,9 @@ def _build_parser() -> argparse.ArgumentParser:
     constituents.add_argument("freshness", help="constituent-freshness.json, the skf-hash-content.py "
                                                 "compare-constituent-hashes result step 1c saved")
     constituents.set_defaults(func=_constituents)
+    citations = sub.add_parser("citations", help="Print step 1d's Structural Drift tables from stack-citations.json")
+    citations.add_argument("citations", help="stack-citations.json, the skf-stack-citations.py result step 1d saved")
+    citations.set_defaults(func=_citations)
     provenance = sub.add_parser("provenance", help="Print step 6's Provenance table from the drift report's "
                                                    "frontmatter")
     provenance.add_argument("report", help="the drift report, whose frontmatter holds the run context")

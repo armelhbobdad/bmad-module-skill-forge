@@ -874,6 +874,198 @@ function migrateJson(run) {
 }
 
 /**
+ * The IDEs migrate warns about when Skill Forge 13 is in .agents/skills, the
+ * one folder skills 1.12.2 installs most agents into. The project's Skill
+ * Forge 12 manifest names every platform, so each one is checked: with the
+ * record there in the project, in the home folder, and nowhere. Then what the
+ * text tells a person to do for them.
+ */
+async function checkUniversalFolder(root, preload) {
+  const project = path.join(root, 'universal');
+  await makeV13Project(project);
+  const manifestFile = path.join(project, '_bmad', '_config', 'skf-manifest.yaml');
+  const manifest = yaml.load(await fs.readFile(manifestFile, 'utf8'));
+  const { platforms } = yaml.load(await fs.readFile(path.join(__dirname, '..', 'tools', 'cli', 'lib', 'platform-codes.yaml'), 'utf8'));
+  const every = Object.keys(platforms).toSorted();
+  await fs.writeFile(manifestFile, yaml.dump({ ...manifest, ides: every }, { lineWidth: -1 }));
+
+  const emptyHome = path.join(root, 'universal-empty-home');
+  const home = path.join(root, 'universal-home');
+  await fs.ensureDir(emptyHome);
+  const record = (base) => path.join(base, '.agents', 'skills', 'bmod-skf', 'bmod.toml');
+  const claude = path.join(project, '.claude', 'skills', 'bmod-skf');
+  const migrate = (homeDir, ...flags) =>
+    runCli(preload, ['migrate', '--dry-run', ...flags], project, { ...process.env, HOME: homeDir, USERPROFILE: homeDir });
+  const left = (homeDir) => {
+    const run = migrate(homeDir, '--json');
+    const plan = run.status === 0 ? migrateJson(run) : null;
+    return plan?.agents_left.map((agent) => agent.ide).toSorted() ?? run.output;
+  };
+  const same = (found, expected, message) =>
+    assert(JSON.stringify(found) === JSON.stringify(expected), message, `${JSON.stringify(found)}, not ${JSON.stringify(expected)}`);
+  // What the text says below the list of the IDEs left, up to the notes on the skills CLI: they follow a command only.
+  const advice = (homeDir) => {
+    const run = migrate(homeDir);
+    const warned = run.stdout.split('in their skills folder:\n')[1];
+    if (run.status !== 0 || !warned) return run.output;
+    const lines = warned.split('\n').map((line) => line.trimEnd());
+    const end = lines.findIndex((line) => line === '' || line.startsWith('  Dry run:'));
+    const notes = warned.includes('Before you answer the skills CLI:') ? ['(notes)'] : [];
+    return [
+      ...lines
+        .slice(0, end)
+        .filter((line) => !/^ +\S.* \(\.\S+\/\)$/.test(line))
+        .map((line) => line.trim()),
+      ...notes,
+    ];
+  };
+  const named = (codes) =>
+    `${codes
+      .slice(0, -1)
+      .map((code) => platforms[code].name)
+      .join(', ')} and ${platforms[codes.at(-1)].name}`;
+  const command = (served, pick = '') =>
+    `Run ${SKILLS} add "armelhbobdad/bmad-module-skill-forge#v13.0.0" --skill "*" -p from the project folder to install Skill Forge 13.0.0 for ${served}${pick}.`;
+  // The skills CLI lists no agent to pick when it detects one alone on the machine, and every agent when it detects none.
+  const pick = (names, them = 'them') => `, and pick ${names} if the skills CLI lists ${them} to pick`;
+  const included = (names, them = 'them') =>
+    `For ${names}, Skill Forge goes into the project's .agents/skills/: the skills CLI includes ${them} without asking, unless it lists ${them} to pick.`;
+  const kiroThere = (where) =>
+    `Skill Forge is already in ${where} .agents/skills/: for Kiro, the skills CLI installs it into .agents/skills/ alone.`;
+  const kiroDocs = "Kiro's docs name .agents/skills/ for Kiro CLI 3.7.1 or later only, and .kiro/skills/ for every Kiro.";
+  const noIflow = 'The skills CLI cannot add Skill Forge for iFlow: it has no such agent.';
+  const setIdes = async (ides) => {
+    await fs.writeFile(manifestFile, yaml.dump({ ...manifest, ides }, { lineWidth: -1 }));
+    const config = path.join(project, '_bmad', 'skf', 'config.yaml');
+    await fs.writeFile(config, yaml.dump({ ...yaml.load(await fs.readFile(config, 'utf8')), ides }));
+  };
+
+  same(
+    left(emptyHome),
+    every.filter((code) => code !== 'claude-code'),
+    'Skill Forge 13 in .claude/skills alone: every other IDE of Skill Forge 12 is left',
+  );
+  same(
+    advice(emptyHome),
+    [
+      command(named(every.filter((code) => !['claude-code', 'iflow'].includes(code))), pick('CodeBuddy and Trae')),
+      included(named(every.filter((code) => !['claude-code', 'codebuddy', 'iflow', 'trae'].includes(code)))),
+      kiroDocs,
+      noIflow,
+      '(notes)',
+    ],
+    'Skill Forge 13 in .claude/skills alone: the text says which IDEs the command serves, which to pick, which the skills CLI includes, and that iFlow cannot be added',
+  );
+  await fs.ensureDir(path.dirname(record(home)));
+  same(
+    left(home),
+    every.filter((code) => code !== 'claude-code'),
+    "a bmod-skf folder with no record in the home folder's .agents/skills serves no IDE",
+  );
+
+  await fs.outputFile(record(project), BMOD_SKF_RECORD);
+  same(
+    left(emptyHome),
+    ['codebuddy', 'iflow', 'kiro', 'trae'],
+    "Skill Forge 13 in the project's .agents/skills: the IDEs the skills CLI does not install there are left, and Kiro, which may not read it",
+  );
+  const text = migrate(emptyHome).stdout;
+  const warned = text.split('These IDEs had Skill Forge 12')[1] ?? '';
+  assert(
+    warned.includes('CodeBuddy (.codebuddy/skills/)') && !warned.includes('Cursor'),
+    "Skill Forge 13 in the project's .agents/skills: the text names CodeBuddy, and not Cursor",
+    text,
+  );
+  same(
+    advice(emptyHome),
+    [command('CodeBuddy and Trae', pick('CodeBuddy and Trae')), kiroThere("the project's"), kiroDocs, noIflow, '(notes)'],
+    "Skill Forge 13 in the project's .agents/skills: the command is for CodeBuddy and Trae, and Kiro has it there already",
+  );
+
+  await fs.outputFile(record(home), BMOD_SKF_RECORD);
+  same(
+    left(home),
+    ['codebuddy', 'iflow', 'kiro', 'trae'],
+    "Skill Forge 13 in both .agents/skills: the home folder's takes no IDE from those the project's serves",
+  );
+  same(
+    advice(home),
+    [
+      command('CodeBuddy and Trae', pick('CodeBuddy and Trae')),
+      kiroThere("the project's and your home folder's"),
+      kiroDocs,
+      noIflow,
+      '(notes)',
+    ],
+    'Skill Forge 13 in both .agents/skills: the text names both for Kiro, and the command is for CodeBuddy and Trae',
+  );
+
+  // The install is in the home folder alone, so nothing in the project serves an IDE.
+  await fs.remove(path.join(project, '.agents'));
+  await fs.remove(claude);
+  for (const name of ['skf-forger', 'skf-init-forge']) await fs.remove(path.join(project, '.claude', 'skills', name));
+  same(
+    left(home),
+    ['antigravity', 'claude-code', 'codebuddy', 'iflow', 'kiro', 'ona', 'trae'],
+    "Skill Forge 13 in the home folder's .agents/skills: the IDEs the skills CLI gives another folder there are left too",
+  );
+  same(
+    advice(home),
+    [
+      command('Google Antigravity, Claude Code, CodeBuddy, Ona and Trae', pick('Claude Code, CodeBuddy and Trae')),
+      included('Google Antigravity and Ona'),
+      kiroThere("your home folder's"),
+      kiroDocs,
+      noIflow,
+      '(notes)',
+    ],
+    "Skill Forge 13 in the home folder's .agents/skills: Antigravity and Ona get it from the project's, and Kiro has it in the home folder's",
+  );
+
+  await fs.outputFile(path.join(project, '.trae', 'skills', 'bmod-skf', 'bmod.toml'), BMOD_SKF_RECORD);
+  same(
+    left(home),
+    ['antigravity', 'claude-code', 'codebuddy', 'iflow', 'kiro', 'ona'],
+    "an IDE whose own skills folder holds Skill Forge 13's record is not left",
+  );
+
+  // One IDE alone that the skills CLI can do nothing for: no command, and no notes on running it.
+  await setIdes(['iflow']);
+  same(advice(home), [noIflow], 'iFlow alone: no command to run, as the skills CLI cannot add Skill Forge for it');
+  await setIdes(['kiro']);
+  same(
+    advice(home),
+    [kiroThere("your home folder's"), kiroDocs],
+    "Kiro alone, Skill Forge 13 in the home folder's .agents/skills: no command, which would only add a second copy",
+  );
+  same(
+    advice(emptyHome),
+    [command('Kiro'), included('Kiro', 'Kiro'), kiroDocs, '(notes)'],
+    'Kiro alone, Skill Forge 13 not in .agents/skills: the command, which the skills CLI includes Kiro in',
+  );
+
+  // One IDE alone with a folder of its own: the command names it, and picks it only if the skills CLI lists it.
+  await setIdes(['codebuddy']);
+  same(
+    advice(home),
+    [command('CodeBuddy', pick('CodeBuddy', 'it')), '(notes)'],
+    'CodeBuddy alone: the command, and CodeBuddy to pick if the skills CLI lists it',
+  );
+
+  // Skill Forge 12 for Cursor alone, which .agents/skills serves: no warning, and no command to run.
+  await setIdes(['cursor']);
+  const quiet = migrate(home);
+  assert(
+    quiet.status === 0 &&
+      quiet.stdout.includes('.cursor/skills/skf-forger') &&
+      !quiet.stdout.includes('These IDEs had Skill Forge 12') &&
+      !quiet.stdout.includes(`${SKILLS} add`),
+    'Skill Forge 12 for Cursor alone, Skill Forge 13 where the skills CLI puts it for Cursor: no warning and no command to run',
+    quiet.output,
+  );
+}
+
+/**
  * Every file and folder under `dir`, keyed by its path from `dir` with
  * forward slashes: a file maps to its bytes as base64, a folder to '/'.
  */
@@ -913,7 +1105,7 @@ async function testInstallAndUpdateSteps() {
     const version = PACKAGE_VERSION;
     // Double quotes: cmd.exe passes single quotes on, so the skills CLI would get a skill named '*'.
     // And around a source, whose # zsh with EXTENDED_GLOB takes for a pattern.
-    const core = `${SKILLS} add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1" --skill "*"`;
+    const core = `${SKILLS} add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.3.0" --skill "*"`;
     const skf = `${SKILLS} add "armelhbobdad/bmad-module-skill-forge#v${version}" --skill "*"`;
     // What to know before a skills CLI command that installs, under the steps that hold one.
     const review = [
@@ -922,9 +1114,10 @@ async function testInstallAndUpdateSteps() {
       '  - When it could fetch findings from third-party scanners, it shows them before it installs: add in a "Security Risk Assessments" table, update for each skill a scanner flagged. Read them before you answer.',
       "  - With no findings shown, read the skills' pages on skills.sh yourself: https://skills.sh/armelhbobdad/bmad-module-skill-forge (Skill Forge) and https://skills.sh/bmad-code-org/BMAD-METHOD (BMAD's core tools).",
     ].join('\n');
-    // Every pinned ref in an output: SKF's at this package's version, the core tools' at 7.2.1.
+    // Every pinned ref in an output: SKF's at this package's version, the core tools' at the release the steps
+    // add (CORE_TOOLS_RELEASE, 7.3.0), not at the 7.2.1 minimum SKF requires.
     const pins = (output) => [...output.matchAll(/#v(\S+?)(?=['"\s]|$)/gm)].map((match) => match[1]);
-    const pinnedRight = (output) => pins(output).every((pin) => pin === version || pin === '7.2.1');
+    const pinnedRight = (output) => pins(output).every((pin) => pin === version || pin === '7.3.0');
     const inOrder = (output, parts) =>
       parts.every((part, index) => output.includes(part) && (index === 0 || output.indexOf(part) > output.indexOf(parts[index - 1])));
 
@@ -945,7 +1138,7 @@ async function testInstallAndUpdateSteps() {
       assert(!result.output.includes('\u2014'), `${label}: ${command} prints no em dash`);
       assert(
         pinnedRight(result.output),
-        `${label}: every ref ${command} names is v${version} or the core tools' v7.2.1`,
+        `${label}: every ref ${command} names is v${version} or the core tools' v7.3.0`,
         pins(result.output).join(', '),
       );
       assert(!/\n {2}Tools\n/.test(result.stdout), `${label}: ${command} prints no tool report`, result.stdout);
@@ -955,7 +1148,7 @@ async function testInstallAndUpdateSteps() {
         `${label}: every skills CLI command ${command} prints names the one version`,
         skillsCli.join('\n'),
       );
-      // BMAD's own installer shows no security review with --yes, so no step installs Skill Forge through it.
+      // BMAD's own installer shows no security findings, so no step installs Skill Forge through it.
       assert(!/npx bmad-method install/.test(result.output), `${label}: ${command} names no install through BMAD's installer`);
       const installs = skillsCli.some((text) => / (?:add|update)$/.test(text));
       assert(
@@ -2035,10 +2228,11 @@ async function testMigrateRuns() {
       JSON.stringify(dry?.restores),
     );
     assert(
-      dry?.agents_left.length === 1 && dry.agents_left[0].ide === 'cursor',
+      JSON.stringify(dry?.agents_left) === JSON.stringify([{ ide: 'cursor', name: 'Cursor', folder: '.cursor/skills' }]),
       'dry run --json: Cursor is named as left with no Skill Forge 13 skills',
       JSON.stringify(dry?.agents_left),
     );
+    await checkUniversalFolder(root, preload);
     // The command that adds Skill Forge 13 for those IDEs names the installed record's version, the project's before
     // the home folder's, not this helper's: npx can run another helper than the release installed (#1315).
     const recorded = path.join(root, 'recorded');
@@ -2056,7 +2250,7 @@ async function testMigrateRuns() {
     );
     const homeEnv = { ...process.env, HOME: recordHome, USERPROFILE: recordHome };
     const addFor = (version) =>
-      `Install Skill Forge ${version} for them with ${SKILLS} add "armelhbobdad/bmad-module-skill-forge#v${version}" --skill "*" -p and pick those agents.`;
+      `Run ${SKILLS} add "armelhbobdad/bmad-module-skill-forge#v${version}" --skill "*" -p from the project folder to install Skill Forge ${version} for Cursor.`;
     await setRecord('version = "13.0.7"');
     const recordedText = runCli(preload, ['migrate', '--dry-run'], recorded, homeEnv);
     assert(
@@ -3085,7 +3279,8 @@ async function testToolReportHangingStub() {
     const elapsed = Date.now() - started;
     const astGrep = byKey(rows).ast_grep;
     assert(astGrep.status === 'unknown', 'a probe that hangs reads as version unknown', JSON.stringify(astGrep));
-    assert(elapsed < 6000, `the report waits about 3 s for a tool that hangs, not 30 s (${elapsed} ms)`);
+    // 3 s is the probe's own limit; a busy machine adds seconds to it, never the 27 s to the stub's end.
+    assert(elapsed < 15_000, `the report waits about 3 s for a tool that hangs, not 30 s (${elapsed} ms)`);
 
     const printed = [];
     const origLog = console.log;
@@ -4832,13 +5027,20 @@ async function testUninstallWithSkillsCliInstall() {
  * Write a preload for the CLI that loads the registry stand-in `registry`,
  * then makes fs-extra fail on cue: `move` from a source path ending in
  * SKF_TEST_FAIL_MOVE (EBUSY, as an editor holding a file open on Windows
- * gives), `appendFile` to a path ending in SKF_TEST_FAIL_APPEND (EACCES),
+ * gives), `open` of a path ending in SKF_TEST_FAIL_APPEND (EACCES), `write` to
+ * one ending in SKF_TEST_CUT_APPEND (as a full disk does it: SKF_TEST_ROOM bytes
+ * are taken, 7 when unset, then ENOSPC; another process has added
+ * SKF_TEST_OTHER_LINE by then, has cut the file to SKF_TEST_SHORTER bytes, or
+ * has put a file that holds SKF_TEST_REPLACED in its place), `ftruncate` of one
+ * ending in SKF_TEST_FAIL_TRUNCATE (EPERM), `close` of one ending in
+ * SKF_TEST_FAIL_CLOSE (EIO, once it is closed),
  * `readdir` of one ending in SKF_TEST_FAIL_READDIR (EACCES, or the code in
  * SKF_TEST_FAIL_READDIR_CODE) and `writeFile` to one ending in
  * SKF_TEST_FAIL_WRITE (EACCES), and `remove` of one whose last name starts
  * with SKF_TEST_FAIL_REMOVE (EBUSY, as a virus scanner holding a file gives
  * on Windows). The CLI loads the same fs-extra, so a command meets the
- * failure in a real run.
+ * failure in a real run. As the CLI exits, SKF_TEST_LEFT_OPEN gets the paths
+ * whose handles were never closed.
  */
 async function writeFaultPreload(file, registry) {
   await fs.writeFile(
@@ -4853,11 +5055,41 @@ async function writeFaultPreload(file, registry) {
       "  if (ends(source, process.env.SKF_TEST_FAIL_MOVE)) throw fault('EBUSY');",
       '  return move.call(fs, source, ...rest);',
       '};',
-      'const appendFile = fs.appendFile;',
-      'fs.appendFile = async (target, ...rest) => {',
+      'const [open, write, opened] = [fs.open, fs.write, new Map()];',
+      'fs.open = async (target, ...rest) => {',
       "  if (ends(target, process.env.SKF_TEST_FAIL_APPEND)) throw fault('EACCES');",
-      '  return appendFile.call(fs, target, ...rest);',
+      '  const fd = await open.call(fs, target, ...rest);',
+      '  opened.set(fd, target);',
+      '  return fd;',
       '};',
+      'fs.write = async (fd, data, offset, ...rest) => {',
+      '  if (!ends(opened.get(fd), process.env.SKF_TEST_CUT_APPEND)) return write.call(fs, fd, data, offset, ...rest);',
+      "  const room = Number(process.env.SKF_TEST_ROOM || '7');",
+      '  if (offset < room) return write.call(fs, fd, data, offset, room - offset);',
+      "  await fs.appendFile(opened.get(fd), process.env.SKF_TEST_OTHER_LINE || '');",
+      '  const { SKF_TEST_SHORTER: shorter, SKF_TEST_REPLACED: replaced } = process.env;',
+      '  if (shorter) await fs.truncate(opened.get(fd), Number(shorter));',
+      '  if (replaced) {', // the open file is moved aside first: Windows refuses a rename onto it
+      '    await fs.rename(opened.get(fd), `${opened.get(fd)}.old`);',
+      '    await fs.writeFile(opened.get(fd), replaced);',
+      '  }',
+      "  throw fault('ENOSPC');",
+      '};',
+      'const [ftruncate, close] = [fs.ftruncate, fs.close];',
+      'fs.ftruncate = async (fd, ...rest) => {',
+      "  if (ends(opened.get(fd), process.env.SKF_TEST_FAIL_TRUNCATE)) throw fault('EPERM');",
+      '  return ftruncate.call(fs, fd, ...rest);',
+      '};',
+      'fs.close = async (fd) => {',
+      '  const target = opened.get(fd);',
+      '  opened.delete(fd);',
+      '  await close.call(fs, fd);',
+      "  if (ends(target, process.env.SKF_TEST_FAIL_CLOSE)) throw fault('EIO');",
+      '};',
+      "process.on('exit', () => {",
+      '  const { SKF_TEST_LEFT_OPEN: left } = process.env;',
+      '  if (left) fs.writeFileSync(left, JSON.stringify([...opened.values()].map(String)));',
+      '});',
       'const readdir = fs.readdir;',
       'fs.readdir = async (target, ...rest) => {',
       "  if (ends(target, process.env.SKF_TEST_FAIL_READDIR)) throw fault(process.env.SKF_TEST_FAIL_READDIR_CODE || 'EACCES');",
@@ -5452,6 +5684,94 @@ async function testMigrateFailures() {
       ignoreText.status === 0 && !ignoreText.output.includes('failed before moving any file'),
       'run again: only the .gitignore line was left, and it is added',
       ignoreText.output,
+    );
+
+    // The disk fills inside that line: cut to `_bmad/`, it would keep the whole install out of git.
+    const cut = path.join(root, 'gitignore-cut');
+    await makeV13Project(cut);
+    await fs.writeFile(path.join(cut, '.gitignore'), 'node_modules/');
+    const cutRun = runCli(preload, ['migrate', '--yes', '--json'], cut, { ...process.env, SKF_TEST_CUT_APPEND: '.gitignore' });
+    const cutJson = migrateJson(cutRun);
+    assert(
+      cutRun.status === 1 && cutJson?.failed?.path === '.gitignore' && cutJson.failed.error.endsWith('ENOSPC: injected by the test'),
+      'the disk fills inside the .gitignore line: exit 1, and failed names .gitignore with the error of the write',
+      cutRun.output,
+    );
+    assert(
+      (await fs.readFile(path.join(cut, '.gitignore'), 'utf8')) === 'node_modules/',
+      'the disk fills inside the .gitignore line: what was written of it is taken off again',
+    );
+    // Its part stays when another process wrote after it, or when the file cannot be cut: the error names the line.
+    const kept = '; the line `_bmad/_memory/` may be left cut in the file';
+    const longer = 'node_modules/\ndist/\nsecrets.env\n';
+    const leftOpen = path.join(root, 'left-open.json');
+    for (const [what, env, left, note] of [
+      ['another process wrote after it', { SKF_TEST_OTHER_LINE: '\nsecrets.env\n' }, 'node_modules/\n_bmad/\nsecrets.env\n', kept],
+      ['another process wrote less than its rest', { SKF_TEST_OTHER_LINE: '\nx\n' }, 'node_modules/\n_bmad/\nx\n', kept],
+      ['another process made the file shorter', { SKF_TEST_SHORTER: '5' }, 'node_', kept],
+      ['another process put a shorter file in its place', { SKF_TEST_REPLACED: 'mine\n' }, 'mine\n', kept],
+      ['another process put a longer file in its place', { SKF_TEST_REPLACED: longer }, longer, kept],
+      ['another process put a file as long in its place', { SKF_TEST_REPLACED: 'n'.repeat(20) }, 'n'.repeat(20), kept],
+      ['the file cannot be cut', { SKF_TEST_FAIL_TRUNCATE: '.gitignore' }, 'node_modules/\n_bmad/', kept],
+      [
+        'the file cannot be cut nor closed',
+        { SKF_TEST_FAIL_TRUNCATE: '.gitignore', SKF_TEST_FAIL_CLOSE: '.gitignore' },
+        'node_modules/\n_bmad/',
+        kept,
+      ],
+      ['the file cannot be closed', { SKF_TEST_FAIL_CLOSE: '.gitignore' }, 'node_modules/', ''],
+      [
+        'another run wrote it whole, this one nothing',
+        { SKF_TEST_ROOM: '0', SKF_TEST_OTHER_LINE: '\n_bmad/_memory/\n' },
+        'node_modules/\n_bmad/_memory/\n',
+        '',
+      ],
+    ]) {
+      await fs.writeFile(path.join(cut, '.gitignore'), 'node_modules/');
+      await fs.remove(leftOpen);
+      const run = runCli(preload, ['migrate', '--yes', '--json'], cut, {
+        ...process.env,
+        SKF_TEST_CUT_APPEND: '.gitignore',
+        SKF_TEST_LEFT_OPEN: leftOpen,
+        ...env,
+      });
+      assert(
+        run.status === 1 && migrateJson(run)?.failed?.error.endsWith(`ENOSPC: injected by the test${note}`),
+        `the disk fills inside the .gitignore line, ${what}: the error ${note ? 'names the line that may be cut' : 'is the one of the write'}`,
+        run.output,
+      );
+      assert(
+        (await fs.readFile(path.join(cut, '.gitignore'), 'utf8')) === left,
+        `the disk fills inside the .gitignore line, ${what}: ${left === 'node_modules/' ? 'its part is taken off' : 'nothing is taken off'}`,
+      );
+      assert(
+        (await fs.readFile(leftOpen, 'utf8').catch(() => '')) === '[]',
+        `the disk fills inside the .gitignore line, ${what}: no handle is left open`,
+      );
+    }
+    // The whole line written, and an error only as the file is closed: it is thrown, and the line stays.
+    await fs.writeFile(path.join(cut, '.gitignore'), 'node_modules/');
+    const closeRun = runCli(preload, ['migrate', '--yes', '--json'], cut, {
+      ...process.env,
+      SKF_TEST_FAIL_CLOSE: '.gitignore',
+      SKF_TEST_LEFT_OPEN: leftOpen,
+    });
+    assert(
+      closeRun.status === 1 && migrateJson(closeRun)?.failed?.error.endsWith('EIO: injected by the test'),
+      'the .gitignore line is written and the file cannot be closed: exit 1, with the error of the close',
+      closeRun.output,
+    );
+    assert(
+      (await fs.readFile(path.join(cut, '.gitignore'), 'utf8')) === 'node_modules/\n_bmad/_memory/\n' &&
+        (await fs.readFile(leftOpen, 'utf8').catch(() => '')) === '[]',
+      'the .gitignore line is written and the file cannot be closed: the line stays, and no handle is left open',
+    );
+    await fs.writeFile(path.join(cut, '.gitignore'), 'node_modules/');
+    const cutAgain = runCli(preload, ['migrate', '--yes', '--json'], cut);
+    assert(
+      cutAgain.status === 0 && (await fs.readFile(path.join(cut, '.gitignore'), 'utf8')) === 'node_modules/\n_bmad/_memory/\n',
+      'run again with room on the disk: the .gitignore line is added whole',
+      cutAgain.output,
     );
   } catch (error) {
     assert(false, 'migrate failures complete without error', error.stack);

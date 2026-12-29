@@ -24,6 +24,9 @@ killed session or a compacted context loses nothing:
     and the envelope's `status` for every other code (CS `partial` and EX
     `dry-run` halt), with the value the step hands on and its output paths;
     SS and RA hand theirs on too, and a reason goes on stdin
+  - every envelope's `warnings` reach the pipeline result, once each and led
+    by the code and the skill, whether the step went on, halted, was resumed
+    or ran again, and change nothing else in the journal or the result
   - finish writes pipeline-result-<UTC>.json and its -latest copy in
     output-contract-schema.md's shape, with one fixed per-step shape
     (#593), prints the next action the stop leaves, deletes only the
@@ -1490,6 +1493,254 @@ def test_each_codes_envelope_completes_its_step(chain, code):
     paths = [payload[name] for name in mod.OUTPUT_FIELDS if payload.get(name)]
     assert chain.data()["outputs"] == [{"code": code, "path": p} for p in paths]
     _kept_the_step_shape(chain)
+
+
+# Who a step's warning is about: what its own line names, else the step's bracket.
+WARNED = {"AN": "AN[cognee]", "BS": "BS[hono]", "CS": "CS[hono]", "QS": "QS[cognee]", "SS": "SS[acme-stack]",
+          "US": "US[hono]", "AS": "AS[cocoindex]", "TS": "TS[hono]", "SF": "SF[cognee]", "VS": "VS[cognee]",
+          "RA": "RA[cognee]", "EX": "EX[cognee]", "RS": "RS[cognee]", "DS": "DS[cognee]"}
+
+
+def _warned(code: str, *texts: str, **fields) -> str:
+    """`code`'s success line with `texts` as its `warnings`, in the object that holds the envelope's fields."""
+    held = {"warnings": list(texts)}
+    return envelope(code, **_merged(fields, {mod.PAYLOADS[code]: held} if code in mod.PAYLOADS else held))
+
+
+def _without_warnings(value: dict) -> dict:
+    return {key: item for key, item in value.items() if key not in ("warnings", "updated_at")}
+
+
+@pytest.mark.parametrize("code", sorted(PARSER.KNOWN_CODES))
+def test_each_codes_warnings_reach_the_pipeline_result_and_decide_nothing(tmp_path, cli, clock, code):
+    """One rule for every workflow: its warnings lead with its code and the skill, and nothing else moves."""
+    outs, journals, results = [], [], []
+    for folder, texts in (("without", ()), ("with", ("part of it was not compared", "the tier is Quick"))):
+        clock.now = T0
+        chain = Chain(tmp_path / folder, cli, clock)
+        chain.start(f"{code}[cognee]")
+        outs.append(chain.envelope(code, _warned(code, *texts)))
+        journals.append(chain.data())
+        chain.finish()
+        results.append(json.loads(_read(chain.sidecar / "pipeline-result-latest.json")))
+    lead = WARNED[code]
+    expected = [f"{lead}: part of it was not compared", f"{lead}: the tier is Quick"]
+    assert [j["warnings"] for j in journals] == [[], expected] == [r["warnings"] for r in results]
+    assert outs[0]["recorded"] == outs[1]["recorded"] and outs[0]["gate"] == outs[1]["gate"]
+    assert outs[0]["next"] == outs[1]["next"] and outs[0]["data"] == outs[1]["data"]
+    same = [{key: value for key, value in _without_warnings(j).items() if key != "run_id"} for j in journals]
+    assert same[0] == same[1]
+    assert [(r["status"], r["summary"]["steps"]) for r in results][0] == (
+        results[1]["status"], results[1]["summary"]["steps"])
+
+
+def test_a_warning_is_kept_once_and_a_blank_one_not_at_all(chain):
+    chain.start("maintain cocoindex")
+    payload = envelope_payload("AS", drift_score="MINOR", next_workflow="update-skill")
+    payload["warnings"] = ["w one", " w one ", "", "  ", 7, None, {"text": "w two"}, "w three"]
+    line = f"{mod.ENVELOPES['AS']}: {json.dumps(payload)}"
+    out = chain.envelope("AS", line)
+    assert (out["recorded"]["status"], out["next"]["code"]) == ("completed", "US")
+    assert chain.data()["warnings"] == ["AS[cocoindex]: w one", "AS[cocoindex]: w three"]
+
+
+def test_many_warnings_are_all_kept_in_their_order(chain):
+    texts = [f"file {n} was not read" for n in range(3000)]
+    chain.start("maintain cocoindex")
+    chain.envelope("AS", _warned("AS", *texts, *texts[:5], drift_score="CRITICAL", next_workflow="update-skill"))
+    assert chain.data()["warnings"] == [f"AS[cocoindex]: {text}" for text in texts] == chain.finish()["warnings"]
+
+
+def test_a_warning_that_utf_8_cannot_hold_stops_nothing(chain):
+    """The shared emitter prints a file name that is not UTF-8 as an unpaired surrogate: the step completes, and the
+    journal and the result hold its escape."""
+    emitter = SRC / "bmod-skf" / "scripts" / "skf-emit-result-envelope.py"
+    payload = {"status": "success", "brief_path": "/fd/hono/skill-brief.yaml", "skill_name": "hono",
+               "warnings": ["docs/caf\udce9.md could not be read"]}
+    line = subprocess.run([sys.executable, str(emitter), "emit", "--workflow", "skf-brief-skill"], check=True,
+                          input=json.dumps(payload), capture_output=True, encoding="utf-8").stdout
+    assert "caf\\udce9.md" in line
+    chain.start(f"forge {HONO} hono")
+    out = chain.envelope("BS", line)
+    assert (out["recorded"]["status"], out["next"]["code"]) == ("completed", "CS")
+    kept = ["BS[hono]: docs/caf\\udce9.md could not be read"]
+    assert chain.data()["warnings"] == kept
+    for code in ("CS", "TS", "EX"):
+        chain.envelope(code, envelope(code))
+    assert chain.finish()["warnings"] == kept
+    assert json.loads(_read(chain.sidecar / "pipeline-result-latest.json"))["warnings"] == kept
+
+
+def test_a_write_that_fails_on_its_text_leaves_no_temporary_file(tmp_path):
+    path = tmp_path / "pipeline-journal.json"
+    path.write_text("{}\n", encoding="utf-8")
+    with pytest.raises(UnicodeEncodeError):
+        mod._write_json(path, {"text": "\udce9"})
+    assert [p.name for p in tmp_path.iterdir()] == [path.name] and _read(path) == "{}\n"
+
+
+@pytest.mark.parametrize("code,fields,lead", [
+    pytest.param("RS", {"old_name": "a", "new_name": "b"}, "RS[a]", id="rename"),
+    pytest.param("RS", {"old_name": None, "new_name": "b"}, "RS[b]", id="rename-with-no-old-name"),
+    pytest.param("DS", {"skill": "a"}, "DS[a]", id="drop"),
+    pytest.param("BS", {"skill_name": "unknown"}, "BS", id="brief-with-no-name-yet"),
+    pytest.param("AN", {"skill_name": None}, "AN", id="no-name"),
+])
+@pytest.mark.parametrize("given", [HONO, "docs/arch.md"])
+def test_the_label_is_the_skill_the_line_names(code, fields, lead, given):
+    journal = {"data": {"skill_name": "other"}, "args": {}, "steps": []}
+    line = {**fields, "warnings": ["w"]}
+    assert mod.step_warnings(journal, {"code": code, "target": None}, [line]) == [f"{lead}: w"]
+    for other in ("AN", "BS", "QS", "RA", "VS"):  # a bracket that names a source or a document
+        assert mod.step_warnings(journal, {"code": other, "target": given},
+                                 [{"skill_name": "unknown", "warnings": ["w"]}]) == [f"{other}[{given}]: w"]
+
+
+@pytest.mark.parametrize("held", ["one text", {"a": "b"}, None, 3])
+def test_warnings_of_another_shape_stop_nothing(chain, held):
+    chain.start("maintain cocoindex")
+    payload = {**envelope_payload("AS", drift_score="MINOR"), "warnings": held}
+    out = chain.envelope("AS", f"{mod.ENVELOPES['AS']}: {json.dumps(payload)}")
+    assert out["recorded"]["status"] == "completed" and chain.data()["warnings"] == []
+
+
+def test_a_journal_edited_by_hand_still_takes_the_warnings(chain):
+    chain.start("maintain cocoindex")
+    journal = {**chain.data(), "warnings": [{"text": "mine"}, "mine too"]}
+    chain.journal.write_text(json.dumps(journal), encoding="utf-8")
+    assert chain.envelope("AS", _warned("AS", "w", drift_score="MINOR"))["recorded"]["status"] == "completed"
+    assert chain.data()["warnings"] == [{"text": "mine"}, "mine too", "AS[cocoindex]: w"]
+
+
+def test_a_steps_warnings_outlive_a_halt_a_skip_and_a_resume(chain):
+    """The audit that stops the chain, the one that passes over US, and the steps after a resume all count, in the
+    order the steps ran; a step that ran twice says the same thing once."""
+    chain.start("maintain cocoindex")
+    halted = chain.envelope("AS", _warned("AS", "not compared", drift_score="CRITICAL", next_workflow="update-skill"))
+    assert halted["recorded"]["reason"] == "CRITICAL"
+    done = chain.finish()
+    assert done["warnings"] == ["AS[cocoindex]: not compared"]
+    assert (done["pipeline_status"], done["repair"]) == ("failed", "review-drift-report")
+    assert chain.reopen()["next"]["code"] == "US"
+    chain.envelope("US", _warned("US", "merged by hand", skf_update={"skill_name": "cocoindex"}))
+    failed = _warned("TS", "judge missing", skill_name="cocoindex", verdict="FAIL", next_workflow="update-skill",
+                     exit_code=2)
+    assert chain.envelope("TS", failed)["recorded"]["reason"] == "FAIL"
+    chain.finish()
+    assert [s["code"] for s in chain.reopen()["run"]] == ["US", "TS", "EX"]
+    chain.envelope("US", _warned("US", "merged by hand", skf_update={"skill_name": "cocoindex"}))
+    chain.envelope("TS", _warned("TS", "judge missing", "slow", skill_name="cocoindex"))
+    chain.envelope("EX", _warned("EX", "no snippet", skills=["cocoindex"]))
+    done = chain.finish()
+    assert (done["pipeline_status"], done["warnings"]) == ("success", [
+        "AS[cocoindex]: not compared", "US[cocoindex]: merged by hand", "TS[cocoindex]: judge missing",
+        "TS[cocoindex]: slow", "EX[cocoindex]: no snippet"])
+
+    skipping = Chain(chain.root / "skip", chain.cli, chain.clock)
+    skipping.start("maintain cocoindex")
+    out = skipping.envelope("AS", _warned("AS", "not compared", drift_score="CLEAN"))
+    assert ([s["code"] for s in out["skipped"]], skipping.data()["warnings"]) == (
+        ["US"], ["AS[cocoindex]: not compared"])
+
+
+def test_a_headless_pick_keeps_a_parked_chains_warnings(chain):
+    """`resume_took_newest` is set anew on each --newest call: the warnings of the steps stay beside it."""
+    _parked(chain, "alpha")
+    chain.clock.tick(3600)
+    _start_split(chain, "forge-quick beta --split-sessions", sessions="single")
+    parked = chain.envelope("QS", _warned("QS", "no docs", summary={"skill_name": "beta"}))
+    assert parked["boundary"] == "handoff" and chain.data()["warnings"] == ["QS[beta]: no docs"]
+    for _ in range(2):
+        chain.cli("reopen", "--journal", chain.journal, "--newest")
+        took, kept = chain.data()["warnings"]
+        assert took.startswith("resume_took_newest: ") and kept == "QS[beta]: no docs"
+    if chain.envelope("TS", _warned("TS", "slow", skill_name="beta"))["boundary"] == "handoff":
+        chain.cli("reopen", "--journal", chain.journal, "--newest")
+    chain.envelope("EX", _warned("EX", skills=["beta"]))
+    took, *kept = chain.finish()["warnings"]
+    assert took.startswith("resume_took_newest: ") and kept == ["QS[beta]: no docs", "TS[beta]: slow"]
+
+
+def test_a_batch_names_each_skill_and_never_the_first_for_all(chain):
+    chain.start("AN[/repo] CS TS EX")
+    chain.gate("AN", "continue", "--set", "brief_path=/fd/a/skill-brief.yaml",
+               "--set", "brief_path=/fd/b/skill-brief.yaml")
+    text = "\n".join([_warned("CS", "no docs", summary={"skill_name": "a"}),
+                      _warned("CS", "no docs", summary={"skill_name": "b"})])
+    chain.envelope("CS", text)
+    assert chain.data()["warnings"] == ["CS[a]: no docs", "CS[b]: no docs"]
+    journal = {**chain.data(), "warnings": []}
+    for fields, lead in (({"skills": ["a", "b"]}, "EX[a, b]"), ({"skills": []}, "EX")):
+        payload = json.loads(_warned("EX", "w", **fields).split(": ", 1)[1])
+        assert mod.step_warnings(journal, {"code": "EX", "target": None}, [payload]) == [f"{lead}: w"]
+
+
+def test_a_line_that_names_no_skill_takes_the_journals(chain):
+    """A Test Skill run that halted before it read the skill: the chain knows which one it was given."""
+    chain.start("forge-quick cognee")
+    chain.envelope("QS", _warned("QS"))
+    halted = _warned("TS", "tools missing", status="error", skill_name=None, verdict=None, next_workflow=None,
+                     halt_reason="helper-missing", exit_code=1)
+    assert chain.envelope("TS", halted)["recorded"]["status"] == "halted"
+    assert chain.data()["warnings"] == ["TS[cognee]: tools missing"]
+    # A code that works on no skill of the chain gets the code alone, also when the chain has one.
+    for invocation, before in (("VS RA", ()), ("QS[cognee] VS", ("QS",))):
+        chain = Chain(chain.root / "vs", chain.cli, chain.clock)
+        chain.start(invocation)
+        for code in before:
+            chain.envelope(code, envelope(code))
+        chain.envelope("VS", _warned("VS", "no PRD"))
+        assert chain.data()["warnings"] == ["VS: no PRD"]
+    for skills in ("cognee", 3, {"a": 1}, [None, " "]):  # no list of names: the journal's skill
+        journal = {"data": {"skill_name": "hono"}, "args": {}, "steps": []}
+        assert mod.step_warnings(journal, {"code": "EX", "target": None}, [{"skills": skills, "warnings": ["w"]}]) == [
+            "EX[hono]: w"]
+
+
+def test_the_texts_say_that_the_result_holds_the_steps_warnings():
+    [row] = [row for row in _table(_section(_read(CONTRACTS), "## Pipeline State")) if row[0] == "`warnings`"]
+    assert "each warning a workflow's envelope line carried, once, led by its code and the skill" in row[1]
+    assert ("the one the line names, else what the step's bracket holds, which for a code that works on no named skill "
+            "(`AN`, `BS`, `QS`, `RA`, `VS`) is the source or document it was given, else, for `TS`, `EX`, `US` and `AS`, "
+            "the chain's skill; the code alone when there is none of these") in row[1]
+    assert ("the one the line names, else what the step's bracket holds (for AN, BS, QS, RA and VS the source or document "
+            "it was given), else, for TS, EX, US and AS, the journal's skill; the code alone when there is none of these. "
+            "A character UTF-8 cannot hold is kept as its escape (`\\udce9`). They decide nothing.") in " ".join(
+                mod.__doc__.split())
+    assert mod.SKILL_TARGET_CODES == {"TS", "EX", "US", "AS"}
+    assert "none of them changes a `status` or a `halt_reason`" in _read(CONTRACTS)
+    assert "each other entry of them in one line (one led by a code, such as `AS[hono]: ...`" in _read(PIPELINE_MODE)
+    assert "Its `warnings` also hold what each workflow of the chain warned of" in _read(REPO / "docs" / "workflows.md")
+    fragment = REPO / "changes" / "pipeline-step-warnings.yaml"  # refused an edit once it is released
+    assert not fragment.exists() or ("led by the workflow's code and the skill it worked on (`AS[hono]: ...`), or the source "
+                                     "or document it was given (`VS[docs/arch.md]: ...`)") in _read(fragment)
+
+
+@pytest.mark.parametrize("provenance,code", [({"entries": []}, "SS acme-stack"),
+                                             ({"constituents": []}, "SS acme-stack mode=compose")])
+def test_the_step_call_names_create_stack_skill_for_a_stack(chain, provenance, code):
+    """The folders Pipeline Mode passes reach the gate after AS and after an AN redirect: the message names SS, the
+    decision and the chain's own steps stay."""
+    package = chain.skills / "acme-stack" / "1.0.0" / "acme-stack"
+    for path, value in ((package / "metadata.json", {"name": "acme-stack", "version": "1.0.0", "skill_type": "stack",
+                                                     "generated_by": "create-stack-skill"}),
+                        (chain.forge / "acme-stack" / "1.0.0" / "provenance-map.json", provenance)):
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(value), encoding="utf-8")
+    (package / "SKILL.md").write_text("---\nname: acme-stack\n---\n# acme-stack\n", encoding="utf-8")
+    _link_active(chain.skills / "acme-stack" / "active", "1.0.0")
+    folders = ("--forge-data-folder", chain.forge, "--skills-output-folder", chain.skills, "--sidecar", chain.sidecar)
+    chain.start("maintain acme-stack")
+    out = chain.envelope("AS", envelope("AS", skill_name="acme-stack", drift_score="MINOR"), *folders)
+    assert (out["gate"]["decision"], out["next"]["code"]) == ("continue", "US")
+    assert out["gate"]["message"].endswith(f": run {code} in place of US, with the inputs the stack was built with.")
+    chain.start(FORGE_AUTO)
+    line = _merged(envelope_payload("AN"), {"status": "redirect", "redirect_to": "US", "skill_name": "acme-stack",
+                                            "skill_path": str(package), "brief_paths": []})
+    out = chain.envelope("AN", f"{mod.ENVELOPES['AN']}: {json.dumps(line)}", *folders)
+    assert (out["recorded"]["reason"], out["next"]) == ("redirect", None)
+    assert out["gate"]["message"].endswith(f": run {code}, with the inputs the stack was built with.")
+    assert chain.finish()["user_action"].endswith("or SS when it is a stack skill")
 
 
 def test_a_chain_recorded_from_its_envelopes_keeps_the_journal_shape(chain):

@@ -45,11 +45,15 @@ Output, one JSON object on stdout, exit 0:
 On failure, one JSON object on stderr, {"status": "error", "message": str},
 and exit 1 (2 for a usage error). A failure after preferences.yaml was
 created leaves it in place, so a re-run reports it `kept` and retries the rest.
+A preferences.yaml that did not fit whole is removed, so a re-run creates it.
+A line that did not fit whole into .gitignore is taken off again; when it
+cannot be, the message says that the line may be left cut in the file.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import sys
@@ -120,18 +124,18 @@ def seed_preferences(sidecar: Path, seed: Path) -> str:
         sidecar.mkdir(parents=True, exist_ok=True)
     except OSError as error:
         raise SeedError(f"the sidecar folder {sidecar} could not be created ({error.strerror or error})") from None
+    made = False
     try:
         # "x": never replace a file that appeared since the check above.
         with open(target, "xb") as out:
-            try:
-                out.write(data)
-            except OSError:
-                out.close()
-                target.unlink(missing_ok=True)
-                raise
+            made = True
+            out.write(data)
     except FileExistsError:
         return "kept"
     except OSError as error:
+        if made:  # a small file reaches the disk, and fails, only when it is closed
+            with contextlib.suppress(OSError):
+                target.unlink()  # the next run would keep a cut one as the user's own
         raise SeedError(f"{target} could not be written ({error.strerror or error})") from None
     return "created"
 
@@ -139,6 +143,22 @@ def seed_preferences(sidecar: Path, seed: Path) -> str:
 def gitignore_covers(text: str) -> bool:
     """Whether a line of `text` already keeps _bmad/_memory/ out of git."""
     return any(line.strip(JS_TRIM) in GITIGNORE_COVERS for line in text.replace("\r\n", "\n").split("\n"))
+
+
+def _take_back(fd: int, end: int, wrote: int) -> bool:
+    """Take the `wrote` bytes of a failed append off the file again; False when they may still be there.
+
+    They stay when another process has changed the file since: a cut could take a line of its own.
+    """
+    if not wrote:
+        return True
+    try:
+        if os.fstat(fd).st_size != end + wrote:
+            return False
+        os.ftruncate(fd, end)
+    except OSError:
+        return False
+    return True
 
 
 def ensure_gitignore(project_root: Path) -> str:
@@ -154,11 +174,28 @@ def ensure_gitignore(project_root: Path) -> str:
         return "covered"
     # Appended, so the bytes already there stay exactly as they were.
     addition = (b"" if raw == b"" or raw.endswith(b"\n") else b"\n") + GITIGNORE_ENTRY.encode() + b"\n"
+    note = ""
     try:
-        with open(path, "ab") as out:
-            out.write(addition)
+        # O_BINARY (Windows only; 0 elsewhere) keeps the LF line endings.
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_BINARY", 0), 0o666)
+        try:
+            end = os.fstat(fd).st_size
+            rest = memoryview(addition)
+            try:
+                while rest:
+                    rest = rest[os.write(fd, rest):]  # os.write may write fewer bytes than asked
+            except OSError:
+                # Cut to `_bmad/`, the line would keep the whole install out of git.
+                if not _take_back(fd, end, len(addition) - len(rest)):
+                    note = f"; the line `{GITIGNORE_ENTRY}` may be left cut in the file"
+                raise
+        except BaseException:
+            with contextlib.suppress(OSError):  # the user reads the error of the write
+                os.close(fd)
+            raise
+        os.close(fd)
     except OSError as error:
-        raise SeedError(f"{path} could not be written ({error.strerror or error})") from None
+        raise SeedError(f"{path} could not be written ({error.strerror or error}){note}") from None
     return "added"
 
 

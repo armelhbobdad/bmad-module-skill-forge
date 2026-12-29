@@ -2,7 +2,7 @@
 
 [bmod]
 code = "skf"
-version = "14.4.0"
+version = "14.6.0"
 update_source = "github:armelhbobdad/bmad-module-skill-forge/skills"
 skills = [
   "skf-analyze-source",
@@ -129,6 +129,7 @@ scripts = [
   "scripts/skf-hash-content.py",
   "scripts/skf-health-check-seen.py",
   "scripts/skf-language-corpora.py",
+  "scripts/skf-library-versions.py",
   "scripts/skf-load-provenance.py",
   "scripts/skf-manifest-ops.py",
   "scripts/skf-merge-ccc-exclusions.py",
@@ -167,6 +168,7 @@ scripts = [
   "scripts/skf-skills-module.py",
   "scripts/skf-source-root.py",
   "scripts/skf-source-tree.py",
+  "scripts/skf-stack-citations.py",
   "scripts/skf-structural-diff.py",
   "scripts/skf-summarize-validation.py",
   "scripts/skf-sync-tier-counts.py",

@@ -2,11 +2,11 @@
 
 ## Quick Tier (No AST)
 
-Source reading via gh_bridge: infer exports from file structure and content.
+Source reading: infer exports from file structure and content.
 
 ### Strategy
 1. Files, entry points: step 3 §2's `files_in_scope_list`, `files_without_recipes_list`, `entry_points.files`
-2. Read each file that defines public API, locally or with `gh_bridge.read_file(owner, repo, path)`
+2. Read each file that defines public API, locally or, with no local tree, with `gh_bridge.read_file(github_repo, path, source_ref)`: the ref the file list was read at
 3. Extract: exported function names, parameter lists, return types (from signatures)
 4. Infer types from JSDoc, docstrings, type annotations in source
 
@@ -27,7 +27,7 @@ Source reading via gh_bridge: infer exports from file structure and content.
 
 Structural extraction via ast-grep: verified exports with line-level citations.
 
-> **Note:** `ast_bridge.*`, `qmd_bridge.*`, `ccc_bridge.*` and `gh_bridge.*` below are **conceptual interfaces**, not callable functions: `ast_bridge.*` is the ast-grep MCP tools (`find_code`, `find_code_by_rule`) or the `ast-grep` CLI; `qmd_bridge.*` the QMD MCP `query` tool or the `qmd` CLI (`qmd search` / `qmd vsearch`), whose tool-not-found error is non-fatal, as step 4's tool probe says; `ccc_bridge.*` the `/ccc` skill, the ccc MCP server or the `ccc` CLI; `gh_bridge.*` `gh api` or direct file reads of a local source. `knowledge/tool-resolution.md` has the full table.
+> **Note:** `ast_bridge.*`, `qmd_bridge.*`, `ccc_bridge.*` and `gh_bridge.*` below are **conceptual interfaces**, not callable functions: `ast_bridge.*` is the ast-grep MCP tools (`find_code`, `find_code_by_rule`) or the `ast-grep` CLI; `qmd_bridge.*` the QMD MCP `query` tool or the `qmd` CLI (`qmd search` / `qmd vsearch`), whose tool-not-found error is non-fatal, as step 4's tool probe says; `ccc_bridge.*` the `/ccc` skill, the ccc MCP server or the `ccc` CLI; `gh_bridge.*` local file reads or the `read_file` row of `knowledge/tool-resolution.md`, which has the full table.
 
 ### Strategy
 

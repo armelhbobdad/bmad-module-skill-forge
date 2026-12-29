@@ -62,9 +62,13 @@ describes, so a change on one side that the other does not follow fails:
 - the 13.0.1 follow-ups of #1315: the docs give one command form for
   running migrate by hand, say how `ides` lists add up across config
   files (read through the vendored BMAD v7 resolver), which workflows
-  record a commit SHA, why the skills CLI install shows no install
+  record a commit SHA (a tagline speaks of one in one sentence only), why the skills CLI install shows no install
   message, and, on every pin page, that a later BMAD v6 run must keep
   Skill Forge selected; no page names a release candidate.
+- every override form the docs, the skills' Markdown and the customize.toml
+  comments show has the type of its bundled value, and BMAD's own check
+  takes it; Troubleshooting names the forms that check refuses, which SKF
+  reads as before, and says to correct a setting rather than delete it.
 - every skills CLI command the docs and skills give, run by npx or by
   another package runner, names the version tools/cli/lib/skills-cli.js
   holds, or is listed in UNPINNED with the reason it names none; it quotes
@@ -72,6 +76,10 @@ describes, so a change on one side that the other does not follow fails:
   which commands it does not see); and no paragraph that names the review,
   its table or its question says to answer Yes, in the forms
   _tells_to_say_yes sees.
+- Updating BMAD in Getting Started adds each BMAD module at the release the
+  install step names, and leaves the override forms to Troubleshooting;
+  BMAD Synergy says which BMAD release each difference is about, and puts a
+  content skill under `[agent]` in Amelia's own file.
 
 Every slicer asserts its markers, so a renamed heading fails instead of
 passing vacuously.
@@ -82,7 +90,9 @@ from __future__ import annotations
 import ast
 import importlib.util
 import json
+import os
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -119,6 +129,7 @@ MIGRATION_1 = SRC / "bmod-skf" / "migration-1.toml"
 MIGRATE_COMMAND = REPO_ROOT / "tools" / "cli" / "commands" / "migrate.js"
 STEPS = REPO_ROOT / "tools" / "cli" / "lib" / "steps.js"
 SKILLS_CLI_JS = REPO_ROOT / "tools" / "cli" / "lib" / "skills-cli.js"
+V13_DEFAULTS_JS = REPO_ROOT / "tools" / "cli" / "lib" / "v13-defaults.js"
 UPGRADING = DOCS / "upgrading-to-13.md"
 CHANGES = REPO_ROOT / "changes"
 # The pin that keeps a BMAD v6 custom module on Skill Forge 12, as run against bmad-method 6.12.4, in the form the docs
@@ -161,6 +172,27 @@ def _skills_spec() -> str:
 
 SKILLS_SPEC = _skills_spec()
 SKILLS_CLI = f"npx {SKILLS_SPEC}"
+
+
+def _core_tools_release() -> str:
+    """The BMAD core-tools release the helper CLI's install steps add (CORE_TOOLS_RELEASE in v13-defaults.js). Each skills
+    CLI command of the docs that adds the core tools names it too, and no page names another one to add
+    (_module_refs). It is not the minimum SKF accepts (REQUIRED_BMAD there)."""
+    found = re.findall(r"^const CORE_TOOLS_RELEASE = '(\d+\.\d+\.\d+)';$", _read(V13_DEFAULTS_JS), re.M)
+    assert len(found) == 1, found
+    return found[0]
+
+
+CORE_TOOLS_RELEASE = _core_tools_release()
+
+
+def _required_bmad() -> str:
+    """The oldest `bmad` release Skill Forge accepts (REQUIRED_BMAD in v13-defaults.js)."""
+    [found] = re.findall(r"^const REQUIRED_BMAD = Object\.freeze\(\{[^}]*?version: '(\d+\.\d+\.\d+)'", _read(V13_DEFAULTS_JS), re.M)
+    return found
+
+
+REQUIRED_BMAD = _required_bmad()
 
 
 def _slice(text: str, start: str, end: str) -> str:
@@ -708,7 +740,7 @@ def test_getting_started_names_the_statuses_the_tool_report_prints():
         assert token in report, token
     commands = _slice(_read(GETTING_STARTED), "### The helper CLI", "### The tool report")
     install = next(line for line in commands.splitlines() if "skill-forge@latest update" in line)
-    assert ("print the install or update steps above, with Skill Forge pinned to the helper's version, and change "
+    assert ("print the install steps or the Skill Forge update steps above, with Skill Forge pinned to the helper's version, and change "
             "nothing") in install
     assert "they add the migration step after setup" in install
     status = next(line for line in commands.splitlines() if "skill-forge status" in line)
@@ -1190,6 +1222,39 @@ def test_tier_text_promises_t1_only_for_an_ast_grep_match():
     assert "one it cannot match is read by eye and stays T1-low" in _slice(concepts, "- **Forge:**", "\n")
 
 
+def test_docs_say_what_a_code_mode_stack_cites_and_what_t1_means_there():
+    """Step 4 of Stack Skill reads the project files that import a library, so a match there can be an import or a
+    call. SKF 14.4.0 and earlier labeled each match T1, whatever it matched."""
+    extract = _read(SRC / "skf-create-stack-skill" / "references" / "parallel-extract.md")
+    assert "Each subprocess reads the files that import its library" in extract
+    model, concepts = _read(SKILL_MODEL), _read(CONCEPTS)
+    tiers = _slice(model, "## Confidence Tiers\n", "\n## ")
+    note = _paragraph(tiers, "**A stack built from your project's code cites how your project uses a library.**")
+    for token in ("reads the files of your project that import each library",
+                  "names a line that imports or calls an export, not the line that defines it in the library",
+                  "check it in the library before you rely on it", "`T1` stands for a match on the definition here too",
+                  "a stack built by SKF 14.4.0 or earlier can also carry it on an import or a call"):
+        assert token in note, token
+    # Each sentence that ties T1 to any match, or names the cited lines, leads to that paragraph.
+    [forge] = [line for line in model.splitlines() if line.startswith("| **Forge** |")]
+    assert "[A stack built from your project's code](#confidence-tiers) is an exception" in forge
+    code_mode = _paragraph(model, "In code-mode, the source is your project repo")
+    assert "Most of those lines import or call an export; they do not define it" in code_mode
+    assert "[Confidence Tiers](#confidence-tiers)" in code_mode
+    label = _paragraph(concepts, "**The label follows the tool, not the tier.**")
+    assert ("A stack built from your project's code is an exception: most of its citations name a line where your "
+            "project imports or calls an export, not its definition") in label
+    assert "(/docs/skill-model.md#confidence-tiers) says what T1 means there" in label
+    # The other sentences that say which matches are T1 name the definition.
+    for page, rule in [
+        (concepts, "T1 for an ast-grep match on the export's definition, T1-low for any other read of the source."),
+        (concepts, "each export whose definition an ast-grep rule matches is T1"),
+        (_read(DOCS / "troubleshooting.md"), "each export whose definition an ast-grep rule matches is AST-verified"),
+        (model, "the structural guarantee covers the exports whose definition an ast-grep rule matched"),
+    ]:
+        assert rule in page, rule
+
+
 def test_receipt_pages_say_ast_means_an_ast_grep_match():
     """Each page that shows the `search` receipt says `[AST:]` is an ast-grep match and `[SRC:]` a read by eye."""
     pages = {
@@ -1261,6 +1326,39 @@ def test_docs_describe_the_skipped_ecosystem_check():
         assert stale not in _read(page), (page.name, stale)
 
 
+# The release notes on a Go module path's folder and tag. tools/changes.js refuses an edit to a fragment once it is
+# released, so each is read while it is there.
+QUICK_MODULE_FRAGMENTS = {
+    "quick-skill-module-path-host.yaml": (
+        "When the repository has no folder of the whole path, the run leaves out a major version in it (such as `v5`); when it has none "
+        "of these folders, the run reads the whole repository and records a warning.",),
+    "quick-skill-module-path-tags.yaml": (
+        "Quick Skill now finds the tag of a Go package whose version stands at the end of its path, as in",
+        "For a version 0 or 1, it looks for that version's tag in each folder of the path, the nearest first "
+        "(`service/s3/types/v1.50.0`, then `service/s3/v1.50.0`), and for the repository's own tag last. Until now it tried the first "
+        "and the last alone.",
+        "A repository can also tag a folder that is no Go module. So where it has another of these tags too, the tag of a folder in "
+        "between counts only when the repository holds that folder's `go.mod` and the package at that tag, and no other module's `go.mod` "
+        "lies between the two; else the run logs it and reads the next one. When the files at such a tag cannot be listed, the run reads "
+        "the repository's own tag, if it has one. The folder a host names for its module, such as `sdk`, counts as a folder in between at "
+        "any version.",
+        "where only a tag in between exists and the package is there, a headless run that stopped with `resolution-failure` (exit code "
+        "3) now goes on, and where the repository's own tag exists too, the run now reads the tag of the module in between in its place.",
+        "For a path that names the version's major number twice, such as",
+        "When the repository has no folder of the whole path and the run reads one without a major version in its place, it logs both "
+        "folders.",
+        "now finds the tag `v24.0.7` and gives a skill of version `24.0.7`; a headless run stopped there until now.",
+        "the skill now covers the folder the tag belongs to when the repository holds both folders.",
+        "With no version given, it then also records the warning `other_major_version` when the `go.mod` at the root of the default "
+        "branch, or in the folder it reads, names another major version than the path, as for "
+        "`pkg.go.dev/github.com/jackc/pgx/v4/pgxpool` once that branch holds `v5`."),
+    "quick-skill-shown-address.yaml": (
+        "the address Quick Skill shows no longer holds a user and password that stand in its path before a host, behind a scheme or "
+        "within one part of the path, also when a login stands before its own host.",
+        "A query whose `root` holds a `:` is left out too."),
+}
+
+
 def test_quick_skill_walkthrough_names_the_registry_lookup():
     """#582: every registry is asked, a language hint asks one, and a headless run records `also_found_in`."""
     resolve = _read(QUICK / "references" / "resolve-target.md")
@@ -1272,8 +1370,30 @@ def test_quick_skill_walkthrough_names_the_registry_lookup():
     step = _paragraph(_read(HOW_IT_WORKS), "Ferris turns your input into a GitHub repository.")
     for token in ("looked up on every registry of npm, PyPI and crates.io",
                   "(a language hint asks only that language's registry)", "an interactive run lists every candidate",
-                  "keeps the first registry's pick (npm, then PyPI, then crates.io)", "an `also_found_in` warning"):
+                  "keeps the first registry's pick (npm, then PyPI, then crates.io)", "an `also_found_in` warning",
+                  "For a Go module path such as `go.uber.org/zap`, he asks the path's own host and takes a GitHub repository only "
+                  "when that host names it."):
         assert token in step, token
+    assert ("GitHub URLs, or a Go module path (`go.uber.org/zap`, or its `pkg.go.dev` page) whose own host names a GitHub "
+            "repository. A path or page of one package, such as `cloud.google.com/go/storage`, gives a skill of that package's "
+            "folder. When the repository has no folder of the whole path, QS leaves out a major version in it (such as `v5`); when it "
+            "has none of these folders, QS reads the whole repository and records a warning. With no version given, QS reads the "
+            "default branch. When it left a major version out of the path as above, it then records a warning if the `go.mod` at the "
+            "repository's root, or in the folder it reads, names another one. A path on github.com gives the whole repository: for one folder of it, give its `pkg.go.dev` page or a "
+            "`/tree/<ref>/<folder>` URL.") in _read(DOCS / "workflows.md")
+    assert ("For a Go module path, QS looks for the tag of the package's own module first, such as `service/s3/v1.50.0`. When the "
+            "repository has no tag for that version,") in _read(DOCS / "workflows.md")
+    for name, sentences in QUICK_MODULE_FRAGMENTS.items():
+        fragment = REPO_ROOT / "changes" / name
+        for sentence in sentences if fragment.exists() else ():
+            assert _read(fragment).count(sentence) == 1, sentence
+    assert ("A `pkg.go.dev` page can show the version of a commit, `v0.0.0-<time>-<commit>`, which has no tag: when a package, a `?` or a "
+            "`#` follows it, QS records a warning and reads the default branch. With nothing after it, QS looks for its tag as for any "
+            "version, finds none, and a headless run stops.") in _read(DOCS / "workflows.md")
+    assert ("When no registry gives a GitHub repository and the package's own entry names one on another host, such as gitlab.com, he "
+            "stops and shows you that address in place of a search.") in step
+    assert ("When none gives a GitHub repository and the package's own entry names one on another host, QS stops, shows that address "
+            "and makes no web search (a headless run exits with `3`).") in _read(DOCS / "workflows.md")
 
 
 def test_forge_auto_entry_names_every_verdict_that_stops_ts():
@@ -1292,14 +1412,15 @@ def test_forge_auto_entry_names_every_verdict_that_stops_ts():
 
 
 def test_update_skills_helper_failed_fix_follows_its_message():
-    """#1315 item 15: `helper-failed` is skf-source-tree.py missing, or stopped before it printed a result. Setup brings
-    back only the first, so the Fix gives each case its own step, as load-baseline.md's message does."""
+    """#1315 item 15: `helper-failed` is skf-source-tree.py missing, stopped before it printed a result, or out of disk
+    space. Setup brings back only the first, so the Fix gives each case its own step, as load-baseline.md's message does."""
     blocked = _slice(_read(TROUBLESHOOTING), "### Update Skill stops with `blocked` before detecting changes", "\n### ")
-    assert "`helper-failed`: `skf-source-tree.py` is missing, or it was stopped before it printed a result." in blocked
+    assert ("`helper-failed`: `skf-source-tree.py` is missing, it was stopped before it printed a result, or the disk was full "
+            "when it wrote its files.") in blocked
     fix = _slice(blocked, "**Fix:**", "\n")
     assert ("For `helper-failed`, the message says which: when `skf-source-tree.py` is missing, ask your agent to run "
             "`bmad setup skf`; when the shell stopped it, re-run with a longer timeout for your shell tool, since a "
-            "first fetch of a large repository is slow.") in fix
+            "first fetch of a large repository is slow; when it says `No space left on device`, free disk space.") in fix
     assert "for `helper-failed`" not in fix
     message = _read(SRC / "skf-update-skill" / "references" / "load-baseline.md")
     for case in ("'the shell stopped it before it printed a result' when your shell tool's timeout ended it",
@@ -2087,13 +2208,30 @@ def test_audit_section_documents_upstream_the_baseline_and_label_differences():
     for token in ("stops with `no-baseline` (exit `3`) in every mode", "`@Ferris TS`", "`@Ferris CS`",
                   "a changed document is graded HIGH", "`source-unreadable` (exit `3`)", "`doc_fetch_failed`",
                   "`doc_not_hashed`", "`helper-missing` (exit `3`)",
+                  "a compose-mode stack, a stack built from your project's code or a docs-only skill re-reads no source and never "
+                  "stops for this, except a stack with a version 1 provenance map, which is still audited as before",
+                  "follows the same rule, unless its provenance map is version 1: with no recorded hash of the lines it cites it "
+                  "stops with `no-baseline`", "with no line that could be compared it stops with `source-unreadable`",
+                  "`citations_not_compared`",
                   "The `degraded` input and the `severity_rules_path` setting are gone"):
         assert token in baseline, token
     labels = _paragraph(section, "**Provenance labels:**")
     for token in ("follow the tool that read it", "T1 to T1-low", "**Provenance label differences (not drift)**",
                   "not counted in Total Drift Items"):
         assert token in labels, token
-    assert "Code-mode stacks are audited library by library" in section
+    stack = _paragraph(section, "**Stack skill support:**")
+    for token in ("records a hash of each cited line, and of each cited file inside the project (never their text)",
+                  "is MEDIUM drift", "is listed but not graded",
+                  "(`CLEAN, 1 of 10 citations reads differently, 1 of 4 cited files has changed since the build`)",
+                  "such as `default`, a label, or a name with an operator in it, is compared by its line alone and is never MEDIUM "
+                  "while its file exists",
+                  "A record whose file is gone is listed as not compared when that file lay in a folder that package managers fill, "
+                  "such as `.venv` or `node_modules`",
+                  "A stack built before SKF recorded these hashes stops with `no-baseline` (exit `3`)",
+                  "A stack with a version 1 provenance map is still audited as before, its exports as one list, since that map names no "
+                  "library: build it again with `@Ferris SS` to have its cited lines compared",
+                  "signatures, new exports or the files that show how two libraries work together (`co_import_files`)"):
+        assert token in stack, token
     report = _read(SRC / "skf-audit-skill" / "references" / "report.md")
     assert "The skill matches the source at `{audit_ref}`" in report
     context = " ".join(_read(SRC / "skf-audit-skill" / "scripts" / "build-result-context.py").split())
@@ -2103,6 +2241,7 @@ def test_audit_section_documents_upstream_the_baseline_and_label_differences():
     assert "`@Ferris US <name> --target-ref <upstream_ref>`" in output and "whatever the drift score" in output
     assert "CLEAN means the skill matches the source at the ref the audit read: the ref it was built from, or the " \
            "newer ref `[C]` audits" in output
+    assert "For a code-mode stack it means only that no cited export went missing and no library moved to another major version, among those that could be compared" in output
     assert "the source it was built from;" not in output
     assert "ready to export" not in output
     [row] = [line for line in _read(WORKFLOWS).splitlines() if line.startswith("| AS | `SKF_AUDIT_RESULT_JSON`")]
@@ -2286,7 +2425,8 @@ def test_settings_list_names_only_settings_that_take_effect():
                   'An override file that fails to parse, the team one or your personal one, stops the '
                   'customization script: the run warns as above and ignores both override files, which leaves '
                   'the guard off, so write the value quoted, such as `"true"`.',
-                  'Write it as two lines, `[workflow]` then `forbid_purge_in_headless = "true"`.',
+                  "Write it under the file's `[workflow]` line (add one if the file has none): "
+                  '`forbid_purge_in_headless = "true"`.',
                   "`--acknowledge-official`", "the TOML boolean `true`", "the six house-style tables"):
         assert token in settings, token
     rules = _headings(RA_REFS / "refinement-rules.md")
@@ -2350,8 +2490,9 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
     customizing = _slice(doc, "## Customizing a Workflow", "Settings every workflow has:")
     # The resolver reads the `[workflow]` table only, the first table of every bundled file.
     opening = _paragraph(customizing, "Every workflow ships a `customize.toml`")
-    assert ("Start the file with a `[workflow]` line, as the bundled file does: a setting above it is ignored "
-            "without a warning.") in opening
+    assert ("Start the file with a `[workflow]` line, as the bundled file does: the workflow ignores a setting above "
+            "it without a warning of its own, while from BMAD 7.3.0 `bmad setup` lists it under "
+            "`custom_incompatible`.") in opening
     for skill in _workflow_skills():
         tables = re.findall(r"^\[[^\]]+\]", _read(SRC / skill / "customize.toml"), flags=re.M)
         assert tables[:1] == ["[workflow]"], skill
@@ -2379,7 +2520,8 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
         assert token in resolver, token
     forger = _paragraph(customizing, "Ferris reads `_bmad/custom/skf-forger.toml`")
     # Ferris resolves `--key agent`: his override opens with `[agent]`, not the `[workflow]` the opening names.
-    assert "under an `[agent]` line, as his bundled file does (a `[workflow]` table there is ignored)" in forger
+    assert ("under an `[agent]` line, as his bundled file does (he ignores a `[workflow]` table there, and from BMAD "
+            "7.3.0 `bmad setup` lists it under `custom_incompatible`)") in forger
     tables = re.findall(r"^\[[^\]]+\]", _read(SRC / "skf-forger" / "customize.toml"), flags=re.M)
     assert tables[:1] == ["[agent]"], tables
     assert "--key agent" in _read(SRC / "skf-forger" / "SKILL.md")
@@ -2387,7 +2529,9 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
     arrays = sorted(key for key, value in agent.items() if isinstance(value, list))
     assert arrays == ["activation_steps_append", "activation_steps_prepend", "persistent_facts"], arrays
     for token in [f"`{key}`" for key in arrays] + ["`_bmad/custom/skf-forger.user.toml`",
-                                                   "roster values stay as shipped", "he has no `on_complete`",
+                                                   "His own run keeps his name, title and the other agent roster values as "
+                                                   "shipped, while BMAD's roster shows an `[agent]` name, title or "
+                                                   "icon override.", "He has no `on_complete`.",
                                                    "the warning line opens his greeting"]:
         assert token in forger, token
     assert "on_complete" not in agent
@@ -2459,6 +2603,7 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
         _read(SRC / "skf-rename-skill" / "customize.toml"), "on_complete")
     [on_complete] = [line for line in settings.splitlines() if line.startswith("- `on_complete`:")]
     for token in ("`on_complete`: a shell command to run after", DOCS_HOOK_CONTRAST,
+                  "Write it as one string: BMad core's list form is not read as a command here.",
                   "Every workflow except Campaign, Verify Stack and Setup Forge (Quick Skill and Stack Skill "
                   "included) calls it from your project root with",
                   "`--result-path=<result file>`", "the hook is skipped when the emitter wrote no result file",
@@ -2485,12 +2630,12 @@ def test_customizing_section_and_chain_docs_follow_the_activation():
     for token in ("such as `QS[cocoindex] TS EX`", "every step runs in headless mode",
                   "When the first code has no target and its input is not among the arguments",
                   "runs the chain as `QS[<input>] TS EX`", "stops before any workflow runs", CHAIN_HALT,
-                  CHAIN_HALT_EXAMPLE, "SF and SS take no input"):
+                  CHAIN_HALT_EXAMPLE, "SF and SS need no input"):
         assert token in aliases, token
     assert "such as `QS TS EX`" not in aliases
     chain = _paragraph(_slice(doc, "### Pipeline Aliases", "### How It Works"), "An alias given without its argument")
     for token in ("A chain of codes does the same", "runs the chain as `QS[<input>] TS EX`", CHAIN_HALT,
-                  CHAIN_HALT_EXAMPLE, "SF and SS take no input"):
+                  CHAIN_HALT_EXAMPLE, "SF and SS need no input"):
         assert token in chain, token
     syntax = _slice(doc, "### Syntax", "### Pipeline Aliases")
     codes = re.findall(r"^\| `@Ferris ([A-Z]{2})(\[[^\]]+\])?", syntax, re.M)
@@ -2921,7 +3066,7 @@ def test_update_steps_add_skill_forge_again_at_the_newer_tag_first():
     the re-add, as the helper's do, and name `npx skills update` only for an install from the default branch."""
     readd = f'{SKILLS_CLI} add "armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*"'
     for name, section in (
-        ("getting-started", _slice(_read(GETTING_STARTED), "### Updating Skill Forge", "### The helper CLI")),
+        ("getting-started", _slice(_read(GETTING_STARTED), "### Updating Skill Forge", "### Updating BMAD")),
         ("upgrading-to-13", _slice(_read(UPGRADING), "## Updating Skill Forge 13 later", "## Rolling back")),
     ):
         default_branch = f"Installed from the default branch, not a tag? `{SKILLS_CLI} update`"
@@ -3292,21 +3437,165 @@ def test_the_install_pages_quote_the_skills_cli_question_and_leave_the_answer_to
             if "skills CLI" in text and "your own terminal" in text:
                 assert "Use a terminal that no coding agent opened, or the skills CLI asks nothing." in text, name
     # BMAD's installer is not a way round that review, and no page says its questions hold one.
-    assert "Run with `--yes`, it shows no security review, so it does not replace that one" in _read(GETTING_STARTED)
-    assert ("Do not count on it for a security review: with `--yes` it shows none, and SKF has not tested whether it shows "
-            "one without.") in _read(UPGRADING)
+    assert "It shows no security findings, so it does not replace that review" in _read(GETTING_STARTED)
+    assert "Do not count on it for a security review: it shows none." in _read(UPGRADING)
+    assert "`npx bmad-method`. That installer shows no security findings." in _read(SYNERGY)
+
+
+def _updating_bmad() -> str:
+    return _slice(_read(GETTING_STARTED), "### Updating BMAD", "### The helper CLI")
+
+
+def test_updating_bmad_adds_each_module_at_the_release_of_the_install_step():
+    """The section's three commands add the core tools, the Method and Toolsmith at the release step 1 installs. What it
+    says `bmad setup` asks and removes was seen on the move from the oldest release Skill Forge accepts to that one, so
+    a move of either fails here until the section is followed again. The commands work over what BMAD's own installer
+    added too, which that installer's update moves with no findings shown."""
+    section, install = _updating_bmad(), _slice(_read(GETTING_STARTED), "## Install", "### Updating BMAD")
+    [block] = re.findall(r"```bash\n(.*?)```", section, re.S)
+    commands = [f'{SKILLS_CLI} add "bmad-code-org/BMAD-METHOD/skills/{module}#v{CORE_TOOLS_RELEASE}" --skill "*"'
+                for module in ("core-tools", "method", "toolsmith")]
+    assert block.splitlines() == commands
+    assert commands[0] in install
+    for token in (f"such as from {REQUIRED_BMAD} to {CORE_TOOLS_RELEASE}, add each BMAD module you have again at the new tag. "
+                  "Every project has the core tools; `/bmad status` lists the others. From your project folder, in your own terminal, run "
+                  "the line of each one you have:",
+                  "[read the security findings](#what-the-skills-cli-asks) before you answer, and choose the same scope as then",
+                  f"From {REQUIRED_BMAD} to {CORE_TOOLS_RELEASE}, these three modules ask nothing new.",
+                  f"in {CORE_TOOLS_RELEASE}, `bmad-ingest`, which `bmad-distill` replaces, and `bmad-qa-generate-e2e-tests`",
+                  # The words of 7.3.0's `bmad setup`, which lists a retired skill until it is removed.
+                  "Until you agree, it lists each as a problem, such as \"does not list the skill 'bmad-ingest'\", and does not "
+                  "call the install current.",
+                  "`npx bmad-method install` pins a module only when you name a tag. The lines above work for such an install too: they "
+                  "pin each module at the release Skill Forge is tested with, and show the security findings.",
+                  "The installer's own `npx bmad-method@7 update` moves every module installed without a tag to the newest commit of its "
+                  "default branch, Skill Forge included, and shows no security findings."):
+        assert token in section, token
+
+
+def test_updating_bmad_leaves_the_override_forms_to_troubleshooting():
+    """An override `bmad setup` lists is corrected as the troubleshooting entry shows: the section links to that entry,
+    by the anchor of its heading, and gives no form of its own, so the two cannot come apart. It may name a setting. Both
+    keep a setting that is in effect: one that is not, such as a key Skill Forge removed, is there to delete."""
+    section = _updating_bmad()
+    [heading] = [line for line in _read(TROUBLESHOOTING).splitlines()
+                 if line.startswith("### `bmad setup` lists an SKF override")]
+    anchor = re.sub(r"[^a-z0-9 -]", "", heading.removeprefix("### ").lower()).replace(" ", "-")
+    assert f"[Troubleshooting](/docs/troubleshooting.md#{anchor})" in section
+    assert "and do not delete a setting that is in effect just to clear the report" in section
+    assert "do not delete one that is in effect just to clear the report" in _read(TROUBLESHOOTING)
+    assert _forms_in(section, section) == []
+    for form in TYPED_FORMS:
+        key = form.split(" = ")[0]
+        assert not re.search(rf"\b{key}\s*=", section), key
+
+
+def test_synergy_puts_the_content_skill_in_amelias_own_file():
+    """From BMAD 7.3.0 Amelia builds, and reads `persistent_facts` under `[agent]` in her own file only: under
+    `[workflow]` there she does not start, and an entry in a Build skill's file does not reach her."""
+    build = _slice(_read(SYNERGY), "### Implement and Validate", "### Unattended Builds")
+    [block] = re.findall(r"```toml\n(.*?)```", build, re.S)
+    assert tomllib.loads(block) == {"agent": {"persistent_facts": ["file:.claude/skills/hono/SKILL.md"]}}
+    lead = _paragraph(build, "To keep one skill in front of Amelia in every session")
+    assert "to `persistent_facts` under `[agent]` in `_bmad/custom/bmad-agent-dev.toml`" in lead
+    after = _paragraph(build, "Write it under `[agent]`, not `[workflow]`")
+    for token in ("stops Amelia before she starts, with a `HALT` that names the key",
+                  "but on BMAD 7.3.0 Amelia does not read it: move it to her file"):
+        assert token in after, token
+    # On the older release, the sessions she starts for unattended work read another file.
+    many = _paragraph(build, f"On BMAD {CORE_TOOLS_RELEASE}, when Amelia orchestrates several stories, a fresh `bmad-agent-dev` builds each one")
+    assert many.endswith(f"and loads the same entry. On {REQUIRED_BMAD}, her unattended runs start `bmad-build-auto` instead, which does not read "
+                         "her file: add the entry to `persistent_facts` under `[workflow]` in `_bmad/custom/bmad-build-auto.toml` too.")
+    assert "(/docs/bmad-synergy.md#implement-and-validate)" in _updating_bmad()
+
+
+def test_synergy_says_which_bmad_release_it_describes():
+    """The page describes the release the install steps add. Skill Forge accepts an older one too, so each thing that
+    differs there is said of that release by name."""
+    synergy = _read(SYNERGY)
+    assert (f"it describes BMAD {CORE_TOOLS_RELEASE}, and says where {REQUIRED_BMAD}, the oldest release Skill Forge accepts, "
+            "differs.") in synergy
+    old, new = REQUIRED_BMAD, CORE_TOOLS_RELEASE
+    for token in (f"On BMAD {old}, Amelia hands each build to `bmad-build` or `bmad-build-auto`. BMAD {new} deprecates both: they still "
+                  "run, but only when you call them by name.",
+                  f"on BMAD {new}, its report holds a cited comparison that names no winner, and any advice stays in the chat; on {old} the "
+                  "report itself helps you choose.",
+                  f"On BMAD {old}, the default review of `bmad-build` reads both `AGENTS.md` and `CLAUDE.md`.",
+                  f"The entry works on BMAD {old} too, in a session you start with Amelia.",
+                  f"On BMAD {old}, `bmad-build` copies those paths into its plan,",
+                  f"On BMAD {old} the unattended skill is `bmad-build-auto`:",
+                  f"BMAD {new} still runs it, as a deprecated skill you call by name.",
+                  f"When it finds none, BMAD {new}'s `bmad-eval` writes them with you:",
+                  f"On BMAD {old} it always stops and says so, and you write the cases,",
+                  f"On BMAD {new} it edits the whole file, with no markers of its own,",
+                  f"A {new} retrospective (`bmad-retrospective`) can also propose cutting lines from `AGENTS.md`:",
+                  f"On BMAD {old}, `bmad-project-context` keeps its rules in a block between",
+                  f"BMAD {new} offers to remove those two markers."):
+        assert token in synergy, token
+    # The skills that 7.3.0 deprecates stand in no diagram and no trigger, where a reader would start one.
+    diagrams = re.findall(r"```mermaid\n(.*?)```", synergy, re.S)
+    triggers = [line for line in synergy.splitlines() if line.startswith("**Trigger")]
+    assert diagrams and triggers
+    for line in [*"".join(diagrams).splitlines(), *triggers]:
+        assert "bmad-build" not in line, line
+
+
+# The BMAD modules the docs give a command for.
+BMAD_MODULES = "core-tools|method|toolsmith"
+
+
+def _module_refs(text: str) -> set[str]:
+    """Each ref the text gives one of BMAD_MODULES to add, led by its `#`, in the three forms that can name one: after
+    the module's name, as in the skills CLI's source and in the `-m` or `--modules` value of BMAD's own installer, and in the
+    address on GitHub of the module's own folder, not of a skill or a file in it: that one shows a source. A skills CLI `add` with the source right after it and no ref gives an empty one. A
+    command of BMAD's installer that names no release (`npx bmad-method@7 install`) gives none: it takes the default
+    branch, and the pages for a project on BMAD v6 give it on purpose."""
+    source = rf"bmad-code-org/BMAD-METHOD/skills/(?:{BMAD_MODULES})"
+    return {*re.findall(rf"add [\"']?{source}([^\s\"'`]*)", text, re.I),
+            *re.findall(rf"(?<![\w-])(?:{BMAD_MODULES})(#[^\s\"'`,)]*)", text, re.I),
+            *(f"#{ref}" for ref in re.findall(rf"BMAD-METHOD/tree/([^\s\"'`)]+?)/skills/(?:{BMAD_MODULES})(?!/?[\w-])", text, re.I))}
+
+
+@pytest.mark.parametrize("text,refs", [
+    ('npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v1.2.3" --skill "*"', {"#v1.2.3"}),
+    ("npx skills@~1.12.2 add bmad-code-org/BMAD-METHOD/skills/core-tools --skill bmad", {""}),
+    ('npx skills add "bmad-code-org/BMAD-METHOD/skills/core-tools#main"', {"#main"}),
+    ("npx bmad-method@7.2.1 install -m 'core-tools#v1.2.3' -t claude-code", {"#v1.2.3"}),
+    ("npx bmad-method install --modules=method#v7.3.0,core-tools#v1.2.3,toolsmith#dev -y", {"#v7.3.0", "#v1.2.3", "#dev"}),
+    ("npx bmad-method install \\\n  -m core-tools#main", {"#main"}),
+    ("Name a tag for each, as in `-m core-tools#v1.2.3`.", {"#v1.2.3"}),
+    ('npx skills add "https://github.com/bmad-code-org/BMAD-METHOD/tree/v1.2.3/skills/core-tools" --skill "*"', {"#v1.2.3"}),
+    ("[the core tools](https://github.com/bmad-code-org/bmad-method/tree/main/skills/core-tools)", {"#main"}),
+    ("https://github.com/bmad-code-org/BMAD-METHOD/tree/v1.2.3/skills/method", {"#v1.2.3"}),
+    ("(https://github.com/bmad-code-org/BMAD-METHOD/tree/main/skills/toolsmith/)", {"#main"}),
+    # No release named, and no release of these modules.
+    ("npx bmad-method@7 install", set()),
+    ("npx bmad-method@7 install -m core-tools,method", set()),
+    ("npx bmad-method@7 install -m creative#v1.2.3", set()),
+    ("`github:bmad-code-org/BMAD-METHOD/skills/core-tools`", set()),
+    ("https://github.com/bmad-code-org/BMAD-METHOD/tree/v1.2.3/skills/creative", set()),
+    ("[her skill](https://github.com/bmad-code-org/BMAD-METHOD/tree/main/skills/method/bmad-agent-dev)", set()),
+], ids=["source", "no-ref", "branch", "installer", "installer-list", "installer-continued", "option-alone", "github-folder",
+        "github-link", "github-method", "github-slash", "installer-plain", "installer-no-ref", "installer-other-module", "record-source", "github-other-folder", "github-skill"])
+def test_the_refs_of_bmads_modules_are_read_in_each_form(text, refs):
+    assert _module_refs(text) == refs
 
 
 def test_the_docs_give_the_commands_the_helper_cli_prints():
     """The docs say the helper prints their install steps, and quote what it prints: both have one form of each command, and
-    neither a step that installs through BMAD's own installer, which shows no security review with `--yes`."""
+    neither a step that installs through BMAD's own installer, which shows no security findings."""
     steps = _read(STEPS)
-    for built in ('bmad: skillsCli(`add "${core}#v${REQUIRED_BMAD.version}" --skill "*"`),',
+    for built in ('bmad: skillsCli(`add "${core}#v${CORE_TOOLS_RELEASE}" --skill "*"`),',
                   'skf: skillsCli(`add "${REPOSITORY}#v${version}" --skill "*"`),',
                   "skillsUpdate: skillsCli('update'),", "skillsRemove: skillsCli('remove'),"):
         assert built in steps, built
     assert "bmad-method install" not in steps
-    core = f'{SKILLS_CLI} add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1" --skill "*"'
+    core = f'{SKILLS_CLI} add "bmad-code-org/BMAD-METHOD/skills/core-tools#v{CORE_TOOLS_RELEASE}" --skill "*"'
+    assert core in _read(REPO_ROOT / "CONTRIBUTING.md")
+    # Where a page or a skill names a release of one of these BMAD modules to add, it is this one: not the minimum, another
+    # release or a branch. _module_refs says which forms it reads, and that BMAD's own installer with no release passes.
+    for name, text in _printed_texts():
+        assert _module_refs(text) <= {f"#v{CORE_TOOLS_RELEASE}"}, name
     skf = re.compile(re.escape(f'{SKILLS_CLI} add "armelhbobdad/bmad-module-skill-forge#v') + r'\d+\.\d+\.\d+" --skill "\*"\n')
     for path in (README, DOCS / "index.md", GETTING_STARTED, UPGRADING):
         assert core in _read(path) and skf.search(_read(path)), path.name
@@ -3315,11 +3604,18 @@ def test_the_docs_give_the_commands_the_helper_cli_prints():
     left = _paragraph(guide, "When Skill Forge 12 was installed for several IDEs")
     # As migrate prints it: for the project's folders, so with -p.
     assert (f'To add Skill Forge for it at the version you installed in step 2, run `{SKILLS_CLI} add '
-            '"armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*" -p` in your own terminal') in left
+            '"armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*" -p` from the project folder, in your own terminal, as in '
+            "step 2, choosing that agent if the skills CLI lists it to pick (Claude Code, CodeBuddy or Trae).") in left
+    # And as its lines below the command say: which IDEs need no pick, which it cannot add, and why Kiro stays in the warning.
+    for told in ("The skills CLI includes the others without asking, unless it lists them to pick too, and it cannot add Skill Forge "
+                 "for iFlow.",
+                 "For Kiro, it adds Skill Forge to `.agents/skills/` alone, which Kiro's docs name for Kiro CLI 3.7.1 or later only, "
+                 "so the plan still warns about Kiro."):
+        assert told in left, told
     assert "addAgainCommand(at, 'project')" in _read(REPO_ROOT / "tools" / "cli" / "commands" / "migrate.js")
     # The commands the pages give to update have no scope, and the skills CLI proposes the last one chosen, for any skill.
     scope = "When it asks for the scope, choose the same one as in your first install."
-    updating = _slice(_read(GETTING_STARTED), "### Updating Skill Forge", "### The helper CLI")
+    updating = _slice(_read(GETTING_STARTED), "### Updating Skill Forge", "### Updating BMAD")
     for paragraph in (_paragraph(updating, "From your project folder, in your own terminal, add SKF again"),
                       _paragraph(guide, "Step 2 pinned Skill Forge to a tag"),
                       _paragraph(guide, "1. **Add Skill Forge again at a 14 tag**")):
@@ -3613,34 +3909,362 @@ def test_the_docs_say_how_ides_lists_add_up_across_config_files(tmp_path):
     assert ides("claude-code,cursor") == ["claude-code", "cursor"]
 
 
+# The words of a step that reads or names a commit, and of one that looks for uncommitted changes. Both are word lists: a step
+# that says it in other words passes. Each part has a sample in test_the_step_patterns_see_each_way_to_say_it.
+_READS_A_COMMIT = re.compile(r"source_commit|(?<!pre-)\bcommits?\b(?!-dir)|rev-parse|rev-list|ls-remote|for-each-ref|cat-file|merge-base|name-rev"
+                             r"|commit_sha|branches/|git/refs?/|\b(?-i:HEAD)\b|\bgit\b[^\n`]*\b(?:log|show|describe)\b", re.I)
+_CHECKS_THE_TREE = re.compile(r"uncommitted|not (?:yet )?committed|local(?:ly)? modif|--porcelain|update-index|\bdirty\b|\bworking[- ]tree\b"
+                              r"|\bgit\b[^\n`]*\b(?:status|diff|stash|ls-files)\b", re.I)
+# What Stack Skill and its render script say of a commit today, each once: a field that no step fills, the folder swap, and the
+# commit that a project's manifest pins a library to, which is none of the project's own.
+_STACK_COMMIT_WORDS = dict.fromkeys((
+    '"source_commit": {"{repo_1}": "{hash_1}", "{repo_2}": "{hash_2}"}', '"source_commit": null', "(`source_repo` / `source_commit` / `source_ref`)",
+    "`source_repo` and `source_commit` capture the upstream anchor(s)", "(`source_repo`, `source_commit`, `source_ref`) are `null`",
+    "`source_repo`, `source_commit` and `generated_at`", "source_commit, source_ref and generated_at)", "which §9 commits whole",
+    "### 9. Commit Staging Directory", "a second sha256 of its commit, its branch or what stands beside the version in its tag"), 1)
+# What Create Skill's extract step says of one, and how often: where the capture is described, the field of the run's record,
+# and the default branch.
+_EXTRACT_COMMIT_WORDS = {"source-commit capture, version reconciliation": 1, "Source Commit Capture and Version Reconciliation": 2,
+                         "`source_ref`, `source_commit`, `tag_resolution` (the object": 1, '"source_commit": "<source_commit>"': 1,
+                         "its `source_ref` is `HEAD`": 1,
+                         "A Quick-tier source on github.com is listed at `HEAD`, whatever `source_ref` the brief holds.": 1}
+_DOCS_FOLLOW = ("a step now speaks of a commit or of uncommitted changes. When it makes a row of the table in Verifying a Skill false, change the docs "
+                "first. When it does not, add its words, and how often they stand, to a list of known words for that scan.")
+
+
+def _beyond(texts: dict[str, str], pattern: re.Pattern, known: dict[str, int] | None = None) -> list[str]:
+    """Where the pattern matches the texts, once the known words are taken out, and the known words that do not stand in them
+    as often as `known` says: a new step can use the same words."""
+    known = known or {}
+    counts = {words: sum(text.count(words) for text in texts.values()) for words in known}
+    found = [f"{words!r} stands {count} times, not {known[words]}" for words, count in counts.items() if count != known[words]]
+    for name, text in texts.items():
+        for words in known:
+            text = text.replace(words, "")
+        found += [f"{name}: {match.group(0)}" for match in pattern.finditer(text)]
+    return found
+
+
+def test_the_step_patterns_see_each_way_to_say_it():
+    for text in ("git rev-parse main", "git rev-list -1 main", "git ls-remote origin", "the commit_sha field", "gh api repos/o/r/commits/main",
+                 "the project's HEAD", "`git -C {project-root} log -1 --format=%H`", "git show -s", "git describe --always", "git for-each-ref",
+                 "git cat-file -t main", "git merge-base a b", "git name-rev main", "gh api repos/o/r/branches/main --jq .sha",
+                 "gh api repos/o/r/git/ref/heads/main", "gh api repos/o/r/git/refs/heads/main", "Fill `source_commit`.",
+                 "the commit its lock file pins", "Record the commits.", "COMMIT ID"):
+        assert _READS_A_COMMIT.search(text), text
+    for text in ("Halt on uncommitted changes", "Uncommitted changes halt the run", "edits that are not committed", "status --porcelain", "a dirty folder", "the working tree",
+                 "the working-tree", "`git -C {source_root} status --short`", "`git diff --quiet main`", "git stash list", "git ls-files -m",
+                 "changes not yet committed", "local modifications", "a locally modified file", "git update-index --refresh"):
+        assert _CHECKS_THE_TREE.search(text), text
+    for text in ("the committed package", "`commit-dir` puts it in place", "the pre-commit gate", "git clone the repository", "`git fetch`, then log the result",
+                 "gh api repos/o/r/git/trees/main", "the head of the list", "the status of the run", "a git work tree with no .git in it", "Do not modify the inventory."):
+        assert not _READS_A_COMMIT.search(text) and not _CHECKS_THE_TREE.search(text), text
+    # Known words are taken out, and what stands next to them is still seen.
+    assert _beyond({"step": "It writes `source_commit`."}, _READS_A_COMMIT, {"It writes `source_commit`.": 1}) == []
+    assert _beyond({"step": "It writes `source_commit` from HEAD."}, _READS_A_COMMIT, {"It writes `source_commit`": 1}) == ["step: HEAD"]
+    # They are known as often as they stand: a new step can say the same, and one that goes takes its entry with it.
+    known, step = {"Set `source_commit`": 1}, "Set `source_commit` from the clone."
+    assert _beyond({"a": step, "b": step}, _READS_A_COMMIT, known) == ["'Set `source_commit`' stands 2 times, not 1"]
+    assert _beyond({"a": "Set nothing."}, _READS_A_COMMIT, known) == ["'Set `source_commit`' stands 0 times, not 1"]
+
+
 def test_the_docs_say_which_workflows_record_a_commit_sha():
-    """Create Skill records the commit it read the source at in metadata.json and Stack Skill one per repository in
-    its provenance map, while Quick Skill stages the ref it read, empty on the default branch, as `source_commit`: the
-    README and docs say so instead of promising every skill a commit SHA."""
-    assert '"source_commit": "<source_ref or empty>"' in _read(QUICK / "references" / "compile.md")
-    assert '"source_commit": {"{repo_1}": "{hash_1}"' in _read(
-        SRC / "skf-create-stack-skill" / "assets" / "provenance-map-schema.md")
-    quick = "holds only the tag or ref it read (empty for the default branch)"
+    """Create Skill records the commit it read when it clones a remote repository. At Quick tier it records what GitHub
+    gives for the default branch, after a failed clone null beside the ref it read, and for a local folder the HEAD of the
+    folder's repository, read as it stands. No step of Stack Skill says which commit its provenance map holds, and its
+    metadata.json has no field for one. Quick Skill records the ref it read. The README and the docs say so.
+
+    What it reads of the skills: the sentences below, and two word lists. _CHECKS_THE_TREE runs on every text file of
+    skf-create-skill and skf-create-stack-skill, on source-resolution-protocols.md and on skf-render-stack-metadata.py.
+    _READS_A_COMMIT runs on skf-create-stack-skill and skf-render-stack-metadata.py, and on Create Skill's extract.md alone,
+    since its other steps read commits on purpose. It fails on a new hit, until the docs follow or the words are known. It does
+    not see a step that uses other words, or a change in another script of bmod-skf that the steps come to call."""
+    texts = _skill_texts()
+    shared, scripts = "skills/bmod-skf/scripts/shared/references/", "skills/bmod-skf/scripts/"
+    protocols, render = texts[f"{shared}source-resolution-protocols.md"], texts[f"{scripts}skf-render-stack-metadata.py"]
+    create = {name: text for name, text in texts.items() if name.startswith("skills/skf-create-skill/")}
+    stack = {name: text for name, text in texts.items() if name.startswith("skills/skf-create-stack-skill/")}
+    quick = {name: text for name, text in texts.items() if name.startswith("skills/skf-quick-skill/")}
+    assert create and stack and quick
+    # Create Skill: a clone, no clone, a local folder, the tags.
+    access = create["skills/skf-create-skill/references/remote-source-access.md"]
+    extract = create["skills/skf-create-skill/references/extract.md"]
+    tree_helper = texts[f"{scripts}skf-source-tree.py"]
+    unavailable = _slice(tree_helper, "def _unavailable(", "\ndef ")
+    resolve = _slice(tree_helper, "\ndef resolve(args", "_unavailable_or_late(\"fetch-failed\"")
+    capture = _slice(protocols, "## Source Commit Capture", "\n## ")
+    for text, token in ((access, "`source_commit` ← `source_commit`"), (access, "- **`unavailable`** (exit 3): no commit could be read"),
+                        (unavailable, '"source_commit"'),
+                        # A failed clone keeps the ref resolve picked, and the steps read the files at it.
+                        (access, "bind `source_ref` ← `source_ref` when it is not null and as **The Ref Without Git** below says otherwise, and extract with the Quick tier strategy"),
+                        (access, "uv run {sourceTreeHelper} ref --brief \"{brief_path}\""),
+                        (access, "Keep `{source_root}` the remote URL and `source_commit` null"),
+                        (resolve, "out.update(source_ref=ref, ref_kind=kind)"),
+                        *((text, "'repos/{github_repo}/git/trees/{source_ref}?recursive=1'") for text in (
+                            texts[f"{shared}entry-points-by-hand.md"], create["skills/skf-create-skill/references/component-extraction.md"], protocols)),
+                        (protocols, "--ref='{source_ref}'"),
+                        (create["skills/skf-create-skill/references/compile.md"], "and `source_ref` (a tag, a branch or `HEAD`) from the inventory's `run`"),
+                        (extract, "The Quick-tier source is read through `gh_bridge`"),
+                        (extract, "its `source_ref` is `HEAD`"), (texts[f"{shared}extraction-patterns.md"], "`gh_bridge.read_file(github_repo, path, source_ref)`"),
+                        (capture, '- **Local path:** `git -C "{source_root}" rev-parse HEAD`, if the path is a git repo'),
+                        (capture, "- **Quick tier, source on github.com:** `gh api"),
+                        (capture, "(not a git repo, API unavailable), set `source_commit: null`"),
+                        *((texts[f"{shared}skill-sections.md"], f"[{tag}:") for tag in ("AST", "SRC", "EXT"))):
+        assert token in text, token
+    assert '"source_ref"' not in unavailable, "a failed clone keeps no ref: the docs say source_ref names it"
+    assert _beyond({**create, **stack, "protocols": protocols, "render": render}, _CHECKS_THE_TREE) == [], _DOCS_FOLLOW
+    assert _beyond({"extract": extract}, _READS_A_COMMIT, _EXTRACT_COMMIT_WORDS) == [], _DOCS_FOLLOW
+    # Stack Skill: the map's field, no field in metadata.json, no step that fills the map's, the two citation forms.
+    schema = stack["skills/skf-create-stack-skill/assets/provenance-map-schema.md"]
+    assert '"source_commit": {"{repo_1}": "{hash_1}"' in schema and '"source_commit": null' in schema
+    contract = _slice(stack["skills/skf-create-stack-skill/assets/metadata-contract.md"], "```json", "\n```\n")
+    assert '"skill_type": "stack"' in contract and "source_commit" not in contract and "source_repo" not in contract
+    assert _beyond({**stack, "render": render}, _READS_A_COMMIT, _STACK_COMMIT_WORDS) == [], _DOCS_FOLLOW
+    assert "[from skill: {library}]" in render and '({_flat(source)}:{number})' in render
+    # Quick Skill: the ref it read, no provenance map and no citation.
+    assert '"source_commit": "<source_ref or empty>"' in quick["skills/skf-quick-skill/references/compile.md"]
+    assert [name for name, text in quick.items() if re.search(r"provenance-map|\[(?:AST|SRC|EXT):", text)] == []
+
+    ref_only = "holds only the tag or ref it read (empty for the default branch)"
     receipt = _slice(_read(GETTING_STARTED), "## What a skill looks like", "## Install")
-    for token in ("Create Skill records the commit SHA those lines were read at in the skill's `metadata.json`",
-                  "and Stack Skill one per repository in its provenance map",
-                  "Quick Skill records only the tag or ref it read, and nothing when it read the default branch"):
+    for token in ("When Create Skill clones the source repository, the skill's `metadata.json` also records the commit SHA it read.",
+                  "Quick Skill writes no receipts for its exports: it records only the tag or ref it read, and nothing when it read the default branch.",
+                  "A stack skill cites your project's code and installed libraries, or the skills it was composed from, and its `metadata.json` "
+                  "names no commit."):
         assert token in receipt, token
     readme = _slice(_read(README), "## Verifying a Skill", "## Help SKF Improve")
-    for token in (f"it keeps no provenance map, and its `source_commit` {quick}",
-                  "A stack skill lists them per repository in its `provenance-map.json` instead."):
+    for token in ("In a skill that Create Skill compiled from a remote repository it cloned, or from a folder that git tracks, with no uncommitted "
+                  "changes, you can check for yourself", "\nOther kinds of skill record less:\n",
+                  f"it has no provenance map and no citations for its exports, and its `source_commit` {ref_only}",
+                  "- **A stack skill:** its `metadata.json` names no repository and no commit.",
+                  "- **A skill built from any other local folder:**",
+                  "`source_commit` is the commit its git repository was on, or `null` outside git. Changes you had not committed are read too, "
+                  "and nothing marks them as uncommitted. A folder that git ignores, unless it is a git repository of its own, gets the "
+                  "commit of the project around it, which holds none of its files.",
+                  "- **A skill built from a repository that Create Skill did not clone:** its files were read from GitHub one by one. At Quick tier, they "
+                  "come from the default branch, and `source_commit` is the commit GitHub gave for that branch, if it gave one. After a failed clone, they "
+                  "come from the ref Create Skill resolved (the `source_ref` in `metadata.json`), or from the default branch when it resolved none, and "
+                  "`source_commit` is `null`.",
+                  "/verifying-a-skill/#what-each-workflow-records)"):
         assert token in readme, token
-    audit = _slice(_read(VERIFYING), "## The three-step audit", "### 2. Open the skill's `provenance-map.json`")
-    for token in ("their `source_commit` holds only the tag or ref Quick Skill read (empty for the default branch)",
-                  "- `source_commit`: the exact commit SHA Create Skill compiled the skill from"):
-        assert token in audit, token
+    records = _slice(_read(VERIFYING), "## What each workflow records", "\n## ")
+    assert ("The audit below fits a skill that Create Skill compiled from a remote repository it cloned, or from a folder that git tracks, with no "
+            "uncommitted changes.") in records
+    rows = dict(re.findall(r"^\| ((?:Create|Stack|Quick) Skill[^|]*) \| (.*) \|$", records, re.M))
+    for row, tokens in {
+        "Create Skill, from a remote repository it cloned (Forge tier and above, and at Quick tier when the repository is on another host than "
+        "GitHub)": (
+            "A file and a line in the repository | The commit the files were read at",),
+        "Create Skill at Quick tier, from a repository on GitHub (it clones none)": (
+            "read from GitHub one by one, from the default branch, whatever version you target | The commit GitHub gave for that branch when the run asked, "
+            "or `null` when it gave none",),
+        "Create Skill, from a repository on GitHub it failed to clone (Forge tier and above)": (
+            "read from GitHub one by one, at the ref Create Skill resolved (the `source_ref` in `metadata.json`), or from the default branch when it "
+            "resolved none | `null`",),
+        "Create Skill, from a local folder": (
+            "which `source_repo` names | The commit the folder's git repository was on, or `null` outside git.",
+            "does not check for uncommitted changes", "A folder that git ignores inside your project, unless it is a git repository of its own, gets your project's commit, which holds "
+            "none of its files"),
+        "Create Skill, docs only": ("(`[EXT:...]`) | `null`",),
+        "Stack Skill, from your project's code": (
+            "in your own code or in a library's installed copy | Not in `metadata.json`.",
+            "no step of the workflow says which commit goes there, so do not rely on it"),
+        "Stack Skill, composed from other skills": ("(`[from skill: ...]`) | None",),
+        "Quick Skill": ("Nothing for its exports, and it keeps no provenance map.", "Only the tag or ref Quick Skill read (empty for the default branch)"),
+    }.items():
+        cells = rows.pop(row, "")
+        for token in tokens:
+            assert token in cells, (row, token)
+    assert rows == {}, "a row this test does not read"
     why = _slice(_read(DOCS / "why-skf.md"), "## How you check a citation", "\n## ")
-    for token in ("A stack skill lists them per repository in its `provenance-map.json` instead.",
-                  f"no provenance map, and its `source_commit` {quick}"):
+    for token in (f"no provenance map and no citations for its exports, and its `source_commit` {ref_only}",
+                  "A stack skill (SS) records no repository and no commit in its `metadata.json`",
+                  "`source_commit` is `null` outside git, and nothing marks a change you had not committed as uncommitted.",
+                  "the commit Create Skill recorded for it (`source_commit`)",
+                  "When Create Skill did not clone the repository, it read the files from GitHub one by one. At Quick tier, they come from the default "
+                  "branch, and `source_commit` is the commit GitHub gave for that branch, if it gave one. After a failed clone, they come from the ref Create "
+                  "Skill resolved (`source_ref`), or from the default branch when it resolved none, and `source_commit` is `null`."):
         assert token in why, token
-    for name, text in (("getting-started", receipt), ("README", readme), ("verifying-a-skill", audit), ("why-skf", why)):
-        assert "`metadata.json` records the commit SHA" not in text, name
-        assert "the exact commit SHA the skill was compiled from" not in text, name
+
+
+def test_an_ignored_folder_has_the_commit_the_docs_say(tmp_path):
+    """The capture is `git -C <folder> rev-parse HEAD`: in a folder the project ignores, the project's commit, which holds none
+    of its files, unless the folder is a git repository of its own, whose commit holds them."""
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+    def git(folder, *args):
+        options = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+        return subprocess.run(["git", "-C", str(folder), *options, *args], env=env, capture_output=True, text=True, encoding="utf-8",
+                              check=True).stdout.strip()
+
+    project, plain, clone = tmp_path / "project", tmp_path / "project" / "vendor" / "plain", tmp_path / "project" / "vendor" / "clone"
+    for folder in (plain, clone):
+        folder.mkdir(parents=True)
+        (folder / "index.js").write_text("", encoding="utf-8")
+    (project / ".gitignore").write_text("vendor/\n", encoding="utf-8")
+    for folder in (project, clone):
+        git(folder, "init", "-q")
+        git(folder, "add", ".")
+        git(folder, "commit", "-q", "-m", "first")
+    heads = {folder: git(folder, "rev-parse", "HEAD") for folder in (project, plain, clone)}
+    assert heads[plain] == heads[project] != heads[clone]
+    assert git(project, "ls-tree", "-r", "--name-only", "HEAD") == ".gitignore"
+    assert git(clone, "ls-tree", "-r", "--name-only", "HEAD") == "index.js"
+
+
+def test_the_docs_say_that_a_version_is_a_label_at_quick_tier():
+    """At Quick tier Create Skill reads the default branch of a remote repository. A version the brief targets, which forge-auto
+    sets from its pin or from the latest release, still becomes the skill's version, and nothing warns. The docs say so where
+    they speak of versions and pins."""
+    texts = _skill_texts()
+    protocols = texts["skills/bmod-skf/scripts/shared/references/source-resolution-protocols.md"]
+    auto_scope = texts["skills/skf-analyze-source/references/step-auto-scope.md"]
+    for text, token in ((protocols, "A Quick-tier source on github.com reads `HEAD`."),
+                        (protocols, "If `brief.target_version` is present, use it as the authoritative version for the skill. Do not warn about a "
+                                    "brief-vs-source version mismatch"),
+                        # A local folder is read as it stands.
+                        (protocols, "When `brief.target_version` is set AND `source_repo` is a local path:"),
+                        (protocols, 'Proceed with local files as-is. Set `source_ref` to `"local"`.'),
+                        (auto_scope, "**For a local path (`{kind}` is `local`) when `--pin` is provided:** Emit a warning:"),
+                        (auto_scope, "**For repo URLs when `--pin` is not provided (default):**"),
+                        (auto_scope, '| `"tag"` | `{pinned_version}` | `{pinned_ref}` |')):
+        assert token in text, token
+    for page, tokens in {
+        "concepts.md": ("With Create Skill at Quick tier, a version you target on GitHub is a label only, as described below.",
+                        "At Quick tier, Create Skill does read the default branch of a GitHub repository, whatever version you target: the skill still carries that version, and no "
+                        "warning says that its code came from the default branch."),
+        "forge-auto.md": ("Without `--pin`, SKF targets a GitHub repo's latest release tag, and otherwise uses the latest commit. For a repository on "
+                          "GitHub, both need Forge tier or above: at Quick tier, Create Skill reads its default branch, whatever you pin, while the skill "
+                          "still carries the version of the tag you pinned, or of the latest release SKF found, and no warning says that its code came from "
+                          "the default branch. A repository on another host is read through git at every tier, at the version its brief names.",),
+        "workflows.md": ("- `target_version` pins a version of a remote repository, at Forge tier and above, and at Quick tier when it is on another "
+                         "host than GitHub; for a GitHub repository at Quick tier, and for a local folder, it only labels the skill (see [Version Pinning](/docs/concepts.md#version-pinning)).",
+                         "(add `--pin <version>` to pin a version of a GitHub repository, at Forge tier and above: see [Version "
+                         "Pinning](/docs/concepts.md#version-pinning))"),
+    }.items():
+        for token in tokens:
+            assert token in _read(DOCS / page), (page, token)
+
+
+def test_each_page_keeps_the_scope_of_its_claims():
+    """The parts of the scope that no wording in DISPROVED_CLAIMS can hold, since a page would lack them: a mismatch is no bug
+    when a folder held uncommitted changes, forge-auto runs Create Skill, what the two metadata.json fields hold, which skills
+    the README's audit describes, which mismatch CONTRIBUTING asks to report, what a draft and a composed stack name, the
+    site's hero, and that Create Skill clones a remote repository when it can, and when it cannot, stops for one on another host
+    than GitHub and records no commit for one on GitHub."""
+    not_a_bug = "unless the skill was built from a local folder with changes you had not committed."
+    for page, tokens in {
+        README: (not_a_bug, "compiles it with Create Skill, then tests and exports it",
+                 "describes a skill that Create Skill compiled from a repository it cloned, or from documentation pages it could fetch."),
+        REPO_ROOT / "CONTRIBUTING.md": (
+            "in a skill that Create Skill compiled from a remote repository doesn't resolve to the claimed line at the claimed commit",
+            "first check that the folder held no uncommitted changes, since nothing in the skill says that it did."),
+        DOCS / "bmad-synergy.md": ("(a Quick Skill draft names the repository, and a stack composed from skills names those skills)",),
+        DOCS / "how-it-works.md": ("That path also reads a remote repository at one commit when it can clone it, and records that commit; at Quick "
+                                   "tier it does so only for a repository on another host than GitHub.",),
+        SKILL_MODEL: ("when Create Skill cannot clone a repository on GitHub (it stops for one on another host)",),
+        DOCS / "why-skf.md": (not_a_bug,),
+        DOCS / "index.md": ("It scopes the skill, compiles it with Create Skill, tests it and exports it",
+                            "Instructions for your AI, built from real source code and docs you can check them against.",
+                            f"{TAGLINE_COMMIT} At Forge tier and above, and at Quick tier from another host than GitHub, Create Skill clones a "
+                            "remote repository when it can.\n"),
+        DOCS / "examples.md": ("its draft has no citations for its exports.",),
+        VERIFYING: (not_a_bug, "- `source_commit`: the commit SHA Create Skill recorded for the source ([what it says about each kind of source]"
+                    "(#what-each-workflow-records))", "- `source_repo`: the source repository, or the local folder",
+                    "records the commit the folder's git repository is on, or `null` outside git, without checking for uncommitted changes.",
+                    "When it cannot read a GitHub repository into a checkout, it reads the files from GitHub one by one and records `null`: see "
+                    "[What each workflow records](#what-each-workflow-records). When it cannot read a repository on another host, it stops.",
+                    "| What commit was the source at? | `skills/{name}/{version}/{name}/metadata.json` → `source_commit` (see [What each workflow "
+                    "records](#what-each-workflow-records)) |"),
+    }.items():
+        for token in tokens:
+            assert token in _read(page), (page.name, token)
+
+
+def _plain(text: str, marks: str = "*") -> str:
+    """The text on one line, without the marks and the underscores of emphasis. One inside a name, as in `source_commit`,
+    stays."""
+    return " ".join(re.sub(rf"[{marks}]|(?<!\w)_|_(?!\w)", "", text).split())
+
+
+# The one sentence with which a tagline may speak of a commit: it is true for each row of the table in Verifying a Skill.
+# TAGLINE_CITES is the model of one that says exports cite their source. A new true sentence is added here on purpose.
+TAGLINE_COMMIT = "When Create Skill clones the source repository, the skill also records the commit it read."
+TAGLINE_CITES = "In a skill compiled with Create Skill, almost every documented export cites its source."
+TAGLINE_ADVICE = (f"A tagline speaks of a commit in these words only: {TAGLINE_COMMIT!r} To say that exports cite their source, follow this one: "
+                  f"{TAGLINE_CITES!r} It names Create Skill and no other workflow, and says 'almost every'. What a Quick Skill draft or a stack "
+                  "skill lacks is true too, but belongs further down the page.")
+_A_COMMIT = re.compile(r"(?<![^\W_])(?:commit(?:s|ted)?|shas?|revisions?|pin(?:s|ned)?|hash(?:es)?|tags?|snapshots?|(?-i:HEAD))(?![^\W_])", re.I)
+_CITES_ITS_SOURCE = re.compile(r"\b(?:cit(?:e|es|ed|ing)|(?<!check a )citations?|receipts?|file:line|files? and lines?"
+                               # A line to copy into a terminal is no line of a source.
+                               r"|(?<!copy )(?<!paste )(?<!run )(?<!add )(?<!type )(?<!enter )(?:an?|the|its|exact) lines?|(?:link(?:s|ed)?|point(?:s|ed)?|trac(?:e|es|ed|eable)|tied|anchored) (?:back|to))\b", re.I)
+_CITES_ELSEWHERE = re.compile(r"\b(?:(?:quick|stack) skills?|QS|SS|forge-quick|capstones?|other workflows?)\b", re.I)
+
+
+def _tagline_faults(text: str) -> list[str]:
+    """Each sentence of a tagline that promises more than every skill keeps: one that speaks of a commit and is not
+    TAGLINE_COMMIT, or one that says exports cite their source and does not name Create Skill alone or say "almost
+    every". "Check a citation" invites, and promises nothing. The three patterns are word lists: a promise in other words
+    passes."""
+    return [sentence for sentence in re.split(r"(?<=[.!?])\s+", _plain(text, "*`"))
+            if (_A_COMMIT.search(sentence) and sentence != TAGLINE_COMMIT)
+            or (_CITES_ITS_SOURCE.search(sentence) and not (
+                "Create Skill" in sentence and "almost every" in sentence.lower() and not _CITES_ELSEWHERE.search(sentence)))]
+
+
+def test_no_tagline_promises_a_commit_or_a_citation_for_every_skill():
+    """A Quick Skill draft has no citations for its exports, a stack skill cites other places, and what a skill records of a
+    commit depends on its workflow and its source (test_the_docs_say_which_workflows_record_a_commit_sha). So the taglines of the README and the site, the site's description and
+    the first lines of CONTRIBUTING speak of a commit in one sentence only, and say whose exports cite their source."""
+    for wrong in (
+            # Taglines before this check, and a commit under other names.
+            "The exports a skill documents link back to their upstream: a specific `file:line` at a pinned commit.",
+            "Instructions for your AI that cite their source: a file and line at a pinned commit, or a documentation URL.",
+            "When the source is in git, the skill records its commit too.",
+            *(f"Every skill is built {what}." for what in ("at a commit", "from commits", "from committed code", "at a SHA", "from SHAs", "at one revision",
+                                                           "from known revisions", "from a pinned source", "from source it pins", "on a pin",
+                                                           "at a git hash", "from hashes", "at its source's HEAD", "at a tag", "from tags",
+                                                           "from an upstream snapshot", "from snapshots")),
+            TAGLINE_COMMIT.upper(), "Every skill records the tag it was built from.", "Every skill is anchored to the exact upstream snapshot.",
+            "Every skill records its `source_commit`.", f"{TAGLINE_CITES} Every skill records its `source_commit`.",
+            f"{TAGLINE_CITES} Every skill records its commit too.", f"{TAGLINE_COMMIT} So every skill has a commit.",
+            # Exports that cite, with no scope or half of one.
+            *(f"Its exports {do} their source." for do in ("cite", "cited", "are citing")), "Each export cites its source.",
+            *(f"Its exports {verb} {where} their source." for where in ("to", "back to") for verb in (
+                "link", "links", "are linked", "point", "points", "are pointed", "trace", "traces", "are traced", "are traceable")),
+            *(f"Each export has {what}." for what in ("a citation", "citations", "a receipt", "receipts", "a file:line", "a file and line",
+                                                      "a file and a line", "a file and the line", "files and lines", "a `file` and a `line`")),
+            "In a skill compiled with Create Skill, every documented export cites its source.",
+            "In a skill, almost every documented export cites its source.", "Create Skill almost always cites every export.",
+            "Each export is tied to its source.", "Each export is anchored to its source.", "Instructions for your AI, each tied to a line of real source code.",
+            *(f"Each export names {line} it came from." for line in ("the line", "a line", "an exact line", "its line", "the exact lines")),
+            # Another workflow beside Create Skill, before it or after it.
+            *(TAGLINE_CITES.replace("Create Skill", names) for names in (
+                "Create Skill or Quick Skill", "Stack Skill or Create Skill", "Create Skill, Quick Skill or Stack Skill", "Create Skill (or QS)",
+                "Create Skill or SS", "Create Skill or forge-quick", "Create Skill or a campaign's capstone", "Create Skill (or one of the capstones)")),
+            f"{TAGLINE_CITES[:-1]}, and so does every other workflow's skill.", f"{TAGLINE_CITES[:-1]}, as in other workflows.",
+            "In stack skills and what Create Skill writes, almost every export cites its source.",
+            "In quick skills and what Create Skill writes, almost every export cites its source."):
+        assert _tagline_faults(wrong), wrong
+    for true in (TAGLINE_CITES, TAGLINE_COMMIT, f"{TAGLINE_CITES} {TAGLINE_COMMIT}", f"_{TAGLINE_CITES}_ **{TAGLINE_COMMIT}**",
+                 "Instructions for your AI, built from source code and docs.", "Head to the docs to see how.",
+                 "Create Skill cites the file and line, or the documentation URL, for almost every export it documents.",
+                 "Almost every documented export cites its source in a skill compiled with Create Skill.", "Install it with one line in a terminal.",
+                 "Copy a line into your terminal to install it.", "Paste the line below into your terminal.", "Run the line below to install it.",
+                 "Type the line below into your terminal to install it.", "Enter the line below in a terminal.",
+                 "Check a citation yourself, in three steps."):
+        assert _tagline_faults(true) == [], true
+    front = yaml.safe_load(_read(DOCS / "index.md").split("---\n")[1])
+    readme, contributing = _paragraph(_read(README), "_Skill Forge analyzes"), _paragraph(_read(REPO_ROOT / "CONTRIBUTING.md"), "SKF turns code and docs")
+    for name, text in {"README": readme, "site": front["hero"]["tagline"], "site description": front["description"],
+                       "CONTRIBUTING": contributing}.items():
+        assert _tagline_faults(text) == [], f"{name}: {TAGLINE_ADVICE}"
+    assert len(front["hero"]["tagline"]) <= 100, "the hero is one short line: keep it to 100 characters"
+    assert len(front["description"]) <= 160, "a search result cuts a longer description: keep it to 160 characters"
+    for text in (readme, contributing):
+        assert "In a skill compiled with Create Skill, almost every documented export cites" in text, TAGLINE_ADVICE
+    assert readme.endswith(f"{TAGLINE_COMMIT}_"), TAGLINE_ADVICE
 
 
 # Claims the public pages made and a reader could disprove, in lower case with single spaces and no emphasis marks. A
@@ -3666,14 +4290,36 @@ DISPROVED_CLAIMS = (
     "one command. one verified skill",
     # What the project does with a bug report is not automatic.
     "skf will republish the skill",
+    # Each skill has a commit, and a stack skill one for each repository, or its exports cite one.
+    "line at a pinned commit", "`file:line` at a pinned commit", "ast + pinned commit", "a line at one commit", "structure at the pinned commit",
+    "back to an upstream commit", "to upstream repo commits", "when the source is in git", "the skill records its commit", "records the exact commit it read",
+    "the exact commit each skill is built from", "every skill records the exact version", "a skill and its citations describe one commit",
+    "citations always describe one commit", "below are read at this commit", "lists them per repository", "stack skill one per repository",
+    "one commit per repository", "look up a stack skill's commits", "trace to library repos",
+    "`metadata.json` records the commit sha", "the exact commit sha the skill was compiled from",
+    # Each skill's exports cite their source, whichever workflow wrote it.
+    "with create skill or stack skill, almost", "documented exports cite", "documented exports in the body cite", "exports it documents come",
+    "what it extracts cites", "each instruction to its source", "each instruction cites", "with citations to real source code",
+    "instructions with citations", "frozen with citations", "line of a compiled skill has a citation", "any export a skill cites", "tracing any export",
+    "where each documented symbol came from", "machine-readable provenance for every skill", "always bugs",
+    # Some instructions of a Quick Skill draft have a citation, or it is the one kind of skill that lacks them.
+    "no receipt on each instruction", "no citation on each instruction", "per-line receipts", "quick skill (qs) is the exception",
+    "quick skill (`@ferris qs`) is the exception", "skills compiled at the quick tier",
+    # Create Skill reads the tag of the version at each tier, and each skill has both files, with or without Export Skill.
+    "git tag and clones from it", "locked to that exact api surface", "every skill ships two files", "every skill skf compiles ships", "every skill generates both", "every skill is shipped",
+    # An editor's built-in context knows the project's own code.
+    "uses generic training data, not your project",
 )
+DISPROVED_ADVICE = ("These words are kept out of the public pages wherever they stand, in a denial, a quotation or a code block too. Say a true sentence "
+                    "in other words: 'almost every documented export' and 'in a skill compiled with Create Skill' for a citation, "
+                    f"{TAGLINE_COMMIT!r} word for word for a commit, 'names no commit' or 'no citations for its exports' for what a skill lacks.")
 # Each documented export cites its source, in other words. "Not all exports cite one", "almost every export does", "if
 # each export cites one" and "checks that each export has one" say something else.
 EVERY_EXPORT_CITES = re.compile(
     r"(?<!almost )(?<!nearly )(?<!not )(?<!if )(?<!whether )(?<!check that )(?<!checks that )"
     r"\b(?:each|every|any|all)(?: of)?(?: the)? (?:documented )?(?:exports?|symbols?)"
     r"(?: (?:that )?(?:a|the|your) skill documents| (?:that )?it documents)?(?: in the body)?"
-    r" (?:cites?\b|comes? from\b|(?:is |are )?tied to\b|(?:links?|points?|traces?)(?: back)? to\b"
+    r" (?:cites?\b|comes? from\b|(?:is |are )?(?:tied|traceable) to\b|(?:links?|points?|traces?)(?: back)? to\b"
     r"|(?:carr(?:y|ies)|has|have|comes? with)\b[^.]{0,30}\b(?:citations?|receipts?|sources?|provenance|file and)\b)")
 # A reader checks a citation in a minute, in other words, with the time first or last. Quick Skill's draft is that fast,
 # and the health check is no check of a citation.
@@ -3700,7 +4346,7 @@ CHECKED_SOON = re.compile(f"(?:{_CHECKED} {_A_CITATION}(?: yourself| in `[^`]+`)
 
 def _disproved_claims(text: str) -> list[str]:
     """The disproved claims the text makes, whatever its line breaks, letter case and emphasis marks."""
-    flat = " ".join(re.sub(r"[*_]", "", text).lower().split())
+    flat = _plain(text).lower()
     return [stale for stale in DISPROVED_CLAIMS if stale in flat] + [
         match.group(0) for pattern in (EVERY_EXPORT_CITES, CHECKED_IN_A_MINUTE, CHECKED_SOON)
         for match in pattern.finditer(flat)]
@@ -3709,6 +4355,41 @@ def _disproved_claims(text: str) -> list[str]:
 def _public_pages() -> dict[str, str]:
     return {path.relative_to(REPO_ROOT).as_posix(): _read(path)
             for path in (README, REPO_ROOT / "CONTRIBUTING.md", *sorted(DOCS.glob("*.md")))}
+
+
+# Products an approach could be named after, and a rules file, which names one. A page may list a platform SKF supports anywhere
+# else, a table that compares nothing included.
+_PRODUCT = re.compile(r"\b(?:copilot|cursor|windsurf|cline|codeium|tabnine|context7)\b|\.\w+rules\b", re.I)
+
+
+def _compared(text: str) -> list[list[str]]:
+    """For each table that sets approaches beside Skill Forge, its header and the first cell of each row: the approaches stand in
+    the one or in the other."""
+    tables = []
+    for table in re.findall(r"(?:^\|.*\n?)+", text, re.M):
+        rows = [[_plain(cell) for cell in re.split(r"(?<!\\)\|", line.strip()[1:-1])] for line in table.splitlines()]
+        cells = [*rows[0], *(row[0] for row in rows[1:])]
+        if "Skill Forge" in cells:
+            tables.append(cells)
+    return tables
+
+
+def test_a_comparison_names_an_approach_and_no_product():
+    by_row = "| Approach | Good at |\n|---|---|\n| {} | Zero setup |\n| **Skill Forge** | Citations |\n"
+    by_column = "| | **Skill Forge** | {} |\n|---|---|---|\n| Cost | zero | zero |\n"
+    for table in (by_row, by_column):
+        for named in ("IDE built-in context (Copilot, Cursor)", "IDE built-in context (Cursor, Copilot)", "IDE built-in context (GitHub Copilot)",
+                      "Hand-edited `.cursorrules`", "Hand-edited `.windsurfrules`", "Cursor", "Windsurf", "Cline", "Codeium", "Tabnine", "Context7", "Hand-edited `.airules`"):
+            assert any(_PRODUCT.search(cell) for cells in _compared(f"Text.\n\n{table.format(named)}\nMore.") for cell in cells), (table, named)
+        for approach in ("IDE built-in context", "Hand-edited rules files", "MCP doc servers", "Skill scaffolding (`npx skills init`)", "Cursory reading of the docs"):
+            assert [_PRODUCT.findall(" ".join(cells)) for cells in _compared(table.format(approach))] == [[]], (table, approach)
+    # A platform outside a comparison, and in another cell of one, may be named.
+    assert _compared("It works in Cursor.\n\n| Platform | File |\n|---|---|\n| Cursor | `.cursorrules` |\n") == []
+    assert not any("Cursor" in cell for cells in _compared(by_row.format("RAG").replace("Citations", "Works in Cursor")) for cell in cells)
+    tables = {name: _compared(text) for name, text in _public_pages().items()}
+    assert {name for name, found in tables.items() if found} >= {"README.md", "docs/index.md", "docs/why-skf.md"}, "a comparison table this test no longer finds"
+    for name, found in tables.items():
+        assert [cell for cells in found for cell in cells if _PRODUCT.search(cell)] == [], f"{name}: name the approach, not the product"
 
 
 SKILL_TEXTS = {".md", ".toml", ".py", ".json", ".yaml", ".txt", ".csv"}
@@ -3757,7 +4438,7 @@ def test_the_docs_claim_only_what_a_reader_can_check():
                   *(f"Every export {has} a file and a line" for has in ("carries", "has", "comes with")),
                   *(f"All exports {have} {what}" for have in ("carry", "have", "come with")
                     for what in ("a citation", "citations", "a receipt", "receipts", "a source", "sources", "provenance")),
-                  *(f"Every symbol {does} its source" for does in ("cites", "comes from", "is tied to", "tied to", "links to",
+                  *(f"Every symbol {does} its source" for does in ("cites", "comes from", "is tied to", "tied to", "is traceable to", "links to",
                                                                    "links back to", "points to", "traces back to")),
                   "All symbols are tied to a line", "All exports link to it", "All exports point to it", "All exports trace to it",
                   "All exports come from a file", "Every export the skill documents cites it", "Every export that it documents cites it",
@@ -3774,7 +4455,33 @@ def test_the_docs_claim_only_what_a_reader_can_check():
                   "Receipts take a few seconds to check.", "Each citation is checked in seconds.", "Citations are verified under a minute.",
                   "A receipt can be checked in seconds.", "Receipts are checked in seconds.", "Check a citation yourself in seconds.",
                   "Check a citation in `SKILL.md` in seconds.", "Each export can be traced to its source in seconds.",
-                  "Nothing is made up.", "Nothing is *made up*.", "**Nothing** is\nmade up.", "Checked in 60 seconds.",
+                  # What the pages said before they told the workflows apart.
+                  "A file and line at a pinned commit, or a documentation URL.", "A `file:line` at a pinned commit when source is available.",
+                  "AST + pinned commit (or pinned doc URL)", "The citation names a file and a line at one commit, or a documentation page.",
+                  "Extracted from the code's structure at the pinned commit.", "How to trace an export back to an upstream commit.",
+                  "It points to upstream repo commits, files, and line ranges.", "When the source is in git, its commit is on record.",
+                  "And the skill records its commit too.", "That path records the exact commit it read.", "It records the exact commit each skill is built from.",
+                  "Every skill records the exact version (or commit) of its source.", "SKF checks that a skill and its citations describe one commit.",
+                  "Its citations always describe one commit.", "The files and lines below are read at this commit.",
+                  "A stack skill lists them per repository in its provenance map.", "Create Skill records the commit, and Stack Skill one per repository.",
+                  "`source_commit` lists one commit per repository.", "When it does not, you cannot look up a stack skill's commits.",
+                  "Component references trace to library repos.",
+                  "In a skill compiled with Create Skill or Stack Skill, almost every documented export carries a citation.",
+                  "Documented exports cite upstream.", "Documented exports in the body cite their source.", "The exports it documents come with a receipt.",
+                  "What it extracts cites where it came from.", "The tags trace each instruction to its source.",
+                  "`SKILL.md`: the compiled skill, where each instruction cites the source it came from.", "The instructions, with citations to real source code.",
+                  "It compiles it into instructions with citations.", "SKF skills are a workflow's output, *frozen with citations*.",
+                  "Not every line of a compiled skill has a citation.", "Pick any export a skill cites.", "Audit a skill by tracing any export it cites.",
+                  "`provenance-map.json` (where each documented symbol came from)", "Machine-readable provenance for every skill:",
+                  "**Provenance failures are always bugs.**", "A draft with no receipt on each instruction.", "A draft with no citation on each instruction.",
+                  "Quick Skill output carries no per-line receipts.", "Quick Skill (QS) is the exception.", "Quick Skill (`@Ferris QS`) is the exception:",
+                  "Skills compiled at the Quick tier still cite their sources.", "SKF finds the matching git tag and clones from it.",
+                  "With `--pin`, the skill is locked to that exact API surface.",
+                  "**Every skill ships two files:**", "Every skill SKF compiles ships as two files.", "Every skill generates both:",
+                  "This is why every skill is shipped as both.", "Uses generic training data, not your project's specific integration patterns",
+                  "The skill's `metadata.json` records the commit SHA those lines were read at.", "Every `metadata.json` records the commit SHA.",
+                  "`source_commit`: the exact commit SHA the skill was compiled from", "Its `source_commit` is the exact commit SHA the skill was compiled from.",
+                  "Nothing is made up.", "Nothing is *made up*.", "_Nothing_ is _made_ up.", "**Nothing** is\nmade up.", "Checked in 60 seconds.",
                   "Every export a skill documents cites a file and a line.", "Each documented export in the body cites its source",
                   "every documented export carries a citation", "All the exports have a receipt.",
                   "Each export a skill documents links back to its upstream", "where each documented export comes from",
@@ -3799,16 +4506,18 @@ def test_the_docs_claim_only_what_a_reader_can_check():
                  "In seconds, you can check the install.", "It takes roughly a minute to verify the install.",
                  "Check the brief; a draft takes a minute.", "Check the brief; in seconds a draft is there.",
                  "You can check the time each step takes. It is written in seconds.", "Check the brief. A draft takes a minute.",
-                 "Almost every documented export carries a citation.", "Each export has its own confidence label.",
+                 "Almost every documented export carries a citation.", "Each export has its own confidence label.", TAGLINE_CITES, TAGLINE_COMMIT,
+                 "A stack skill's `metadata.json` names no commit.", "A Quick Skill draft has no citations for its exports.",
                  "Test Skill compares the signature of each documented export with the source.",
                  "Add a provenance map entry for each documented export the map lacks.",
                  "Quick Skill generates a skill in under a minute. Check it before you use it."):
         assert _disproved_claims(true) == [], true
     pages = _public_pages()
     for name, text in pages.items():
-        assert _disproved_claims(text) == [], name
+        assert _disproved_claims(text) == [], f"{name}: {DISPROVED_ADVICE}"
     intro = _slice(pages["docs/verifying-a-skill.md"], "**Don't take a skill's word for it.**", "## The three-step audit")
-    for token in ("a file and a line at a pinned commit for a skill built from source",
+    for token in ("In a skill compiled with Create Skill, almost every documented export carries a citation: a file and a line for a skill "
+                  "built from source", "When Create Skill clones the source repository, the skill's `metadata.json` also records the commit it read.",
                   "or a documentation URL (`[EXT:...]`) for a docs-only one",
                   "It does not show that each sentence about that export is right, and not every sentence has one.",
                   "A skill can pass that test and still hold a wrong sentence"):
@@ -3835,7 +4544,6 @@ def test_the_audit_starts_where_the_files_are():
                   "For a skill you installed, it is in the repository, or the folder on your disk, that you installed it from.",
                   "in your project's `skills-lock.json`, or for a global install in `~/.agents/.skill-lock.json` (by default).",
                   "It is not in the skill's folder", "for a skill you installed only when its repository shares it",
-                  "When it does not, you cannot look up a stack skill's commits.",
                   "Almost every export has a file and a line there, not all"):
         assert token in readme, token
     why = _slice(_read(DOCS / "why-skf.md"), "## How you check a citation", "\n## ")
@@ -4286,3 +4994,282 @@ def test_the_docs_name_the_description_seeds_of_brief_and_analyze_source():
     assert fallback.format(name="<name>", target="<url>") in analyze
     assert fallback.format(name="<name>", target="<target>") in brief
 
+
+# --------------------------------------------------------------------------
+# Override forms: each in the type of its bundled value. From BMAD 7.3.0, `bmad setup` compares the two and lists what
+# does not fit under custom_incompatible.
+# --------------------------------------------------------------------------
+
+BMAD_CONFIG_UTILS = REPO_ROOT / "test" / "fixtures" / "bmad-v7" / "config_utils.py"
+# A `key = value` in backticks, and one alone on its line: an example to copy, in a TOML block or a comment. Either may
+# name its table (`workflow.key`), leave out the spaces around `=` or, on its own line, be indented.
+FORM = r"(?:(?:workflow|agent)\.)?([a-z_]+)[ \t]*=[ \t]*(?!=)"
+INLINE_FORM_RE = re.compile(rf"`{FORM}([^`\n]+)`")
+LONE_FORM_RE = re.compile(rf"^[ \t]*(?:#[ \t]*)?{FORM}(\S.*)$", re.M)
+# A step's own record of a value it has bound, `key={binding}`: no override to copy.
+BOUND_VALUE_RE = re.compile(r"\{\w+\}")
+# The form of each setting whose type is easy to get wrong, and the files that show it. The last two stand alone on
+# their line, in a comment and in a TOML block.
+TYPED_FORMS = {
+    'forbid_purge_in_headless = "true"': ("docs/workflows.md", "docs/troubleshooting.md",
+                                          "skills/skf-drop-skill/customize.toml"),
+    'force_source_authority_in_headless = "true"': ("docs/workflows.md", "docs/troubleshooting.md",
+                                                    "skills/skf-rename-skill/customize.toml",
+                                                    "skills/skf-rename-skill/references/select.md"),
+    'default_threshold = "85"': ("docs/workflows.md", "docs/verifying-a-skill.md", "docs/troubleshooting.md",
+                                 "skills/skf-test-skill/customize.toml"),
+    "quality_gate_soft_target = 85": ("docs/workflows.md", "docs/campaign.md", "docs/troubleshooting.md"),
+    "quality_gate_soft_fallback = 75": ("docs/troubleshooting.md",),
+    'on_complete = "{project-root}/scripts/publish-skill.sh"': ("skills/skf-export-skill/customize.toml",),
+    'persistent_facts = ["file:.claude/skills/hono/SKILL.md"]': ("docs/bmad-synergy.md",),
+}
+# The overrides the docs and comments say `bmad setup` lists, and what BMAD's own check says of each. BMAD's setup.py
+# is not vendored: the check run here is the one behind `resolve_customization.py --check`, in config_utils.py, the same
+# file in 7.2.1 and 7.3.0. It refuses each of these, as 7.3.0's setup does, but the two differ in two places:
+# - It is stricter on `workflow.on_complete`: it refuses a list of strings, which setup accepts for a skill with no
+#   workflow.md, so for every SKF skill.
+# - It is looser on a bundled decimal number: it accepts a whole number there, which setup lists. SKF bundles no
+#   decimal, and test_each_override_form_shown_has_the_type_of_its_bundled_value is as strict as setup.
+REFUSED_OVERRIDES = {
+    "rename-boolean": ("skf-rename-skill", "[workflow]\nforce_source_authority_in_headless = true\n",
+                       ("type-mismatch", "workflow.force_source_authority_in_headless")),
+    "rename-false": ("skf-rename-skill", "[workflow]\nforce_source_authority_in_headless = false\n",
+                     ("type-mismatch", "workflow.force_source_authority_in_headless")),
+    "drop-true": ("skf-drop-skill", "[workflow]\nforbid_purge_in_headless = true\n",
+                  ("type-mismatch", "workflow.forbid_purge_in_headless")),
+    "drop-false": ("skf-drop-skill", "[workflow]\nforbid_purge_in_headless = false\n",
+                   ("type-mismatch", "workflow.forbid_purge_in_headless")),
+    "threshold-number": ("skf-test-skill", "[workflow]\ndefault_threshold = 85\n",
+                         ("type-mismatch", "workflow.default_threshold")),
+    "gate-quoted": ("skf-campaign", '[workflow]\nquality_gate_soft_target = "85"\n',
+                    ("type-mismatch", "workflow.quality_gate_soft_target")),
+    "gate-decimal": ("skf-campaign", "[workflow]\nquality_gate_soft_fallback = 77.5\n",
+                     ("type-mismatch", "workflow.quality_gate_soft_fallback")),
+    "above-the-table": ("skf-drop-skill", 'forbid_purge_in_headless = "true"\n',
+                        ("unknown-key", "forbid_purge_in_headless")),
+    "ferris-workflow-table": ("skf-forger", '[workflow]\npersistent_facts = ["Ship on Fridays."]\n',
+                              ("unknown-key", "workflow")),
+    "ferris-on-complete": ("skf-forger", '[agent]\non_complete = "./notify.sh"\n',
+                           ("unknown-key", "agent.on_complete")),
+    "removed-setting": ("skf-test-skill", '[workflow]\nscoring_rules_path = "rules.md"\n',
+                        ("unknown-key", "workflow.scoring_rules_path")),
+    "not-toml": ("skf-drop-skill", "[workflow]\nforbid_purge_in_headless = yes\n", ("invalid-toml", "")),
+}
+
+
+# Advice to take a setting out, in any of its usual words.
+DELETING = (r"\b(?:delet|remov|eras|unset|omit|discard)|\bget rid of\b|\bdrop (?:it|the|that|your)\b"
+            r"|\b(?:take|leave|comment|cut) (?:\S+ ){0,3}out\b")
+
+
+def _bundled_overrides() -> dict[str, dict[str, tuple[str, object]]]:
+    """{setting: {skill: (table, bundled value)}} of every customize.toml, Ferris's roster values left out."""
+    found: dict[str, dict[str, tuple[str, object]]] = {}
+    for path in sorted(SRC.glob("*/customize.toml")):
+        for table, values in tomllib.loads(_read(path)).items():
+            for key, value in values.items():
+                if table == "workflow" or isinstance(value, list):
+                    found.setdefault(key, {})[path.parent.name] = (table, value)
+    return found
+
+
+def _forms_in(inline: str, lone: str) -> list[tuple[str, str]]:
+    """(key, value) of each form in backticks in `inline`, and of each alone on its line in `lone`."""
+    return [(key, value.strip()) for key, value in INLINE_FORM_RE.findall(inline) + LONE_FORM_RE.findall(lone)
+            if not BOUND_VALUE_RE.fullmatch(value.strip())]
+
+
+def _shown_forms() -> set[tuple[str, str, str]]:
+    """(file, setting, value) for each override form the docs, the skills' Markdown and the customize.toml comments
+    show, for a setting some customize.toml holds."""
+    settings, shown = _bundled_overrides(), set()
+    for path in [README, *DOCS.rglob("*.md"), *SRC.rglob("*.md"), *SRC.glob("*/customize.toml")]:
+        inline = lone = _read(path)
+        if path.suffix == ".toml":
+            comments = [line for line in inline.splitlines() if line.startswith("#")]
+            inline, lone = " ".join(line.lstrip("#").strip() for line in comments), "\n".join(comments)
+        for key, value in _forms_in(inline, lone):
+            if key in settings:
+                shown.add((path.relative_to(REPO_ROOT).as_posix(), key, value))
+    return shown
+
+
+def _sentences(text: str) -> list[str]:
+    return [sentence for sentence in re.split(r"(?<=[.!?])\s+|\n+", text) if sentence]
+
+
+def _bmad_check(bmad, root: Path, skill: str, override: str) -> list[tuple[str, str]]:
+    """What BMAD's check says of `override` as the skill's team file: a (kind, key) pair for each error."""
+    team = root / "_bmad" / "custom" / f"{skill}.toml"
+    team.parent.mkdir(parents=True, exist_ok=True)
+    team.write_text(override, encoding="utf-8")
+    result = bmad.check_customization([root], SRC / skill)
+    assert result["checked_files"] == [str(team)], result
+    team.unlink()
+    return [(error["kind"], error["key"]) for error in result["errors"]]
+
+
+@pytest.mark.parametrize("line,forms", [
+    ("Set `workflow.forbid_purge_in_headless = true`.", [("forbid_purge_in_headless", "true")]),
+    ("Set `agent.persistent_facts = []`.", [("persistent_facts", "[]")]),
+    ("Set `forbid_purge_in_headless=true`.", [("forbid_purge_in_headless", "true")]),
+    ("  forbid_purge_in_headless = true", [("forbid_purge_in_headless", "true")]),
+    ("#   workflow.forbid_purge_in_headless=true", [("forbid_purge_in_headless", "true")]),
+    ("output_folder_path={outputFolderPath}", []),
+    ("When `default_threshold == 80`, stop.", []),
+], ids=["table-named", "agent-named", "no-spaces", "indented", "comment", "bound-value", "comparison"])
+def test_a_form_is_read_however_it_is_spaced(line, forms):
+    assert _forms_in(line, line) == forms
+
+
+def test_each_override_form_shown_has_the_type_of_its_bundled_value():
+    """From BMAD 7.3.0, `bmad setup` asks for `type(value) is type(bundled value)`, and for strings in these lists. It
+    also accepts a list of strings for `on_complete`, which SKF does not run: that one must be a string here."""
+    settings, shown = _bundled_overrides(), _shown_forms()
+    for form, files in TYPED_FORMS.items():
+        key, value = form.split(" = ", 1)
+        for file in files:
+            assert (file, key, value) in shown, f"{file} does not show `{form}`"
+    for file, key, value in sorted(shown):
+        written = tomllib.loads(f"value = {value}")["value"]
+        for skill, (_, bundled) in settings[key].items():
+            assert type(written) is type(bundled), f"{file}: `{key} = {value}`, but {skill} bundles {bundled!r}"
+        if isinstance(written, list):
+            assert all(isinstance(item, str) for item in written), f"{file}: `{key} = {value}`"
+
+
+def test_bmads_check_takes_each_override_form_shown(tmp_path):
+    """Written under the bundled file's own table, as the docs say, no form is a type mismatch or an unknown key."""
+    bmad, settings, checked = _script(BMAD_CONFIG_UTILS), _bundled_overrides(), set()
+    for key, value in sorted({(key, value) for _, key, value in _shown_forms()}):
+        for skill, (table, _) in settings[key].items():
+            found = _bmad_check(bmad, tmp_path, skill, f"[{table}]\n{key} = {value}\n")
+            # The project is empty, so a `file:` path a form names is missing there: no matter of its type.
+            assert [error for error in found if error[0] != "missing-file-ref"] == [], (skill, key, value)
+            checked.add(skill)
+    assert checked == {path.parent.name for path in SRC.glob("*/customize.toml")}, "a skill no form was checked for"
+
+
+@pytest.mark.parametrize("skill,override,finding", REFUSED_OVERRIDES.values(), ids=REFUSED_OVERRIDES)
+def test_bmads_check_refuses_what_the_docs_say_is_listed(tmp_path, skill, override, finding):
+    assert _bmad_check(_script(BMAD_CONFIG_UTILS), tmp_path, skill, override) == [finding]
+
+
+def test_the_docs_say_which_type_to_write_and_what_bmad_setup_lists():
+    customizing = _slice(_read(WORKFLOWS), "## Customizing a Workflow", "Settings every workflow has:")
+    types = _paragraph(customizing, "Write each value in the type it has in the bundled `customize.toml`")
+    for token in ('in quotes where that is a string, even an empty one (`default_threshold = "85"`)',
+                  "without quotes where it is a whole number (`quality_gate_soft_target = 85`)",
+                  "as a list of strings where it is a list",
+                  "From BMAD 7.3.0, `bmad setup` lists a value of another type, or a key the bundled file does not have "
+                  "there, under `custom_incompatible`. The one exception is `on_complete`, where `bmad setup` also "
+                  "accepts a list of strings, while SKF needs one string. That report does not change how a workflow "
+                  "reads your file.",
+                  "(/docs/troubleshooting.md#bmad-setup-lists-an-skf-override-as-incompatible)"):
+        assert token in types, token
+    assert not list(SRC.glob("*/workflow.md")), "for a skill with a workflow.md, setup accepts no list as on_complete"
+    settings = _slice(_read(WORKFLOWS), "Useful settings in specific workflows:", "\n---\n")
+    for token in ("The bundled value is a string, so write the number in quotes, under the file's `[workflow]` line (add "
+                  'one if the file has none): `default_threshold = "85"`.',
+                  "From BMAD 7.3.0, `bmad setup` also lists a TOML `true` or `false` here under `custom_incompatible`.",
+                  "Write the value quoted: SKF reads the TOML boolean `true` the same way, but from BMAD 7.3.0 `bmad "
+                  "setup` lists it under `custom_incompatible`."):
+        assert token in settings, token
+    assert ('write `default_threshold = "85"`, with the number in quotes, under the `[workflow]` line of '
+            "`_bmad/custom/skf-test-skill.toml` (add one if the file has none)") in _read(VERIFYING)
+    assert ("Write each under `[workflow]` as a whole number without quotes, such as `quality_gate_soft_target = 85`: "
+            "from BMAD 7.3.0, `bmad setup` lists a quoted or decimal number here under `custom_incompatible`."
+            ) in _read(CAMPAIGN_DOC)
+
+
+@pytest.mark.parametrize("skill,setting,bullet,effect", [
+    ("skf-rename-skill", "force_source_authority_in_headless", "- Rename Skill: pass", None),
+    # What the guard makes of a value already written, a TOML boolean included.
+    ("skf-drop-skill", "forbid_purge_in_headless", "- Drop Skill `forbid_purge_in_headless`:",
+     'Any value other than the empty string turns the guard on ("true", a TOML true, and even "false" or false), so a '
+     "mistyped value that still parses blocks the purge rather than allowing it."),
+], ids=["rename", "drop"])
+def test_no_text_offers_a_toml_boolean_to_write(skill, setting, bullet, effect):
+    """A sentence that names a TOML boolean beside one of these settings says that `bmad setup` lists it."""
+    [docs] = [line for line in _read(WORKFLOWS).splitlines() if line.startswith(bullet)]
+    for text in (docs, _comment_above(_read(SRC / skill / "customize.toml"), setting)):
+        named = [sentence for sentence in _sentences(text)
+                 if re.search(r'boolean|(?<!["\w])(?:true|false)(?!["\w])', sentence) and sentence != effect]
+        assert named, f"{skill}: no sentence says what a TOML boolean does"
+        for sentence in named:
+            assert re.search(r"\bbmad setup`? (?:also )?lists ", sentence), sentence
+            assert "custom_incompatible" in sentence, sentence
+
+
+@pytest.mark.parametrize("skill,setting,sentence", [
+    ("skf-rename-skill", "force_source_authority_in_headless",
+     "From BMAD 7.3.0, bmad setup lists such a key under custom_incompatible, and the TOML boolean true too, which "
+     'this workflow reads as "true" all the same.'),
+    ("skf-drop-skill", "forbid_purge_in_headless",
+     "From BMAD 7.3.0, bmad setup lists such a key under custom_incompatible, and a TOML true or false too, which "
+     "still turns the guard on."),
+    ("skf-test-skill", "default_threshold",
+     "In {project-root}/_bmad/custom/skf-test-skill.toml (or .user.toml) write it with the number in quotes, under "
+     "the file's `[workflow]` line (add one if the file has none): "
+     '`default_threshold = "85"`. This workflow reads a number without quotes the same way, '
+     "but from BMAD 7.3.0 bmad setup lists it under custom_incompatible."),
+    ("skf-campaign", "quality_gate_soft_target",
+     "Write both as whole numbers without quotes, as below. Campaign reads a quoted or decimal number the same way, "
+     "but from BMAD 7.3.0 bmad setup lists it under custom_incompatible."),
+], ids=["rename", "drop", "test", "campaign"])
+def test_the_comment_beside_the_setting_says_which_form_bmad_setup_lists(skill, setting, sentence):
+    assert sentence in _comment_above(_read(SRC / skill / "customize.toml"), setting)
+
+
+def test_troubleshooting_corrects_a_listed_override_and_keeps_the_setting():
+    """BMAD's own text says a listed override halts its skill, and to update or remove it. SKF reads the four settings
+    in either form, and deleting the guard or the approval changes what a headless run does."""
+    entry = _slice(_read(TROUBLESHOOTING), "### `bmad setup` lists an SKF override as incompatible\n", "\n### ")
+    for token in ("From BMAD 7.3.0, `bmad setup` compares each override file",
+                  "lists under `custom_incompatible`, and calls the install not current until you fix it",
+                  "the TOML boolean `true` for `force_source_authority_in_headless` or `forbid_purge_in_headless`, a "
+                  "number without quotes for `default_threshold`, or a number in quotes for `quality_gate_soft_target` "
+                  "(for `on_complete`, `bmad setup` also accepts a list of strings, while SKF needs one string);",
+                  "- a file that does not parse.",
+                  "No SKF workflow halts because of this report: each one reads the file as it did before BMAD 7.3.0.",
+                  "The four settings above work in either form",
+                  "under the file's `[workflow]` line (`[agent]` for Ferris; add the line if the file has none), in "
+                  "the type of its bundled value",
+                  "Keep the value you meant: the table turns the purge guard and the rename approval on. "
+                  '`force_source_authority_in_headless = ""` (or `"false"`) keeps the approval off. '
+                  '`forbid_purge_in_headless = ""` turns the guard off, while `"false"` leaves it on.',
+                  "A setting you move under the right table (`[workflow]`, or `[agent]` for Ferris) takes effect from "
+                  "then on.",
+                  "ask your agent to run `bmad setup skf` again"):
+        assert token in entry, token
+    # Every sentence that speaks of deleting something: BMAD's advice, the one that says not to, and what may go.
+    assert [sentence for sentence in _sentences(entry) if re.search(DELETING, sentence, re.I)] == [
+        "- a key the bundled file does not have there, such as one written above the `[workflow]` line, one under "
+        "`[workflow]` in Ferris's file, or Test Skill's `scoring_rules_path`, which SKF removed;",
+        "BMAD may add that the skill will halt on its next run, and that you should update or remove the override.",
+        "**Fix:** correct how the setting is written, and do not delete one that is in effect just to clear the report: "
+        "without `forbid_purge_in_headless`, the headless purge guard is off, and without "
+        "`force_source_authority_in_headless`, a headless rename of an official skill halts unless you pass "
+        "`--acknowledge-official`.",
+        "A key above the `[workflow]` line has never applied, so deleting it changes nothing, while moving it below the "
+        "line turns it on.",
+        "Ferris has no `on_complete`, so delete it from his file.",
+        "Delete a key that SKF removed too, such as `scoring_rules_path`: it does nothing."]
+    rows = re.findall(r"^\| (\w+)(?: Skill)? `([a-z_]+)` \| `([^`]+)` \|$", entry, re.M)
+    assert [form for _, _, form in rows] == [
+        form for form, files in TYPED_FORMS.items() if "docs/troubleshooting.md" in files], rows
+    skills = {"Drop": "skf-drop-skill", "Rename": "skf-rename-skill", "Test": "skf-test-skill", "Campaign": "skf-campaign"}
+    for name, key, form in rows:
+        assert form.startswith(f"{key} = ") and key in _settings(skills[name]), (name, key, form)
+
+    # "work in either form": the two readers that are scripts, then the bindings of the two an agent reads.
+    activation = _script(SRC / "skf-drop-skill" / "scripts" / "drop-roster.py").activation
+    for table, on in (({"forbid_purge_in_headless": "true"}, True), ({"forbid_purge_in_headless": True}, True),
+                      ({"forbid_purge_in_headless": False}, True), ({"forbid_purge_in_headless": "false"}, True),
+                      ({"forbid_purge_in_headless": ""}, False), ({}, False)):
+        assert activation(json.dumps({"workflow": table}).encode("utf-8"))[0]["purge_forbidden"] is on, table
+    number = _script(SRC / "skf-campaign" / "scripts" / "campaign-quality-gate.py")._number
+    assert (number("85"), number("77.5")) == (85, 77.5)
+    assert ('`{forceSourceAuthorityInHeadless}` ← true when `workflow.force_source_authority_in_headless` is `"true"` '
+            "or the TOML boolean `true`, else false") in _read(SRC / "skf-rename-skill" / "SKILL.md")
+    assert "`{defaultThreshold}` ← `workflow.default_threshold` when it is non-empty" in _read(TEST_SKILL / "SKILL.md")

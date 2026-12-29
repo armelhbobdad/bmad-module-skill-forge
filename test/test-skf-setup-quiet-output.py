@@ -1974,7 +1974,7 @@ def test_skill_md_lifts_its_invocation_contract():
     assert "Schema: the module root's `schemas/skf-setup-result-envelope.v1.json`" in headless
     assert "report.md` §4" not in contract
     convention = _read(HEADLESS_CONVENTION)
-    assert "skf-init-forge's `references/invocation-contract.md` states this" in convention
+    assert "`skf-init-forge/references/invocation-contract.md` states this" in convention
     assert "Its SKILL.md Invocation Contract" not in convention
 
 

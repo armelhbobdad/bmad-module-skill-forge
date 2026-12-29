@@ -3,7 +3,7 @@ title: Skill Model
 description: What a Skill Forge skill contains, from progressive capability tiers and the confidence model to output architecture, the dual-output strategy and the ownership model.
 ---
 
-A Skill Forge skill is more than a single markdown file. This page explains what ships when you compile and export a skill: the capability tier your forge runs at, the confidence level of each cited claim, the files in the output directory, and why every skill is shipped as both an active instruction manual and a passive context index. For a walkthrough of compilation, see [How It Works](/docs/how-it-works.md). For the audit recipe that ties this all together, see [Verifying a Skill](/docs/verifying-a-skill.md).
+A Skill Forge skill is more than a single markdown file. This page explains what ships when you compile and export a skill: the capability tier your forge runs at, the confidence level of each cited claim, the files in the output directory, and why a skill is exported as both an active instruction manual and a passive context index. For a walkthrough of compilation, see [How It Works](/docs/how-it-works.md). For the audit recipe that ties this all together, see [Verifying a Skill](/docs/verifying-a-skill.md).
 
 ---
 
@@ -14,7 +14,7 @@ SKF uses an additive tier model. You never lose capability by adding a tool.
 | Tier | Required Tools | What You Get |
 |------|---------------|-------------|
 | **Quick** | None (`gh_bridge` used when available; `tessl` when you opt in to Tessl Review) | Source reading + spec validation. Best-effort skills in under a minute. **Note:** Quick Skill (QS) ignores your tier on purpose. It always reads source without ast-grep and records `confidence_tier: Quick` and `source_authority: community`, whatever tools you have installed. It never runs Tessl Review. |
-| **Forge** | + `ast_bridge` (ast-grep) | Structural truth. Each export an ast-grep rule matches is AST-verified and labeled T1; one it cannot match is read by eye and labeled T1-low. Co-import detection, counted by the import-count helper rather than by ast-grep. |
+| **Forge** | + `ast_bridge` (ast-grep) | Structural truth. Each export an ast-grep rule matches is AST-verified and labeled T1; one it cannot match is read by eye and labeled T1-low. [A stack built from your project's code](#confidence-tiers) is an exception. Co-import detection, counted by the import-count helper rather than by ast-grep. |
 | **Forge+** | + `ccc_bridge` (cocoindex-code) | Semantic discovery. CCC ranks files by meaning, so a step that reads files one at a time reads the most relevant first; the ast-grep recipe runner reads every file in scope either way. Helps most on large codebases. |
 | **Deep** | `ast_bridge` + `gh_bridge` (gh) + `qmd_bridge` (QMD). CCC is optional and adds semantic discovery when installed. | Knowledge search. Temporal provenance (issue, PR and changelog history). Audit Skill adds QMD semantic comparison to its drift checks. Full intelligence. |
 
@@ -103,11 +103,13 @@ Each cited claim in a generated skill carries a confidence tier that says how it
 | Tier | Source | Tool | What It Means |
 |------|--------|------|---------------|
 | **T1** | AST extraction | `ast_bridge` | An ast-grep rule matched the export in the current code: structurally verified, and immutable for that version. Cited `[AST:file:Lnn]`. |
-| **T1-low** | Source reading | Source reading (no ast-grep) | Read from source without AST verification. Produced by Quick tier, and by Forge, Forge+ and Deep for any export read by eye: when ast-grep cannot parse a file, when a remote source cannot be cloned, or when an export is read directly while ast-grep works. Location correct, signature may be inferred. Cited `[SRC:file:Lnn]`. |
+| **T1-low** | Source reading | Source reading (no ast-grep) | Read from source without AST verification. Produced by Quick tier, and by Forge, Forge+ and Deep for any export read by eye: when ast-grep cannot parse a file, when Create Skill cannot clone a repository on GitHub (it stops for one on another host), or when an export is read directly while ast-grep works. Location correct, signature may be inferred. Cited `[SRC:file:Lnn]`. |
 | **T2** | QMD evidence | `qmd_bridge` | Historical + planned context (issues, PRs, changelogs, docs). |
 | **T3** | External documentation | `doc_fetcher` | External and untrusted, so SKF keeps it apart: a T3 claim keeps its `[EXT:...]` label and never overrides a T1, T1-low or T2 claim. |
 
 **Labels follow the tool that read each export, not the forge tier.** A Deep-tier skill can hold T1-low entries next to its T1 ones, and its provenance map records each entry's `extraction_method` (`ast-grep` or `source-read`) beside its `confidence`. Before SKF 3.0.0 the label followed the forge tier, so a skill built at Forge or above could claim T1 for an export nothing parsed. Expect lower T1 counts, in the skill's citations and in its `metadata.json` `confidence_distribution`, when you build or update a skill now, with nothing less extracted. Audit Skill lists a label that changed this way in its own table, "Provenance label differences (not drift)", and never counts it as drift.
+
+**A stack built from your project's code cites how your project uses a library.** Stack Skill reads the files of your project that import each library, so a citation usually names a line that imports or calls an export, not the line that defines it in the library. The signature of such an export comes from that use, so check it in the library before you rely on it. `T1` stands for a match on the definition here too, but a stack built by SKF 14.4.0 or earlier can also carry it on an import or a call: open the cited line to see which it is.
 
 ### Temporal Provenance
 
@@ -136,7 +138,7 @@ Your forge tier sets how strong a skill's accuracy guarantee can be:
 | Forge+ | Yes | Yes | No | Structural + semantic discovery |
 | Deep | Yes | Optional (adds semantic discovery) | Yes | Full (structural + contextual + temporal) |
 
-At every tier the structural guarantee covers the exports an ast-grep rule matched: an export it could not match is labeled T1-low and cited `[SRC:...]`, even in a Deep-tier skill.
+At every tier the structural guarantee covers the exports whose definition an ast-grep rule matched: an export it could not match is labeled T1-low and cited `[SRC:...]`, even in a Deep-tier skill.
 
 **Tier and authority are separate.** Tier says how deeply SKF could check the code. Authority (`source_authority`) says who stands behind the skill, and it comes from your brief, not from your tools. When you do not name it, Brief Skill picks `official` only when your GitHub login matches the repo owner, and `community`, the default, otherwise. An interactive run shows the pick in its summary for you to change: `official` if you maintain the library, `internal` for a private or company codebase. Quick Skill and docs-only skills are always `community`. Only library maintainers should share a skill as `official`, so a Deep-tier skill compiled by a third party stays `community`. See [oh-my-skills](https://github.com/armelhbobdad/oh-my-skills), where all four Deep-tier skills ship as `community` by design: audited, not blessed.
 
@@ -181,7 +183,7 @@ The `scripts/` and `assets/` directories are optional. SKF creates them only whe
 
 The files in `scripts/` and `assets/` are copies of upstream files, so their license goes with them. Create Skill and Update Skill copy the upstream license or notice file nearest each copied file (in its folder, or the first folder above it that has one, up to the source folder the brief names) to the package root as `LICENSE-upstream` (`LICENSE-MIT-upstream`, `NOTICE-upstream` and so on), and record in `metadata.json`'s `upstream_files` each copied file's upstream path and commit and the license files that go with it. The search stops at that source folder, so a license above it, such as a monorepo's root `LICENSE` when the brief names one package's folder, is not read. When none is found, the run warns and `upstream_files.license_status` says so: check the upstream's terms before you publish the skill.
 
-SKF also keeps workspace files for each version outside the skill package, in `forge-data/{name}/{version}/` by default: `provenance-map.json` (where each documented symbol came from), `evidence-report.md`, `extraction-rules.yaml` and test reports. The brief, `skill-brief.yaml`, sits one level up in `forge-data/{name}/`. These files are not part of the installable package; see [Verifying a Skill](/docs/verifying-a-skill.md) for how to use them.
+SKF also keeps workspace files for each version outside the skill package, in `forge-data/{name}/{version}/` by default. For a skill compiled with Create Skill, these are `provenance-map.json` (where almost every documented export came from), `evidence-report.md`, `extraction-rules.yaml` and test reports, and the brief, `skill-brief.yaml`, sits one level up in `forge-data/{name}/`. A stack skill has a provenance map and an evidence report of its own there. A Quick Skill draft has no provenance map and no brief. These files are not part of the installable package; see [Verifying a Skill](/docs/verifying-a-skill.md) for how to use them.
 
 ### SKILL.md Format
 
@@ -207,7 +209,7 @@ description: >
 ---
 ```
 
-Documented exports in the body cite their source, with a tag that names the tool that read it (`[AST:]` for an ast-grep match, `[SRC:]` for a read by eye):
+In a skill compiled with Create Skill, almost every documented export cites its source, with a tag that names how it was read (`[AST:]` for an ast-grep match, `[SRC:]` for a read by eye, `[EXT:]` for a documentation page). [What each workflow records](/docs/verifying-a-skill.md#what-each-workflow-records) says what the other workflows cite. For example:
 
 ```python
 await cognee.search(  # [AST:cognee/api/v1/search/search.py:L45]
@@ -217,7 +219,7 @@ await cognee.search(  # [AST:cognee/api/v1/search/search.py:L45]
 
 ### metadata.json: The Birth Certificate
 
-Machine-readable provenance for every skill:
+SKF writes a `metadata.json` for each skill: a machine-readable record of what the skill holds and where it came from. What its `source_repo` and `source_commit` say depends on the workflow and the source, and a stack skill's has neither: see [What each workflow records](/docs/verifying-a-skill.md#what-each-workflow-records).
 
 This is a trimmed excerpt from the real [`oms-cognee/1.6.2/metadata.json`](https://github.com/armelhbobdad/oh-my-skills/blob/main/skills/oms-cognee/1.6.2/oms-cognee/metadata.json) in the oh-my-skills canonical output. oh-my-skills now ships version 1.6.14 of the skill and keeps 1.6.2 next to it, archived; this page quotes 1.6.2's file because its counts show the cases the paragraphs below explain. Every value below is copied from the file, not made up for illustration.
 
@@ -290,17 +292,17 @@ skills/{project}-stack/
                 └── pwa-auth.md   # Cross-library pattern
 ```
 
-In code-mode, the source is your project repo: SKF reads your dependency manifests and finds where libraries are imported together, and component references trace to library repos. In compose-mode, when there is no code yet, SKF builds the stack skill from skills you already compiled plus your architecture document, and labels any integration it infers. Either way, `metadata.json` records `skill_type: "stack"`.
+In code-mode, the source is your project repo: SKF reads your dependency manifests and finds where libraries are imported together, and the skill cites files and lines in your project and its installed libraries. Most of those lines import or call an export; they do not define it, and [Confidence Tiers](#confidence-tiers) says what that means for the labels. In compose-mode, when there is no code yet, SKF builds the stack skill from skills you already compiled plus your architecture document, and labels any integration it infers. Either way, `metadata.json` records `skill_type: "stack"`.
 
 ---
 
 ## Dual-Output Strategy
 
-Every skill SKF compiles ships as **two** files on purpose, and the reason is empirical, not aesthetic.
+An exported skill has **two** files for your agent on purpose, and the reason is empirical, not aesthetic.
 
 > **[Vercel research](https://vercel.com/blog/agents-md-outperforms-skills-in-our-agent-evals):** a compressed docs index in passive context (`AGENTS.md`) reached a **100% pass rate** in Vercel's agent evals. Skills peaked at **79%**, and only when the agent was told explicitly to use them; left to decide on its own, the agent gained nothing from the skill over having no docs at all (53%). The dual-output strategy is built to close that 21-point gap.
 
-Every skill generates both:
+The two files are:
 
 1. **`SKILL.md`**: the active skill, loaded on trigger with the full instruction set. This is the instruction manual your agent opens when it knows it needs library guidance.
 2. **`context-snippet.md`**: passive context, a compressed index of the skill (the version, an instruction to read `SKILL.md`, section anchors, the top API names and inline gotchas). Once exported, every session in the project loads it. In practice it runs 650 to 1,400 bytes, about 160 to 350 tokens, and its longest line is usually the gotchas line. Only `export-skill` injects it into platform context files (`CLAUDE.md` / `AGENTS.md` / `.cursorrules`). This is the ambient index that tells your agent the skill exists in the first place and should be opened for relevant work.

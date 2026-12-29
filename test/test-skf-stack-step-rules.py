@@ -202,6 +202,7 @@ import os
 import posixpath
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -239,6 +240,8 @@ STATS_HELPER = SCRIPTS / "skf-render-metadata-stats.py"
 VERIFIER = SCRIPTS / "skf-verify-provenance-completeness.py"
 ENUMERATE = SCRIPTS / "skf-enumerate-stack-skills.py"
 HASH_CONTENT = SCRIPTS / "skf-hash-content.py"
+CITATIONS = SCRIPTS / "skf-stack-citations.py"
+STAGED_MAP, PUBLISHED_MAP = "provenance-map.skf-tmp", "provenance-map.json"  # §9 gives the map its name
 NAMES_HELPER = SCRIPTS / "skf-names-present.py"
 STACK_METADATA = SCRIPTS / "skf-render-stack-metadata.py"
 COMENTION = SCRIPTS / "skf-comention-pairs.py"
@@ -808,9 +811,15 @@ def test_the_label_check_runs_between_extraction_and_the_summary():
     assert order.index("3") + 1 == order.index("3a") == order.index("4") - 1
     check = sections["3a"]
     call = _relabel_call()
-    assert call.strip() == 'uv run {renderStackMetadataHelper} relabel --records "{exportRecordsFile}"', call
+    # --imports and --source-root run the helper's importer check: without them a match on a call keeps T1.
+    assert call.strip() == ('uv run {renderStackMetadataHelper} relabel --records "{exportRecordsFile}" '
+                            '--imports "{importCountsFile}" --source-root "{project_root}"'), call
     for needle in ("`coherence.violations[]`", "`confidence_distribution`", "`relabeled[]`", "export-labels-relabeled",
-                   "label-check-skipped"):
+                   "label-check-skipped",
+                   "or prints an `importer_check` (the check of the files that import each library did not run), append",
+                   "With the import counts, it also sets to `source_reading` an ast-grep match in a project file that "
+                   "imports the library, unless the match is the library's definition, in a package of this "
+                   "project or in a Python copy installed inside it."):
         assert needle in check, needle
     # The helper relabels and reruns the check: the step copies no `expected` value, runs no loop
     # and leaves the helper's own steps to its --help.
@@ -873,10 +882,31 @@ def test_the_records_file_lives_in_the_run_folder():
 
 
 def test_the_label_check_call_runs_as_written(tmp_path):
-    """The documented relabel call fixes the records in place, so the next run finds nothing to fix."""
+    """The documented relabel call fixes the records in place, so the next run finds nothing to fix. liba is a
+    package of the project that imports itself, so its own file is among the files step 3 counted for it."""
     records = tmp_path / "run" / "export-records.json"
     records.parent.mkdir()
-    argv = _argv(_relabel_call(), "renderStackMetadataHelper", {"{exportRecordsFile}": str(records)})
+    root = tmp_path / "project"
+    liba = root / "libs" / "liba"
+    liba.mkdir(parents=True)
+    (liba / "pyproject.toml").write_text('[project]\nname = "liba"\n', encoding="utf-8")
+    (liba / "liba.py").write_bytes(LIBA_API + b"\n\nimport liba.errors\n")
+    (root / "main.py").write_text("from liba import connect\n\nconnect('x')\n", encoding="utf-8")
+    counts = records.parent / "import-counts.json"
+    counted = subprocess.run([sys.executable, str(COUNT_IMPORTS), "count", str(root), "--deps", "-",
+                              "--relative-to", str(root)], input='["liba"]', capture_output=True, text=True)
+    assert counted.returncode == 0, counted.stderr
+    counts.write_text(counted.stdout, encoding="utf-8")
+    assert [f["path"] for f in json.loads(counted.stdout)["dependencies"][0]["files"]] == [
+        "libs/liba/liba.py", "main.py"]
+    argv = _argv(_relabel_call(), "renderStackMetadataHelper", {
+        "{exportRecordsFile}": str(records), "{importCountsFile}": str(counts), "{project_root}": str(root)})
+
+    def liba_records(client_tier: str = "T1-low") -> list[dict]:
+        """_liba_records in liba.py, with get_config at its `def`."""
+        entries = [dict(entry, source_file="libs/liba/liba.py") for entry in _liba_records(client_tier)]
+        entries[1]["source_line"] = 13
+        return entries
 
     def run():
         result = subprocess.run([sys.executable, str(STACK_METADATA), *argv], capture_output=True, text=True)
@@ -884,7 +914,7 @@ def test_the_label_check_call_runs_as_written(tmp_path):
         return json.loads(result.stdout)
 
     # Client was read by eye but labeled T1, the Forge-tier label before #555.
-    records.write_text(json.dumps({"entries": _liba_records(client_tier="T1")}), encoding="utf-8")
+    records.write_text(json.dumps({"entries": liba_records(client_tier="T1")}), encoding="utf-8")
     out = run()
     assert [(r["entry_index"], r["export_name"], r["source_library"]) for r in out["relabeled"]] == [
         (2, "Client", "liba")]
@@ -892,11 +922,52 @@ def test_the_label_check_call_runs_as_written(tmp_path):
         ("confidence", "T1-low"), ("signature_source", "T1-low")]
     assert out["coherence"] == {"ok": True, "violations": []}
     assert out["confidence_distribution"] == {"t1": 2, "t1_low": 1, "t2": 0, "t3": 0}  # §4's label counts
-    assert json.loads(records.read_text(encoding="utf-8")) == {"entries": _liba_records()}
+    assert json.loads(records.read_text(encoding="utf-8")) == {"entries": liba_records()}
     # The stats helper the step used to run agrees: the records pass its check now.
     stats = _load(STATS_HELPER, "skf_render_metadata_stats_stack_rules")
-    assert stats.check_label_agreement({"entries": _liba_records()}) == []
+    assert stats.check_label_agreement({"entries": liba_records()}) == []
     assert run()["relabeled"] == []
+    # The same export known only from the project's call is read by eye, whatever tool matched the call.
+    call = dict(liba_records()[0], source_file="main.py", source_line=3)
+    records.write_text(json.dumps({"entries": [*liba_records(), call]}), encoding="utf-8")
+    out = run()
+    assert [(r["entry_index"], [c["to"] for c in r["changes"]]) for r in out["relabeled"]] == [
+        (3, ["source_reading", "T1-low", "T1-low"])]
+    assert "importer_check" not in out and out["confidence_distribution"]["t1"] == 2
+
+
+def test_only_a_match_at_the_definition_is_labeled_ast_bridge():
+    """Step 4 reads project files, where a rule matches imports and calls: §1, §2 and the report say so."""
+    sections = _sections(_body(_read(EXTRACT)))
+    (matched, by_eye) = [line for line in sections["1"].splitlines() if PAIRING_RE.search(line)]
+    assert matched.startswith("- An export an ast-grep rule matched at its definition: `extraction_method: \"ast_bridge\"`")
+    assert "known only from the project's imports and calls, even when a rule matched that import or call" in by_eye
+    reads = _from(sections["2"], "Each subprocess reads the files that import its library").split("```")[0]
+    assert ("a record that cites one is `source_reading`, unless the file is the library's own (in a package of this "
+            "project, or in a Python copy installed inside it) and the cited line defines the export there.") in reads
+    assert "one record per export the project uses, labeled by how its definition was read (§1)" in reads
+    assert "an export whose definition no tool read is `source_reading`" in _read(EXTRACT).split("## MANDATORY")[0]
+    assert "the line that imports or first calls it" in _from(sections["2"], "`source_line` is the export's")
+    assert "matched every export at its definition" in _sections(_body(_read(REPORT)))["1"]
+    assert "the line that imports or first calls it" in _h2_section(_read(SCHEMA), "## Code-mode variant")
+
+
+def test_the_texts_around_step_4_give_t1_to_a_match_at_the_definition():
+    """The tier table, the stack's opening summary, Verify Stack's advice on a tier drop and Setup Forge's banner."""
+    rows = {cells[1].strip(): cells[4].strip() for cells in
+            (line.split("|") for line in _read(TIERS).splitlines() if line.startswith("| T1"))}
+    assert rows == {
+        "T1": "ast-grep match on the export's definition",
+        "T1-low": "Pattern matching, file reading; in a code-mode stack, also a match on the project's import or call"}
+    assert ("Forge = AST-backed structural analysis, T1 for an export matched at its definition;"
+            in _sections(_body(_read(INIT)))["4"])
+    advice = ("For a stack skill that fell from `T1` to `T1-low`, add: \"a stack built from a project's code holds T1 "
+              "only where an ast-grep rule matched a library's own definitions, so [SS] may not bring T1 back\".")
+    assert advice in _read(REPO_ROOT / "skills" / "skf-verify-stack" / "references" / "synthesize.md")
+    # Quick Skill cites no export and a stack cites the project, so the Forge banner names Create Skill.
+    banner = _read(SHARED_REFS / "tier-rules.md")
+    assert "When Create Skill reads source code, almost every export it documents cites its file and line." in banner
+    assert "Every skill instruction" not in banner
 
 
 def _template_values(template: str, key: str) -> set[str]:
@@ -931,7 +1002,7 @@ def test_step_7_runs_the_verifier_on_the_code_mode_map():
     verify = _call(check, "verifyProvenanceCompletenessHelper", "verify")
     assert '--source-root "{project_root}"' in verify and "--skill-dir" not in verify, verify
     fix = _call(check, "verifyProvenanceCompletenessHelper", "fix")
-    assert '--provenance "{forge_version}/provenance-map.json"' in fix, fix
+    assert '--provenance "{forge_version}/provenance-map.skf-tmp"' in fix, fix
     assert "`missing`" in check and "`orphaned`" in check
     assert "`workflow_warnings[]`" in check, "the line check leaves its warnings nowhere"
 
@@ -948,7 +1019,7 @@ def test_the_line_check_calls_run_as_written(tmp_path):
     (staging / "metadata.json").write_text(json.dumps({"skill_type": "stack", "exports": []}), encoding="utf-8")
     forge_version = tmp_path / "forge" / "demo-stack" / "1.0.0"
     forge_version.mkdir(parents=True)
-    provenance = forge_version / "provenance-map.json"
+    provenance = forge_version / STAGED_MAP
     provenance.write_text(json.dumps({"skill_type": "stack", "entries": _liba_records()}), encoding="utf-8")
     values = {"{skill_staging}": str(staging), "{forge_version}": str(forge_version),
               "{project_root}": str(project_root)}
@@ -973,6 +1044,207 @@ def test_the_line_check_calls_run_as_written(tmp_path):
     again = run("verify")
     assert again.returncode == 1, again.stderr  # orphaned stays: stack exports are []
     assert json.loads(verify_json.read_text(encoding="utf-8"))["stale"] == []
+    # #1496: the step then records what each of those lines holds, in the same map.
+    _stamp(values)
+    stamped = json.loads(provenance.read_text(encoding="utf-8"))
+    lines = LIBA_API.decode("utf-8").splitlines()
+    assert [e["source_line_hash"] for e in stamped["entries"]] == [
+        _sha256(" ".join(lines[number - 1].split())) for number in (6, 13, 17)]
+    assert stamped["cited_files"] == {"libs/liba/api.py": _sha256(LIBA_API.decode("utf-8"))}
+
+
+def _sha256(text: str) -> str:
+    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _stamp(values: dict[str, str]) -> None:
+    """Run step 7 §7's `stamp` call as written."""
+    call = _call(_sections(_body(_read(GENERATE)))["7"], "stackCitationsHelper", "stamp")
+    stamped = subprocess.run([sys.executable, str(CITATIONS), *_argv(call, "stackCitationsHelper", {"{run_dir}": "no-run-folder", **values})],
+                             capture_output=True, text=True)
+    assert stamped.returncode == 0, stamped.stdout + stamped.stderr
+
+
+def test_step_7_records_the_cited_text_once_the_lines_are_final():
+    """#1496: `fix` can move a line, so the hashes come after the last `verify`, and §8b refuses a map without them."""
+    text = _read(GENERATE)
+    assert _helper_script(text, "stackCitations") == CITATIONS
+    seven = _sections(_body(text))["7"]
+    assert seven.index("run `verify`, `fix`, then `verify` again") < seven.index("**Cited text (code mode only).**")
+    part = _from(seven, "**Cited text (code mode only).**")
+    assert 'with exit 3, `halt_reason: "helper-missing"` and phase `generate-output:cited-text` for its HALT' in part
+    assert "Once the map's lines are final (after the last `verify`, or after the write above when that check did not run)" in part
+    assert "They are the hashes of the project at this moment, not when step 4 read it." in part
+    assert "Never write a hash by hand, and run it again after any later change to the map" in part
+    # What the printed counts mean. No count stops a build: a project that built before still builds.
+    none, some, versions, failed, crashed = (line for line in part.splitlines() if line.startswith("- **"))
+    assert none == ("- **`recorded` is 0 and `entries` is not:** check `{project_root}` and that each entry's `source_file` is relative "
+                    "to it, correct what is wrong and run the call again.")
+    assert some.startswith("- **`recorded` is lower than `entries`, also when it is still 0:** record a `workflow_warnings[]` entry")
+    assert '`code: "cited-text-not-recorded"`' in some and some.endswith(" and go on.")
+    assert '"{recorded} of {entries} citations have their text recorded; an audit lists the others as not compared."' in some
+    assert 'at 0 also "No audit can compare this stack until it is built again with files that can be read."' in some
+    for counted in (none, some):
+        assert "HALT" not in counted and "rollback" not in counted and "do not publish" not in counted, counted
+    assert versions.startswith("- **`library_versions` is false:**") and '`code: "library-versions-not-recorded"`' in versions
+    assert "HALT" not in versions and versions.endswith(" and go on.")
+    assert failed.startswith("- **Exit `1`:**") and "is not a folder (fill in `{project_root}` and run it again)" in failed
+    assert "invoke the rollback contract from §1" in failed
+    assert crashed.startswith("- **Any other exit, or no JSON:**") and crashed.endswith("showing its first stderr line.")
+    assert ('Invoke the rollback contract from §1, with exit 3, `halt_reason: "helper-missing"` and phase `generate-output:cited-text`'
+            in crashed)
+    assert "none of whose cited lines" not in _read(CONTRACT)
+    assert "for a code-mode map that §7's `stamp` never ran on, run it first" in _sections(_body(text))["8b"]
+
+
+def _shell(command: str, values: dict[str, str]) -> subprocess.CompletedProcess:
+    """Run a step's shell lines as written, its placeholders filled in."""
+    for placeholder, value in values.items():
+        command = command.replace(placeholder, value)
+    command = command.replace("uv run {atomicWriteHelper}", shlex.join([sys.executable, str(ATOMIC_WRITER)]))
+    assert command and "{" not in command, command
+    return subprocess.run(["bash", "-c", command], capture_output=True, text=True, timeout=60)
+
+
+POSIX_SHELL = pytest.mark.skipif(sys.platform == "win32" or shutil.which("bash") is None, reason="runs the step's shell lines")
+
+
+@POSIX_SHELL
+@pytest.mark.parametrize("ends", ["published", "rolled back", "the commit fails", "the move fails"])
+@pytest.mark.parametrize("killed", [False, True], ids=["", "after-a-killed-run"])
+@pytest.mark.parametrize("rerun", [True, False], ids=["a-rerun", "a-first-build"])
+def test_a_build_replaces_the_published_map_only_with_its_package(tmp_path, rerun, killed, ends):
+    """#1496: a map beside a package it does not describe makes Audit Skill compare the wrong lines. The new one stays
+    under its staging name until §9, so whatever stops a build, the earlier map stands as it was, beside its stack."""
+    sections = _sections(_body(_read(GENERATE)))
+    package, folder = tmp_path / "skills" / "demo-stack", tmp_path / "forge" / "1.0.0"
+    values = {"{skill_package}": str(package), "{skill_staging}": f"{package}.skf-tmp", "{forge_version}": str(folder)}
+    if rerun:
+        for path in (package / "SKILL.md", folder / PUBLISHED_MAP):
+            path.parent.mkdir(parents=True)
+            path.write_text("earlier", encoding="utf-8")
+
+    def published() -> list[str | None]:
+        return [path.read_text(encoding="utf-8") if path.is_file() else None for path in (package / "SKILL.md", folder / PUBLISHED_MAP)]
+
+    earlier = published()
+    assert "\n**Stage**, in write order:" in sections["1"], "one of the two modes skips this block"
+    stage = "set -e\n" + "\n".join(line for line in _fence_lines(sections["1"].split("**Stage**")[1]))
+    target = re.search(r'--target "([^"]+)"', _provenance_call())[1].replace("{forge_version}", str(folder))
+    for build in ["killed", "new"][not killed:]:
+        done = _shell(stage, values)
+        assert done.returncode == 0, done.stderr
+        assert published() == earlier, "section 1 touches the published stack"
+        (package.with_name("demo-stack.skf-tmp") / "SKILL.md").write_text(build, encoding="utf-8")
+        Path(target).write_text(build, encoding="utf-8")  # §7
+        assert published() == earlier, "section 7 touches the published map"
+    # §9 is one command: the map takes its name only once the package has been swapped in.
+    (publish,) = [line for line in _fence_lines(sections["9"]) if line.strip()]
+    if ends == "the commit fails":
+        shutil.rmtree(package.with_name("demo-stack.skf-tmp"))
+    if ends == "the move fails":
+        Path(target).rename(folder / "aside")
+    if ends != "rolled back":
+        done = _shell(publish, values)
+        assert (done.returncode == 0) == (ends == "published"), done.stdout + done.stderr
+    if ends in ("rolled back", "the commit fails"):
+        contract = sections["1"].split("**Rollback contract.**")[1]
+        (back,) = re.findall(r"`(uv run \{atomicWriteHelper\} commit-dir --rollback [^`]*)`", contract)
+        (purge,) = re.findall(r"purge any `([^`]*)` staging artifacts, `provenance-map\.skf-tmp` only once §7 of this run has written it",
+                              contract)
+        assert contract.index(back) < contract.index(purge)
+        _shell(back, values)  # exit 1: nothing was swapped in
+        assert _shell(f"rm -rf {purge}", values).returncode == 0
+    if ends == "the move fails":  # the new package stands, and its map is still there to be moved
+        assert published() == ["new", earlier[1]] and '"committed"' in done.stdout
+        Path(folder / "aside").rename(target)
+        assert _shell(publish.split(" && ")[1], values).returncode == 0
+    assert published() == (earlier if ends in ("rolled back", "the commit fails") else ["new", "new"])
+    assert not list(folder.glob("*-tmp"))
+
+
+def test_a_staged_map_found_at_the_start_outlives_a_build_that_fails_before_section_7():
+    """#1496: a run that ended between the swap and the `mv` left the new package beside the earlier map, and the staged
+    map is the only one that describes it. A next build that fails early must not take it away."""
+    contract = _sections(_body(_read(GENERATE)))["1"].split("**Rollback contract.**")[1]
+    assert (f"`{STAGED_MAP}` only once §7 of this run has written it (one found at the start may be the only map of the "
+            "published package), and HALT") in contract
+
+
+def test_every_failed_write_before_the_swap_goes_back_to_the_earlier_stack():
+    """#1496: the sentences that send a failure of §7 to §9 to the rollback contract, each at its own call."""
+    sections = _sections(_body(_read(GENERATE)))
+    assert ("under its staging name `{forge_version}/provenance-map.skf-tmp`; if the write fails, invoke the rollback "
+            "contract from §1.") in sections["7"]
+    (failed,) = [line for line in sections["7"].splitlines() if line.startswith("- **Exit `1`:**")]
+    assert failed.endswith("or the write that failed (invoke the rollback contract from §1).")
+    assert sections["7"].rstrip().endswith("§8b refuses a code-mode map it never ran on.")
+    after = sections["9"].split("```")[2]
+    assert after.strip().startswith("When `commit-dir` fails, invoke the rollback contract from §1. When it printed `committed`")
+
+
+def test_only_the_publish_names_the_published_map():
+    sections = _sections(_body(_read(GENERATE)))
+    named = {number: [line for line in _fence_lines(section) if PUBLISHED_MAP in line] for number, section in sections.items()}
+    (publish,) = named.pop("9")
+    assert not any(named.values()), named
+    assert publish == ('uv run {atomicWriteHelper} commit-dir --target {skill_package} && '
+                       f'mv -f "{{forge_version}}/{STAGED_MAP}" "{{forge_version}}/{PUBLISHED_MAP}"')
+    after = sections["9"].split(publish)[1]
+    assert "When it printed `committed` and only the `mv` failed, the new package stands, so never invoke that contract" in after
+    assert "run the `mv` alone again" in after and "this file has to be renamed to `provenance-map.json`" in after
+
+
+@POSIX_SHELL
+def test_a_full_disk_leaves_the_published_map_as_it_was(tmp_path):
+    """#1496: the write of the new map stops after its first part, as on a full disk."""
+    run_dir, folder = tmp_path / "run", tmp_path / "forge" / "1.0.0"
+    for path in (run_dir, folder):
+        path.mkdir(parents=True)
+    entries = [dict(record, export_name=f"{record['export_name']}_{n}") for n in range(200) for record in _liba_records()]
+    for name, data in (("export-records", {"entries": entries}), ("extraction-bundle", {"mode": "code", "integrations": []}),
+                       ("pair-intersect", {"pairs": [], "truncated": False, "total_pairs": 0})):
+        (run_dir / f"{name}.json").write_text(json.dumps(data), encoding="utf-8")
+    (folder / PUBLISHED_MAP).write_text("the map of the stack that is published", encoding="utf-8")
+    argv = _filled_argv(_provenance_call(), {
+        "{exportRecordsFile}": str(run_dir / "export-records.json"), "{bundleFile}": str(run_dir / "extraction-bundle.json"),
+        "{pairsFile}": str(run_dir / "pair-intersect.json"), "{forge_version}": str(folder)})
+    fields = {"provenance_version": "2.0", "skill_name": "demo-stack", "skill_type": "stack", "source_repo": [],
+              "source_commit": {}, "generated_at": "2026-10-02T08:00:00Z"}
+    for limit, code in (("ulimit -f 4 && ", 2), ("", 0)):  # 4 blocks of the map, then all of it
+        done = subprocess.run(["bash", "-c", limit + shlex.join([sys.executable, str(STACK_METADATA), *argv])],
+                              input=json.dumps(fields), capture_output=True, text=True, timeout=60)
+        assert done.returncode == code, done.stdout + done.stderr
+        assert (folder / PUBLISHED_MAP).read_text(encoding="utf-8") == "the map of the stack that is published"
+        assert (folder / STAGED_MAP).exists() == (code == 0)
+
+
+@POSIX_SHELL
+def test_a_full_disk_never_leaves_a_map_cut_by_the_stamp(tmp_path):
+    """#1496: `stamp` rewrites the staged map, which §9 publishes. When the disk holds only a part of it, the call fails
+    and the staged map stays whole; it once said that every line was recorded, over a map cut in the middle."""
+    project, folder = tmp_path / "project", tmp_path / "forge" / "1.0.0"
+    for path in (project, folder):
+        path.mkdir(parents=True)
+    (project / "api.py").write_text("def make_widget():\n    pass\n", encoding="utf-8")
+    entries = [{"export_name": "make_widget", "source_library": "liba", "source_file": "api.py", "source_line": 1}] * 200
+    staged = json.dumps({"provenance_version": "2.0", "skill_type": "stack", "entries": entries})
+    (folder / STAGED_MAP).write_text(staged, encoding="utf-8")
+    versions = {"reader": {"python": 1}, "libraries": {"liba": {}}}
+    (project / "library-versions.json").write_text(json.dumps(versions), encoding="utf-8")
+    call = _call(_sections(_body(_read(GENERATE)))["7"], "stackCitationsHelper", "stamp")
+    argv = _argv(call, "stackCitationsHelper",
+                 {"{forge_version}": str(folder), "{project_root}": str(project), "{run_dir}": str(project)})
+    for limit, code in (("ulimit -f 4 && ", 1), ("", 0)):  # 4 blocks of the map, then all of it
+        done = subprocess.run(["bash", "-c", limit + shlex.join([sys.executable, str(CITATIONS), *argv])],
+                              capture_output=True, text=True, timeout=60)
+        assert done.returncode == code, done.stdout + done.stderr
+        if code:
+            assert json.loads(done.stdout)["error"].startswith("Cannot write output")
+            assert (folder / STAGED_MAP).read_text(encoding="utf-8") == staged
+        assert [path.name for path in folder.iterdir()] == [STAGED_MAP]
+    written = json.loads((folder / STAGED_MAP).read_text(encoding="utf-8"))
+    assert all(entry["source_line_hash"] for entry in written["entries"]) and written["library_versions"] == versions
 
 
 def _provenance_call(mode: str = "code") -> str:
@@ -1031,7 +1303,7 @@ def test_step_7_writes_the_code_mode_entries_with_the_helper(tmp_path):
     result = subprocess.run([sys.executable, str(STACK_METADATA), *argv], input=json.dumps(fields),
                             capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-    written = json.loads((forge_version / "provenance-map.json").read_text(encoding="utf-8"))
+    written = json.loads((forge_version / STAGED_MAP).read_text(encoding="utf-8"))
     assert written["entries"] == _liba_records()
     # line_a stays the line that imports libraries[0]: the swapped pair swaps its lines.
     assert written["integrations"] == [{"libraries": ["libb", "liba"], "pattern_type": "adapter",
@@ -1113,7 +1385,7 @@ def test_step_7_writes_the_compose_mode_map_with_the_helper(tmp_path):
     result = subprocess.run([sys.executable, str(STACK_METADATA), *_filled_argv(_provenance_call("compose"), values)],
                             input=json.dumps(fields), capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-    provenance = forge_version / "provenance-map.json"
+    provenance = forge_version / STAGED_MAP
     written = json.loads(provenance.read_text(encoding="utf-8"))
     assert [(c["skill_name"], c["skill_path"], c["version"], c["metadata_hash"]) for c in written["constituents"]] == [
         ("react", "my-skills/react/", "18.2.0", hashes["react"]),
@@ -1248,8 +1520,13 @@ def _evidence_report(run_dir: Path, tmp_path: Path, mode: str, entries: list[dic
     forge_version.mkdir(parents=True, exist_ok=True)
     if entries is None:
         entries = [dict(record, signature_source=record["confidence"]) for record in _liba_records()]
-    (forge_version / "provenance-map.json").write_text(
+    (forge_version / STAGED_MAP).write_text(
         json.dumps({"skill_name": "demo-stack", "skill_type": "stack", "entries": entries}), encoding="utf-8")
+    if mode == "code":
+        source = tmp_path / "libs" / "liba" / "api.py"
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_bytes(LIBA_API)
+        _stamp({"{forge_version}": str(forge_version), "{project_root}": str(tmp_path)})
     call = _mode_calls(_sections(_body(_read(GENERATE)))["8b"], "evidence-report")[mode]
     out = _run_call(call, dict(values, **{"{forge_version}": str(forge_version)}))
     return out, (forge_version / "evidence-report.md").read_text(encoding="utf-8")
@@ -1264,7 +1541,7 @@ def test_the_evidence_report_bins_the_final_map(run_dir, tmp_path):
     assert "counts libraries" in report
     for mode, call in _mode_calls(report, "evidence-report").items():
         assert '--target "{forge_version}/evidence-report.md"' in call, call
-        assert '--provenance "{forge_version}/provenance-map.json"' in call, call
+        assert '--provenance "{forge_version}/provenance-map.skf-tmp"' in call, call
         assert ('--pairs "{pairsFile}"' in call) == (mode == "code"), call
     # A compose-mode map: each entry carries its constituent's tier.
     entries = [
@@ -1274,8 +1551,7 @@ def test_the_evidence_report_bins_the_final_map(run_dir, tmp_path):
     ]
     out, written = _evidence_report(run_dir, tmp_path, "compose", entries)
     assert out["confidence_distribution"] == {"t1": 2, "t1_low": 0, "t2": 0, "t3": 1}
-    stats = subprocess.run([sys.executable, str(STATS_HELPER), out["target"].replace("evidence-report.md",
-                                                                                    "provenance-map.json"),
+    stats = subprocess.run([sys.executable, str(STATS_HELPER), out["target"].replace("evidence-report.md", STAGED_MAP),
                             "--shape", "stack"], input="{}", capture_output=True, text=True)
     assert json.loads(stats.stdout)["confidence_distribution"] == out["confidence_distribution"]
     assert written.endswith("(`metadata.json` counts libraries): T1: 2, T1-low: 0, T2: 0, T3: 1\n")
@@ -2276,7 +2552,7 @@ def test_compose_export_names_are_checked_before_the_commit():
         "the name check must run after the body split, which can move names into references/")
     names = _names_check()
     call = _call(names, "namesPresentHelper")
-    assert '--provenance "{forge_version}/provenance-map.json" --skill-dir "{skill_staging}"' in call, call
+    assert '--provenance "{forge_version}/provenance-map.skf-tmp" --skill-dir "{skill_staging}"' in call, call
     for needle in ("`absent[]`", "`--drop-absent`", "compose-export-name-renamed",
                    "compose-export-name-dropped", "`workflow_warnings[]`"):
         assert needle in names, needle
@@ -2303,7 +2579,7 @@ def test_the_names_check_calls_run_as_written(tmp_path):
     (staging / "references" / "integrations" / "liba-libb.md").write_bytes(b"`toStream` feeds libb.\n")
     forge_version = tmp_path / "forge" / "demo-stack" / "1.0.0"
     forge_version.mkdir(parents=True)
-    provenance = forge_version / "provenance-map.json"
+    provenance = forge_version / STAGED_MAP
     entries = [
         {"export_name": "createClient", "source_library": "liba"},
         {"export_name": "client factory", "source_library": "liba"},  # a descriptive label
@@ -2731,7 +3007,7 @@ def test_blanket_rule_pattern_matches_a_no_write_rule(rule):
     "npx skill-check split-body <skill-dir> --write",
     'mkdir -p "{forge_version}"',
     'uv run {renderStackMetadataHelper} evidence-report --bundle "{bundleFile}" --run-dir "{run_dir}" '
-    '--provenance "{forge_version}/provenance-map.json" --target "{forge_version}/evidence-report.md"',
+    '--provenance "{forge_version}/provenance-map.skf-tmp" --target "{forge_version}/evidence-report.md"',
     'uv run {renderStackMetadataHelper} references --mode compose --bundle "{bundleFile}" '
     '--out "{skill_staging}/references"',
 ])
@@ -4646,7 +4922,7 @@ def test_step_4_states_its_extraction_once():
                   "Perform all Forge tier extractions", "Additionally:", "**AST Tool Availability Check"):
         assert stale not in one, stale
     (tiers,) = [line for line in one.splitlines() if line.startswith("**Extraction by tier:**")]
-    assert "ast-grep (`ast_bridge`) rules at Forge tier and above" in tiers
+    assert "ast-grep rules at Forge tier and above (`ast_bridge` only for a match at the definition)" in tiers
     assert "file reads at Quick tier or where a rule fails" in tiers
     assert "to the library record's `temporal` (§2)" in one, "a Deep finding goes to the record step 7 reads"
     two = sections["2"]

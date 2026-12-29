@@ -5,6 +5,8 @@ emitEnvelopeHelper: '{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.p
 bundleFile: '{run_dir}/extraction-bundle.json'
 exportRecordsFile: '{run_dir}/export-records.json'
 importCountsFile: '{run_dir}/import-counts.json'
+stackCitationsHelper: '{project-root}/_bmad/skf/scripts/skf-stack-citations.py'
+libraryVersionsFile: '{run_dir}/library-versions.json'
 ---
 
 # Step 4: Parallel Library Extraction
@@ -17,7 +19,7 @@ For each confirmed dependency, extract key exports, usage patterns, and API surf
 
 - Extract per-library using subprocess Pattern 4 (parallel) when available; if unavailable, extract sequentially
 - Each subprocess returns structured extraction, not raw file contents
-- Label each export by the tool that read it, never by the forge tier
+- Label each export by how its definition was read (§1), never by the forge tier: an export whose definition no tool read is `source_reading`
 - Do not analyze cross-library integrations (Step 05)
 
 ## MANDATORY SEQUENCE
@@ -55,14 +57,14 @@ Display the line it prints, then stop with the halt's exit code (`references/inv
 
 **Export labels, at every tier:**
 
-- An export an ast-grep rule matched: `extraction_method: "ast_bridge"`, `confidence: "T1"`, `signature_source: "T1"`.
-- An export read by eye, for any reason (Quick tier, ast-grep unavailable, a file ast-grep could not parse, a rule that matched nothing, or a file read instead of running a rule): `extraction_method: "source_reading"`, `confidence: "T1-low"`, `signature_source: "T1-low"`.
+- An export an ast-grep rule matched at its definition: `extraction_method: "ast_bridge"`, `confidence: "T1"`, `signature_source: "T1"`.
+- An export read by eye, for any reason (Quick tier, ast-grep unavailable, a file ast-grep could not parse, a rule that matched nothing, or a file read instead of running a rule), or known only from the project's imports and calls, even when a rule matched that import or call: `extraction_method: "source_reading"`, `confidence: "T1-low"`, `signature_source: "T1-low"`.
 
 Deep-tier temporal findings are T2 annotations, never export labels.
 
 **If AST tool is unavailable at Forge/Deep tier:**
 
-⚠️ **Warn the user explicitly:** "AST tools are unavailable; extraction will use source reading (T1-low). Run [SF] Setup Forge to detect and configure AST tools for T1 confidence."
+⚠️ **Warn the user explicitly:** "AST tools are unavailable; extraction will use source reading (T1-low). Run [SF] Setup Forge to detect and configure AST tools, which give T1 to an export matched at its definition."
 
 Degrade to Quick tier extraction, and append a `workflow_warnings[]` entry (`step: "step-04"`, `severity: "warn"`, `code: "ast-degraded"`, `message`: the tier and the reason), which the evidence report lists.
 
@@ -70,7 +72,7 @@ Degrade to Quick tier extraction, and append a `workflow_warnings[]` entry (`ste
 
 If ast-grep fails on an individual file (parse error, unsupported syntax), fall back to source reading for that file only, and log a warning noting which file degraded and why.
 
-**Extraction by tier:** read each library's exports with ast-grep (`ast_bridge`) rules at Forge tier and above, and with file reads at Quick tier or where a rule fails.
+**Extraction by tier:** read each library's exports with ast-grep rules at Forge tier and above (`ast_bridge` only for a match at the definition), and with file reads at Quick tier or where a rule fails.
 
 **Deep Tier (adds to Forge):**
 - Query existing QMD temporal collections for each library
@@ -90,7 +92,7 @@ If ast-grep fails on an individual file (parse error, unsupported syntax), fall 
 
 **Launch subprocesses in parallel** (max_parallel_generation: 3 to 5 concurrent Agent tool calls in Claude Code, IDE-dependent in Cursor, CPU core count in CLI), one per confirmed library:
 
-Each subprocess reads the files that import its library (its `files[]` in `{importCountsFile}`, step 3's import counts, whose paths are relative to `{project_root}`, as `source_file` is) and returns the library's usage patterns and one record per export the project uses, labeled by the tool that read it (§1); at Deep tier it also runs §1's QMD queries for its library and returns their findings in `temporal`:
+Each subprocess reads the files that import its library (its `files[]` in `{importCountsFile}`, step 3's import counts, whose paths are relative to `{project_root}`, as `source_file` is) and returns the library's usage patterns and one record per export the project uses, labeled by how its definition was read (§1); at Deep tier it also runs §1's QMD queries for its library and returns their findings in `temporal`. Such a file holds the library's imports and calls, not its definitions, so a record that cites one is `source_reading`, unless the file is the library's own (in a package of this project, or in a Python copy installed inside it) and the cited line defines the export there. Each returns:
 
 ```
 {
@@ -121,7 +123,7 @@ Each subprocess reads the files that import its library (its `files[]` in `{impo
 }
 ```
 
-`{project_root}` is the project root, `project_root` from step 1, whatever folder `{scan_root}` narrowed steps 2, 3 and 5 to: `source_file` is relative to it, with forward slashes (a library installed outside it, in a global site-packages say, is relative to its install folder, and step 7 warns on it). `source_line` is the export's `def`, `class` or declaration line, not a decorator above it. The subprocess returns no library tier: §3a sets it.
+`{project_root}` is the project root, `project_root` from step 1, whatever folder `{scan_root}` narrowed steps 2, 3 and 5 to: `source_file` is relative to it, with forward slashes (a library installed outside it, in a global site-packages say, is relative to its install folder, and step 7 warns on it). `source_line` is the export's `def`, `class` or declaration line, not a decorator above it, or, for an export known only from the project, the line that imports or first calls it. The subprocess returns no library tier: §3a sets it.
 
 **If parallel subprocess unavailable:** Process libraries sequentially in main thread. Report progress after each library.
 
@@ -142,10 +144,10 @@ Steps 5 to 7 read the labels checked here, from the file this section writes and
 Write every export record, each with `source_library` set to its library, as `{"entries": [...]}` to `{exportRecordsFile}`. `{renderStackMetadataHelper}` is SKF's `skf-render-stack-metadata.py` helper under the module root. If it is missing, HALT (exit 3, `halt_reason: "helper-missing"`, phase `parallel-extract:library-tiers`) with "**Cannot proceed.** `skf-render-stack-metadata.py` is missing, so no export label can be checked and no library tier set. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run." Otherwise relabel the records:
 
 ```bash
-uv run {renderStackMetadataHelper} relabel --records "{exportRecordsFile}"
+uv run {renderStackMetadataHelper} relabel --records "{exportRecordsFile}" --imports "{importCountsFile}" --source-root "{project_root}"
 ```
 
-Keep its `confidence_distribution` (one count per record, never `metadata.json`'s) as §4's export label counts. When its `relabeled[]` is not empty, append one `workflow_warnings[]` entry (`step: "step-04"`, `severity: "info"`, `code: "export-labels-relabeled"`) naming each relabeled export and its library. When it exits `1` (a violation it could not fix, in its `coherence.violations[]`) or `2` (no JSON: its stderr says why), append a `workflow_warnings[]` entry (`step: "step-04"`, `severity: "warn"`, `code: "label-check-skipped"`, `message`: those violations or its stderr) and go on.
+Keep its `confidence_distribution` (one count per record, never `metadata.json`'s) as §4's export label counts. When its `relabeled[]` is not empty, append one `workflow_warnings[]` entry (`step: "step-04"`, `severity: "info"`, `code: "export-labels-relabeled"`) naming each relabeled export and its library. When it exits `1` (a violation it could not fix, in its `coherence.violations[]`) or `2` (no JSON: its stderr says why), or prints an `importer_check` (the check of the files that import each library did not run), append a `workflow_warnings[]` entry (`step: "step-04"`, `severity: "warn"`, `code: "label-check-skipped"`, `message`: those violations, its stderr or that value) and go on. With the import counts, it also sets to `source_reading` an ast-grep match in a project file that imports the library, unless the match is the library's definition, in a package of this project or in a Python copy installed inside it.
 
 **Library tiers.** Run the same helper on the checked records and the bundle, whose `per_library_extractions[]` names the libraries:
 
@@ -162,6 +164,14 @@ Count the libraries at each tier with the `{renderStackMetadataHelper}` §3a res
 ```bash
 uv run {renderStackMetadataHelper} metadata --bundle "{bundleFile}"
 ```
+
+**Library versions.** Once that call has read the bundle, record which version of each library the project uses today. Step 7 copies it into the provenance map, and Audit Skill compares it with the project later. `{stackCitationsHelper}` is SKF's `skf-stack-citations.py` helper under the module root:
+
+```bash
+uv run {stackCitationsHelper} versions "{bundleFile}" --scan-root "{scan_root}" --project-root "{project_root}" -o "{libraryVersionsFile}"
+```
+
+It reads the project's manifests and lock files, never the versions the subprocesses returned. This never stops the run: on any exit but `0`, append a `workflow_warnings[]` entry (`step: "step-04"`, `severity: "warn"`, `code: "library-versions-not-recorded"`, `message`: its `error`, else its first stderr line, and that an audit of this stack will not compare its library versions) and go on. When `unread_manifests` in the line it prints is not empty, append the same entry with those files as the ones an audit cannot compare. Never write the file by hand.
 
 Report the extraction results from `{bundleFile}`: per library the export count, pattern count, confidence tier, and success/partial status; the overall `{success_count}/{total_count}` extracted; the number of libraries at each tier, the call's `confidence_distribution` (the unit of `metadata.json`'s); and the export label counts §3a kept. At Deep tier, add the T2-enrichment count (`{enriched_count}/{total_count}` libraries with temporal collections available); and if any library lacked a temporal collection, add the tip: run **[CS] Create Skill** at Deep tier for those libraries to generate temporal collections, then re-run **[SS]** for full T2 enrichment. Note any warning count.
 

@@ -59,6 +59,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess  # noqa: S404 (invoking the user's authenticated `gh` CLI is the point)
@@ -125,8 +126,48 @@ def parse_owner_repo(repo_url: str) -> Optional[Tuple[str, str]]:
     return None
 
 
+def parse_host(repo_url: str) -> Optional[str]:
+    """The host a repository address names, as `gh api --hostname` takes it.
+
+    github.com for the bare `owner/repo` shorthand, as everywhere in SKF, and
+    for the names it also answers to. gh otherwise asks the host it is set up
+    for, which need not be this one. No port: gh refuses a host with one.
+    None when the address names no host this script can read and is no
+    `owner/repo` either, such as `gitserver/acme/widgets`. An owner holds no
+    dot, so `git.example.com/widgets` is none.
+    """
+    url = repo_url.strip()
+    match = (re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^@/]+@)?(?P<host>[^/]+)/", url)
+             or re.match(r"^(?:[^@/:]+@)(?P<host>[^/:]+):", url)
+             # `//<host>/...` is an address, and `/srv.d/...` a path, unless it holds a name of github.com.
+             or re.match(r"^(?://|/+(?=(?i:(?:www\.|ssh\.)?github\.com)/))?(?:[^@/:]+@)?"
+                         r"(?P<host>[A-Za-z0-9][^/@]*\.[^/@]+)/+[^/]+/+[^/]", url))
+    if match:
+        host = match.group("host").lower().partition(":")[0]
+    elif re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*/+[^/:@]+/*", url):
+        host = "github.com"
+    else:
+        return None
+    return "github.com" if host in ("www.github.com", "ssh.github.com") else host
+
+
+def _gh_env(host: str) -> Dict[str, str]:
+    """The environment for a `gh` call to `host`.
+
+    gh gives its enterprise token variables to any host but github.com. They
+    are meant for the host GH_HOST names, so a call to another one goes without
+    them, on the login gh has stored for that host.
+    """
+    env = dict(os.environ)
+    if host != "github.com" and env.get("GH_HOST", "").strip().lower() != host:
+        for name in ("GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"):
+            env.pop(name, None)
+    return env
+
+
 def _default_runner(args: List[str]) -> Tuple[int, str, str]:
-    proc = subprocess.run(args, capture_output=True, text=True)  # noqa: S603
+    env = _gh_env(args[args.index("--hostname") + 1])
+    proc = subprocess.run(args, capture_output=True, text=True, env=env)  # noqa: S603
     return proc.returncode, proc.stdout, proc.stderr
 
 
@@ -236,19 +277,28 @@ def run(state_file: str, brief_file: str, runner: Runner = _default_runner) -> i
         if parsed is None:
             fail(f"Could not parse owner/repo from '{repo_url}'", "other")
             continue
+        host = parse_host(repo_url)
+        if host is None:
+            fail(f"Cannot tell which host '{repo_url}' is on: give it as `owner/repo` for github.com, "
+                 "or with its `https://` address", "other")
+            continue
         owner, repo = parsed
         record["owner"], record["repo"] = owner, repo
+        api = ["gh", "api", "--hostname", host]
 
         # One REST call proves access and names the default branch.
-        rc, out, err = runner(["gh", "api", f"repos/{owner}/{repo}", "--jq", ".default_branch"])
+        rc, out, err = runner([*api, f"repos/{owner}/{repo}", "--jq", ".default_branch"])
         if rc != 0:
-            fail(err.strip() or f"gh api repos/{owner}/{repo} failed", _classify_error(rc, err))
+            error = err.strip() or f"gh api repos/{owner}/{repo} failed"
+            if host != "github.com":
+                error = f"{host}: a campaign reads repositories on github.com. gh said: {error}"
+            fail(error, _classify_error(rc, err))
             continue
 
         ref = skill.get("resolved_ref") or skill.get("pin") or out.strip()
         record["ref"] = ref
 
-        rc, out, err = runner(["gh", "api", f"repos/{owner}/{repo}/commits/{ref}", "--jq", ".sha"])
+        rc, out, err = runner([*api, f"repos/{owner}/{repo}/commits/{ref}", "--jq", ".sha"])
         if rc != 0:
             fail(err.strip() or f"could not resolve commit for ref '{ref}'", _classify_error(rc, err))
             continue

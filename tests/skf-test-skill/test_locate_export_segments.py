@@ -26,12 +26,12 @@ entry's `methods`, tied to its class, so §2.5 checks class methods too.
 
 from __future__ import annotations
 
+import collections
 import importlib.util
 import json
 import re
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -665,15 +665,27 @@ def test_descriptions_that_name_the_owner_come_first(tmp_path):
     assert "- `cognee.agents.get` is async." not in [d["text"] for d in plain["descriptions"]]
 
 
-def test_many_owners_in_one_block_finish_quickly(tmp_path):
+def test_many_owners_in_one_block_are_each_read_once(tmp_path, monkeypatch):
     """Each block's bindings are read once and each match once, whatever the number of owners."""
-    count = 300
+    count, reads = 100, collections.Counter()
+
+    def counted(holder, name):
+        read = getattr(holder, name)
+
+        def counting(*args, **kwargs):
+            reads[name] += 1
+            return read(*args, **kwargs)
+        monkeypatch.setattr(holder, name, counting)
+
+    counted(mod, "_bindings")     # the block's bindings
+    counted(mod, "_receiver")     # a match's receiver,
+    counted(mod._Owners, "tied")  # the owners it names,
+    counted(mod, "_how_awaited")  # and what awaits it
     code = "\n".join([f"c{i} = Owner{i}()" for i in range(count)] + [f"await c{i}.get({i})" for i in range(count)]
                      + [f"c{i}.m{i}()" for i in range(count)])
     methods = [(f"Owner{i}", "get") for i in range(count)] + [(f"Owner{i}", f"m{i}") for i in range(count)]
-    started = time.perf_counter()
     out = _locate_methods(_skill(tmp_path, _block("python", code)), methods)
-    assert time.perf_counter() - started < 5
+    assert reads == {"_bindings": 1, "_receiver": 2 * count, "tied": 2 * count, "_how_awaited": 2 * count}
     assert len(out["exports"]) == 2 * count
     assert all(e["callCount"] == 1 and e["calls"][0]["receiverMatch"] == "bound" for e in out["exports"])
     assert all(e["otherReceiverCount"] == count - 1 for e in out["exports"] if e["name"] == "get")

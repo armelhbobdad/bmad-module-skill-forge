@@ -21,9 +21,10 @@ repo
 ----
 Which GitHub repository a brief's source_repo (read from --brief, so no
 command holds it, or given as --source-repo) names: an https, ssh or git
-URL, `git@github.com:owner/repo` or the `owner/repo` shorthand, read by
-skf-source-tree.py's parse_remote (the sibling in this folder), or a local
-path whose git repository has a GitHub `origin` remote. When it names one,
+URL, `git@github.com:owner/repo`, `github.com/owner/repo` or the
+`owner/repo` shorthand, read by skf-source-tree.py's parse_remote (the
+sibling in this folder), or a local path whose git repository has a GitHub
+`origin` remote. When it names one,
 the helper also asks whether gh is installed and logged in (`gh auth
 status`, 10 seconds at most).
 
@@ -105,9 +106,10 @@ DEFAULT_TIMEOUT_SEC seconds).
 
 gh and git run through skf-source-tree.py (the sibling in this folder): a
 call the time limit stops is stopped with everything it started, and a gh
-or git in the current folder is never run. Every gh call but the search
-names github.com (HOST), the host `repo` checks the login for, whatever
-GH_HOST says.
+or git in the current folder is never run. Every gh call asks github.com
+(HOST), the host `repo` checks the login for, whatever host gh is set up
+for: each names it but `gh search`, which has no option for a host and
+follows the GH_HOST its call is given.
 
 Exit codes:
   0  repo: JSON printed; fetch: the feeder now holds this fetch
@@ -189,7 +191,7 @@ def _gh(args: list[str], timeout: float) -> tuple[str, str, str]:
     if exe is None:
         return "missing", "", "gh is not installed"
     try:
-        rc, out, err, _killed = tree._run([exe, *args], timeout)
+        rc, out, err, _killed = tree._run([exe, *args], timeout, {"GH_HOST": HOST})
     except (OSError, ValueError) as exc:
         return "missing", "", f"gh could not run: {exc}"
     if rc is None:

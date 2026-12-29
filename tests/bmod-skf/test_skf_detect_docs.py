@@ -406,7 +406,7 @@ class TestDetectDocsFolder:
         completed = subprocess.CompletedProcess(["gh"], returncode, stdout="0123abc\n", stderr=stderr)
         with patch.object(mod.subprocess, "run", return_value=completed) as run:
             assert mod._gh_api_error("repos/o/r/commits/v1") == expected
-        assert run.call_args.args[0] == ["gh", "api", "repos/o/r/commits/v1", "--silent"]
+        assert run.call_args.args[0] == ["gh", "api", "--hostname", "github.com", "repos/o/r/commits/v1", "--silent"]
         with patch.object(mod.subprocess, "run", side_effect=FileNotFoundError):
             assert mod._gh_api_error("repos/o/r/commits/v1") == ""
 
@@ -716,6 +716,21 @@ class TestTheBriefInPlaceOfTheUrl:
         typed = self._main(monkeypatch, capsys, "--repo-url", url, "--ref", "v1", "--skip-pages-api")
         assert given == typed == (0, [(url, None, True, "v1")], '[{"url":"https://docs.lib.dev"}]\n', "")
 
+    def test_at_target_ref_reads_at_the_briefs_ref(self, tmp_path, monkeypatch, capsys):
+        brief = tmp_path / "skill-brief.yaml"
+        url = "https://github.com/acme/lib"
+        for target, ref in (("release/1.2", "release/1.2"), ("the user's $HOME", "the user's $HOME"), (None, None), (["v1"], None)):
+            brief.write_text(json.dumps({"source_repo": url, "target_ref": target}), encoding="utf-8")
+            given = self._main(monkeypatch, capsys, "--brief", str(brief), "--at-target-ref")
+            typed = self._main(monkeypatch, capsys, "--repo-url", url, *([] if ref is None else ["--ref", ref]))
+            assert given == typed and given[:2] == (0, [(url, None, False, ref)]), target
+            # Without the option the brief's ref is not read: at Quick tier Create Skill reads the default branch.
+            assert self._main(monkeypatch, capsys, "--brief", str(brief))[1] == [(url, None, False, None)]
+        for argv in (("--repo-url", url, "--at-target-ref"), ("--brief", str(brief), "--ref", "v1", "--at-target-ref")):
+            with pytest.raises(SystemExit) as stop:
+                self._main(monkeypatch, capsys, *argv)
+            assert stop.value.code == 2 and "--at-target-ref" in capsys.readouterr().err, argv
+
     def test_a_source_that_is_no_github_repository_is_named(self, tmp_path, monkeypatch, capsys):
         brief = tmp_path / "skill-brief.yaml"
         repo = "it's a `$HOME` folder"
@@ -858,6 +873,71 @@ class TestExclusionPatterns:
     ])
     def test_non_excluded_urls(self, url):
         assert not mod._is_excluded(url), f"Expected {url} to NOT be excluded"
+
+    @staticmethod
+    def _detect(repo_url, ref=None, docs=(), readme="", local_path=None):
+        """The URLs detect() keeps for a repository whose docs/ folder and README are the ones given."""
+        slug = repo_url.split("github.com/")[1]
+        query = f"?ref={urllib.parse.quote(ref, safe='')}" if ref else ""
+        raw = f"https://raw.githubusercontent.com/{slug}/{ref or 'main'}/docs/"
+        answers = {f"repos/{slug}/contents/docs{query}": json.dumps(
+                       [{"name": name, "download_url": raw + urllib.parse.quote(name)} for name in docs]),
+                   f"repos/{slug}/readme{query}": _make_readme_content(readme)}
+        with patch.object(mod, "_run_gh", side_effect=lambda args: answers.get(args[1])), \
+                patch.object(mod, "_gh_api_error", return_value=None), \
+                patch.object(mod, "_fetch_and_hash", side_effect=_null_hash):
+            return [r["url"] for r in mod.detect(repo_url, local_path=local_path, skip_pages_api=True, ref=ref)]
+
+    @pytest.mark.parametrize("repo_url, ref", [
+        ("https://github.com/example/repo", "release/1.2"),
+        ("https://github.com/example/repo", "releases/v2"),
+        ("https://github.com/acme/history", None),
+        ("https://github.com/acme/history", "v1.0.0"),
+        ("https://github.com/security/lib", None),
+    ])
+    def test_the_owner_name_and_ref_of_a_repository_leave_no_docs_page_out(self, repo_url, ref):
+        """PR #1489 review: the pattern read the whole raw URL, so a ref with a `release` segment, or a repository
+        named `history`, dropped every docs/ page with no warning. The pages the pattern is for stay out."""
+        pages = ("guide.md", "release-notes.md", "CHANGELOG.md", "Migration.md")
+        kept = self._detect(repo_url, ref, docs=pages)
+        slug = repo_url.split("github.com/")[1]
+        assert kept == [f"https://raw.githubusercontent.com/{slug}/{ref or 'main'}/docs/guide.md"]
+
+    @pytest.mark.parametrize("link, kept", [
+        ("https://github.com/acme/history/blob/release/1.2/docs/api.md", True),
+        ("https://github.com/acme/history/tree/release/1.2/docs/", True),
+        ("https://github.com/acme/history/blob/main/docs/api.md", True),
+        ("https://raw.githubusercontent.com/acme/history/release/1.2/docs/api.md", True),
+        ("https://raw.githubusercontent.com/acme/history/refs/heads/release/1.2/docs/api.md", True),
+        ("https://www.github.com/acme/history/wiki/", True),
+        ("https://github.com/acme/history/blob/release/1.2/docs/CHANGELOG.md", False),
+        ("https://github.com/acme/history/blob/main/docs/releases/v1.md", False),
+        ("https://raw.githubusercontent.com/acme/history/release/1.2/docs/MIGRATION.md", False),
+        ("https://github.com/acme/history/releases", False),
+        # another repository, or another site, is read whole, as before
+        ("https://github.com/acme/history-docs/blob/release/docs/api.md", False),
+        ("https://raw.githubusercontent.com/acme/history.js/main/docs/api.md", False),
+        ("https://docs.example.com/history/docs/api.md", False),
+    ])
+    def test_a_readme_link_into_the_repository_is_read_by_its_path_there(self, link, kept):
+        found = self._detect("https://github.com/acme/history", "release/1.2", readme=f"[Documentation]({link})\n")
+        assert found == ([link] if kept else [])
+
+    def test_the_ref_of_the_run_ends_where_it_does_in_a_link(self):
+        """A link does not say how many segments its ref has, so the run's own ref does."""
+        link = "https://github.com/acme/lib/blob/hotfix/release/1.2/docs/"
+        found = self._detect("https://github.com/acme/lib", "hotfix/release/1.2",
+                             readme=f"[Documentation]({link}api.md)\n[Documentation]({link}CHANGELOG.md)\n")
+        assert found == [link + "api.md"]
+
+    def test_a_local_docs_page_is_read_by_its_path_in_the_folder(self, tmp_path):
+        """A checkout under a folder named `releases` says nothing about its pages either."""
+        folder = tmp_path / "releases" / "lib"
+        (folder / "docs" / "history").mkdir(parents=True)
+        for name in ("guide.md", "CHANGELOG.md", "history/2024.md"):
+            (folder / "docs" / name).write_bytes(b"# Page\n")
+        assert self._detect("https://github.com/acme/lib", local_path=str(folder)) == [
+            "file://" + (folder / "docs" / "guide.md").as_posix()]
 
 
 # --------------------------------------------------------------------------
@@ -1125,18 +1205,16 @@ class TestReadmeProseLinksKept:
         assert time.perf_counter() - started < 3.0
 
     @pytest.mark.parametrize("text", [
-        "> " * 26 + "x",
-        "a|b\n-" + " " * 32_000 + "x|",
-        ("> " * 12 + "x\n") * (1_000_000 // 25),
-        ("a|b\n-" + "\t" * 200 + "x|\n") * (1_000_000 // 209),
+        lambda k: "> " * (26 * k // 8) + "x",
+        lambda k: "a|b\n-" + " " * (4_000 * k) + "x|",
+        lambda k: ("> " * 12 + "x\n") * (125_000 * k // 25),
+        lambda k: ("a|b\n-" + "\t" * 200 + "x|\n") * (125_000 * k // 209),
     ], ids=["deep-quote-line", "row-of-spaces-under-a-pipe-line", "1mb-of-quote-lines", "1mb-of-tab-rows-under-pipe-lines"])
-    def test_a_readme_of_block_syntax_is_read_in_one_pass(self, text):
+    def test_a_readme_of_block_syntax_is_read_in_one_pass(self, cpu_growth, text):
         """A quote line that opens no fence, and a row under a pipe line that is no table's delimiter row:
         the block patterns backtracked on them, 13 s for the first 53 bytes and for the 32 KB second,
         where main took a millisecond."""
-        started = time.perf_counter()
-        _readme_links(text)
-        assert time.perf_counter() - started < 3.0
+        assert cpu_growth(_readme_links, text(1), text(8)) < 24
 
 
 # --------------------------------------------------------------------------
@@ -3141,14 +3219,18 @@ class TestMarkdownLinkScan:
         assert mod._markdown_links("[[a](https://example.com/docs/x) and ![i](https://example.com/i.png)") == [
             ("https://example.com/docs/x", "a")]
 
-    def test_unclosed_brackets_cost_one_pass(self, tmp_path):
-        """Review of #1350 (H1): 1 MB of these blocks took 43 s, 5 MB over 300 s."""
+    def test_unclosed_brackets_cost_one_pass(self, tmp_path, cpu_growth):
+        """Review of #1350 (H1): 1 MB of these blocks took 43 s, 5 MB over 300 s.
+
+        Each `[` read its block's target again: slow without growing faster than the text, so the scan is also held to
+        the time of a text of that length with no `[`. It takes 1.3 times that; then it took about 1,000 times.
+        """
         block = "[" * 500 + "](" + "a" * 2048
-        text = "x\n" + block * (1_000_000 // len(block))
-        started = time.perf_counter()
+        few, text = "x\n" + block * 49, "x\n" + block * 392
+        assert cpu_growth(mod._markdown_links, few.replace("[", "("), few, limit=5) < 5
+        assert cpu_growth(mod._markdown_links, few, text) < 24
         assert mod._markdown_links(text) == []
         out = _filter(tmp_path, text, "--from", "https://example.com/docs/llms.txt")
-        assert time.perf_counter() - started < 5.0
         assert out["kept"] == []
 
 

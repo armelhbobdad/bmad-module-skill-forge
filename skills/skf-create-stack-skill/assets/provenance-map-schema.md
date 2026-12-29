@@ -6,16 +6,16 @@ type: static-reference
 
 Canonical schema templates for the workspace `provenance-map.json` artifact written in step 7 §7. Two variants exist: choose by the run's resolved mode:
 
-- **code-mode**: when the workflow analyzed a real codebase with manifest files and AST-extracted exports
+- **code-mode**: when the workflow analyzed a real codebase with manifest files and the exports it uses
 - **compose-mode**: when the workflow synthesized a stack from pre-generated constituent skills + an architecture document
 
 Both variants share the top-level `provenance_version`, `skill_name`, `skill_type`, `generated_at`, `entries[]`, and `integrations[]` shape. They differ in source-anchor fields (`source_repo` / `source_commit` / `source_ref`), in `entries[].extraction_method` values, in `integrations[].detection_method` values, and in compose-mode's additional `constituents[]` array which enables drift detection via metadata-hash comparison.
 
-> **Note:** A per-export entry has the fields the templates below give, with `source_library` naming its library and no `ast_node_type`: the stack methods `ast_bridge` and `source_reading` pair with no node kind.
+> **Note:** A per-export entry has the fields the template of its variant gives, with `source_library` naming its library and no `ast_node_type`: the stack methods `ast_bridge` and `source_reading` pair with no node kind.
 
 ## Code-mode variant
 
-Used when the workflow ran in code-mode against an actual codebase. `source_repo` and `source_commit` capture the upstream anchor(s); `entries[].extraction_method` names the tool that read the export (`ast_bridge` or `source_reading`): step 4 §1 gives the labels each method pairs with, and §3a relabels them with `skf-render-stack-metadata.py relabel`. `entries[].source_file` is relative to `{project_root}`, the project root (`project_root` from step 1), whatever folder `{scan_root}` narrowed the scan to, and `source_line` is the line that defines the export. `integrations[].co_import_files[]` holds each file that imports both libraries, as `skf-render-stack-metadata.py provenance` copies it from the `skf-pair-intersect.py` result step 5 saved (`path`, relative to `{project_root}` too because step 3 counts imports with `--relative-to "{project_root}"`, and `line_a` and `line_b`, the first line that imports each library). `integrations[].detection_method` is `"co-import grep"` because integration pairs are confirmed by co-import file evidence.
+Used when the workflow ran in code-mode against an actual codebase. `source_repo` and `source_commit` capture the upstream anchor(s); `entries[].extraction_method` names the tool that read the export (`ast_bridge` or `source_reading`): step 4 §1 gives the labels each method pairs with, and §3a relabels them with `skf-render-stack-metadata.py relabel`. `entries[].source_file` is relative to `{project_root}`, the project root (`project_root` from step 1), whatever folder `{scan_root}` narrowed the scan to, and `source_line` is the line that defines the export, or, for an export known only from the project's imports and calls, the line that imports or first calls it. `integrations[].co_import_files[]` holds each file that imports both libraries, as `skf-render-stack-metadata.py provenance` copies it from the `skf-pair-intersect.py` result step 5 saved (`path`, relative to `{project_root}` too because step 3 counts imports with `--relative-to "{project_root}"`, and `line_a` and `line_b`, the first line that imports each library). `integrations[].detection_method` is `"co-import grep"` because integration pairs are confirmed by co-import file evidence. `entries[].source_line_hash` and `cited_files` are written last, by `skf-stack-citations.py stamp` (step 7 §7), never by hand: the sha256 of the cited line (the recorded one, or, when that holds no part of the export's name, the nearest line that names the export; each run of spaces as one), null when the file could not be read, when no line there names the export, or, for a name that cannot be looked for (`default`, a label, a name with an operator in it), when the recorded line is 0, blank or past the end of the file; and the sha256 of the text of each cited file inside the project (line endings as one), by its normalised path relative to `{project_root}`, null when it could not be read. `co_import_files` are not hashed. Audit Skill compares them with the project. They are hashes because a line can hold a key.
 
 ```json
 {
@@ -36,7 +36,8 @@ Used when the workflow ran in code-mode against an actual codebase. `source_repo
       "source_line": 0,
       "confidence": "T1|T1-low",
       "extraction_method": "ast_bridge|source_reading",
-      "signature_source": "T1|T1-low"
+      "signature_source": "T1|T1-low",
+      "source_line_hash": "sha256:{hash of the cited line}"
     }
   ],
   "integrations": [
@@ -47,9 +48,24 @@ Used when the workflow ran in code-mode against an actual codebase. `source_repo
       "co_import_files": [{"path": "{path}", "line_a": 0, "line_b": 0}],
       "confidence": "T1|T1-low"
     }
-  ]
+  ],
+  "cited_files": {"{file}": "sha256:{hash of the file's text}"},
+  "library_versions": {
+    "files": ["{manifest, lock file or settings file}"],
+    "libraries": {"{library}": {"{manifest}": {"declared": ["{version}"], "locked": {"{lock file}": ["{version}"]}}}},
+    "reader": {"go": 1, "npm": 1, "python": 1, "rust": 1},
+    "scan_root": "{folder}",
+    "unread": {"{manifest, lock file or settings file}": "sha256:{hash of its bytes}"}
+  }
 }
 ```
+
+`library_versions` is what `skf-stack-citations.py versions` recorded in step 4 §4, copied by `stamp` and never written by hand; `null` when nothing was recorded. `skf-library-versions.py` says how it is read. Each text in it stands in a file of the project or is a fixed word, never a sentence, and its keys are sorted, so an unchanged project gives the same record on every machine:
+
+- `libraries`: for each library of the stack, each manifest that declares it. `declared` holds every version text the manifest gives, and `locked` the version each lock file gives. `rules` is there when another setting of the project says something of that version. `aside`, one word (`build`, `indirect`, `optional`, `requirements`, `submodule` or `target`), is there when the place is listed but never graded, and `also` holds the entries of that kind that stand beside a graded one (`{"build": ["5"]}`). `optional` is an entry of `optionalDependencies` or an extra, not a crate marked `optional = true`. A manifest of a kind that is not compared is `null`. Of a text that can hold a URL, and of an entry that names a git, path or registry source, only the version in it (its tag or its file name included; none when its address states two) and a sha256 of its source are recorded, and behind it, for a git source only, a second sha256 of its commit, its branch or what stands beside the version in its tag; what is another for each file is left out (its checksum, its folders in a package index, the build number and the tags of a wheel). An alias keeps the package it stands for (`npm:lib-ng@^5`; `package:lib-ng@4` for a crate).
+- `files`: each manifest, lock file and settings file that was read.
+- `unread`: each such file that is there and was not read, with the sha256 of its bytes (a CRLF read as LF), or `null` when they could not be read either; and, with `null`, each folder that could not be opened.
+- `reader`: the number of the reading for each language. Audit Skill compares only the places whose number is its own.
 
 ## Compose-mode variant
 

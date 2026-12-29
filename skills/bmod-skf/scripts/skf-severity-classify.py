@@ -13,7 +13,7 @@ CLI:
   python3 skf-severity-classify.py - < findings.json
   python3 skf-severity-classify.py --from-diff structural-diff.json [-o findings.json]
   python3 skf-severity-classify.py [--from-diff DIFF] [--file-drift FILE] [--constituents FILE]
-                                   [--semantic FILE] [--doc-drift FILE]
+                                   [--semantic FILE] [--doc-drift FILE] [--citations FILE]
                                    [--set-category INDEX=CATEGORY]...
                                    [--pair-move REMOVED_INDEX ADDED_INDEX]...
                                    [-o findings.json]
@@ -170,7 +170,8 @@ Classify (the default mode):
   An index out of range or used twice, or a finding the flag's rule does
   not fit, is an error that names the flag, and nothing is written.
 
---file-drift FILE, --constituents FILE, --semantic FILE, --doc-drift FILE:
+--file-drift FILE, --constituents FILE, --semantic FILE, --doc-drift FILE,
+--citations FILE:
   Project the other drift sources into the same findings array, after the
   diff's findings and in this order. A hash comparison labels no export,
   so its findings carry a null line and confidence:
@@ -191,7 +192,13 @@ Classify (the default mode):
                     changed/doc_source (detail "content <old> -> <new>"),
                     with its url as name and file; unchanged[],
                     fetch_failed[] and skipped_null_hash[] are no findings
-  Each may be given with or without --from-diff. A FILE of these four
+    --citations     a skf-stack-citations.py result, the whole drift of a
+                    code-mode stack: each record whose status is missing is
+                    changed/citation, with its source_library, and each
+                    library whose status is moved changed/library, with its
+                    name and no file; every other status is no finding. A result that compared nothing is
+                    an error (exit 1), never a CLEAN score
+  Each may be given with or without --from-diff. A FILE of these five
   that does not exist is skipped (the stage that saves it did not run),
   but at least one source file must exist. The summary line's sources
   gives the findings each flag added, or null for a skipped file.
@@ -250,6 +257,9 @@ CONSTITUENT_CHANGED_RULE = "Constituent skills changed since the stack was compo
 CONSTITUENT_MISSING_RULE = "Constituent skills that can no longer be found (compose-mode stacks)"
 SCRIPT_ASSET_RULE = "Added or changed script, asset or doc files (Script/Asset Drift)"
 DOC_SOURCE_RULE = "Changed documentation sources of a docs-only skill (doc drift)"
+CITATION_RULE = "Exports a code-mode stack cites that their file no longer names, or whose file is gone"
+LIBRARY_RULE = ("Libraries whose major version (in npm and Cargo the minor of a 0.x) moved in the project since the stack was "
+                "built (code-mode stacks)")
 
 
 def _rule(severity, rule, types, categories, above_threshold=None):
@@ -304,6 +314,8 @@ RULES = (
           ("semantic",), ("pattern", "convention", "deprecated_pattern")),
     _rule("MEDIUM", SCRIPT_ASSET_RULE, ("added", "changed"), ("file",)),
     _rule("MEDIUM", CONSTITUENT_MISSING_RULE, ("removed",), ("constituent",)),
+    _rule("MEDIUM", CITATION_RULE, ("changed",), ("citation",)),
+    _rule("MEDIUM", LIBRARY_RULE, ("changed",), ("library",)),
     _rule("LOW", "Style or convention changes (formatting, naming patterns)",
           STRUCTURAL_TYPES, ("style", "convention")),
     _rule("LOW", "Comment or documentation changes in source",
@@ -1081,6 +1093,23 @@ def project_doc_drift(data):
     return findings
 
 
+def project_citations(data):
+    """The findings for a skf-stack-citations.py result (see --citations).
+
+    Raises ValueError when data is not one, or compared nothing: CLEAN would
+    vouch for lines nobody read.
+    """
+    _lists(data, ("records", "files_changed"), "a stack citations result (the output of skf-stack-citations.py)")
+    if not data.get("compared"):
+        raise ValueError("no cited line could be compared, so there is nothing to score: stop the run as step 1d says "
+                         "(source-unreadable)")
+    return [_finding("changed", "citation", rec, f"{rec.get('why')}; today {rec.get('today')}")
+            for rec in data["records"] if isinstance(rec, dict) and rec.get("status") == "missing"] + [
+        _finding("changed", "library", {"name": rec.get("library"), "source_library": rec.get("library")},
+                 f"another major version than when the stack was built: {rec.get('why')}")
+        for rec in data.get("libraries") or [] if isinstance(rec, dict) and rec.get("status") == "moved"]
+
+
 # Each projection source: its name in the summary line, its argparse dest,
 # its projection, and whether a file that does not exist is skipped.
 SOURCES = (
@@ -1089,6 +1118,7 @@ SOURCES = (
     ("constituents", "constituents", project_constituents, True),
     ("semantic", "semantic", project_semantic, True),
     ("doc_drift", "doc_drift", project_doc_drift, True),
+    ("citations", "citations", project_citations, True),
 )
 
 
@@ -1305,6 +1335,11 @@ def _build_parser():
         help="also project a skf-detect-docs.py compare-hashes result (skipped when FILE does not exist)",
     )
     parser.add_argument(
+        "--citations",
+        metavar="FILE",
+        help="also project a skf-stack-citations.py result (skipped when FILE does not exist)",
+    )
+    parser.add_argument(
         "--set-category",
         action="append",
         type=_index_category,
@@ -1364,7 +1399,7 @@ def main(argv=None):
     modes = [args.findings is not None, projecting, args.rules]
     if sum(modes) != 1:
         parser.error("give exactly one of FINDINGS, the projection flags (--from-diff, --file-drift, "
-                     "--constituents, --semantic, --doc-drift) or --rules")
+                     "--constituents, --semantic, --doc-drift, --citations) or --rules")
     if args.format and not args.rules:
         parser.error("--format applies to --rules only")
     if (args.set_category or args.pair_move) and not projecting:

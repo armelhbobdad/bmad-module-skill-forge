@@ -413,7 +413,9 @@ def _atomic_write(file_path, text):
     try:
         fd = os.open(tmp, flags, 0o644)
         try:
-            os.write(fd, text.encode("utf-8"))
+            rest = memoryview(text.encode("utf-8"))
+            while rest:
+                rest = rest[os.write(fd, rest):]  # os.write may write fewer bytes than asked
             os.fsync(fd)
         finally:
             os.close(fd)

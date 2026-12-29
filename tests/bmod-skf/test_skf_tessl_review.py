@@ -848,22 +848,15 @@ class TestRealSubprocess:
         assert r["tessl_version"] == "0.111.0"
 
     @pytest.mark.parametrize("call", ["submit", "collect"])
-    def test_time_limit_stops_tessl_and_what_it_started(self, monkeypatch, tmp_path, call):
-        """POSIX kills the process group, Windows runs taskkill /T: either way the grandchild dies.
-
-        The grandchild gets the marker path as an argument, not inside its
-        code, so a Windows path's backslashes cannot turn the code into a
-        SyntaxError that would pass this test without killing anything.
-        """
-        marker = tmp_path / "grandchild-survived"
+    def test_time_limit_stops_tessl_and_what_it_started(self, monkeypatch, tmp_path, grandchild, limit_from, call):
+        """POSIX kills the process group, Windows runs taskkill /T: either way the grandchild dies."""
         base = self._fake(tmp_path, f"""
             import subprocess, sys, time
             if sys.argv[1] in ("--version", "whoami"): print("0.111.0"); sys.exit(0)
-            subprocess.Popen([sys.executable, "-c",
-                              "import pathlib, sys, time; time.sleep(3); pathlib.Path(sys.argv[1]).write_text('x')",
-                              {str(marker)!r}])
+            subprocess.Popen([sys.executable, *{grandchild.argv!r}])
             time.sleep(60)
             """)
+        limit_from(grandchild.started)
         monkeypatch.setattr(mod, "resolve_tessl", lambda: base)
         monkeypatch.setattr(mod, "SUBMIT_TIMEOUT_SEC", 1)
         monkeypatch.setattr(mod, "VIEW_TIMEOUT_SEC", 1)
@@ -874,9 +867,8 @@ class TestRealSubprocess:
         else:
             r = mod.collect_review(RUN_ID, "skill-forge", max_seconds=0)
             assert r["status"] == "pending" and "did not answer within 1 seconds" in r["detail"]
-        assert time.monotonic() - start < 20
-        time.sleep(4)
-        assert not marker.exists()
+        assert time.monotonic() - start < 30
+        assert not grandchild.survived()
 
     def test_windows_kill_uses_taskkill_tree(self, monkeypatch):
         calls = []

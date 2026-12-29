@@ -3,7 +3,7 @@ title: How It Works
 description: A plain-English walkthrough of Skill Forge compiling one skill from a real library, end to end.
 ---
 
-Skill Forge reads your code, extracts what your AI agents actually need, and compiles it into instructions with citations. This page walks through what that looks like end-to-end. For the machinery behind it, see [Architecture](/docs/architecture.md). For what ships inside a skill, see [Skill Model](/docs/skill-model.md).
+Skill Forge reads your code, extracts what your AI agents actually need, and compiles it into instructions. With Create Skill, almost every documented export cites its source. This page walks through what that looks like end-to-end. For the machinery behind it, see [Architecture](/docs/architecture.md). For what ships inside a skill, see [Skill Model](/docs/skill-model.md).
 
 ---
 
@@ -23,7 +23,7 @@ In under a minute, plus one preview for you to approve, you get a `SKILL.md` you
 
 ### 2. The workflow resolves your target
 
-Ferris turns your input into a GitHub repository. A GitHub URL is used as given. A package name is looked up on every registry of npm, PyPI and crates.io (a language hint asks only that language's registry), with a web search as the last resort. When more than one registry answers, an interactive run lists every candidate and asks which project you mean, and a headless run keeps the first registry's pick (npm, then PyPI, then crates.io) and records an `also_found_in` warning in its result envelope. He then detects the main language from the repository's files, starting with its manifest (`pyproject.toml`, `package.json`, etc.). By default Quick Skill reads the repository's default branch. To pin a release, add it to the command (`@Ferris QS cognee@1.6.14`): Ferris checks that the matching git tag exists and reads everything from that tag. When it doesn't, an interactive run lists the nearest tags and offers to build from one of them, to drop the version or to cancel, and a headless run stops.
+Ferris turns your input into a GitHub repository. A GitHub URL is used as given. A package name is looked up on every registry of npm, PyPI and crates.io (a language hint asks only that language's registry), with a web search as the last resort. When no registry gives a GitHub repository and the package's own entry names one on another host, such as gitlab.com, he stops and shows you that address in place of a search. For a Go module path such as `go.uber.org/zap`, he asks the path's own host and takes a GitHub repository only when that host names it. When more than one registry answers, an interactive run lists every candidate and asks which project you mean, and a headless run keeps the first registry's pick (npm, then PyPI, then crates.io) and records an `also_found_in` warning in its result envelope. He then detects the main language from the repository's files, starting with its manifest (`pyproject.toml`, `package.json`, etc.). By default Quick Skill reads the repository's default branch. To pin a release, add it to the command (`@Ferris QS cognee@1.6.14`): Ferris checks that the matching git tag exists and reads everything from that tag. When it doesn't, an interactive run lists the nearest tags and offers to build from one of them, to drop the version or to cancel, and a headless run stops.
 
 Quick Skill has a step that checks for an official skill before it reads any code, but it skips that check until agentskills.io offers a registry API to ask, so Ferris goes straight on to extraction.
 
@@ -35,7 +35,7 @@ He reads cognee's README, its manifest (`pyproject.toml` for a Python project) a
 
 Ferris assembles three files: `SKILL.md` (an overview, a description, the key exports and usage patterns), `context-snippet.md` and `metadata.json`. He shows you all three and waits. You can continue, edit the description, change the scope and extract again, or quit without writing anything. When you continue, he writes the files and checks them against the agentskills.io format with SKF Skill Check, SKF's own validator. Anything that check finds is reported as advice and does not stop the run.
 
-Quick Skill output carries no per-line receipts. Its `metadata.json` counts every export as T1-low: read from the source, but not structurally verified. Line-level receipts come from the brief-driven path described below.
+Quick Skill output carries no receipts for its exports. Its `metadata.json` counts every export as T1-low: read from the source, but not structurally verified. Line-level receipts come from the brief-driven path described below.
 
 ### 5. You get a skill package
 
@@ -47,7 +47,7 @@ Alongside the skill, Ferris leaves a `metadata.json` (the source repository, the
 
 That's the whole pipeline. One trigger in, one reviewed skill out, built from cognee's own source and README. Next, run `@Ferris TS` to score the skill, then `@Ferris EX` to export it.
 
-Quick Skill is the fastest path, not the most thorough one. When you want the documented exports tied to a file and a line, use the brief-driven [`create-skill`](/docs/workflows.md#create-skill-cs) path instead: describe the skill's scope with `@Ferris BS`, which writes a `skill-brief.yaml`, then compile it with `@Ferris CS`. That path records the exact commit it read, and with ast-grep installed each export an ast-grep rule matches carries a receipt like this one:
+Quick Skill is the fastest path, not the most thorough one. When you want the documented exports tied to a file and a line, use the brief-driven [`create-skill`](/docs/workflows.md#create-skill-cs) path instead: describe the skill's scope with `@Ferris BS`, which writes a `skill-brief.yaml`, then compile it with `@Ferris CS`. That path also reads a remote repository at one commit when it can clone it, and records that commit; at Quick tier it does so only for a repository on another host than GitHub. With ast-grep installed (Forge tier and above), each export a rule matches carries a receipt like this one:
 
 ```python
 await cognee.search(  # [AST:cognee/api/v1/search/search.py:L45]

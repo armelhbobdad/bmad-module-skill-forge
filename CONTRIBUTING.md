@@ -1,6 +1,6 @@
 # Contributing to Skill Forge
 
-SKF turns code and docs into verified agent skills. The exports a skill documents cite where they come from: a file and a line at a pinned commit, or a documentation URL. See [README.md](README.md) for the pitch; this file covers how to land changes without setting the test suite on fire.
+SKF turns code and docs into verified agent skills. In a skill compiled with Create Skill, almost every documented export cites where it comes from: a file and a line in the source, or a documentation URL. See [README.md](README.md) for the pitch; this file covers how to land changes without setting the test suite on fire.
 
 SKF is a [BMAD](https://github.com/bmad-code-org/BMAD-METHOD) module. For BMAD philosophy, framework conventions, and module-authoring patterns in general, start at [docs.bmad-method.org](https://docs.bmad-method.org). This doc stays scoped to what's SKF-specific.
 
@@ -34,13 +34,17 @@ npm install           # also wires husky pre-commit hooks via "prepare"
 npm run quality       # run the full local pre-flight
 ```
 
-**BMAD for maintainer workflows (optional).** Building and testing SKF needs no BMAD install: CI runs without one. Maintainers who drive changes with BMAD skills (`bmad-build`, `bmad-code-review`, Toolsmith's `bmad-toolsmith` and `bmad-eval`) install BMAD v7 into the checkout at a pinned release, then ask the `bmad` skill to run `bmad setup`:
+**BMAD for maintainer workflows (optional).** Building and testing SKF needs no BMAD install: CI runs without one. Maintainers who drive changes with BMAD skills (Amelia (`bmad-agent-dev`), `bmad-code-review`, Toolsmith's `bmad-toolsmith` and `bmad-eval`) install BMAD v7 into the checkout at a pinned release, then ask the `bmad` skill to run `bmad setup`:
 
 ```bash
-npx bmad-method@7.2.1 install -m 'core-tools#v7.2.1,method#v7.2.1,toolsmith#v7.2.1' -t claude-code -y --copy --no-telemetry
+npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.3.0" --skill "*" -a claude-code --copy
+npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/method#v7.3.0" --skill "*" -a claude-code --copy
+npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/toolsmith#v7.3.0" --skill "*" -a claude-code --copy
 ```
 
-That install stays on your machine: git ignores `_bmad/`, `_bmad-output/`, `.claude/` and `skills-lock.json`.
+Run them from the root of the checkout, in your own terminal, not through an agent, and choose Project as the scope: the skills land in `.claude/skills/`. Each shows the security findings it could fetch. Read them before you answer its last question ([What the skills CLI asks](docs/getting-started.md#what-the-skills-cli-asks)).
+
+That install stays on your machine: git ignores `_bmad/`, `_bmad-output/`, `.claude/` and `skills-lock.json`. To move an install made at an earlier release, run the same three lines, then `bmad setup`, which offers to remove the skills the new release retired.
 
 ### Trying a change in a project
 
@@ -48,7 +52,7 @@ That install stays on your machine: git ignores `_bmad/`, `_bmad-output/`, `.cla
 
 ```bash
 mkdir -p ~/skf-scratch && cd ~/skf-scratch && git init
-npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1" --skill "*"
+npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.3.0" --skill "*"
 npx skills@~1.12.2 add /path/to/bmad-module-skill-forge --skill "*"
 ```
 
@@ -57,7 +61,7 @@ Then ask your agent in that project to run `bmad setup skf`, which installs the 
 **Dogfooding a release in the checkout.** To forge skills with Skill Forge inside this repository, for example skills for the tools SKF itself uses, install a released version from its tag, never from the working tree:
 
 ```bash
-npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.4.0" --skill "*" -a claude-code --copy
+npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.6.0" --skill "*" -a claude-code --copy
 ```
 
 Run it in your own terminal, not through an agent, and read the security findings it shows before you answer its last question. Use a terminal that no coding agent opened, or the skills CLI asks nothing.
@@ -66,13 +70,15 @@ When `bmad setup skf` asks, set the skills folder to `{project-root}/_bmad-outpu
 
 ### The Toolsmith gate
 
-`npm run toolsmith:gate` runs BMAD's own validators over `skills/`: `validate_manifests.py` on every `bmod.toml` and the `help/` tree, then `init_skill.py --check`, `scan_paths.py` and `scan_scripts.py` on every skill, then `scan_config_reads.py`. It runs them at the BMAD release `test/toolsmith-baseline.json` names (`bmad_version`, 7.2.1), and fails on a finding the baseline does not hold and on a baseline entry no validator reports any more, so fix a new finding rather than adding it to the baseline. It needs those scripts: with the pinned maintainer install above, run
+`npm run toolsmith:gate` runs BMAD's own validators over `skills/`: `validate_manifests.py` on every `bmod.toml` and the `help/` tree, then `check_skill.py` on each skill folder, one at a time. It runs them at the BMAD release `test/toolsmith-baseline.json` names (`bmad_version`, 7.3.0), and fails on a finding the baseline does not hold and on a baseline entry no validator reports any more, so fix a new finding rather than adding it to the baseline. The advisories of `check_skill.py` are counted and never fail it. It needs those scripts: with the pinned maintainer install above, run
 
 ```bash
 npm run toolsmith:gate -- --bmad-root .claude/skills
 ```
 
-It is not part of `npm run quality`. CI runs it in the job that runs the Python tests, against a BMAD-METHOD checkout at the same release; `npm run test:toolsmith-gate`, which tests the gate's own comparison, is part of `npm run quality`.
+With BMAD at another release it stops, and prints how to clone the pinned one beside the checkout and pass it as `--bmad-root`. When you ask Toolsmith to validate SKF yourself, name one skill folder at a time: on the repository, or on `skills/` as a whole, `check_skill.py` stops at `skills/module.yaml`, the file that keeps BMAD v6's installer off this module, and checks nothing.
+
+It is not part of `npm run quality`. CI runs it in the job that runs the Python tests, against a BMAD-METHOD checkout at the same release. The same job then runs the `validate_manifests.py` of the oldest BMAD release SKF supports (7.2.1, `required_skills` in `skills/bmod-skf/bmod.toml`), so a required check stands behind that minimum. `npm run test:toolsmith-gate`, which tests the gate's own comparison, is part of `npm run quality`.
 
 The `npm run quality` script is your contract with CI. It runs:
 
@@ -83,7 +89,9 @@ The `npm run quality` script is your contract with CI. It runs:
 
 `test:python` runs every `test/test-*.py` file and every `tests/<skill>/test_*.py` file with pytest under `uv`, so a new Python test file runs as soon as it exists: there is no list to add it to. The one exception is a test file that runs a real ast-grep, directly (`ast-grep scan`, `ast-grep run`) or through an SKF script that calls it (the extractor, the verifier): it loads `test/ast_grep_pin.py` and gates those tests on `AST_GREP_PIN.binary()`, as `test/test-skf-create-skill-recipes.py` does, and goes on the list of the python job's run on ast-grep's minimum in `.github/workflows/quality.yaml`, so ast-grep's minimum keeps a run behind it. `test/test-ast-grep-pin.py` fails a file that names an ast-grep run in its own text (a PATH lookup, a `scan` or `run` argv, an `ast-grep-cli==` pin) without loading the helper, and a helper-loading file missing from that list. A run through an SKF script, and the gate, it cannot see: check those when you add or review such a file.
 
-Skill Forge's Python tests use pytest, a deliberate departure from BMAD's skill standard, which asks for each script's test at `tests/<skill>/test_<name>.py` (hyphens as underscores) written with `unittest`. The file names follow the standard, and the Toolsmith gate's `scan_scripts.py` checks only that each script's test file exists. The suite is built on pytest's fixtures (`tmp_path`, `monkeypatch`, `capsys`) and `@pytest.mark.parametrize`, so write a new test the same way. The standard library's `unittest.mock` runs under pytest unchanged, and a few tests use it where `MagicMock` call records or `patch.multiple` read more simply than `monkeypatch`.
+CI runs these tests in several processes at once, one per core of the machine: `npm run test:python -- -n auto` does the same locally, and a plain `npm run test:python` runs them in one process. So a test must not count on the tests before it, nor on a file, a folder or a port that another test may be using: write under `tmp_path`, give a server port 0, and give a test that takes a different name in each process, such as a time or a process id, a fixed `id`. A test that reads every file of a `skills/` folder that holds scripts skips `__pycache__`, because another process may be writing there.
+
+Skill Forge's Python tests use pytest, a deliberate departure from BMAD's skill standard, which asks for each script's test at `tests/<skill>/test_<name>.py` (hyphens as underscores) written with `unittest`. The file names follow the standard, and the Toolsmith gate's `check_skill.py` checks only that each script's test file exists. The suite is built on pytest's fixtures (`tmp_path`, `monkeypatch`, `capsys`) and `@pytest.mark.parametrize`, so write a new test the same way. The standard library's `unittest.mock` runs under pytest unchanged, and a few tests use it where `MagicMock` call records or `patch.multiple` read more simply than `monkeypatch`.
 
 `test:install` also runs `test/test-pack-contents.js`, which packs the package from your working tree (`npm pack --dry-run`), leaving out the files git ignores, and fails, naming each file, on every packed file outside the list the package may ship (`tools/cli/`, `tools/skf-npx-wrapper.js`, `docs/_internal/STABILITY.md`, `package.json`, `README.md` and `LICENSE`) and on every file it must ship that the pack lacks (the CLI, its npx wrapper, `tools/cli/lib/platform-codes.yaml` and `docs/_internal/STABILITY.md`). The package is the helper CLI alone: Skill Forge 13 installs its skills from this repository with the skills CLI, so the package ships no `skills/` and no docs site. `.npmignore` is an allowlist: it ignores every top-level entry and lets back only those, so a new file the package must ship needs a rule there that lets it back, and an entry in the test's `ALLOWED` list, and in `REQUIRED` when the package cannot do without it.
 
@@ -233,7 +241,7 @@ skills/skf-<name>/
 - **Frontmatter matters.** `validate:skills` enforces SKILL-01 through STEP-07 (see [`tools/validate-skills.js`](tools/validate-skills.js)): SKILL.md must have `name` + `description`, whose trigger clause follows the SKILL-06 rule that [STABILITY.md](docs/_internal/STABILITY.md) states (Skill Manifest & Frontmatter Contract); step files must not have `name`/`description`; step count must be 2–10; step filenames must match `step-NN-<slug>.md`.
 - **Membership.** Every skill folder holds a `bmod.toml` that names its module (`bmod = "bmod-skf"`) and its `source`, with optional `[skill.help]` lines for BMAD's advisor. Copy the one from `skills/skf-quick-skill/` and adapt; the Toolsmith gate checks it with BMAD's `validate_manifests.py`.
 - **Knowledge JiT.** If your workflow shares a principle with others, factor it into `skills/bmod-skf/scripts/knowledge/` and load it from the step rather than inlining the rule.
-- **Quality review.** Before shipping, ask BMAD v7's Toolsmith (`bmad-toolsmith`) to review the changed skill folder: its review mode runs architecture, determinism, leanness, customization and trigger lenses and reports findings without changing anything. It replaces BMad Builder's retired `quality-analysis` workflow. With a [Tessl](https://tessl.io) account, `tessl review run <skill-folder>` adds an AI-judge review of the whole skill folder (each fresh review spends Tessl credits); `skills/bmod-skf/scripts/shared/references/tessl-review.md` lists the suggestions SKF does not follow.
+- **Quality review.** Before shipping, ask BMAD v7's Toolsmith (`bmad-toolsmith`) to review the changed skill folder: its review mode writes a report and changes nothing in the skill. On BMAD 7.3.0 it reviews at `medium` unless you name another depth: `medium` runs the craft and structure lenses, `high` adds the cold-consumer, scripts-and-tests and ecosystem-and-evals lenses where they apply, and `low` is a quick two-pass review with no subagents. It replaces BMad Builder's retired `quality-analysis` workflow. With a [Tessl](https://tessl.io) account, `tessl review run <skill-folder>` adds an AI-judge review of the whole skill folder (each fresh review spends Tessl credits); `skills/bmod-skf/scripts/shared/references/tessl-review.md` lists the suggestions SKF does not follow.
 - **Register the workflow** in the module record: add its name to `skills` in `skills/bmod-skf/bmod.toml` and to the plugin's `skills` in `.claude-plugin/marketplace.json` (`npm run test:bmod-record` checks that the two agree), add a route to `skills/bmod-skf/help/routing.toml` so BMAD's advisor recommends it, and add it to the `docs/workflows.md` reference table. A skill is renamed or removed only through `skills/bmod-skf/retired.toml`, so `bmad setup` can clean up the old name in a user's project, and a rename or a removal is a `breaking` change.
 
 ## Adding Knowledge Fragments
@@ -267,7 +275,7 @@ Forger-sidecar (`skills/bmod-skf/scripts/forger/`) is Ferris's own memory: `pref
 
 - **The fixture shared with UltraCode Goal.** `test/fixtures/health-check-shared.json` pins what `skf-health-check-seen.py` shares with UltraCode Goal's `health_check_fp.py`: the golden fingerprints, the defect-key and section-slug rules, the seen verdicts with their opening lines, and the record rules. It is byte-identical in both repositories, and each runs every row through its own helper (`test/test-skf-health-check-shared-fixture.py` here). A change to it, or to a rule it pins, is one pull request per repository: make the same edit, byte for byte, in both copies, and set `FIXTURE_SHA256` in both adapters to the new file's sha256. The pin catches an accidental edit only, since a deliberate one updates it. The [drift job](.github/workflows/health-check-fixture-drift.yaml) compares this copy with the one on UltraCode Goal's `main` every day; run it on demand with `gh workflow run health-check-fixture-drift.yaml`. It is red between the merges of the two pull requests, as expected, and turns green once both are merged.
 
-- **Provenance failures are always bugs.** If an AST citation in a SKF-compiled skill doesn't resolve to the claimed line at the claimed commit, that's the whole deal breaking — please file it.
+- **Provenance failures are bugs.** If an `[AST:...]` citation in a skill that Create Skill compiled from a remote repository doesn't resolve to the claimed line at the claimed commit, please file it: that's the whole deal breaking. For a skill compiled from a local folder, first check that the folder held no uncommitted changes, since nothing in the skill says that it did.
 
 ## What We Don't Accept
 

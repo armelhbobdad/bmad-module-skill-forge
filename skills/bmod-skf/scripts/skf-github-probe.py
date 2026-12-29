@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = []
+# dependencies = ["pyyaml"]
 # ///
 """SKF GitHub Probe: can this GitHub repository be read, and if not, why.
 
@@ -13,11 +13,12 @@ helper runs the probes in order, stops at the first that reads the
 repository, and otherwise names the cause.
 
 CLI:
-  uv run skf-github-probe.py repo --repo <repo> [--timeout <seconds>]
+  uv run skf-github-probe.py repo --brief <skill-brief.yaml> | --repo <repo> \\
+      [--timeout <seconds>]
   uv run skf-github-probe.py tags --repo <repo> [--want <tag>]... \\
       [--version <version> [--name <name>]] [--limit <n>] [--ref <ref>] \\
       [--timeout <seconds>]
-  uv run skf-github-probe.py tree --repo <repo> \\
+  uv run skf-github-probe.py tree --metadata <metadata.json> | --repo <repo> \\
       [--ref <ref> | --ref-from <file>] [--out <file>] [--timeout <seconds>]
 
 --repo takes a github.com repository as skf-resolve-package.py (the
@@ -26,6 +27,12 @@ sibling in this folder, which must sit beside this script) reads one:
 http, git, ssh or git+ URL or `git@github.com:owner/repo`, with or
 without `.git`, a query, a fragment and a `/tree/<ref>/...` tail. Only
 github.com repositories are probed.
+
+A caller passes the file that records the repository, so no command holds
+it: --brief gives the `source_repo` of a skill brief, and --metadata that of
+a skill's metadata.json. With --metadata and neither --ref nor --ref-from,
+the ref is the metadata.json's `source_commit`, else its `source_ref`
+(`local`, the mark of a source on disk, is none).
 
 Probes, in order:
   repo  `gh api repos/{owner}/{repo}`; the unauthenticated REST API
@@ -68,8 +75,9 @@ Output (one ASCII JSON line; every key of the command is always present):
   tags:  tags (names, newest version first, then the others by name, at
          most --limit, 20 by default, 0 for all), count (every tag),
          match (the first --want tag that exists, else the first tag
-         that names --version, else null), found ({tag: commit} for the
-         --want tags that exist), missing (the --want tags the listing
+         that names --version, else null), version_match (the first tag
+         that names --version, whatever --want finds, else null), found
+         ({tag: commit} for the --want tags that exist), missing (the --want tags the listing
          lacks), nearest (with --version, up to five tags that sort next
          to it by version, newest first, else empty), release (the tag a
          version is read from, {"tag", "version"}, the version being the
@@ -78,13 +86,15 @@ Output (one ASCII JSON line; every key of the command is always present):
          with no pre-release or build; at another --ref, that ref when the
          listing holds it as a tag whose name is a version, a pre-release
          included, so a branch or a commit names none). When the listing
-         could not be read, found, missing and nearest are empty and
-         release is null: only a listing says a tag is absent.
+         could not be read, found, missing and nearest are empty,
+         version_match and release null: only a listing says a tag is absent.
          A tag names --version in the forms skf-source-tree.py's
          match_tags tries, in its order: the version as given,
          `v<version>` and, with --name, `<name>@<v>`,
          `@<scope>/<name>@<v>` (any scope), `<name>/v<v>`, `<name>/<v>`
          and `<name>-v<v>`, where <v> drops a leading `v` of the version.
+         A version that ends in `+incompatible`, Go's mark for a module
+         without a go.mod, is looked for without it when no tag has it.
          A monorepo's package tags (`astro@4.16.0`) match through --name.
          A tag whose name holds a character a shell reads inside quotes
          (git takes `v1$(...)`) or starts with `-` is read as absent: a
@@ -114,7 +124,8 @@ cause:
   ref-not-found       tree: the repository was read, the ref was not found
   unreachable         the probes failed on the network, a time limit or
                       the API rate limit
-  invalid-repo        --repo names no github.com repository
+  invalid-repo        --repo, or the file in its place, names no github.com
+                      repository
 
 The whole call finishes within about --timeout seconds (60 by default);
 one probe gets at most 20 of them, so a slow probe leaves time for the
@@ -135,6 +146,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import http.client
 import importlib.util
 import json
 import os
@@ -209,19 +221,29 @@ def parse_repo(value: str | None) -> tuple[str, str] | None:
 
 
 _deadline: float | None = None
+_probe_limit: float | None = PROBE_TIMEOUT_SEC
 
 
 def _start_clock(seconds: float | None) -> None:
     global _deadline
     _deadline = None if seconds is None else time.monotonic() + max(0.0, seconds)
+    _limit_a_probe(PROBE_TIMEOUT_SEC)
+
+
+def _limit_a_probe(seconds: float | None) -> None:
+    """The seconds one probe may take from now on; None for all that the clock has left."""
+    global _probe_limit
+    _probe_limit = seconds
 
 
 def _budget() -> float | None:
-    """Seconds the next probe may take: PROBE_TIMEOUT_SEC or what is left; None when nothing is."""
+    """Seconds the next probe may take: its limit or what is left; None when nothing is."""
     if _deadline is None:
         return PROBE_TIMEOUT_SEC
     left = _deadline - time.monotonic()
-    return min(PROBE_TIMEOUT_SEC, left) if left > 0.5 else None
+    if left <= 0.5:
+        return None
+    return left if _probe_limit is None else min(_probe_limit, left)
 
 
 def _last_line(text: str) -> str:
@@ -266,20 +288,39 @@ def _gh(*args: str) -> tuple[str, str, str]:
     return "network", "", detail or f"gh exited {rc}"
 
 
+def _read_body(resp, until: float) -> str:
+    """The whole body of an HTTP answer. urlopen's time limit counts for each read, so a server that sends a few bytes
+    at a time is stopped here, at `until`. A body shorter than its Content-Length is no answer."""
+    said = resp.headers.get("Content-Length") or ""
+    size = int(said) if said.isdecimal() and not resp.headers.get("Transfer-Encoding") else None
+    body = bytearray()
+    while size is None or len(body) < size:
+        if time.monotonic() > until:
+            raise TimeoutError
+        part = resp.read1(65536)
+        if not part:
+            break
+        body += part
+    if size is not None and len(body) < size:
+        raise http.client.IncompleteRead(bytes(body), size - len(body))
+    return body.decode("utf-8", errors="replace")
+
+
 def _api(path: str) -> tuple[str, str, str]:
     """GET {API_ROOT}/{path} without credentials: (result, body, detail)."""
     timeout = _budget()
     if timeout is None:
         return "timeout", "", "no time was left to call the GitHub API"
+    until = time.monotonic() + timeout
     req = urllib.request.Request(f"{API_ROOT}/{path}", headers={
         "Accept": "application/vnd.github+json", "User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return "ok", resp.read().decode("utf-8", errors="replace"), ""
+            return "ok", _read_body(resp, until), ""
     except urllib.error.HTTPError as e:
         try:
-            body = e.read().decode("utf-8", errors="replace")
-        except OSError:
+            body = _read_body(e, until)
+        except (OSError, http.client.HTTPException):
             body = ""
         detail = f"HTTP {e.code} from {API_ROOT}/{path}"
         if e.code == 404:
@@ -292,7 +333,7 @@ def _api(path: str) -> tuple[str, str, str]:
         return "network", "", detail
     except (TimeoutError, socket.timeout):
         return "timeout", "", f"{API_ROOT} did not answer within {timeout:g} seconds"
-    except (urllib.error.URLError, OSError, ValueError) as e:
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
         return "network", "", f"{API_ROOT}: {getattr(e, 'reason', e)}"
 
 
@@ -465,7 +506,8 @@ class Probe:
 # found and missing stay empty then, since no listing says a tag is absent.
 _EMPTY = {
     "repo": {"private": None, "default_branch": None},
-    "tags": {"tags": [], "count": 0, "match": None, "found": {}, "missing": [], "nearest": [], "release": None},
+    "tags": {"tags": [], "count": 0, "match": None, "version_match": None, "found": {}, "missing": [], "nearest": [],
+             "release": None},
     "tree": {"ref": "HEAD", "tree": [], "count": 0, "truncated": False},
 }
 
@@ -544,11 +586,19 @@ def release_of(ordered: list[str], ref: str | None) -> dict | None:
 
 
 def probe_tags(owner: str, repo: str, wants: list[str], limit: int, version: str | None = None,
-               package: str | None = None, ref: str | None = None) -> dict:
+               package: str | None = None, ref: str | None = None, patient: bool = False, ask_gh: bool = True) -> dict:
+    """The tags of the repository. With `patient`, the listing may take all the time that is left: GitHub gives 100 tags
+    in about 2.5 seconds, and some repositories have thousands. Without `ask_gh`, git alone is asked: the caller's last
+    call to gh got no answer in time."""
+    if patient:
+        _limit_a_probe(None)
     p = Probe(owner, repo)
     tags: dict[str, str | None] | None = None
     via = None
-    result, body = p.gh_call("tags", "--paginate", f"repos/{owner}/{repo}/tags?per_page=100")
+    if ask_gh:
+        result, body = p.gh_call("tags", "--paginate", f"repos/{owner}/{repo}/tags?per_page=100")
+    else:
+        result, body = p.record("gh", "tags", "timeout", "gh did not answer the call before this one"), ""
     if result == "ok":
         try:
             items = _json(body)
@@ -585,11 +635,51 @@ def probe_tags(owner: str, repo: str, wants: list[str], limit: int, version: str
     wanted = list(dict.fromkeys(wants))
     found = {tag: tags[tag] for tag in wanted if tag in tags}
     named = _sibling().match_tags(tags, version, package or None) if version else []
+    if version and not named:
+        named = _sibling().match_tags(tags, version.removesuffix("+incompatible"), package or None)
     return p.output("ok", via, tags=ordered[:limit] if limit > 0 else ordered, count=len(ordered),
-                    match=next((tag for tag in (*wanted, *named) if tag in tags), None), found=found,
+                    match=next((tag for tag in (*wanted, *named) if tag in tags), None),
+                    version_match=named[0] if named else None, found=found,
                     missing=[tag for tag in wanted if tag not in tags],
                     nearest=_sibling().nearest_tags(tags, version) if version else [],
                     release=release_of(ordered, ref))
+
+
+def probe_refs(owner: str, repo: str, wants: list[str], first: bool = False) -> dict:
+    """Which of `wants` (`tags/v1`, `heads/main`) the repository has, as `found`: each is asked for by its own name, one
+    short call however many tags there are. GitHub answers with every ref that starts with the name, so only an equal
+    one counts. With `first`, the first one it has is enough. When a call fails, `found` and `via` still say what the
+    calls before it gave."""
+    p = Probe(owner, repo)
+    found: list[str] = []
+    via, ask_gh = None, True
+
+    def names(result: str, body: str) -> set[str] | None:
+        try:
+            items = json.loads(body) if result == "ok" else None
+        except ValueError:
+            return None
+        return {item.get("ref") for item in items if isinstance(item, dict)} if isinstance(items, list) else None
+
+    for want in wants:
+        path = f"repos/{owner}/{repo}/git/matching-refs/{urllib.parse.quote(want)}"
+        there = None
+        if ask_gh:
+            result, body = p.gh_call("ref", path)
+            there, by = names(result, body), "gh"
+            if there is None and result == "not-found":  # The repository: a name it lacks gives an empty list.
+                return {**p.unavailable(found=found), "via": via}
+            ask_gh = there is not None
+        if there is None:
+            there, by = names(*p.api_call("ref", path)), "api"
+        if there is None:
+            return {**p.unavailable(found=found), "via": via}
+        via = by
+        if f"refs/{want}" in there:
+            found.append(want)
+            if first:
+                break
+    return p.output("ok", via, found=found)
 
 
 def _tree_ref(value: str | None) -> str:
@@ -608,11 +698,29 @@ def _brief_ref(path: str) -> str | None:
     return ref if isinstance(ref, str) else None
 
 
-def probe_tree(owner: str, repo: str, ref: str | None) -> dict:
+def _recorded(brief: str | None, metadata: str | None) -> tuple[str, str | None]:
+    """The `source_repo` a skill brief or a metadata.json records (empty when it names none), and the metadata.json's
+    ref: its `source_commit`, else its `source_ref`, else None. Raises ValueError for a file it cannot read."""
+    path = Path(brief or metadata)
+    try:
+        raw = path.read_bytes()
+        data = _sibling()._parse_brief(raw) if brief else json.loads(raw)
+    except (OSError, ValueError, RecursionError) as exc:
+        raise ValueError(f"cannot read {path.as_posix()}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{path.as_posix()} holds no object of fields")
+    repo, *refs = (value.strip() if isinstance(value, str) else ""
+                   for value in map(data.get, ("source_repo", "source_commit", "source_ref")))
+    refs = [] if brief else [ref for ref in refs if ref.lower() != "local" and _tree_ref(ref) != "HEAD"]
+    return repo, refs[0] if refs else None
+
+
+def probe_tree(owner: str, repo: str, ref: str | None, recursive: bool = True) -> dict:
+    """The files at `ref`; without `recursive`, only whether `ref` can be read (the top folder's files)."""
     p = Probe(owner, repo)
     ref = _tree_ref(ref)
     empty = {**_EMPTY["tree"], "ref": ref}
-    path = f"repos/{owner}/{repo}/git/trees/{urllib.parse.quote(ref, safe='')}?recursive=1"
+    path = f"repos/{owner}/{repo}/git/trees/{urllib.parse.quote(ref, safe='')}{'?recursive=1' if recursive else ''}"
 
     def read(body: str, via: str) -> dict | None:
         try:
@@ -663,12 +771,17 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    def common(p: argparse.ArgumentParser) -> None:
-        p.add_argument("--repo", required=True, help="owner/repo or a github.com URL")
+    def common(p: argparse.ArgumentParser, recorded: str | None = None, what: str = "") -> None:
+        """--repo and --timeout; `recorded` is the option of the file that can stand for --repo."""
+        source = p.add_mutually_exclusive_group(required=True)
+        source.add_argument("--repo", help="owner/repo or a github.com URL")
+        if recorded:
+            source.add_argument(recorded, metavar="FILE", help=what)
         p.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_SEC,
                        help="seconds the whole call may take (default 60)")
 
-    common(sub.add_parser("repo", help="can the repository be read"))
+    common(sub.add_parser("repo", help="can the repository be read"), "--brief",
+           "the skill brief, whose source_repo is read in place of --repo")
     p_tags = sub.add_parser("tags", help="list the repository's tags")
     common(p_tags)
     p_tags.add_argument("--want", action="append", default=[], help="a tag to look for (repeatable)")
@@ -679,9 +792,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p_tags.add_argument("--ref", default="HEAD",
                         help="the ref `release` reads a version at (default HEAD: the newest release tag)")
     p_tree = sub.add_parser("tree", help="list the repository's files at a ref")
-    common(p_tree)
+    common(p_tree, "--metadata", "the skill's metadata.json, in place of --repo, and of --ref when it is not given")
     p_ref = p_tree.add_mutually_exclusive_group()
-    p_ref.add_argument("--ref", default="HEAD", help="branch, tag or commit (default: the default branch)")
+    p_ref.add_argument("--ref", help="branch, tag or commit (default: the default branch)")
     p_ref.add_argument("--ref-from", metavar="FILE",
                        help="the JSON skf-validate-brief-schema.py printed: its brief's target_ref is the ref")
     p_tree.add_argument("--out", metavar="FILE",
@@ -693,20 +806,24 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
         _start_clock(args.timeout)
-        parsed = parse_repo(args.repo)
+        repo, ref = args.repo, getattr(args, "ref", None)
+        if repo is None:
+            repo, recorded_ref = _recorded(getattr(args, "brief", None), getattr(args, "metadata", None))
+            ref = recorded_ref if ref is None else ref
+        parsed = parse_repo(repo)
         if parsed is None:
             out = {"status": "unavailable", "cause": "invalid-repo",
-                   "message": f"{args.repo} is not a github.com repository (expected owner/repo or a URL).",
+                   "message": f"{repo} is not a github.com repository (expected owner/repo or a URL).",
                    "repo": None, "gh": "not-run", "account": None, "via": None, "probes": [],
                    **_EMPTY[args.cmd]}
             if args.cmd == "tree":
-                out["ref"] = _tree_ref(args.ref)
+                out["ref"] = _tree_ref(ref)
         elif args.cmd == "repo":
             out = probe_repo(*parsed)
         elif args.cmd == "tags":
             out = probe_tags(*parsed, args.want, args.limit, args.version, args.name, args.ref)
         else:
-            out = probe_tree(*parsed, _brief_ref(args.ref_from) if args.ref_from else args.ref)
+            out = probe_tree(*parsed, _brief_ref(args.ref_from) if args.ref_from else ref)
         if args.cmd == "tree" and args.out:
             Path(args.out).write_bytes((json.dumps(out) + "\n").encode("utf-8"))
             out = {key: value for key, value in out.items() if key != "tree"}

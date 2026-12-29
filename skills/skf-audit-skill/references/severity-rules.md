@@ -29,6 +29,8 @@ Each line below is one rule of `skf-severity-classify.py`, which grades a findin
 - Changed internal implementation patterns documented in skill conventions
 - Added or changed script, asset or doc files (Script/Asset Drift)
 - Constituent skills that can no longer be found (compose-mode stacks)
+- Exports a code-mode stack cites that their file no longer names, or whose file is gone
+- Libraries whose major version (in npm and Cargo the minor of a 0.x) moved in the project since the stack was built (code-mode stacks)
 - **Impact:** Skill is functional but not fully current
 
 ### LOW: Minor Drift

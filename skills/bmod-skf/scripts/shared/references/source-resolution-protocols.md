@@ -6,7 +6,7 @@ Every shell snippet in this document and in step 3 §2a uses `{...}` placeholder
 
 ## Tag Resolution
 
-Tag resolution maps a declared version in the brief onto a concrete git ref, so the skill is built from code matching its declared version. Three signals can drive it, in priority order: an explicit `brief.target_ref` (a ref the user states verbatim, highest priority), an **explicit** `brief.target_version` (deliberate user intent), or an **implicit** `brief.version` (auto-populated hint from `brief-skill`). They apply only to a remote source read at Forge tier or above: step 3 §2a hands them to the `resolve` subcommand of `{sourceTreeHelper}` as flags (its command shows which), and resolve lists the remote's tags and does the matching. A Quick-tier remote source reads `HEAD`.
+Tag resolution maps a declared version in the brief onto a concrete git ref, so the skill is built from code matching its declared version. Three signals can drive it, in priority order: an explicit `brief.target_ref` (a ref the user states verbatim, highest priority), an **explicit** `brief.target_version` (deliberate user intent), or an **implicit** `brief.version` (auto-populated hint from `brief-skill`). They apply only to a remote source read into a tree (at Forge tier or above, and at Quick tier from another host than github.com): step 3 §2a hands them to the `resolve` subcommand of `{sourceTreeHelper}` as flags (its command shows which), and resolve lists the remote's tags and does the matching. When git cannot read a repository on github.com, the helper's `ref` subcommand picks the ref by the same rules from what GitHub answers, and prints the same `tag_resolution`: what this section says of resolve holds for it too. It gives a name, and the files are then read by that name: when a tag and a branch share it, resolve reads the tag, while here GitHub decides which of the two it reads. A Quick-tier source on github.com reads `HEAD`.
 
 | The brief sets | What resolve reads |
 |---|---|
@@ -23,7 +23,7 @@ Outcomes, from `tag_resolution.status`:
 
 - **`matched`:** one form matched. resolve read that tag, and it is `source_ref`.
 - **`ambiguous`:** several tags matched, and nothing was read yet: see Several Matching Tags below.
-- **`fallback-head`:** no tag matched, and resolve read `HEAD`; the warning it printed names the nearest tags. ⚠️ Add: "**Extracted code may not match target version {target_version}.**"
+- **`fallback-head`:** no tag matched (or, with `reason` `not-read`, GitHub did not say), and resolve read `HEAD`. When no tag matched, the warning it printed names the nearest tags, or says why they are not known. ⚠️ Add: "**Extracted code may not match target version {target_version}.**"
 
 ### Implicit Tag Resolution (when only brief.version is set)
 
@@ -33,7 +33,7 @@ Outcomes, from `tag_resolution.status`:
 
 - **`matched`:** no warning; this is the expected path.
 - **`ambiguous`:** see Several Matching Tags below, where `HEAD` is one of the choices.
-- **`fallback-head`:** no tag matched, and resolve read `HEAD`; the warning it printed names the nearest tags. ⚠️ Add: "**Extracted code may not match the declared version {brief.version}.** If you intended to pin a specific version, set `target_version` explicitly in the brief." Keep the `tag_resolution` record resolve printed (`status: "fallback-head"`, `requested`, `reason: "no-matching-tag"`) in the in-context evidence-report payload so step 5 §7 surfaces the fallback in the evidence report: a persistent audit trail a reviewer can grep later, not just a one-shot warning.
+- **`fallback-head`:** no tag matched (or, with `reason` `not-read`, GitHub did not say), and resolve read `HEAD`. When no tag matched, the warning it printed names the nearest tags, or says why they are not known. ⚠️ Add: "**Extracted code may not match the declared version {brief.version}.** If you intended to pin a specific version, set `target_version` explicitly in the brief." Keep the `tag_resolution` record resolve printed (`status: "fallback-head"`, `requested`, `reason`) in the in-context evidence-report payload so step 5 §7 surfaces the fallback in the evidence report: a persistent audit trail a reviewer can grep later, not just a one-shot warning.
 
 **Do not halt on zero matches.** Implicit resolution never blocks compilation: `brief.version` is an auto-populated hint, and some repositories simply do not tag releases. The warning is sufficient notice; the evidence report in step 8 will surface the HEAD fallback for reviewers.
 
@@ -46,7 +46,7 @@ When resolve prints `ambiguous`, it read nothing, and `tag_resolution.candidates
 - Ask: "Multiple tags match version {tag_resolution.requested}: {candidates}. Which one should I use?", adding "or should I fall back to HEAD?" for an implicit version, and "Setting `target_ref` in the brief skips this question next time." Wait for the selection.
 - **GATE [default: first candidate]**: under `{headless_mode}`, take the first candidate, log "headless: tag {tag} chosen from {candidates} for version {tag_resolution.requested}", and record the auto-decision per the Workflow Rules (step `extract`, gate `tag-choice`, decision `{tag}`): stage `{"step": "extract", "gate": "tag-choice", "decision": "{tag}", "rationale": "headless mode: first matching tag in priority order"}` as `{run_dir}/decision.json` and run `uv run {emitEnvelopeHelper} record --workflow skf-create-skill --run-dir "{run_dir}" --decision < "{run_dir}/decision.json"`.
 
-Step 3 §2a then runs resolve again with the chosen tag (or `HEAD`) as `--target-ref`.
+Step 3 §2a then runs the same command again with the chosen tag (or `HEAD`) as `--target-ref`.
 
 ### Local Source Warning
 
@@ -62,15 +62,15 @@ Implicit resolution via `brief.version` is **not applied to local sources**: loc
 
 ## Remote Source Resolution
 
-**Note:** Quick-tier remote sources are never read into a tree. Quick tier accesses remote files via the `gh_bridge.read_file` path described in step 3 section 4.
+**Note:** A Quick-tier source on github.com is never read into a tree. Quick tier accesses its files via the `gh_bridge.read_file` path described in step 3 section 4.
 
-A remote source (a GitHub URL, an `owner/repo` shorthand or another git URL) read at Forge, Forge+ or Deep tier goes through one `resolve` call of `{sourceTreeHelper}` (step 3 §2a). It reads the commit Tag Resolution picks into a private tree of this run's own, which no other run can move, and with `--update-clone` moves SKF's workspace clone to the same commit in the same call, under the clone's `.skf-workspace.lock` and after running `{cccGitHygieneHelper}` there, never forcing a checkout (the `resolve` section of `skf-source-tree.py` has the details). The tree is removed with the helper's `close` subcommand at the end of step 7, or before any HALT after step 3 §2a.
+A remote source (a GitHub URL, an `owner/repo` shorthand, an address without `https://` such as `github.com/owner/repo`, or another git URL) read at Forge, Forge+ or Deep tier, or at Quick tier from another host than github.com, goes through one `resolve` call of `{sourceTreeHelper}` (step 3 §2a). It reads the commit Tag Resolution picks into a private tree of this run's own, which no other run can move, and with `--update-clone` moves SKF's workspace clone to the same commit in the same call, under the clone's `.skf-workspace.lock` and after running `{cccGitHygieneHelper}` there, never forcing a checkout (the `resolve` section of `skf-source-tree.py` has the details). The tree is removed with the helper's `close` subcommand at the end of step 7, or before any HALT after step 3 §2a.
 
 **Compute workspace path:** SKF's workspace clone of a repository is `{workspace_root}/repos/{host}/{owner}/{repo}/`, where `{workspace_root}` is the environment variable `SKF_WORKSPACE` when set, otherwise `~/.skf/workspace/` (where `~` is the user's home directory on all platforms). resolve prints it as `workspace_path`.
 
 **Scope filtering:** the tree is a full checkout (no sparse-checkout), so apply `include_patterns` and `exclude_patterns` from the brief as **file-level filters** when building the extraction file list. Always-included root files (`pyproject.toml`, `package.json`, `Cargo.toml`, `go.mod`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `Package.swift`, `setup.py`, `setup.cfg`, `VERSION`) are exempt from pattern filtering.
 
-**When no tree can be read** (resolve prints `unavailable`, or does not finish), step 3 §2a warns the user and degrades this run to source reading (T1-low), with the Quick tier extraction strategy.
+**When no tree can be read** (resolve prints `unavailable`, or does not finish), step 3 §2a warns the user and degrades this run to source reading (T1-low), with the Quick tier extraction strategy, at the ref the brief names when GitHub has it, when the source is on github.com, and halts for a source on another host, which only git reads.
 
 ---
 
@@ -81,14 +81,14 @@ A remote source (a GitHub URL, an `owner/repo` shorthand or another git URL) rea
 After the source path is accessible, capture the current commit hash for provenance tracking:
 
 - **Local path:** `git -C "{source_root}" rev-parse HEAD`, if the path is a git repo
-- **Remote source at Forge tier or above:** the `source_commit` resolve printed in step 3 §2a, the commit the tree holds
-- **Quick tier (remote, no clone):** `gh api 'repos/{owner}/{repo}/commits/{source_ref}' --jq '.sha'`
+- **Remote source step 3 §2a resolves** (every one but a Quick-tier source on github.com)**:** the `source_commit` resolve printed in step 3 §2a, the commit the tree holds, or null when resolve read no tree
+- **Quick tier, source on github.com:** `gh api --hostname github.com 'repos/{github_repo}/commits/{source_ref}' --jq '.sha'`
 
 Store the result as `source_commit` in context. If capture fails (not a git repo, API unavailable), set `source_commit: null`; this is not an error.
 
 Also store `source_ref` in context (from tag resolution above, or `HEAD` if no tag was resolved, or `"local"` for local sources). This value is persisted to metadata.json and provenance-map.json so downstream workflows (update-skill, audit-skill) can re-access the same source ref.
 
-**The `source_root` metadata.json records** is `{resolved-source-path}` (`shared/references/skill-sections.md`): the local path for a local source; the remote URL for a remote source read without a tree (Quick tier, or a run degraded to source reading) or one whose workspace path holds a folder that is not SKF's clone; SKF's workspace clone (resolve's `clone`) for a remote source read from a private tree; null for a docs-only skill. Never the tree itself: step 7 removes it, while update-skill, test-skill and audit-skill read the skill's source from the workspace clone. A local path is recorded without the home folder's name, by `skf-source-root.py`, which every writer of the field loads: relative to the project root inside the project, else `~/...` under the home folder, else absolute. A workflow that reads it back takes the absolute path from that helper or one that loads it. A local source's `source_repo` (one written as a `file://` URL too, as `file://~/...`), in metadata.json and in the provenance map, and the `file://` URL of its README in `doc_sources` take the same form, with `./` before a path inside the project: a bare `vendor/zod` reads as a GitHub repository. `skill-brief.yaml` keeps what the user wrote.
+**The `source_root` metadata.json records** is `{resolved-source-path}` (`shared/references/skill-sections.md`): the local path for a local source; the remote URL for a remote source read without a tree (from github.com, at Quick tier or in a run degraded to source reading) or one whose workspace path holds a folder that is not SKF's clone; SKF's workspace clone (resolve's `clone`) for a remote source read from a private tree; null for a docs-only skill. Never the tree itself: step 7 removes it, while update-skill, test-skill and audit-skill read the skill's source from the workspace clone. A local path is recorded without the home folder's name, by `skf-source-root.py`, which every writer of the field loads: relative to the project root inside the project, else `~/...` under the home folder, else absolute. A workflow that reads it back takes the absolute path from that helper or one that loads it. A local source's `source_repo` (one written as a `file://` URL too, as `file://~/...`), in metadata.json and in the provenance map, and the `file://` URL of its README in `doc_sources` take the same form, with `./` before a path inside the project: a bare `vendor/zod` reads as a GitHub repository. `skill-brief.yaml` keeps what the user wrote.
 
 ---
 
@@ -104,10 +104,10 @@ After the source path is accessible (local path from step 1, or the private tree
 uv run {extractPublicApiHelper} --mode quick --language='{brief.language}' --source-root "{source_root}" --resolve-version --package-name='{brief.name}'
 ```
 
-**A remote source with no local tree** (Quick tier, or one §2a could not read into a tree): first stage the version file, picked from the repository's file listing by the order above, with `{githubFetchHelper}` (bind it ← {project-root}/_bmad/skf/scripts/skf-github-fetch.py), then run the call above with `--source-root "{run_dir}/files"` and `--entries-file "{run_dir}/version-source.json"` in place of `--package-name`, since that folder holds the one file staged. First write the file's path to `{run_dir}/version-file.txt`, and `{"manifest": "<version file>", "entry_files": []}` to `{run_dir}/version-source.json`, each with a file write, never `echo` or a heredoc:
+**A remote source with no local tree** (one on github.com, at Quick tier or when §2a could not read it into a tree): first stage the version file, picked from the repository's file listing by the order above, with `{githubFetchHelper}` (bind it ← {project-root}/_bmad/skf/scripts/skf-github-fetch.py), then run the call above with `--source-root "{run_dir}/files"` and `--entries-file "{run_dir}/version-source.json"` in place of `--package-name`, since that folder holds the one file staged. First write the file's path to `{run_dir}/version-file.txt`, and `{"manifest": "<version file>", "entry_files": []}` to `{run_dir}/version-source.json`, each with a file write, never `echo` or a heredoc:
 
 ```bash
-gh api 'repos/{owner}/{repo}/git/trees/{source_ref}?recursive=1' --jq '.tree[] | select(.type == "blob") | .path' | uv run {githubFetchHelper} --repo='{owner}/{repo}' --ref='{source_ref}' --tree-file - --dest "{run_dir}/files" --patterns-file "{run_dir}/version-file.txt"
+gh api --hostname github.com 'repos/{github_repo}/git/trees/{source_ref}?recursive=1' --jq '.tree[] | select(.type == "blob") | .path' | uv run {githubFetchHelper} --repo='{github_repo}' --ref='{source_ref}' --tree-file - --dest "{run_dir}/files" --patterns-file "{run_dir}/version-file.txt"
 ```
 
 **The source version** is the JSON's `version` when its `version_source` is `manifest` or starts with `file:`. Keep `brief.version`, with no mismatch warning, when `version` is null or `version_source` starts with `tag:` (no file of the source states that version), and when a call exits non-zero or prints no JSON, or its helper is missing. Record the JSON's `warnings` in context for the evidence report (step 8).

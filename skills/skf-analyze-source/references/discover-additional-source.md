@@ -71,7 +71,7 @@ uv run {skillInventoryHelper} derive-name --from - > "{run_dir}/discover-{i}-nam
 SKF_UNIT_NAMES
 ```
 
-Give the entries `unnamed` and `duplicates` list a name of your own, from their folder, in the unit's judgment `name`, and never a name a unit of the report already has. A unit whose name is in `existing_skills` is already skilled: drop it (recommend update-skill); one in `existing_briefs` keeps the status `briefed`. Classify each unit's boundary type and scope type by {heuristicsFile}'s Boundary Classification, with its demo files and registry candidates counted and scored as identify-units Step E counts them:
+Give the entries `unnamed` and `duplicates` list a name of your own, from their folder, in the unit's judgment `name`, and never a name a unit of the report already has. A unit whose name is in `existing_skills` is already skilled: drop it (recommend update-skill, or create-stack-skill for a stack skill); one in `existing_briefs` keeps the status `briefed`. Classify each unit's boundary type and scope type by {heuristicsFile}'s Boundary Classification, with its demo files and registry candidates counted and scored as identify-units Step E counts them:
 
 ```bash
 uv run {detectRegistryHelper} demo --files-from "{the unit's tree_file}"

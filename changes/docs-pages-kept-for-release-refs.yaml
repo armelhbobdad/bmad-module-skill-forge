@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-brief-skill, skf-create-skill
+summary: |
+  The search for a repository's documentation leaves out pages named for changes, releases, migration, contributing, a license or security. It also applied those names to the repository's owner, its name and the ref, so a ref such as `release/1.2`, or a repository named `history`, left out every page of the `docs/` folder with no warning. For a page of the repository, only its file and folder names count now. `docs/CHANGELOG.md` and `docs/release-notes.md` are still left out.
+prs: [1489]

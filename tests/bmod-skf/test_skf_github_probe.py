@@ -18,6 +18,7 @@ No test reaches GitHub or runs the gh a developer has installed:
 
 from __future__ import annotations
 
+import contextlib
 import http.server
 import importlib.util
 import json
@@ -27,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -51,6 +53,28 @@ def _mod():
         spec.loader.exec_module(module)
         _MODULE = module
     return _MODULE
+
+
+@contextlib.contextmanager
+def _own_clock():
+    """No time limit from before, and none left behind. A command starts one in the probe, and every test here
+    shares the module, where a run of the script has its own: on a slow machine an old limit has passed, and each call
+    then gets no time."""
+    def reset():
+        if _MODULE is not None:
+            _MODULE._start_clock(None)
+
+    reset()
+    try:
+        yield
+    finally:
+        reset()
+
+
+@pytest.fixture(autouse=True)
+def own_clock():
+    with _own_clock():
+        yield
 
 
 # --------------------------------------------------------------------------
@@ -344,6 +368,23 @@ class TestTags:
         assert _mod().probe_tags("acme", "lib", [], 5, "2.0.0")["match"] == "v2.0.0"
         assert _mod().probe_tags("acme", "lib", [], 5, "v2.0.0", "astro")["match"] == "v2.0.0"
 
+    @pytest.mark.parametrize("version, tags, match", [
+        # `+incompatible` is Go's mark for a version of a module without a go.mod: the tag does not have it.
+        ("v24.0.7+incompatible", ["v24.0.7", "v24.0.6"], "v24.0.7"),
+        ("24.0.7+incompatible", ["v24.0.7"], "v24.0.7"),
+        ("24.0.7+incompatible", ["24.0.7", "docker@24.0.7"], "24.0.7"),
+        ("24.0.7+incompatible", ["docker@24.0.7"], "docker@24.0.7"),
+        # A tag that has it is still the one read, as before.
+        ("v24.0.7+incompatible", ["v24.0.7", "v24.0.7+incompatible"], "v24.0.7+incompatible"),
+        # Any other build word is part of the version.
+        ("v24.0.7+build5", ["v24.0.7"], None),
+        ("v24.0.7+incompatible.1", ["v24.0.7"], None),
+        ("v24.0.7+incompatible", ["v24.0.8"], None),
+    ])
+    def test_a_version_with_go_s_mark_matches_the_tag_without_it(self, script, version, tags, match):
+        script.gh[TAGS] = ("ok", _gh_tags([(tag, SHA_A) for tag in tags]))
+        assert _mod().probe_tags("acme", "lib", [], 5, version, "docker")["match"] == match
+
     def test_a_missing_version_lists_the_nearest_tags(self, script):
         script.gh[TAGS] = ("ok", _gh_tags(self.ASTRO))
         out = _mod().probe_tags("acme", "lib", [], 5, "4.16.5", "astro")
@@ -355,6 +396,26 @@ class TestTags:
         script.gh[TAGS] = ("ok", _gh_tags(self.ASTRO))
         out = _mod().probe_tags("acme", "lib", ["latest"], 5, "4.16.0", "astro")
         assert (out["match"], out["found"]) == ("latest", {"latest": SHA_A})
+
+    @pytest.mark.parametrize("wants, tags, match, own", [
+        (["y/v1.2.0"], ["y/v1.2.0", "v1.2.0"], "y/v1.2.0", "v1.2.0"),
+        (["y/v1.2.0"], ["v1.2.0"], "v1.2.0", "v1.2.0"),
+        (["y/v1.2.0"], ["y/v1.2.0"], "y/v1.2.0", None),
+        # A tag named after the package is one the version finds by itself.
+        (["y/lib/v1.2.0", "lib/v1.2.0"], ["lib/v1.2.0"], "lib/v1.2.0", "lib/v1.2.0"),
+        ([], ["v1.3.0"], None, None),
+        # Several tags name the version: the first form, as for `match`.
+        (["y/v1.2.0"], ["lib@1.2.0", "y/v1.2.0", "v1.2.0"], "y/v1.2.0", "v1.2.0"),
+        ([], ["lib-v1.2.0", "lib@1.2.0", "v1.2.0"], "v1.2.0", "v1.2.0"),
+    ])
+    def test_the_version_s_own_tag_stands_beside_a_wanted_one(self, script, wants, tags, match, own):
+        script.gh[TAGS] = ("ok", _gh_tags([(tag, SHA_A) for tag in tags]))
+        out = _mod().probe_tags("acme", "lib", wants, 5, "1.2.0", "lib")
+        assert (out["match"], out["version_match"]) == (match, own)
+        assert list(out["found"]) == [tag for tag in wants if tag in tags]
+        assert _mod().probe_tags("acme", "lib", wants, 5)["version_match"] is None
+        assert "version_match (the first tag that names --version, whatever --want finds, else null)" in " ".join(
+            _mod().__doc__.split())
 
     def test_no_version_no_nearest(self, script):
         script.gh[TAGS] = ("ok", _gh_tags(self.ASTRO))
@@ -411,6 +472,90 @@ class TestTags:
 # --------------------------------------------------------------------------
 # tree
 # --------------------------------------------------------------------------
+
+
+class TestRefs:
+    """probe_refs: names looked up by themselves, for skf-source-tree.py's `ref`."""
+
+    PATH = "repos/o/r/git/matching-refs/"
+
+    @staticmethod
+    def _refs(*names: str) -> tuple[str, str, str]:
+        return "ok", json.dumps([{"ref": f"refs/{name}"} for name in names]), ""
+
+    @pytest.fixture
+    def asked(self, monkeypatch):
+        """(gh, api): the answers by name, `calls` with each (probe, name)."""
+        probe, table, calls = _mod(), {"gh": {}, "api": {}}, []
+
+        def answer(which):
+            def call(*args):
+                name = args[-1].removeprefix(self.PATH)
+                calls.append((which, name))
+                return table[which].get(name, ("network", "", "no answer"))
+            return call
+
+        monkeypatch.setattr(probe, "_gh", answer("gh"))
+        monkeypatch.setattr(probe, "_api", answer("api"))
+        return SimpleNamespace(probe=probe, gh=table["gh"], api=table["api"], calls=calls)
+
+    def test_only_an_equal_name_counts(self, asked):
+        asked.gh.update({"tags/v1": self._refs("tags/v1.0", "tags/v10"), "tags/%40s/p%401%2Bb": self._refs("tags/@s/p@1+b")})
+        out = asked.probe.probe_refs("o", "r", ["tags/v1", "tags/@s/p@1+b"])
+        assert (out["status"], out["via"], out["found"]) == ("ok", "gh", ["tags/@s/p@1+b"])
+
+    def test_first_stops_at_the_first_one_there(self, asked):
+        asked.gh.update({"tags/x": self._refs("tags/x"), "heads/x": self._refs("heads/x")})
+        assert asked.probe.probe_refs("o", "r", ["tags/x", "heads/x"], first=True)["found"] == ["tags/x"]
+        assert asked.calls == [("gh", "tags/x")]
+
+    def test_a_gh_that_cannot_answer_is_asked_once(self, asked):
+        asked.gh["tags/1"] = ("missing", "", "gh is not installed")
+        asked.api.update({"tags/1": self._refs(), "tags/v1": self._refs("tags/v1")})
+        out = asked.probe.probe_refs("o", "r", ["tags/1", "tags/v1"])
+        assert (out["status"], out["via"], out["found"], out["gh"]) == ("ok", "api", ["tags/v1"], "missing")
+        assert asked.calls == [("gh", "tags/1"), ("api", "tags/1"), ("api", "tags/v1")]
+
+    def test_a_repository_gh_cannot_see_is_not_asked_for_again(self, asked):
+        """A name the repository lacks gives an empty list, so a 404 is the repository's own."""
+        asked.gh["tags/1"] = ("not-found", "", "gh: Not Found (HTTP 404)")
+        out = asked.probe.probe_refs("o", "r", ["tags/1", "tags/v1"])
+        assert (out["status"], out["cause"], out["found"], out["via"]) == ("unavailable", "repo-not-found", [], None)
+        assert [call for call in asked.calls if call[1].startswith("tags/")] == [("gh", "tags/1")]
+
+    @pytest.mark.parametrize("body", ["{}", "not json", '{"message": "x"}'])
+    def test_an_answer_that_is_no_list_is_none(self, asked, body):
+        asked.gh["tags/1"] = ("ok", body, "")
+        asked.api["tags/1"] = ("ok", body, "")
+        assert asked.probe.probe_refs("o", "r", ["tags/1"])["status"] == "unavailable"
+
+    def test_what_was_found_before_a_failure_is_kept(self, asked):
+        asked.gh["tags/1"] = self._refs("tags/1")
+        out = asked.probe.probe_refs("o", "r", ["tags/1", "tags/v1"])
+        assert (out["status"], out["found"], out["via"]) == ("unavailable", ["tags/1"], "gh")
+
+    def test_a_patient_listing_gets_all_the_time_left(self, monkeypatch):
+        probe, seen = _mod(), []
+        monkeypatch.setattr(probe, "_gh", lambda *args: seen.append(probe._budget()) or ("ok", "[]", ""))
+        probe._start_clock(60)
+        probe.probe_tags("o", "r", [], 0)
+        probe.probe_tags("o", "r", [], 0, patient=True)
+        assert seen[0] == 20 and 55 < seen[1] <= 60
+        probe._start_clock(60)
+        assert probe._budget() == 20
+        probe._start_clock(10)
+        assert 5 < probe._budget() <= 10
+
+    def test_a_listing_can_leave_a_gh_that_hung_alone(self, monkeypatch):
+        probe = _mod()
+        monkeypatch.setattr(probe, "_gh", lambda *args: pytest.fail(f"asked gh: {args}"))
+        monkeypatch.setattr(probe, "_git", lambda *args: ("ok", "c0\trefs/tags/v1\n", ""))
+        out = probe.probe_tags("o", "r", [], 0, ask_gh=False)
+        assert (out["status"], out["via"], out["tags"], out["gh"]) == ("ok", "git", ["v1"], "failed")
+        monkeypatch.setattr(probe, "_git", lambda *args: ("missing", "", "git is not installed"))
+        out = probe.probe_tags("o", "r", [], 0, ask_gh=False)
+        assert out["message"] == ("Could not reach GitHub to read o/r (gh did not answer the call before this one; git is not "
+                                  "installed); try again later.")
 
 
 def _tree_json(truncated: bool = False) -> str:
@@ -705,7 +850,14 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         for key, value in headers.items():
             self.send_header(key, value)
         self.end_headers()
-        self.wfile.write(body.encode("utf-8"))
+        if isinstance(body, str):
+            self.wfile.write(body.encode("utf-8"))
+            return
+        try:
+            for part in body():
+                self.wfile.write(part)
+        except OSError:  # the client has gone
+            pass
 
     def log_message(self, *_args):
         pass
@@ -750,14 +902,52 @@ class TestApiCall:
         assert (got, out) == (result, "")
         assert f"HTTP {code}" in detail
 
+    def test_a_body_as_long_as_it_says_is_read_whole(self, api_server):
+        body = json.dumps(["x" * 200_000])
+        api_server["/repos/acme/lib"] = (200, {"Content-Length": str(len(body))}, body)
+        assert _mod()._api("repos/acme/lib") == ("ok", body, "")
+
+    @pytest.mark.parametrize("code, result, says", [(200, "network", "IncompleteRead"), (403, "forbidden", "HTTP 403"),
+                                                    (404, "not-found", "HTTP 404")])
+    def test_a_body_cut_short_is_no_answer(self, api_server, code, result, says):
+        """Not an exception, which would end the whole command."""
+        api_server["/repos/acme/lib"] = (code, {"Content-Length": "500"}, '{"private": false}')
+        got, out, detail = _mod()._api("repos/acme/lib")
+        assert (got, out) == (result, "") and says in detail
+
+    @pytest.mark.parametrize("code, result", [(200, "timeout"), (500, "network")])
+    def test_a_body_that_comes_in_drips_keeps_the_time_limit(self, api_server, code, result):
+        """Each drip comes in time, and the whole body, which takes ten seconds, does not."""
+        whole = []
+
+        def drips():
+            for _ in range(200):
+                yield b" "
+                time.sleep(0.05)
+            whole.append(True)
+
+        api_server["/repos/acme/lib"] = (code, {}, drips)
+        _mod()._start_clock(3)
+        got, out, _detail = _mod()._api("repos/acme/lib")
+        assert (got, out, whole) == (result, "", [])
+
+    def test_a_time_limit_an_earlier_test_left_reaches_no_other(self, api_server, request):
+        api_server["/repos/acme/lib"] = (200, {}, "{}")
+        _mod()._start_clock(0)
+        assert _mod()._api("repos/acme/lib")[0] == "timeout"
+        with _own_clock():
+            assert _mod()._api("repos/acme/lib")[0] == "ok"
+            _mod()._start_clock(0)
+        assert _mod()._api("repos/acme/lib")[0] == "ok"
+        assert "own_clock" in request.fixturenames
+
     def test_closed_port_is_network(self, monkeypatch):
         import socket
-        with socket.socket() as sock:
+        with socket.socket() as sock:  # bound and not listening, so the port refuses and no other process can take it
             sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
-        monkeypatch.setattr(_mod(), "API_ROOT", f"http://127.0.0.1:{port}")
-        _mod()._start_clock(None)
-        assert _mod()._api("repos/acme/lib")[0] == "network"
+            monkeypatch.setattr(_mod(), "API_ROOT", f"http://127.0.0.1:{sock.getsockname()[1]}")
+            _mod()._start_clock(None)
+            assert _mod()._api("repos/acme/lib")[0] == "network"
 
     def test_repo_probe_end_to_end(self, api_server, monkeypatch):
         """gh missing, the API reads a public repository."""
@@ -854,7 +1044,7 @@ class TestCli:
 
     @pytest.mark.parametrize("argv, extra", [
         (["repo"], {"private", "default_branch"}),
-        (["tags", "--want", "v1"], {"tags", "count", "match", "found", "missing", "nearest", "release"}),
+        (["tags", "--want", "v1"], {"tags", "count", "match", "version_match", "found", "missing", "nearest", "release"}),
         (["tree", "--ref", "v1"], {"ref", "tree", "count", "truncated"}),
     ])
     def test_invalid_repo(self, argv, extra):
@@ -871,6 +1061,52 @@ class TestCli:
         if argv[0] == "tags":
             assert out["missing"] == []
 
+    def test_repo_reads_the_address_of_a_brief(self, script, tmp_path, capsys):
+        """What the command prints with the brief alone is what it prints with the brief's address typed."""
+        script.gh[REPO] = ("ok", '{"private": false, "default_branch": "main"}')
+        brief = tmp_path / "skill-brief.yaml"
+        for repo, code in (("https://github.com/acme/lib.git", 0), ("acme/lib", 0), ("https://gitlab.com/acme/lib", 3),
+                           ("https://github.com/the user's $HOME", 3), ("", 3)):
+            brief.write_text(json.dumps({"name": "lib", "source_repo": repo, "target_ref": "v1"}), encoding="utf-8")
+            results = []
+            for flags in (["--brief", str(brief)], [f"--repo={repo}"]):
+                script.calls.clear()
+                results.append((_mod().main(["repo", *flags]), json.loads(capsys.readouterr().out), list(script.calls)))
+            assert results[0] == results[1] and results[0][0] == code, repo
+
+    def test_tree_reads_the_address_and_the_ref_of_a_metadata_json(self, script, tmp_path, capsys):
+        script.gh.update({_tree_path(ref): ("ok", _tree_json()) for ref in ("HEAD", SHA_A, "v1", "v2")})
+        metadata = tmp_path / "metadata.json"
+        for fields, flags, ref in (
+                ({"source_commit": SHA_A, "source_ref": "v1"}, (), SHA_A), ({"source_commit": None, "source_ref": "v1"}, (), "v1"),
+                ({"source_commit": "", "source_ref": " v1 "}, (), "v1"), ({"source_commit": "local", "source_ref": "local"}, (), "HEAD"),
+                ({"source_commit": "null", "source_ref": "v1"}, (), "v1"), ({"source_ref": "HEAD"}, (), "HEAD"), ({}, (), "HEAD"),
+                ({"source_commit": 7, "source_ref": ["v1"]}, (), "HEAD"),
+                # The ref the step types stands in place of the recorded one.
+                ({"source_commit": SHA_A, "source_ref": "v1"}, ("--ref=v2",), "v2"),
+                ({"source_commit": SHA_A, "source_ref": "v1"}, ("--ref=HEAD",), "HEAD")):
+            metadata.write_text(json.dumps({"source_repo": "https://github.com/acme/lib", **fields}), encoding="utf-8")
+            assert _mod().main(["tree", "--metadata", str(metadata), *flags]) == 0
+            given = capsys.readouterr().out
+            assert _mod().main(["tree", "--repo", "acme/lib", f"--ref={ref}"]) == 0
+            assert given == capsys.readouterr().out, (fields, flags)
+        metadata.write_text(json.dumps({"source_repo": "https://gitlab.com/acme/lib", "source_ref": "v1"}), encoding="utf-8")
+        script.calls.clear()
+        assert _mod().main(["tree", "--metadata", str(metadata)]) == 3
+        out = json.loads(capsys.readouterr().out)
+        assert (out["cause"], out["ref"], script.calls) == ("invalid-repo", "v1", [])
+
+    @pytest.mark.parametrize("text", [None, "[1]", "{", "a: b: c"])
+    def test_a_file_that_gives_nothing_asks_for_nothing(self, script, tmp_path, capsys, text):
+        path = tmp_path / "file"
+        if text is not None:
+            path.write_text(text, encoding="utf-8")
+        for argv in (["repo", "--brief", str(path)], ["tree", "--metadata", str(path)]):
+            code = _mod().main(argv)
+            captured = capsys.readouterr()
+            assert (code, captured.out, script.calls) == (1, "", []), argv
+            assert path.as_posix() in json.loads(captured.err)["message"], argv
+
     def test_invalid_repo_reports_a_null_ref_as_head(self):
         argv = ["tree", "--ref", "null", "--repo", "gitlab.com/a/b"]
         proc = subprocess.run([sys.executable, str(HELPER), *argv], capture_output=True, text=True, check=False)
@@ -882,7 +1118,7 @@ class TestCli:
                           TAGS: ("ok", _gh_tags([("v1", SHA_A)])), _tree_path(): ("ok", _tree_json())})
         mod = _mod()
         for argv, extra in (("repo", {"private", "default_branch"}),
-                            ("tags", {"tags", "count", "match", "found", "missing", "nearest", "release"}),
+                            ("tags", {"tags", "count", "match", "version_match", "found", "missing", "nearest", "release"}),
                             ("tree", {"ref", "tree", "count", "truncated"})):
             assert mod.main([argv, "--repo", "acme/lib"]) == 0
             line = capsys.readouterr().out
@@ -908,7 +1144,9 @@ class TestCli:
         assert json.loads(capsys.readouterr().out)["cause"] == "no-access"
 
     def test_usage_errors_exit_2(self):
-        for argv in ([], ["repo"], ["bogus", "--repo", "a/b"], ["tags", "--repo", "a/b", "--limit", "x"]):
+        for argv in ([], ["repo"], ["bogus", "--repo", "a/b"], ["tags", "--repo", "a/b", "--limit", "x"], ["tree"],
+                     ["repo", "--repo", "a/b", "--brief", "b"], ["tree", "--repo", "a/b", "--metadata", "m"],
+                     ["repo", "--metadata", "m"], ["tree", "--brief", "b"], ["tags", "--brief", "b"]):
             proc = subprocess.run([sys.executable, str(HELPER), *argv], capture_output=True, text=True, check=False)
             assert proc.returncode == 2, argv
 

@@ -128,8 +128,9 @@ def test_only_a_local_folder_or_another_host_skips_doc_detection():
     detect = _slice(text, "### 2. Run Doc Detection", "### 2a.")
     [skip] = [part for part in detect.split("\n\n") if part.startswith("**If `{source_repo}` is a local folder")]
     condition = skip.split("\n")[0]
-    # Step 3 records `local` for this form too, so `{source_ref}` alone cannot tell the two branches apart.
-    assert "(never `github.com/owner/repo`, although step 3 reads that form as a local source too, " in condition
+    # Step 3 reads these two forms as a repository unless the project holds a folder of that name.
+    assert ("(`owner/repo` and `github.com/owner/repo` name one only when `{source_ref}` is `local`: "
+            "step 3 found a folder of that name) or") in condition
     assert "or a repository on another host than `github.com` or `www.github.com` (`https://gitlab.com/owner/repo`, " in condition
     assert "Run no detection" in skip and "continue at §3" in skip
     # The note is no warning: the Rules record only the notes that say detection went wrong.

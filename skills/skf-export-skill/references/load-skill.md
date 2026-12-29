@@ -131,7 +131,7 @@ The script emits one JSON verdict. Read `result` (PASS/FAIL), `export_status` (R
 **If `result` is `FAIL` / `export_status` is `NOT_READY`** (any high-severity issue in `validation.*`):
 "**Export cannot proceed for `{skill-name}`.** Missing or invalid: {list the high-severity issue messages from the script's `validation.metadata.{issues,enum_issues}` and `validation.crossref_7b.missing`}
 {when `validation.crossref_7b.missing` is not empty:} Section 7b is the `{validation.crossref_7b.heading}` heading at line {validation.crossref_7b.heading_line} of `{resolved_skill_package}/SKILL.md`.
-Fix each one in the package: add the file Section 7b names or correct its path there, and give `metadata.json` the field or value the message names, or run update-skill or create-skill to rebuild the skill. Then re-run the export."
+Fix each one in the package: add the file Section 7b names or correct its path there, and give `metadata.json` the field or value the message names, or run update-skill (create-stack-skill for a stack skill) or create-skill to rebuild the skill. Then re-run the export."
 Then HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `load-skill §2`).
 
 ### 3. Read Skill Metadata

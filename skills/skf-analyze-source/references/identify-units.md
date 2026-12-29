@@ -76,7 +76,7 @@ Each drop and each restore here is a judgment §3 records, and §6 shows it with
    SKF_UNIT_NAMES
    ```
    Each `names[].name` in `{run_dir}/unit-names.json` is that unit's name from here on, which §3's call reads. Boundaries whose names would clash are already told apart by their parent folders (`clash` keeps the name they shared); give the entries `unnamed` and `duplicates` list a name of your own, from their folder, in the unit's judgment `name` (§3).
-2. **Already skilled:** a unit whose name is in `existing_skills` (a compiled skill) fails {heuristicsFile}'s Disqualification Rule 6: drop it with reason `already-skilled` (recommend `update-skill` instead). A unit whose name is in `existing_briefs` only has a brief from an earlier analysis: it stays a candidate with status `briefed` and its brief's path, and generate-briefs rewrites that brief only if the unit is confirmed.
+2. **Already skilled:** a unit whose name is in `existing_skills` (a compiled skill) fails {heuristicsFile}'s Disqualification Rule 6: drop it with reason `already-skilled` (recommend `update-skill` instead, or `create-stack-skill` for a stack skill). A unit whose name is in `existing_briefs` only has a brief from an earlier analysis: it stays a candidate with status `briefed` and its brief's path, and generate-briefs rewrites that brief only if the unit is confirmed.
 
 **Step D: Tally detection signals** per the Detection Signals tables in {heuristicsFile}: cite the file each record's `signals` entry names (and `large_directory`), and judge the signals the helper does not report, as that file says.
 
@@ -117,7 +117,7 @@ Show the user the three tables §3's call printed last, then:
 
 - **Mixed cases** (`stats.mixed`): for each qualifying unit with generated files, its name, `generated_ratio`, the flagged folders or headers and why it stays; and each boundary §2 Step B restored, with the files that restored it
 - **Disqualified candidates**, with the table above
-- **Already-skilled units** (from `existing_skills`), each with a recommendation to run update-skill if its source changed
+- **Already-skilled units** (from `existing_skills`), each with a recommendation to run update-skill (create-stack-skill for a stack skill) if its source changed
 - **Deferred units**, when §5 deferred any, with how to restore them
 - **Notes:** structure patterns observed, and ambiguous boundaries that need the user's call
 

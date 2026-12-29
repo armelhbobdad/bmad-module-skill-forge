@@ -581,6 +581,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -3003,14 +3004,19 @@ def sweep_runs(run_root: Path, prefix: str, days: int = STALE_RUN_DAYS, now: flo
     run_root.mkdir(parents=True, exist_ok=True)
     gitignore = run_root / ".gitignore"
     if not os.path.lexists(gitignore):
+        made = False
         try:
             with open(gitignore, "x", encoding="utf-8", newline="\n") as out:
+                made = True
                 out.write(RUN_ROOT_GITIGNORE)
             result["gitignore"] = "created"
         except FileExistsError:
             pass
         except OSError:
             result["gitignore"] = "failed"
+            if made:
+                with contextlib.suppress(OSError):
+                    gitignore.unlink()  # every later run would keep an empty one
     with os.scandir(run_root) as entries:
         candidates = sorted((entry.name, entry.path) for entry in entries if entry.name.startswith(prefix))
     for name, path in candidates:

@@ -23,8 +23,8 @@ a title and a halt's mark (WORDS), a warning of the step's own words with WARNIN
 Campaign's log entries and the operator's notes.
 
 What the tests read as a command (_commands): each shell block; in a block that names no language, each line that starts with
-a tool of TOOL or an option, or that has a `--` option right after a tool's name or its subcommand; and in a sentence, each
-text in backticks that starts so. In any other line of such a block, and in a shell block's comments, an option with its value
+a tool of TOOL, an option or a script's file name (`skf-name.py ...`), or that has a `--` option right after a tool's name or
+its subcommand; and in a sentence, each text in backticks that starts so. In any other line of such a block, and in a shell block's comments, an option with its value
 counts too, and a tool after a colon. They do not read:
 
 - a command in a block of another language, or in an indented block with no fence;
@@ -136,7 +136,7 @@ def test_the_clone_takes_a_tag_as_it_is(tmp_path, shell):
     clone = _line("skf-brief-skill/references/analyze-target.md", "git clone --depth 1 --branch")
     run_dir = tmp_path / "run"
 
-    done = _in_shell(shell, clone.replace("https://github.com/{owner}/{repo}.git", origin.as_uri())
+    done = _in_shell(shell, clone.replace("https://github.com/{github_repo}.git", origin.as_uri())
                      .replace("{run_dir}", run_dir.as_posix()).replace("{analysis_ref}", _quoted(TAG)), tmp_path / "work")
     assert done.returncode == 0, done.stderr
     assert (run_dir / "clone" / "a.txt").read_bytes() == b"one\n"
@@ -322,7 +322,8 @@ def test_a_version_file_and_a_maven_property_are_read_the_same_way(tmp_path):
 # version, a URL, and the name of a package, a dependency or a stack's library.
 OUTSIDE_VALUES = frozenset({
     "{analysis_ref}", "{source_ref}", "{source_ref or HEAD}", "{target_ref}", "{target_ref_override}", "{ref}",
-    "{upstream_ref}", "{pin_value}", "{pinned_ref}", "{chosen tag}", "{branch}", "<tag>", "{source_version}",
+    "{upstream_ref}", "{pin_value}", "{pinned_ref}", "{chosen tag}", "{chosen}", "<tag>", "{source_version}",
+    "{github_repo}", "{described_repo}", "{host}", "<host>", "{each of version_tags}",
     "{clone_url}", "{origin}", "{llms-url}", "{sitemap-url}", "{url}", "{temporal_repo}",
     "{the first line it printed}", "{owner}", "{repo}", "<owner>", "<repo>", "<ref>",
     "{libA}", "{libB}", "{a}", "{b}", "{skillName}",
@@ -345,7 +346,7 @@ STATED_VALUES = frozenset({
 # which holds a skill's name. The commands of Export Skill and Drop Skill give a skill's name after `=` or `--` (NAMED), but
 # to skf-skill-inventory.py after a space; the others give it after a space, too.
 NAMES = frozenset({
-    "{skill_name}", "{skill-name}", "{target_skill}", "{old_name}", "{new_name}", "{stack_name}", "{name}",
+    "{skill_name}", "{skill-name}", "{target_skill}", "{old_name}", "{new_name}", "{stack_name}", "{name}", "{the name}",
     "{unit_name}", "{unit-name}", "{draft_name}", "{lock_owner}", "{run_owner}", "{stale_replaced.held_by}", "{test_report_run_id}",
 })
 # What a brief, metadata.json or the provenance map stored, the version folders on disk, and the lists that hold the
@@ -415,7 +416,7 @@ FOLDERS = frozenset({
     "{context_path}", "{decisionLogFile}", "{detected_json}", "{dismissedFile}", "{docMentionsFile}", "{docs_staging}",
     "{draftFile}", "{draftFolder}", "{draft_path}", "{driftReportTemplatePath}", "{earlier_run_dir}", "{embedder_file}",
     "{excludes_file}", "{exportRecordsFile}", "{export_stage_dir}", "{extractionPatternsData}", "{extractionSnapshot}",
-    "{extraction_inventory}", "{extraction_json}", "{forgeTierConfig}", "{forgeTierFile}", "{forge_data_folder}",
+    "{extraction_inventory}", "{extraction_json}", "{folder}", "{libraryVersionsFile}", "{forgeTierConfig}", "{forgeTierFile}", "{forge_data_folder}",
     "{forge_evidence_report}", "{forge_provenance_map}", "{forge_version}", "{importCountsFile}", "{input_dir}",
     "{inspectResult}", "{inventoryFile}", "{kickoffTemplate}", "{language_guide_json}", "{ledgerFile}",
     "{localFallbackFolder}", "{manual_inventory}", "{new_forge_group}", "{new_skill_group}", "{old_forge_group}",
@@ -476,7 +477,7 @@ SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.S)
 TOOL = (r"(?:uv run|uvx|git|gh|cat|cp|mv|rm|mkdir|printf|echo|npx|npm|python3?|ccc|qmd|ast-grep|find|grep|cd|test|curl|awk|"
         r"bash|sh|ln|case|head|xargs|tessl|claude|\{onComplete(?:Command)?\})\s")
 OPTION = r"\[?(?:--[a-z\s]|-[A-Za-z]\s)"
-COMMAND_RE = re.compile(rf"{TOOL}|{OPTION}|[a-z][a-z-]*(?: [a-z][a-z-]*)? \[?--[a-z]")
+COMMAND_RE = re.compile(rf"{TOOL}|{OPTION}|[a-z][a-z-]*(?: [a-z][a-z-]*)? \[?--[a-z]|[\w-]+\.py\s")
 # A command after a colon, or an option with the value it takes, in a line that is no command itself.
 IN_LINE_RE = re.compile(rf"""(?<=: ){TOOL}.*|(?<![\w-]){OPTION}[\w-]*[= ]?(?:"[^"]*"|'[^']*'|[^\s"'(]*[{{<]\S*)""")
 HEREDOC_BODY_RE = re.compile(r"(<<-?\s*'(\w+)'[^\n]*\n).*?^[ \t]*\2[ \t]*$", re.M | re.S)
@@ -580,7 +581,8 @@ def test_the_reader_sees_every_form_a_command_takes():
     assert quoted == {word: [["{a}"]] if word in ("bash", "sh", "python") else [] for word in quoted}
     assert list(_commands("> ~~~bash\n> git clone {a}\n> ~~~\n")) == []
     for call, block, sentence in (("jq --arg x {a} {b}", ["{a}", "{b}"], ["{a}", "{b}"]), ("jq -r {a} {b}", ["{a}"], []),
-                                  ("$ git -C {a} log {b}", ["{a}"], []), ("jq {a}", [], []), ("version order {a} {b}", [], [])):
+                                  ("$ git -C {a} log {b}", ["{a}"], []), ("jq {a}", [], []), ("version order {a} {b}", [], []),
+                                  ("skf-name.py {a} check", ["{a}"], ["{a}"]), ("skf-name.py", [], [])):
         for text, read in ((f"```\n{call}\n```\n", block), (f"Run `{call}`.\n", sentence)):
             assert [name for _line, command, _whole in _commands(text) for name in _bare(command)] == read, text
     typed = """a {a} '{b}' "{c}" "x $(b '{d}' "{e}" {f}) {g}" ${HOME} \\"{h} "it's {i}\""""
@@ -851,6 +853,7 @@ FILE_OPTIONS = {
     ("checkWorkspaceDriftHelper", ""): "--metadata", ("checkWorkspaceDriftHelper", "upstream"): "--provenance-map",
     ("sourceTreeHelper", "open"): "--metadata", ("sourceTreeHelper", "advance"): "--metadata",
     ("sourceTreeHelper", "resolve"): "--brief", ("sourceTreeHelper", "classify"): "--metadata",
+    ("sourceTreeHelper", "ref"): "--brief", ("githubProbeHelper", "repo"): "--brief",
     ("detectDocsHelper", ""): "--brief", ("detectDocsHelper", "record-sources"): "--brief",
     ("fetchTemporalHelper", "repo"): "--brief", ("scanDocRotHelper", ""): "--brief",
     ("buildChangeManifestHelper", "rename-candidates"): "--metadata",
@@ -863,9 +866,10 @@ FILE_OPTIONS = {
     ("updateActiveSymlinkHelper", "verify"): "--version-of",
 }
 # The calls of the same kind that one step gives another file or a value of its own run, each once: Audit Skill has no brief,
-# Update Skill's second `next-patch` takes the version the first one gave, and Drop Skill links and records the version the
+# Brief Skill asks for the address the user gave, before there is a brief, Update Skill's second `next-patch` takes the version the first one gave, and Drop Skill links and records the version the
 # user keeps.
 OTHER_FORMS = {
+    ("skf-brief-skill/references/gather-intent.md", "githubProbeHelper", "repo"): "--repo='{url}'",
     ("skf-audit-skill/references/upstream-checkout.md", "sourceTreeHelper", "resolve"): "--metadata",
     ("skf-update-skill/references/merge-write.md", "skillInventoryHelper", "version next-patch"): "'{new_version}'",
     ("skf-drop-skill/references/execute.md", "updateActiveSymlinkHelper", "update"): "--version='{keep_version}'",

@@ -523,8 +523,8 @@ def test_filtered_list_is_built_by_the_runner_where_a_step_reads_it() -> None:
     assert "Sections 2b and 2a" not in two
     # #1147: §2a's remote block, with its dispatch, lives in the file §2a loads for a remote source
     ready = _slice(_read(REFS / "remote-source-access.md"), "- **`ready`**", "\n")
-    assert ("Build the §2 filtered file list again from `{source_root}` when §2 builds one (a `component-library` "
-            "brief)") in ready
+    assert ("Build the §2 filtered file list from `{source_root}` when §2 builds one (a `component-library` brief, or a "
+            "Quick-tier run), again when §2 listed the remote's default branch") in ready
 
 
 def test_entry_point_check_reads_the_runner_diff() -> None:
@@ -713,7 +713,8 @@ def test_an_incomplete_run_runs_again_and_reads_its_unread_files_by_eye() -> Non
     assert ("(an extraction gap, a `file_issues` file, a file an `errors[]` item lists in `unread`, a language no "
             "recipe reads, or every export when the runner did not run)") in _section(EXTRACT, "5")
     six = _slice(_read(COMPONENT), "### Phase 6:", "## RETURN PROTOCOL")
-    assert f"(Quick tier, a `file_issues` file, {unread}, or the runner's fallback)" in six
+    # Phase 6 names no case of its own: Phase 4 says which exports are read by eye
+    assert "an entry below for each export read by eye (as Phase 4 says)" in six and "`file_issues`" not in six
 
 
 def test_phase_4_sorts_an_export_read_by_eye_by_its_shape() -> None:
@@ -731,7 +732,8 @@ def test_phase_4_sorts_an_export_read_by_eye_by_its_shape() -> None:
               "`export_type` and name (a `*Props` interface read by eye is a Props contract).")
     assert clause + " Read by eye, as T1-low, each file its `file_issues` lists" in head
     assert re.findall(r"`([^`]+)`", clause) == ["ast_recipe", "export_type", "*Props"], "the clause names no recipe id"
-    assert "At Quick tier no recipe runs: read the shapes the steps below name from source, as T1-low." in head
+    assert ("At Quick tier, and at any tier with no local tree, no recipe runs: read the shapes the steps below name "
+            "from source, as T1-low.") in head
     assert "is a Props contract for Steps 1 and 3" not in phase_4
     detect = _module("skf_create_extraction_detect_registry", DETECT_REGISTRY)
     result = detect.detect_components([

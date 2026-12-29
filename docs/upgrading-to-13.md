@@ -37,7 +37,7 @@ The steps cover Skill Forge 12 or earlier, as its npm installer left it: the mig
     - Keep `-y`: without it, BMAD v6 offers Quick Update first, which ignores `--custom-source`.
 
     BMAD v6 takes the tag as an `@` suffix. Without one, it follows the default branch, which holds the newest Skill Forge, and Skill Forge 13 and later cannot run on BMAD v6: once BMAD v6 reads it, the run stops before it changes the project, a Quick Update included, with "Installation failed: Map keys must be unique" and two lines that name `npx bmad-module-skill-forge@13 update` ([Troubleshooting](/docs/troubleshooting.md#installation-failed-map-keys-must-be-unique) shows them).
-  - **To move to Skill Forge 13,** upgrade the project to BMAD v7 first: back up `_bmad/` and `_bmad-output/` (or commit them), run `npx bmad-method@7 install`, then ask your agent to run `bmad setup`, which cleans up what BMAD v6 left. BMAD v7's installer adds the `bmad` skill, so continue at step 2 below. Run that installer in your own terminal: it asks questions only you can answer. Do not count on it for a security review: with `--yes` it shows none, and SKF has not tested whether it shows one without. Read the skills' pages on [skills.sh](https://skills.sh/bmad-code-org/BMAD-METHOD) yourself. Two of its questions need care. "Install BMad v7 into this v6 project?" defaults to No: answer Yes. Its module list preselects BMad Method and BMad Toolsmith, whatever the project had: select the modules the project had instead (BMAD v6's `bmm` is Method, `cis` is Creative, `tea` is Test Architect). Skill Forge needs none of them.
+  - **To move to Skill Forge 13,** upgrade the project to BMAD v7 first: back up `_bmad/` and `_bmad-output/` (or commit them), run `npx bmad-method@7 install`, then ask your agent to run `bmad setup`, which cleans up what BMAD v6 left. BMAD v7's installer adds the `bmad` skill, so continue at step 2 below. Run that installer in your own terminal: it asks questions only you can answer. Do not count on it for a security review: it shows none. Read the skills' pages on [skills.sh](https://skills.sh/bmad-code-org/BMAD-METHOD) yourself. Two of its questions need care. "Install BMad v7 into this v6 project?" defaults to No: answer Yes. Its module list preselects BMad Method and BMad Toolsmith, whatever the project had: select the modules the project had instead (BMAD v6's `bmm` is Method, `cis` is Creative, `tea` is Test Architect). Skill Forge needs none of them.
   - BMAD's clean-up leaves a second backup, `.v6-v7-migration-backup-<datetime>/`, a full copy of `_bmad/`. [Rolling back](#rolling-back) puts Skill Forge 12 back on the BMAD v7 project; BMAD v6's own files come back only from BMAD's backup.
 - **A project with no Skill Forge yet:** there is nothing to migrate. Follow [Getting Started → Install](/docs/getting-started.md#install).
 
@@ -58,13 +58,13 @@ Run each command from the project root, in this order. Run those of steps 1 and 
 1. **Add the `bmad` skill** (BMAD v7's core tools), when the project does not have it yet:
 
    ```bash
-   npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1" --skill "*"
+   npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.3.0" --skill "*"
    ```
 
 2. **Install Skill Forge** with the skills CLI, pinned to a release tag (take the newest `v14.x.y` from the [releases](https://github.com/armelhbobdad/bmad-module-skill-forge/releases)):
 
    ```bash
-   npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.4.0" --skill "*"
+   npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.6.0" --skill "*"
    ```
 
    The skills CLI asks which agents to install it for, unless it detects only one. Write `"*"` in double quotes, as here: Windows' cmd.exe passes single quotes on, and the skills CLI then finds no skill named `'*'`. `npx bmad-module-skill-forge@14 install` prints these two installs, Skill Forge's at its own version, and the steps below. The `bmad` skill shows Skill Forge's install message only when it installs or updates Skill Forge itself, so an install with the skills CLI, as here, shows none: steps 3 and 4 give its advice.
@@ -137,7 +137,7 @@ Nothing is deleted. The only folders removed are the ones a move left empty insi
 - The SKF section in `CLAUDE.md`, `AGENTS.md` or `.cursorrules`.
 - Your workflow overrides in `_bmad/custom/skf-*.toml`. `bmad setup` moves the overrides of the renamed skill, `_bmad/custom/skf-setup.toml` and `_bmad/custom/skf-setup.user.toml`, to the `skf-init-forge` names.
 
-When Skill Forge 12 was installed for several IDEs and you added Skill Forge 13 for fewer agents, the plan warns about each IDE left with no SKF skill. To add Skill Forge for it at the version you installed in step 2, run `npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*" -p` in your own terminal, as in step 2, choosing that agent. That version is `version` under `[bmod]` in `bmod-skf/bmod.toml`, in any skills folder Skill Forge 13 was installed into.
+When Skill Forge 12 was installed for several IDEs and you added Skill Forge 13 for fewer agents, the plan warns about each IDE left with no SKF skill. To add Skill Forge for it at the version you installed in step 2, run `npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*" -p` from the project folder, in your own terminal, as in step 2, choosing that agent if the skills CLI lists it to pick (Claude Code, CodeBuddy or Trae). The skills CLI includes the others without asking, unless it lists them to pick too, and it cannot add Skill Forge for iFlow. For Kiro, it adds Skill Forge to `.agents/skills/` alone, which Kiro's docs name for Kiro CLI 3.7.1 or later only, so the plan still warns about Kiro. The version you installed is `version` under `[bmod]` in `bmod-skf/bmod.toml`, in any skills folder Skill Forge 13 was installed into.
 
 ### The checklist
 

@@ -12,7 +12,7 @@ renderDriftTablesScript: 'scripts/render-drift-tables.py'
 
 ## STEP GOAL:
 
-Grade every drift finding from Steps 03 and 04 (step 1c for a compose-mode stack, step 5a for a docs-only skill) by severity (CRITICAL/HIGH/MEDIUM/LOW), derive the overall drift score, and produce a categorized findings table with confidence-tier labels.
+Grade every drift finding from Steps 03 and 04 (step 1c for a compose-mode stack, step 1d for a code-mode stack, step 5a for a docs-only skill) by severity (CRITICAL/HIGH/MEDIUM/LOW), derive the overall drift score, and produce a categorized findings table with confidence-tier labels.
 
 ## Rules
 
@@ -55,13 +55,19 @@ A compose-mode stack has no structural diff: step 1c saved its constituents' fre
 uv run {severityClassifyHelper} --constituents "{auditDataFolder}/constituent-freshness.json" -o "{auditDataFolder}/findings.json"
 ```
 
+A code-mode stack has none either: when `{auditDataFolder}/stack-citations.json` exists, step 1d saved it, so the command projects that file alone:
+
+```bash
+uv run {severityClassifyHelper} --citations "{auditDataFolder}/stack-citations.json" -o "{auditDataFolder}/findings.json"
+```
+
 A docs-only skill (`{docs_only_skill}`) has neither: step 5a saved its documents' comparison, so its command projects that file alone:
 
 ```bash
 uv run {severityClassifyHelper} --doc-drift "{auditDataFolder}/doc-drift.json" -o "{auditDataFolder}/findings.json"
 ```
 
-The helper writes one finding per item, with its `type`, `category`, `name`, `detail`, `file`, `line` and `confidence` (and `source_library` for a stack): each export the diff lists, each Script/Asset Drift file (step 3 §4b), each drifted or missing constituent (step 1c), each Semantic Drift row (step 4) and each changed document of a docs-only skill (step 5a). A stage that did not run saved no file (no `file_entries`, a tier without semantic diff): the helper skips that file, and its summary line's `sources` says which files it read. Exit 1 saved nothing: an `error` that starts `Cannot write output` is a failed write (§2); one that starts `cannot load` means the recipe runner the helper loads beside it, `skf-extract-public-api.py`, is missing or broken: HALT with **exit 3**, `halt_reason: "helper-missing"`, phase `severity-classify:findings`: "{the `error`}. Ask the bmad skill to run `bmad setup skf` from the project root."; any other names the file or flag to fix before running the command again.
+The helper writes one finding per item, with its `type`, `category`, `name`, `detail`, `file`, `line` and `confidence` (and `source_library` for a stack): each export the diff lists, each Script/Asset Drift file (step 3 §4b), each drifted or missing constituent (step 1c), each export a cited file no longer names and each library that moved to another major version (step 1d), each Semantic Drift row (step 4) and each changed document of a docs-only skill (step 5a). A stage that did not run saved no file (no `file_entries`, a tier without semantic diff): the helper skips that file, and its summary line's `sources` says which files it read. Exit 1 saved nothing: an `error` that starts `Cannot write output` is a failed write (§2); one that starts `cannot load` means the recipe runner the helper loads beside it, `skf-extract-public-api.py`, is missing or broken: HALT with **exit 3**, `halt_reason: "helper-missing"`, phase `severity-classify:findings`: "{the `error`}. Ask the bmad skill to run `bmad setup skf` from the project root."; any other names the file or flag to fix before running the command again.
 
 The summary line's `judge` lists, by `index`, each finding left to judgment: one with `category_choices` (its `category` is the first choice until a flag sets it) and one with `ambiguous_name: true`. Never edit `{auditDataFolder}/findings.json`: when a judgment changes a finding, run the same command again with every judgment's flag added, each naming its finding by that `index`:
 

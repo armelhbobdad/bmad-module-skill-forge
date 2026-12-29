@@ -18,10 +18,14 @@ Detection chain (all four methods attempted, results aggregated):
 The README scan reads no link inside a code span or a fenced code block:
 there a link is example text, not a page to fetch.
 
+A page named for changes, releases, migration, contributing, a license or
+security is left out. For a page of the repository itself, the names of its
+file and folders decide, never the owner, the repository's name or the ref.
+
 CLI:
   uv run skills/bmod-skf/scripts/skf-detect-docs.py \\
       --repo-url <url> | --brief <skill-brief.yaml> \\
-      [--local-path <path>] [--skip-pages-api] [--ref <ref>]
+      [--local-path <path>] [--skip-pages-api] [--ref <ref> | --at-target-ref]
 
 Input:
   --repo-url        GitHub repository URL (this or --brief is required)
@@ -46,6 +50,8 @@ Input:
                     (GitHub answers 404 for a private repository the token
                     cannot see), the ref is read as given. A ref that
                     resolves but has no docs/ folder finds none there.
+  --at-target-ref   the ref is the target_ref of the --brief file, so no
+                    command holds it (a brief without one: no ref)
 
 Output (JSON array on stdout):
   [
@@ -487,7 +493,7 @@ sys.dont_write_bytecode = True
 
 _GITHUB_URL_RE = re.compile(
     r"https?://(?:www\.)?github\.com/([^/\s]+)/([^/\s.]+?)(?:\.git)?/?$",
-    re.IGNORECASE,
+    re.IGNORECASE | re.ASCII,  # Host names are ASCII.
 )
 
 USER_AGENT = "skf-detect-docs/1.0 (+https://github.com/armelhbobdad/bmad-module-skill-forge)"
@@ -585,6 +591,32 @@ def _is_excluded(url: str) -> bool:
     return bool(_EXCLUSION_PATTERNS.search(url))
 
 
+def _page_path(url: str, owner: str, repo: str, ref: Optional[str] = None) -> str:
+    """What _is_excluded reads of a link: for a page of the repository, its
+    path inside it, since a repository named `history` or a ref such as
+    `release/1.2` says nothing about the page; for any other URL, the URL.
+    The ref ends where `ref` does when the link names it, else at the first
+    `/`: a link does not say how many segments its ref has."""
+    m = re.match(
+        rf"https?://(?:(?P<raw>raw\.githubusercontent)|(?:www\.)?github)\.com/{re.escape(owner)}/{re.escape(repo)}(?=[/?#]|$)",
+        url,
+        re.IGNORECASE,
+    )
+    if not m:
+        return url
+    rest = urllib.parse.unquote(url[m.end():]).lstrip("/")
+    if not m["raw"]:
+        view, _, at_ref = rest.partition("/")
+        if view not in ("blob", "tree", "raw"):
+            return rest
+        rest = at_ref
+    rest = re.sub(r"^refs/(?:heads|tags)/", "", rest)
+    ref = (ref or "").strip()
+    if ref and f"{rest}/".startswith(f"{ref}/"):
+        return rest[len(ref):].lstrip("/")
+    return rest.partition("/")[2]
+
+
 def _is_github_self_url(url: str, owner: str, repo: str) -> bool:
     return bool(re.match(
         rf"https?://(?:www\.)?github\.com/{re.escape(owner)}/{re.escape(repo)}/?$",
@@ -618,6 +650,10 @@ def _ref_query(ref: Optional[str]) -> str:
     return "?ref=" + urllib.parse.quote(ref, safe="")
 
 
+# The one host this helper reads, whatever host gh is set up for (its GH_HOST
+# variable, or a login to another host alone).
+GH_HOST = "github.com"
+
 # What gh prints when the API answers that a ref is no commit of the
 # repository: `gh: Not Found (HTTP 404)`, `gh: No commit found for SHA: x (HTTP 422)`.
 _REF_NOT_FOUND = re.compile(r"\(HTTP (?:404|422)\)")
@@ -627,7 +663,7 @@ def _gh_api_error(path: str) -> Optional[str]:
     """None when `gh api <path>` succeeds, else what gh printed on stderr
     ("" when gh is not installed)."""
     try:
-        result = subprocess.run(["gh", "api", path, "--silent"], capture_output=True, text=True)
+        result = subprocess.run(["gh", "api", "--hostname", GH_HOST, path, "--silent"], capture_output=True, text=True)
     except FileNotFoundError:
         return ""
     return None if result.returncode == 0 else (result.stderr or "")
@@ -654,9 +690,10 @@ def _ref_resolves(owner: str, repo: str, ref: Optional[str]) -> bool:
 
 
 def _run_gh(args: List[str]) -> Optional[str]:
+    """What `gh <args>` prints, else None. `args` is an `api` call: every one asks GH_HOST."""
     try:
         result = subprocess.run(
-            ["gh"] + args,
+            ["gh", args[0], "--hostname", GH_HOST, *args[1:]],
             capture_output=True,
             text=True,
         )
@@ -1110,6 +1147,8 @@ def _detect_docs_folder(
         docs_dir = Path(local_path) / "docs"
         if docs_dir.is_dir():
             for md_file in sorted(docs_dir.rglob("*.md")):
+                if _is_excluded(md_file.relative_to(local_path).as_posix()):
+                    continue
                 file_url = "file://" + md_file.as_posix()
                 results.append({
                     "url": file_url,
@@ -1128,7 +1167,7 @@ def _detect_docs_folder(
             return []
         for entry in entries:
             name = entry.get("name", "")
-            if not name.lower().endswith(".md"):
+            if not name.lower().endswith(".md") or _is_excluded(f"docs/{name}"):
                 continue
             download_url = entry.get("download_url", "")
             if download_url:
@@ -1182,7 +1221,9 @@ def detect(
         if not (local_path and entry["detected_via"] == "docs_folder"):
             entry["url"] = shell_encoded(entry["url"])
 
-    filtered = [r for r in all_results if not _is_excluded(r["url"])]
+    # _detect_docs_folder left its own out by their path in the repository.
+    filtered = [r for r in all_results if r["detected_via"] == "docs_folder"
+                or not _is_excluded(_page_path(r["url"], owner, repo, ref))]
 
     seen: set = set()
     deduped: List[Dict[str, Any]] = []
@@ -1615,7 +1656,7 @@ _GITHUB_REPO_RE = re.compile(
     r"|[^@/\s:]+@github\.com:"
     r"|(?:www\.)?github\.com/)?"
     r"([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9._-]+?)(?:\.git)?/?$",
-    re.IGNORECASE,
+    re.IGNORECASE | re.ASCII,
 )
 
 # The README a folder shows, in the order it is picked: README.md in any
@@ -1662,9 +1703,10 @@ def _github_files(owner: str, repo: str, ref: str) -> List[str]:
     return raw.splitlines() if raw else []
 
 
-def brief_source_repo(path: str) -> str:
-    """The source_repo of the skill brief at `path`, as skf-resolve-authoritative-files.py's parse_brief_yaml reads
-    a brief. Raises ValueError for a file that cannot be read or parsed, and for a brief that names none."""
+def brief_source(path: str) -> Tuple[str, Optional[str]]:
+    """The source_repo and the target_ref (None when it has none) of the skill brief at `path`, as
+    skf-resolve-authoritative-files.py's parse_brief_yaml reads a brief. Raises ValueError for a file that cannot be
+    read or parsed, and for a brief that names no source_repo."""
     label = Path(path).as_posix()
     resolver = _brief_reader()
     try:
@@ -1674,7 +1716,13 @@ def brief_source_repo(path: str) -> str:
     source_repo = brief.get("source_repo") if isinstance(brief, dict) else None
     if not isinstance(source_repo, str) or not source_repo.strip():
         raise ValueError(f"{label} names no source_repo")
-    return source_repo
+    target_ref = brief.get("target_ref")
+    return source_repo, target_ref if isinstance(target_ref, str) else None
+
+
+def brief_source_repo(path: str) -> str:
+    """brief_source's source_repo alone."""
+    return brief_source(path)[0]
 
 
 def readme_url(source_repo: str, ref: str, local_root: Optional[str] = None) -> Optional[str]:
@@ -2862,22 +2910,26 @@ def main() -> int:
     source.add_argument("--brief", help="the skill brief, whose source_repo is that URL")
     parser.add_argument("--local-path", default=None, help="Local clone path for docs/ folder scan")
     parser.add_argument("--skip-pages-api", action="store_true", help="Skip GitHub Pages API detection")
-    parser.add_argument(
+    at = parser.add_mutually_exclusive_group()
+    at.add_argument(
         "--ref", default=None,
         help="the tag, branch or commit the skill is built from: the README and docs/ folder are read at it "
              "(default: the default branch; HEAD, local or an empty value mean the same)",
     )
+    at.add_argument("--at-target-ref", action="store_true", help="with --brief: its target_ref is the ref")
     args = parser.parse_args()
+    if args.at_target_ref and args.brief is None:
+        parser.error("--at-target-ref needs --brief")
 
     if not _check_gh_available():
         json.dump({"error": "gh CLI not found", "code": "GH_NOT_FOUND"}, sys.stderr)
         sys.stderr.write("\n")
         return 2
 
-    repo_url = args.repo_url
+    repo_url, target_ref = args.repo_url, None
     if args.brief is not None:
         try:
-            repo_url = brief_source_repo(args.brief)
+            repo_url, target_ref = brief_source(args.brief)
         except ValueError as exc:
             json.dump({"error": str(exc), "code": "INVALID_BRIEF"}, sys.stderr)
             sys.stderr.write("\n")
@@ -2891,7 +2943,8 @@ def main() -> int:
 
     warnings: List[Dict[str, Any]] = []
     try:
-        results = detect(repo_url, args.local_path, args.skip_pages_api, args.ref, warnings)
+        results = detect(repo_url, args.local_path, args.skip_pages_api, target_ref if args.at_target_ref else args.ref,
+                         warnings)
     except Exception as exc:
         json.dump({"error": str(exc), "code": "DETECTION_ERROR"}, sys.stderr)
         sys.stderr.write("\n")

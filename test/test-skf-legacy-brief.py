@@ -404,6 +404,17 @@ def test_the_drafts_script_finds_a_legacy_brief(brief, tmp_path):
     assert [found["name"] for found in json.loads(proc.stdout)] == (["my-skill"] if kind == "legacy" else [])
 
 
+def test_the_repository_probe_reads_the_source_repo_of_a_legacy_brief(brief):
+    """In this process: the script itself goes on to ask GitHub."""
+    kind, path = brief
+    module = _load(SHARED / "skf-github-probe.py", "skf_github_probe_legacy_brief")
+    if kind == "legacy":
+        assert module._recorded(str(path), None) == (BRIEF["source_repo"], None)
+    else:
+        with pytest.raises(ValueError, match=SINGLE):
+            module._recorded(str(path), None)
+
+
 def test_the_documentation_detector_reads_the_source_repo_of_a_legacy_brief(brief):
     """In this process: the script itself goes on to ask GitHub."""
     kind, path = brief
@@ -421,4 +432,4 @@ def test_every_script_that_calls_one_of_these_functions_is_in_this_file():
                if (node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", None)) in READ_NAMES}
     assert calling == {RESOLVER, VALIDATOR, QUICK_BATCH, GAP_DISPATCH, ASSEMBLY_SHAPE, WRITER, EXTRACTOR, CLASSIFIER, REGISTRY,
                        SOURCE_TREE, COUNT_IMPORTS, COVERAGE_INPUTS, SHARED / "skf-brief-drafts.py",
-                       SHARED / "skf-detect-docs.py", *(row[0] for row in READS)}
+                       SHARED / "skf-detect-docs.py", SHARED / "skf-github-probe.py", *(row[0] for row in READS)}

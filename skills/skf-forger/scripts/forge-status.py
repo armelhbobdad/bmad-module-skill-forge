@@ -47,7 +47,8 @@ Next code, one per skill (null: up to date), by the verdict:
 
   briefed                                    CS <name>
   no verdict, INCONCLUSIVE, PASS_WITH_DRIFT  TS <name>
-  FAIL                                       US <name> --from-test-report
+  FAIL                                       US <name> --from-test-report,
+                                             SS <name> for a stack skill
   PASS, active version not exported          EX <name>
   PASS, active version exported              null: no drift on record
 
@@ -63,10 +64,19 @@ entry's `drift` names the severity; `drift` is null for every other entry.
 An older audit, a CLEAN one (upstream moved or not), or one that does not
 parse (a warning) leaves the verdict's code.
 
+A stack skill (`skill_type` is `stack` in its active version's metadata.json)
+takes `SS <name>` wherever the rules above name US, since Update Skill refuses
+every stack: Create Stack Skill builds it again. One whose provenance map
+holds a `constituents` list was composed from other skills, and takes
+`SS <name> mode=compose`: a project that has manifests by now would otherwise
+get a stack of its own code under that name. A metadata.json that cannot be
+read leaves the US code, a map that cannot be read the plain SS one.
+
 Each of these, lowest first, replaces the code before it:
 
   1. the verdict's code (the table above)
-  2. drift on record                    US <name> [--target-ref <upstream_ref>]
+  2. drift on record                    US <name> [--target-ref <upstream_ref>],
+                                        SS <name> for a stack skill
   3. a member of an unfinished campaign  CA
   4. the skill a stopped chain's offer names (its `skill_name`): the offer's
      `route`, which names the chain's run id when several chains wait, since
@@ -110,6 +120,9 @@ YAML, so they run without pyyaml):
   verdict_time     the test record's `timestamp` for the active version, as
                    a UTC time, or None: the AS gate keeps TS and EX when
                    forge-tier.yaml, or preferences.yaml, changed after it.
+  stack_rebuild    the `SS` code that builds one skill again when it is a
+                   stack, else None: the AS and AN gates name it in place
+                   of US.
   audit_on_record  whether audit-skill-result-latest.json is a file beside
                    the active version's test record: parse-pipeline.py
                    raises us-without-audit only for a US skill without one.
@@ -158,6 +171,7 @@ JOURNAL_SCRIPT = Path(__file__).resolve().parent / "pipeline-journal.py"
 BRIEF = "skill-brief.yaml"
 TEST_RESULT = "skf-test-skill-result-latest.json"
 AUDIT_RESULT = "audit-skill-result-latest.json"
+PROVENANCE_MAP = "provenance-map.json"
 INVENTORY_TIMEOUT = 120
 # Where the shared inventory script sits under the project root, in probe order.
 INVENTORY_PROBES = ("_bmad/skf/scripts/skf-skill-inventory.py", "skills/bmod-skf/scripts/skf-skill-inventory.py")
@@ -315,9 +329,11 @@ def exported_version(manifest, name: str) -> str | None:
 
 
 def skill_status(name: str, active_version: str | None, verdict: str | None, exported: str | None,
-                 drift: str | None = None, target_ref: str | None = None) -> dict:
-    """One skill's stage and next code, by the tables in the module docstring."""
-    if drift is not None:
+                 drift: str | None = None, target_ref: str | None = None, rebuild: str | None = None) -> dict:
+    """One skill's stage and next code, by the tables in the module docstring; `rebuild` is a stack's SS code."""
+    if rebuild and (drift is not None or verdict == "FAIL"):
+        nxt = rebuild
+    elif drift is not None:
         nxt = f"US {name} --target-ref {target_ref}" if target_ref else f"US {name}"
     elif verdict == "FAIL":
         nxt = f"US {name} --from-test-report"
@@ -485,7 +501,48 @@ def _scanned_status(skill, forge_data_folder: Path, manifest, warnings: list) ->
             drift, target_ref = read_drift(forge_data_folder, name, active)
         except ValueError as e:
             warnings.append(f"audit_result_unreadable: {e}")
-    return skill_status(name, active, verdict, exported_version(manifest, name), drift, target_ref)
+    return skill_status(name, active, verdict, exported_version(manifest, name), drift, target_ref,
+                        _rebuild(skill, forge_data_folder))
+
+
+def _object(path: Path) -> dict:
+    """The JSON object in `path`, or {} when there is none to read."""
+    try:
+        value = _read_json(path)
+    except (ValueError, RecursionError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _rebuild(skill: dict, forge_data_folder: Path) -> str | None:
+    """The code that builds an inventory skill again when its active version is a stack, else None (the module
+    docstring's rule). A provenance map with a `constituents` list is of a stack composed from other skills."""
+    name, active, package = skill["name"], skill.get("active_version"), skill.get("active_path")
+    if not all(isinstance(value, str) and value for value in (active, package)):
+        return None
+    if _object(Path(package) / "metadata.json").get("skill_type") != "stack":
+        return None
+    held = _object(_record_folder(forge_data_folder, name, active) / PROVENANCE_MAP)
+    return f"SS {name} mode=compose" if isinstance(held.get("constituents"), list) else f"SS {name}"
+
+
+def _scan_one(skills_output_folder: Path, forge_data_folder: Path, name: str,
+              inventory: Path | None) -> tuple[dict | None, dict | None]:
+    """The inventory's entry of the skill `name` and its export manifest; no entry when the inventory (SHARED_INVENTORY
+    unless `inventory` names one) cannot run or lists no SKF skill by that name."""
+    try:
+        scan = run_inventory(inventory or SHARED_INVENTORY, skills_output_folder, forge_data_folder, skill=name)
+    except ValueError:
+        return None, None
+    found = next((s for s in scan.get("skills") or [] if isinstance(s, dict) and s.get("name") == name), None)
+    return (found if found and found.get("skf_skill") else None), scan.get("manifest")
+
+
+def stack_rebuild(skills_output_folder: Path, forge_data_folder: Path, name: str,
+                  inventory: Path | None = None) -> str | None:
+    """The code that builds the skill `name` again when it is a stack SKF made, else None (skill_entry's reading)."""
+    skill, _ = _scan_one(skills_output_folder, forge_data_folder, name, inventory)
+    return None if skill is None else _rebuild(skill, forge_data_folder)
 
 
 def skill_entry(skills_output_folder: Path, forge_data_folder: Path, name: str,
@@ -493,17 +550,10 @@ def skill_entry(skills_output_folder: Path, forge_data_folder: Path, name: str,
     """The `skills[]` entry WS prints for `name`, from its verdict and drift rungs, or None.
 
     No campaign or offer pass: the entry's `next` is the skill's own next
-    code, null when it is up to date. None when the inventory (SHARED_INVENTORY
-    unless `inventory` names one) cannot run or lists no SKF skill by that name.
+    code, null when it is up to date. None when _scan_one finds no such skill.
     """
-    try:
-        scan = run_inventory(inventory or SHARED_INVENTORY, skills_output_folder, forge_data_folder, skill=name)
-    except ValueError:
-        return None
-    for skill in scan.get("skills") or []:
-        if isinstance(skill, dict) and skill.get("name") == name:
-            return _scanned_status(skill, forge_data_folder, scan.get("manifest"), [])
-    return None
+    skill, manifest = _scan_one(skills_output_folder, forge_data_folder, name, inventory)
+    return None if skill is None else _scanned_status(skill, forge_data_folder, manifest, [])
 
 
 def forge_status(skills_output_folder: Path, forge_data_folder: Path, inventory: Path | None, run_root: Path,

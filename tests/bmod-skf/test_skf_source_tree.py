@@ -21,6 +21,7 @@ workspace clone, the run folders and the seven-day sweep never leave it.
 from __future__ import annotations
 
 import ast
+import contextlib
 import copy
 import importlib.util
 import json
@@ -35,6 +36,7 @@ import tempfile
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import unquote
 
 import pytest
 
@@ -73,6 +75,28 @@ def _mod():
         spec.loader.exec_module(module)
         _MODULE = module
     return _MODULE
+
+
+@contextlib.contextmanager
+def _own_clock():
+    """No time limit from before, and none left behind. A command starts one in the helper, and every test here
+    shares the module, where a run of the script has its own: on a slow machine an old limit has passed, and each git call
+    then gets no time."""
+    def reset():
+        if _MODULE is not None:
+            _MODULE._start_clock(None)
+
+    reset()
+    try:
+        yield
+    finally:
+        reset()
+
+
+@pytest.fixture(autouse=True)
+def own_clock():
+    with _own_clock():
+        yield
 
 
 def _args(*argv: str):
@@ -283,10 +307,85 @@ class TestParseRemote:
     def test_local_values(self, value):
         assert _mod().parse_remote(value) is None
 
-    def test_existing_relative_folder_is_local(self, tmp_path, monkeypatch):
-        (tmp_path / "acme" / "lib").mkdir(parents=True)
+    @pytest.mark.parametrize("value, parsed, url", [
+        ("github.com/acme/lib", ("github.com", ("acme",), "lib"), "https://github.com/acme/lib"),
+        ("GitHub.com/acme/lib/", ("github.com", ("acme",), "lib"), "https://GitHub.com/acme/lib"),
+        ("gitlab.com/group/sub/repo", ("gitlab.com", ("group", "sub"), "repo"), "https://gitlab.com/group/sub/repo"),
+        ("git.example.com/o/r.git", ("git.example.com", ("o",), "r"), "https://git.example.com/o/r.git"),
+        ("git.example.com:8443/o/r", ("git.example.com", ("o",), "r"), "https://git.example.com:8443/o/r"),
+        ("192.168.1.5/o/r", ("192.168.1.5", ("o",), "r"), "https://192.168.1.5/o/r"),
+        ("git.sr.ht/~jane/lib", ("git.sr.ht", ("~jane",), "lib"), "https://git.sr.ht/~jane/lib"),
+        ("docs.example.com/guide/intro", ("docs.example.com", ("guide",), "intro"),
+         "https://docs.example.com/guide/intro"),
+    ])
+    def test_an_address_without_its_scheme(self, value, parsed, url, tmp_path, monkeypatch):
+        """What `https://` in front of it gives, and the URL Analyze Source clones for the same words: it keeps an
+        address as it was typed in the briefs Create Skill reads."""
         monkeypatch.chdir(tmp_path)
-        assert _mod().parse_remote("acme/lib") is None
+        mod = _mod()
+        assert mod.parse_remote(value) == parsed == mod.parse_remote(url)
+        assert mod._url(value, parsed) == url == mod._url(url, parsed)
+        spec = importlib.util.spec_from_file_location("skf_skill_inventory", SCRIPTS / "skf-skill-inventory.py")
+        inventory = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(inventory)
+        assert (inventory.target_kind(value), inventory.clone_url(value)) == ("remote", url)
+
+    @pytest.mark.parametrize("value, parsed, url", [
+        # A colon with no port, or no dot before it, is an SSH address.
+        ("git.example.com:8443/lib", ("git.example.com", ("8443",), "lib"), "git.example.com:8443/lib"),
+        ("git.example.com:acme/lib", ("git.example.com", ("acme",), "lib"), "git.example.com:acme/lib"),
+        ("git.example.com:acme/sub/lib", ("git.example.com", ("acme", "sub"), "lib"), "git.example.com:acme/sub/lib"),
+        ("github-work:22/acme/lib", ("github-work", ("22", "acme"), "lib"), "github-work:22/acme/lib"),
+        ("git@git.example.com:8443/o/r", ("git.example.com", ("8443", "o"), "r"), "git@git.example.com:8443/o/r"),
+    ])
+    def test_forms_that_are_no_address_without_its_scheme(self, value, parsed, url, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        assert _mod().parse_remote(value) == parsed
+        assert _mod()._url(value, parsed) == url
+
+    @pytest.mark.parametrize("value", [
+        # One name after a host is no `owner/repo`: a GitHub owner has no dot.
+        "docs.example.com/guide", "git.example.com/lib.git", "packages/core/lib", "node_modules/a.b/c", ".github/a/b", "github.com", "github.com/", "a.b/../c", "a.b//c/d",
+        "a.b/c d/e", "a.b/acme/..\\..\\x", "a..b/c/d",
+    ])
+    def test_other_relative_paths_stay_local(self, value, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        assert _mod().parse_remote(value) is None
+
+    @pytest.mark.parametrize("value", ["acme/lib", "github.com/acme/lib", "gitlab.com/group/sub/repo"])
+    def test_existing_relative_folder_is_local(self, value, tmp_path, monkeypatch):
+        """A Go workspace holds folders named `github.com/acme/lib`. The folder is looked up from the current folder,
+        which is the project root in every step, so the same words are a repository from anywhere else."""
+        project = tmp_path / "project"
+        (project / value).mkdir(parents=True)
+        monkeypatch.chdir(project)
+        assert _mod().parse_remote(value) is None
+        monkeypatch.chdir(tmp_path)
+        assert _mod().parse_remote(value) is not None
+
+    def test_a_file_of_that_name_is_local_too(self, tmp_path, monkeypatch):
+        (tmp_path / "github.com" / "acme").mkdir(parents=True)
+        (tmp_path / "github.com" / "acme" / "lib").write_text("", encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+        assert _mod().parse_remote("github.com/acme/lib") is None
+
+    @pytest.mark.skipif(os.name == "nt", reason="Windows allows no `:` in a name")
+    def test_a_folder_named_with_a_port_leaves_the_ssh_address(self, tmp_path, monkeypatch):
+        value = "git.example.com:8443/o/r"
+        (tmp_path / value).mkdir(parents=True)
+        monkeypatch.chdir(tmp_path)
+        parsed = _mod().parse_remote(value)
+        assert parsed == ("git.example.com", ("8443", "o"), "r") and _mod()._url(value, parsed) == value
+
+    def test_the_steps_name_the_form(self):
+        """An agent picks the remote branch of a step by these words before any helper runs."""
+        skills = REPO_ROOT / "skills"
+        form = "an address without `https://` such as `github.com/owner/repo`, or another git URL)"
+        for step in ("bmod-skf/scripts/shared/references/source-resolution-protocols.md",
+                     "skf-create-skill/references/generate-artifacts.md"):
+            assert (skills / step).read_text(encoding="utf-8").count(form) == 1, step
+        assert ("(an address without `https://`, such as `github.com/owner/repo`, counts as one only when "
+                "`{source_root}` is SKF's clone of it)") in INIT.read_text(encoding="utf-8")
 
 
 # --------------------------------------------------------------------------
@@ -742,6 +841,36 @@ def test_classify_tells_a_remote_skill_with_no_network(env):
     assert _trees(env) == []
 
 
+@pytest.mark.parametrize("root", ["github.com/acme/lib", "checkout/lib", "repos/acme/lib", ""])
+def test_an_older_skill_of_an_address_without_its_scheme_stays_local(env, root):
+    """Through 14.4.0 SKF read this form as a local folder, so a skill from then records no clone, and `--source-root`
+    is how its update finds the source. It still is: only a skill that records SKF's clone of the repository, on this
+    machine or another, is read from the repository."""
+    bare = "github.com/acme/lib"
+    root = str(env.tmp_path / root) if root else ""
+    env.clone_at("v2")
+    env.unreachable()
+    r = env.run("classify", "--source-repo", bare, "--source-root", root)
+    assert (r.json["remote"], r.json["skip_reason"], r.json["clone"]) == (False, "not-remote", None)
+    r = env.run("open", "--source-repo", bare, "--source-root", root, "--source-ref", "HEAD")
+    assert (r.rc, r.json["status"], r.json["skip_reason"]) == (0, "skipped", "not-remote"), r.stdout
+    elsewhere = env.tmp_path / "elsewhere" / "Repos" / "GitHub.com" / "acme" / "lib"
+    for clone, usable in ((env.clone, True), (elsewhere, False)):
+        r = env.run("classify", "--source-repo", bare, "--source-root", str(clone))
+        assert (r.json["remote"], r.json["usable"]) == (True, usable), r.stdout
+        assert r.json == env.run("classify", "--source-repo", URL, "--source-root", str(clone)).json
+    r = env.run("classify", "--source-repo", "GitHub.com/Acme/Lib", "--source-root", str(env.clone))
+    assert (r.json["remote"], r.json["usable"]) == (True, True), "the letter case of the address never matters"
+
+
+def test_the_users_own_clone_is_not_skfs(env):
+    """The origin alone does not make a folder SKF's: only one named `repos/<host>/<owner>/<repo>` is, so a clone the
+    user works in is never moved."""
+    mine = env.clone_at("v2", dest=env.tmp_path / "work" / "lib")
+    r = env.run("classify", "--source-repo", URL, "--source-root", str(mine))
+    assert (r.json["remote"], r.json["skip_reason"], r.json["usable"]) == (True, "not-workspace-clone", False)
+
+
 def test_tree_unaffected_by_later_clone_checkout(env):
     env.clone_at("v2")
     r = env.open(pin=env.sha("v2"))
@@ -906,56 +1035,54 @@ def test_time_limit_is_shared_by_every_call(monkeypatch):
                                           "--target", "x").timeout == 100
 
 
-def _grandchild_script(marker: Path) -> str:
-    """A child that starts a grandchild sharing its output, as git starts ssh.
-
-    The grandchild gets the marker path as an argument, not inside its
-    code, so a Windows path's backslashes cannot break the code.
-    """
-    return ("import subprocess, sys, time\n"
-            "subprocess.Popen([sys.executable, '-c', 'import pathlib, sys, time; time.sleep(3); "
-            "pathlib.Path(sys.argv[1]).write_text(\"x\")', sys.argv[1]])\n"
-            "time.sleep(60)\n")
+# Starts a grandchild that shares its output, as git starts ssh.
+STARTS_A_GRANDCHILD = "import subprocess, sys, time; subprocess.Popen([sys.executable, *sys.argv[1:]]); time.sleep(60)"
 
 
-def test_a_stopped_call_takes_what_it_started_with_it(tmp_path):
+def test_a_stopped_call_takes_what_it_started_with_it(grandchild, limit_from):
     """POSIX stops the process group, Windows runs taskkill /T: the grandchild never survives."""
-    marker = tmp_path / "grandchild-survived"
+    limit_from(grandchild.started)
     start = time.monotonic()
-    returncode, _out, _err, killed = _mod()._run([sys.executable, "-c", _grandchild_script(marker), str(marker)], 1)
+    returncode, _out, _err, killed = _mod()._run([sys.executable, "-c", STARTS_A_GRANDCHILD, *grandchild.argv], 1)
     assert returncode is None and killed is (os.name == "nt")
-    assert time.monotonic() - start < 10
-    time.sleep(4)
-    assert not marker.exists()
+    assert time.monotonic() - start < 30
+    assert not grandchild.survived()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="SIGTERM is POSIX")
-def test_a_stopped_call_gets_sigterm_first(tmp_path):
+def test_a_stopped_call_gets_sigterm_first(tmp_path, monkeypatch, limit_from):
     """git removes its lock files on SIGTERM; SIGKILL would leave them."""
-    cleaned = tmp_path / "cleaned"
+    cleaned, ready = tmp_path / "cleaned", tmp_path / "ready"
+    limit_from(ready)
+    monkeypatch.setattr(_mod(), "KILL_WAIT_SEC", 30)  # for a slow machine: the call ends itself, so nothing waits
     code = ("import pathlib, signal, sys, time\n"
             "def bye(*_):\n"
             "    pathlib.Path(sys.argv[1]).write_text('x')\n"
             "    sys.exit(1)\n"
             "signal.signal(signal.SIGTERM, bye)\n"
             "print('ready', flush=True)\n"
+            "pathlib.Path(sys.argv[2]).write_text('x')\n"
             "time.sleep(60)\n")
-    returncode, out, _err, killed = _mod()._run([sys.executable, "-c", code, str(cleaned)], 2)
+    returncode, out, _err, killed = _mod()._run([sys.executable, "-c", code, str(cleaned), str(ready)], 1)
     assert returncode is None and out.strip() == b"ready"
     assert cleaned.is_file() and killed is False
 
 
 @pytest.mark.skipif(os.name == "nt", reason="SIGTERM is POSIX")
-def test_a_call_that_outlives_sigterm_is_killed_and_says_so(tmp_path):
+def test_a_call_that_outlives_sigterm_is_killed_and_says_so(tmp_path, limit_from):
     """SIGKILL leaves git's lock files: only then may the helper remove one."""
-    code = ("import signal, time\n"
+    ready = tmp_path / "ready"
+    limit_from(ready)
+    code = ("import pathlib, signal, sys, time\n"
             "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
             "print('ready', flush=True)\n"
+            "pathlib.Path(sys.argv[1]).write_text('x')\n"
             "time.sleep(60)\n")
     start = time.monotonic()
-    returncode, out, _err, killed = _mod()._run([sys.executable, "-c", code], 2)
+    returncode, out, _err, killed = _mod()._run([sys.executable, "-c", code, str(ready)], 1)
     assert returncode is None and out.strip() == b"ready" and killed is True
-    assert time.monotonic() - start < 10
+    # It ends about 3 s in: the 1 s limit, then the 2 s wait after SIGTERM. The call itself sleeps for 60.
+    assert time.monotonic() - start < 30
 
 
 def test_windows_stop_uses_taskkill_tree(monkeypatch):
@@ -990,7 +1117,8 @@ def test_a_stopped_git_never_waits_for_its_transport(monkeypatch, tmp_path):
     """
     mod = _mod()
     fake_git = tmp_path / "git"
-    fake_git.write_bytes(b"#!/bin/sh\nsleep 6 &\nexec sleep 30\n")
+    transport = tmp_path / "transport.pid"
+    fake_git.write_bytes(f"#!/bin/sh\nsleep 40 &\necho $! > '{transport}'\nexec sleep 60\n".encode())
     os.chmod(fake_git, 0o755)
     real_run = subprocess.run
 
@@ -1018,9 +1146,13 @@ def test_a_stopped_git_never_waits_for_its_transport(monkeypatch, tmp_path):
     res = mod._git(tmp_path, "fetch", timeout=1)
     elapsed = time.monotonic() - start
     monkeypatch.setattr(mod.subprocess, "run", real_run)
+    try:
+        os.kill(int(transport.read_text()), signal.SIGKILL)  # still running, unless the call waited 40 s for it
+    except (ProcessLookupError, FileNotFoundError, ValueError):
+        pass  # a slow machine can stop git before it writes the number: no file, or an empty one, is nothing to stop
     assert res is not None and res[2] == "timeout"
     assert res[0] == mod.KILLED
-    assert elapsed < 4, f"the stopped git call took {elapsed:.1f}s"
+    assert elapsed < 20, f"the stopped git call took {elapsed:.1f}s"
 
 
 def test_open_stops_within_its_time_limit(env):
@@ -1060,6 +1192,32 @@ def test_every_git_call_fits_the_time_limit(env, monkeypatch):
 # --------------------------------------------------------------------------
 # advance
 # --------------------------------------------------------------------------
+
+
+# Takes the lock as the helper does and holds it until its stdin closes.
+LOCK_HOLDER = (
+    "import importlib.util, os, sys\n"
+    "spec = importlib.util.spec_from_file_location('m', sys.argv[1])\n"
+    "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
+    "m._acquire_lock(os.open(sys.argv[2], os.O_RDWR | os.O_CREAT, 0o644))\n"
+    "print('locked', flush=True)\n"
+    "sys.stdin.read()\n"
+)
+
+
+@contextlib.contextmanager
+def _held(*argv: str):
+    """argv holds a lock from the `locked` it prints until its stdin closes: when the test lets go, or has died."""
+    holder = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        assert holder.stdout.readline().strip() == "locked"
+        yield
+    finally:
+        holder.communicate(timeout=60)  # closes its stdin
+
+
+def _held_lock(lock: Path):
+    return _held(sys.executable, "-c", LOCK_HOLDER, str(HELPER), str(lock))
 
 
 def _advance(env, *extra: str, target: str, expect: str = "", drift: bool = True, tree: str | None = None):
@@ -1169,22 +1327,8 @@ class TestAdvance:
         m3 = env.sha("main")
         env.clone_at("HEAD")
         m4 = env.push_m4()
-        lock = env.clone / ".skf-workspace.lock"
-        holder = (
-            "import importlib.util, os, sys, time\n"
-            f"spec = importlib.util.spec_from_file_location('m', {str(HELPER)!r})\n"
-            "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
-            f"fd = os.open({str(lock)!r}, os.O_RDWR | os.O_CREAT, 0o644)\n"
-            "m._acquire_lock(fd)\n"
-            "print('locked', flush=True)\n"
-            "time.sleep(3)\n"
-        )
-        child = subprocess.Popen([sys.executable, "-c", holder], stdout=subprocess.PIPE, text=True)
-        try:
-            assert child.stdout.readline().strip() == "locked"
+        with _held_lock(env.clone / ".skf-workspace.lock"):
             r = _advance(env, "--lock-timeout", "0.5", target=m4, expect=m3)
-        finally:
-            child.wait(timeout=30)
         assert r.json["status"] == "skipped" and r.json["skip_reason"] == "lock-busy"
         assert r.json["lock"] == "busy"
         assert _g(env.clone, "rev-parse", "HEAD") == m3
@@ -1195,13 +1339,8 @@ class TestAdvance:
         env.clone_at("HEAD")
         m4 = env.push_m4()
         lock = env.clone / ".skf-workspace.lock"
-        child = subprocess.Popen(["flock", "-x", str(lock), "-c", "echo locked; sleep 3"],
-                                 stdout=subprocess.PIPE, text=True)
-        try:
-            assert child.stdout.readline().strip() == "locked"
+        with _held("flock", "-x", str(lock), "-c", "echo locked; cat"):
             r = _advance(env, "--lock-timeout", "0.5", target=m4, expect=m3)
-        finally:
-            child.wait(timeout=30)
         assert r.json["skip_reason"] == "lock-busy"
 
     def test_recreates_missing_clone(self, env):
@@ -1311,27 +1450,36 @@ class TestAdvance:
 
     @pytest.mark.skipif(os.name == "nt", reason="the slow filter is a POSIX shell script")
     @pytest.mark.parametrize("stop", ["sigterm", "forced"])
-    def test_checkout_stopped_part_way_leaves_no_lock_or_ref(self, env, monkeypatch, stop):
+    def test_checkout_stopped_part_way_leaves_no_lock_or_ref(self, env, monkeypatch, limit_from, stop):
         """The limit stops the checkout in the clone: no index.lock or refs/skf/advance stays behind.
 
         A smudge filter stands in for a slow checkout (git-lfs, a large diff
-        on a slow disk). `forced` stops git the way taskkill /F does on
+        on a slow disk), and the checkout gets 1 s from the start of that
+        filter, however long the calls before it took. `forced` stops git the way taskkill /F does on
         Windows, so git cannot remove its own index.lock.
         """
         mod = _mod()
         m3 = env.sha("main")
         env.clone_at("HEAD")
-        slow = env.tmp_path / "slow-smudge"
-        _write(slow, '#!/bin/sh\nif [ -n "$SKF_TEST_SLOW_SMUDGE" ]; then sleep 30; fi\nexec cat\n')
+        slow, begun = env.tmp_path / "slow-smudge", env.tmp_path / "smudge-begun"
+        _write(slow, '#!/bin/sh\nif [ -n "$SKF_TEST_SLOW_SMUDGE" ]; then echo x > "$SKF_TEST_SLOW_SMUDGE"; sleep 30; fi\n'
+                     'exec cat\n')
         os.chmod(slow, 0o755)
         with env.gitconfig.open("ab") as fh:
             fh.write(f'[filter "slow"]\n\tsmudge = {_config_value(slow)}\n'.encode("utf-8"))
         target = env.push({".gitattributes": "*.bin filter=slow\n", "data.bin": "payload\n",
                            "src/core.py": "def a(): pass\n"}, "slow")
         tree = _m4_tree(env, m3)
-        monkeypatch.setenv("SKF_TEST_SLOW_SMUDGE", "1")
-        monkeypatch.setattr(mod, "NETWORK_RESERVE_SEC", 1.0)
-        monkeypatch.setattr(mod, "FINAL_READ_SEC", 0.5)
+        monkeypatch.setenv("SKF_TEST_SLOW_SMUDGE", str(begun))
+        limit_from(begun)
+        real = mod._git
+
+        def one_second_for_the_checkout(cwd, *args, **kw):
+            if "checkout" in args:
+                monkeypatch.setattr(mod, "_deadline", time.monotonic() + mod.FINAL_READ_SEC + 1)
+            return real(cwd, *args, **kw)
+
+        monkeypatch.setattr(mod, "_git", one_second_for_the_checkout)
         if stop == "forced":
             def forced(proc, windows=False):
                 os.killpg(proc.pid, signal.SIGKILL)
@@ -1340,8 +1488,7 @@ class TestAdvance:
 
             monkeypatch.setattr(mod, "_stop", forced)
         out = mod.advance(_args("advance", "--clone", str(env.clone), "--source-repo", URL, "--target", target,
-                                "--expect-commit", m3, "--tree", tree, "--drift-helper", str(DRIFT),
-                                "--timeout", "5"))
+                                "--expect-commit", m3, "--tree", tree, "--drift-helper", str(DRIFT)))
         assert out["status"] == "skipped" and out["skip_reason"] == "checkout-interrupted", out
         assert out["head_sha"] == m3 and _g(env.clone, "rev-parse", "HEAD") == m3
         assert not os.path.lexists(env.clone / ".git" / "index.lock")
@@ -1648,6 +1795,331 @@ def _tag(env, *names: str, at: str = "main") -> None:
         _g(env.bare, "tag", name, at)
 
 
+@pytest.fixture
+def github(env, monkeypatch, capsys):
+    """Run ref in this process, with a GitHub that answers for the fixture's upstream: a function from the flags to
+    (exit code, JSON), with the paths asked for in `asked`, the seconds each may take in `seconds` and the answers to give
+    instead, by path, in `said`. Like GitHub, `git/trees` takes any name git can read, and `git/matching-refs` gives every
+    ref that starts with a name. ref needs no git, so running one is an error."""
+    mod = _mod()
+    probe = mod._github_probe()
+    run = SimpleNamespace(asked=[], seconds={}, said={}, probe=probe)
+
+    def gh(*args):
+        path = args[-1]
+        run.asked.append(path.removeprefix("repos/acme/lib"))
+        run.seconds[run.asked[-1]] = probe._budget()
+        if path in run.said:
+            return run.said[path]
+        if path == "repos/acme/lib":
+            return "ok", "{}", ""
+        if path.startswith("repos/acme/lib/git/matching-refs/"):
+            name = "refs/" + unquote(path.removeprefix("repos/acme/lib/git/matching-refs/"))
+            refs = _g(env.bare, "for-each-ref", "--format=%(refname)").splitlines()
+            return "ok", json.dumps([{"ref": ref, "object": {}} for ref in refs if ref.startswith(name)]), ""
+        if path == "repos/acme/lib/tags?per_page=100":
+            names = _g(env.bare, "tag").splitlines()
+            return "ok", json.dumps([{"name": name, "commit": {"sha": env.sha(name)}} for name in names]), ""
+        ref = unquote(path.removeprefix("repos/acme/lib/git/trees/"))
+        assert "?" not in ref, f"a whole listing was asked for: {path}"
+        found = subprocess.run(["git", "-C", str(env.bare), "rev-parse", "--quiet", "--verify", f"{ref}^{{commit}}"],
+                               capture_output=True, env=_env()).returncode == 0
+        return ("ok", json.dumps({"tree": []}), "") if found else ("not-found", "", "gh: Not Found (HTTP 404)")
+
+    def unexpected(*args):
+        raise AssertionError(f"asked another probe: {args}")
+
+    monkeypatch.setattr(probe, "_gh", gh)
+    monkeypatch.setattr(probe, "_api", unexpected)
+    monkeypatch.setattr(probe, "_git", unexpected)
+    monkeypatch.setattr(mod, "_github_probe", lambda: probe)
+
+    def call(*flags: str, repo: str | None = URL):
+        run.asked.clear()
+        with monkeypatch.context() as only:
+            only.setattr(mod, "_git", unexpected)
+            code = mod.main(["ref", *([] if repo is None else ["--source-repo", repo]), *flags])
+        return code, json.loads(capsys.readouterr().out)
+
+    run.call = call
+    return run
+
+
+class TestRef:
+    """ref: what resolve would read, found through GitHub."""
+
+    @pytest.mark.parametrize("flags", [
+        (),
+        ("--target-ref", "v1"),
+        ("--target-ref", "main"),
+        ("--target-ref", "topic/x"),
+        ("--target-ref", "hEaD", "--version", "1"),
+        ("--target-ref", "null", "--version", "none"),
+        ("--target-ref", "gone"),
+        ("--target-ref", "gone", "--version", "1"),
+        ("--target-ref", "gone", "--version", "8.0.0", "--implicit"),
+        ("--target-ref", "no such ref"),
+        # GitHub's own API reads these. resolve does not: no tag and no branch has the name.
+        ("--target-ref", "tags/v1"),
+        ("--target-ref", "heads/main", "--version", "1"),
+        ("--target-ref", "refs/tags/v1"),
+        ("--target-ref", "refs/heads/main"),
+        ("--target-ref", "@", "--version", "2", "--implicit"),
+        ("--target-ref", "SHORT"),
+        ("--target-ref", "v"),
+        ("--target-ref", "v1..v2"),
+        ("--target-ref", "both"),
+        ("--version", "2", "--implicit"),
+        ("--version", "v2", "--name", "lib"),
+        ("--version", "7.0.0", "--name", "lib"),
+        ("--version", "6.0.0", "--name", "lib"),
+        ("--version", "3.0.0", "--name", "lib"),
+        ("--version", "3.0.0", "--name", "lib", "--implicit"),
+        ("--version", "4.0.0"),
+        ("--version", "8.0.0"),
+        ("--version", "not-a-version"),
+    ])
+    def test_picks_the_ref_resolve_picks(self, env, github, flags):
+        """One rule for both: the same ref, the same record and the same warnings, with more than a page of the probe's
+        own output of newer tags."""
+        _tag(env, "@acme/lib@3.0.0", "4.0.0", "v4.0.0", "lib/v7.0.0", "lib-v7.0.0", "@acme/lib@7.0.0", "@zed/lib@6.0.0", "both")
+        _tag(env, *(f"v9.{minor}.0" for minor in range(25)))
+        _g(env.bare, "branch", "topic/x", "v1")
+        _g(env.bare, "branch", "both", "v1")
+        flags = [env.sha("v1")[:8] if flag == "SHORT" else flag for flag in flags]
+        code, found = github.call(*flags)
+        read = _resolve(env, *flags).json
+        assert (code, found["source_ref"], found["tag_resolution"]) == (0, read["source_ref"], read["tag_resolution"])
+        assert found["warnings"] == read["warnings"]
+        assert found["status"] == {"ready": "found", "ambiguous": "ambiguous"}[read["status"]]
+        assert found["message"] == (read["message"] and read["message"].replace("Run resolve again", "Run ref again"))
+
+    def test_a_commit_is_looked_up_in_lower_case(self, env, github):
+        code, found = github.call("--target-ref", env.sha("v1").upper())
+        assert (code, found["source_ref"], found["via"]) == (0, env.sha("v1"), "gh")
+        code, found = github.call("--target-ref", "a" * 40, "--version", "1")
+        assert (found["source_ref"], found["tag_resolution"]["status"], found["via"]) == ("v1", "matched", "gh")
+        assert any("target_ref" in w and "falling back to version matching" in w for w in found["warnings"])
+
+    def test_head_and_nothing_given_ask_github_nothing(self, env, github):
+        for flags in ((), ("--target-ref", "HEAD"), ("--target-ref", "hEaD")):
+            code, found = github.call(*flags)
+            assert (code, found["source_ref"], found["via"], github.asked) == (0, "HEAD", None, [])
+
+    @pytest.mark.parametrize("ref", ["@", "v1..v2", "a/../../../../acme/other", "v1.", "x.lock", "no such ref"])
+    def test_a_name_no_ref_can_have_is_not_asked_for(self, github, ref):
+        """Nor a version that would give one: the tag list alone answers for it."""
+        assert github.call("--target-ref", ref)[1]["tag_resolution"]["reason"] == "target-ref-not-found"
+        assert github.asked == []
+        github.call("--version", f"{ref}..")
+        assert github.asked == ["/tags?per_page=100"]
+
+    @pytest.mark.parametrize("flags, paths, wanted, requested", [
+        (("--target-ref", "v1", "--version", "2"), ["git/matching-refs/tags/v1"], "the ref v1", "v1"),
+        (("--target-ref", "main"), ["git/matching-refs/heads/main"], "the ref main", "main"),
+        (("--target-ref", "b" * 40), ["git/trees/" + "b" * 40], "the ref " + "b" * 40, "b" * 40),
+        (("--version", "5"), ["git/matching-refs/tags/5", "tags?per_page=100"], "a tag of version 5", "5"),
+    ])
+    @pytest.mark.parametrize("result, says", [("network", "Could not reach GitHub to read acme/lib"),
+                                              ("forbidden", "GitHub refused access to acme/lib")])
+    def test_no_answer_reads_head_and_names_the_ref_wanted(self, github, monkeypatch, flags, paths, wanted, requested, result, says):
+        """GitHub that does not answer, or refuses to (HTTP 403), is no proof that the ref is missing: the run is told, and
+        reads HEAD."""
+        github.said.update({f"repos/acme/lib/{path}": (result, "", "gh: no") for path in paths})
+        monkeypatch.setattr(github.probe, "_api", lambda path: ("network", "", "no network"))
+        monkeypatch.setattr(github.probe, "_git", lambda *args: ("network", "", "no network"))
+        code, found = github.call(*flags)
+        assert (code, found["status"], found["source_ref"], found["via"]) == (3, "unavailable", "HEAD", None)
+        record = found["tag_resolution"]
+        assert (record["status"], record["reason"], record["requested"]) == ("fallback-head", "not-read", requested)
+        assert found["warnings"] == [f"GitHub did not say whether {URL} has {wanted}; reading HEAD, the default branch"]
+        assert found["message"].startswith(says)
+
+    @pytest.mark.parametrize("flags, path", [(("--target-ref", "v1", "--version", "2"), "git/matching-refs/tags/v1"),
+                                             (("--target-ref", "b" * 40, "--version", "2"), "git/trees/" + "b" * 40)])
+    def test_a_repository_github_does_not_show_is_no_proof_either(self, github, monkeypatch, flags, path):
+        """Its 404 says nothing about the ref, so the run does not go on to the version as if the ref were missing."""
+        github.said.update({f"repos/acme/lib/{path}": ("not-found", "", "gh: Not Found (HTTP 404)"),
+                            "repos/acme/lib": ("not-found", "", "gh: Not Found (HTTP 404)"),
+                            "users/acme": ("ok", "{}", ""), "user": ("ok", '{"login": "me"}', "")})
+        monkeypatch.setattr(github.probe, "_git", lambda *args: ("not-found", "", "remote: Repository not found."))
+        code, found = github.call(*flags)
+        assert (code, found["status"], found["source_ref"], found["tag_resolution"]["reason"]) == (3, "unavailable", "HEAD", "not-read")
+        assert "does not resolve" not in found["warnings"][0] and found["message"].startswith("acme/lib was not found")
+
+    @pytest.mark.parametrize("flags", [("--version", "5", "--implicit"), ("--version", "5")])
+    @pytest.mark.parametrize("result", ["timeout", "network"])
+    def test_a_version_with_no_name_on_github_has_no_tag_without_the_list_too(self, github, monkeypatch, flags, result):
+        """GitHub answered for every name its tag can have. Only the nearest tags are not known then."""
+        github.said["repos/acme/lib/tags?per_page=100"] = (result, "", "gh gave no list")
+        monkeypatch.setattr(github.probe, "_git", lambda *args: ("missing", "", "git is not installed"))
+        code, found = github.call(*flags)
+        assert (code, found["status"], found["source_ref"], found["via"], found["message"]) == (0, "found", "HEAD", "gh", None)
+        record = found["tag_resolution"]
+        assert (record["status"], record["reason"], record["nearest"]) == ("fallback-head", "no-matching-tag", [])
+        assert found["warnings"] == [
+            f"no tag of {URL} matches version 5; reading HEAD, the default branch (the tag list could not be read, so the "
+            "nearest tags are not known: gh gave no list; git is not installed)"]
+
+    @pytest.mark.parametrize("result, says", [("missing", "git is not installed"), ("auth-required", "fatal: could not read Username")])
+    def test_a_scoped_tag_that_could_match_is_not_read_without_the_list(self, github, monkeypatch, result, says):
+        """No call by name can ask for `@<any scope>/lib@5`. GitHub answered for the repository through its API, so the
+        message does not call it private: it names what kept the list from being read, and no other failed call."""
+        github.said["users/acme"] = ("network", "", "HTTP 500 from users/acme")
+        there = github.probe._gh
+        monkeypatch.setattr(github.probe, "_gh", lambda *args: ("missing", "", "gh is not installed"))
+        monkeypatch.setattr(github.probe, "_api", there)
+        monkeypatch.setattr(github.probe, "_git", lambda *args: (result, "", says))
+        code, found = github.call("--version", "5", "--name", "lib")
+        assert (code, found["status"], found["source_ref"], found["tag_resolution"]["reason"]) == (3, "unavailable", "HEAD", "not-read")
+        assert found["warnings"] == [f"GitHub did not say whether {URL} has a tag of version 5; reading HEAD, the default branch"]
+        assert found["message"] == (f"GitHub answered for {URL}, but its tag list could not be read (gh is not installed; "
+                                    f"{says}).")
+
+    @pytest.mark.parametrize("listed, candidates", [("", ["v2"]), ("[]", ["v2"]),
+                                                    ('[{"name": "@acme/lib@2"}, {"name": "v2"}]', ["v2", "@acme/lib@2"])])
+    def test_a_list_adds_to_the_names_found(self, github, listed, candidates):
+        """A tag GitHub has just confirmed by name stays one when the list leaves it out."""
+        github.said["repos/acme/lib/tags?per_page=100"] = ("ok", listed, "")
+        code, found = github.call("--version", "2", "--name", "lib")
+        assert (code, found["tag_resolution"]["candidates"], found["warnings"]) == (0, candidates, [])
+        assert found["source_ref"] == ("v2" if len(candidates) == 1 else None)
+
+    @pytest.mark.parametrize("result, asked", [("timeout", ["/git/matching-refs/tags/3.0.0"]),
+                                               ("network", ["/git/matching-refs/tags/3.0.0", "/tags?per_page=100"])])
+    def test_a_gh_that_has_just_hung_is_not_asked_for_the_list(self, env, github, monkeypatch, result, asked):
+        """It would take all the time that is left, and git can read the list in that time."""
+        _tag(env, "@acme/lib@3.0.0")
+        there, seconds = github.probe._gh, []
+
+        def by_name(path):
+            answer = there(path)
+            github.asked.pop()
+            return answer
+
+        def git(*args):
+            seconds.append(github.probe._budget())
+            return "ok", "".join(f"{env.sha(tag)}\trefs/tags/{tag}\n" for tag in _g(env.bare, "tag").splitlines()), ""
+
+        monkeypatch.setattr(github.probe, "_gh", lambda *args: (there(*args), (result, "", "gh gave no answer"))[1])
+        monkeypatch.setattr(github.probe, "_api", by_name)
+        monkeypatch.setattr(github.probe, "_git", git)
+        code, found = github.call("--version", "3.0.0", "--name", "lib")
+        assert (code, found["source_ref"], found["via"], found["warnings"]) == (0, "@acme/lib@3.0.0", "git", [])
+        assert github.asked == asked and 80 < seconds[0] <= 100
+
+    def test_a_version_found_by_name_needs_no_tag_list(self, github):
+        """Every name an implicit version can have was asked for, so the list can add none."""
+        for flags in (("--version", "2", "--implicit"), ("--version", "2")):
+            code, found = github.call(*flags)
+            assert (code, found["source_ref"], found["via"], found["warnings"]) == (0, "v2", "gh", [])
+            assert github.asked == ["/git/matching-refs/tags/2", "/git/matching-refs/tags/v2"]
+
+    @pytest.mark.parametrize("tags, source_ref, candidates", [
+        (["lib/v3.0.0"], "lib/v3.0.0", ["lib/v3.0.0"]),
+        (["lib/v3.0.0", "@acme/lib@3.0.0"], "lib/v3.0.0", ["lib/v3.0.0"]),
+        (["lib@3.0.0", "lib-v3.0.0"], None, ["lib@3.0.0", "lib-v3.0.0"]),
+    ])
+    def test_the_names_found_decide_when_the_list_is_not_read_to_its_end(self, env, github, monkeypatch, tags, source_ref, candidates):
+        """A scoped tag can match too, and only the list has it: the run is told that it was not read whole."""
+        _tag(env, *tags)
+        github.said["repos/acme/lib/tags?per_page=100"] = ("timeout", "", "gh did not answer within 90 seconds")
+        monkeypatch.setattr(github.probe, "_git", lambda *args: ("timeout", "", "no time was left to run git"))
+        code, found = github.call("--version", "3.0.0", "--name", "lib")
+        assert (code, found["source_ref"], found["tag_resolution"]["candidates"], found["via"]) == (0, source_ref, candidates, "gh")
+        assert found["status"] == ("found" if source_ref else "ambiguous")
+        assert found["warnings"] == [f"the tag list of {URL} was not read to its end; version 3.0.0 was looked up by name "
+                                     f"({', '.join(candidates)}), and another tag can match it too"]
+
+    def test_the_names_found_before_a_call_failed_decide_too(self, env, github, monkeypatch):
+        _tag(env, "3.0.0")
+        github.said["repos/acme/lib/git/matching-refs/tags/v3.0.0"] = ("timeout", "", "gh did not answer")
+        github.said["repos/acme/lib/tags?per_page=100"] = ("timeout", "", "gh did not answer")
+        monkeypatch.setattr(github.probe, "_api", lambda path: ("timeout", "", "no answer"))
+        monkeypatch.setattr(github.probe, "_git", lambda *args: ("timeout", "", "no answer"))
+        code, found = github.call("--version", "3.0.0", "--implicit")
+        assert (code, found["source_ref"], found["via"], len(found["warnings"])) == (0, "3.0.0", "gh", 1)
+
+    @pytest.mark.parametrize("flags, limit", [(("--timeout", "90"), 90), ((), 100)])
+    def test_the_tag_list_gets_the_time_that_is_left(self, github, flags, limit):
+        """One name gets 20 seconds at most. A list of thousands of tags needs more than that, and the step's command
+        names no time limit of its own."""
+        github.call("--version", "5", *flags)
+        assert limit - 10 < github.seconds["/tags?per_page=100"] <= limit
+        assert github.seconds["/git/matching-refs/tags/5"] == github.seconds["/git/matching-refs/tags/v5"] == 20
+
+    def test_a_time_limit_an_earlier_test_left_reaches_no_other(self, request):
+        """The check of a name below asks git, which an old limit gives no time: every name was wrong then."""
+        mod = _mod()
+        mod._start_clock(0)
+        assert not mod._ref_ok("v1")
+        with _own_clock():
+            assert mod._ref_ok("v1")
+            mod._start_clock(0)
+        assert mod._ref_ok("v1")
+        assert "own_clock" in request.fixturenames
+
+    @pytest.mark.parametrize("ref", ["v1", "a/b", "a.b", "a@b", "@a/b@1", "a-", "a/-b", "@", "a..b", "a//b", "a/", "a.", "a/.b", "a.lock",
+                                     "a.lock/b", "a.b/c.d", ".a", "-a", "a b", "a~1", "a^", "a:b", "", "a./b", "a/b.lock"])
+    def test_a_name_is_checked_without_git_as_git_checks_it(self, ref):
+        assert _mod()._ref_ok_without_git(ref) == _mod()._ref_ok(ref)
+
+    @pytest.mark.parametrize("repo", ["https://gitlab.com/acme/lib", "git@git.example.com:acme/lib.git"])
+    def test_another_host_is_skipped_and_never_asked_for(self, github, repo):
+        """GitHub's repository of that name is another one."""
+        code, found = github.call("--target-ref", "v1", repo=repo)
+        assert (code, found["status"], found["skip_reason"], found["source_ref"]) == (0, "skipped", "not-github", None)
+        assert github.asked == []
+
+    @pytest.mark.parametrize("fields, ref, mode", [
+        ("target_ref: v1\nversion: 2", "v1", None),
+        ("target_ref: null\ntarget_version: 3.0.0\nversion: 2", "lib/v3.0.0", "explicit"),
+        ("version: 3.0.0", "HEAD", "implicit"),
+        ("version: '2'", "v2", "implicit"),
+    ])
+    def test_reads_the_brief_as_resolve_does(self, env, github, tmp_path, fields, ref, mode):
+        _tag(env, "lib/v3.0.0")
+        brief = tmp_path / "skill-brief.yaml"
+        brief.write_text(f"name: lib\n{fields}\n", encoding="utf-8")
+        code, found = github.call("--brief", str(brief))
+        assert (code, found["source_ref"], found["tag_resolution"]["mode"]) == (0, ref, mode)
+
+    def test_the_brief_gives_the_repository_too(self, env, github):
+        """With the brief alone ref prints what it prints with its repository typed; a chosen tag then replaces the brief's
+        ref and version, and nothing else."""
+        _tag(env, "@acme/lib@2")
+        brief = _brief(env, name="lib", source_repo=URL, target_version="2")
+        given = github.call("--brief", brief, repo=None)
+        assert given == github.call("--brief", brief)
+        assert (given[0], given[1]["status"], given[1]["tag_resolution"]["candidates"]) == (0, "ambiguous", ["v2", "@acme/lib@2"])
+        for chosen in ("v2", "HEAD"):
+            code, found = github.call("--brief", brief, "--target-ref", chosen, repo=None)
+            assert (code, found["status"], found["source_ref"]) == (0, "found", chosen)
+        for repo in ("https://gitlab.com/acme/lib", "./lib", None):
+            code, found = github.call("--brief", _brief(env, source_repo=repo, target_ref="v1"), repo=None)
+            assert (code, found["status"], found["skip_reason"], github.asked) == (0, "skipped", "not-github", []), repo
+
+    def test_makes_no_tree_and_gives_no_commit(self, env, github):
+        """A commit in metadata.json has the drift sentinel ask git for a repository git could not read."""
+        _code, found = github.call("--target-ref", "v1")
+        assert set(found) == {"status", "skip_reason", "message", "source_ref", "tag_resolution", "via", "warnings"}
+        assert _trees(env) == [] and not env.clone.exists()
+
+    def test_the_time_limit_reaches_the_probe(self, github, monkeypatch):
+        seen = []
+        monkeypatch.setattr(_mod()._github_probe(), "_start_clock", seen.append)
+        github.call("--target-ref", "v1", "--timeout", "7")
+        assert seen == [7.0]
+
+    def test_without_the_probe_beside_it_ref_is_an_error(self, tmp_path):
+        """One line on stderr and exit 1: the step then reads HEAD with its own warning."""
+        alone = tmp_path / HELPER.name
+        shutil.copy(HELPER, alone)
+        ran = subprocess.run([sys.executable, str(alone), "ref", "--source-repo", URL], capture_output=True,
+                             encoding="utf-8", stdin=subprocess.DEVNULL)
+        assert (ran.returncode, ran.stdout, json.loads(ran.stderr)["status"]) == (1, "", "error")
+
+
 class TestSplitVersion:
     """Also sorts tags for skf-check-workspace-drift.py upstream and skf-github-probe.py."""
 
@@ -1837,8 +2309,8 @@ class TestTheFileInPlaceOfItsValues:
         r = env.run("resolve", "--metadata", metadata)
         assert (r.rc, r.json["source_ref"]) == (0, "HEAD"), r.stdout
 
-    def test_resolve_and_advance_need_a_repository_or_its_file(self, env):
-        for argv in (("resolve",), ("resolve", "--target-ref", "v1"),
+    def test_resolve_ref_and_advance_need_a_repository_or_its_file(self, env):
+        for argv in (("resolve",), ("resolve", "--target-ref", "v1"), ("ref",), ("ref", "--target-ref", "v1"),
                      ("advance", "--clone", str(env.clone), "--target", env.sha("v1"))):
             r = env.run(*argv)
             assert r.rc == 2 and "needs --source-repo, or the file that records it" in r.stderr, (argv, r.stderr)
@@ -2009,6 +2481,26 @@ class TestResolve:
         assert r.rc == 0
         assert (r.json["status"], r.json["skip_reason"], r.json["workspace_path"]) == ("skipped", "not-remote", None)
 
+    def test_an_address_without_its_scheme_is_read_as_its_url_is(self, env):
+        """The tag, the commit, the tree and SKF's clone are the ones the URL gives, unless the project holds a folder
+        of that name, as a Go workspace does: then the source is that folder."""
+        bare = "github.com/acme/lib"
+        first = env.run("resolve", "--source-repo", bare, "--target-ref", "v2", "--update-clone")
+        assert first.rc == 0, first.stdout + first.stderr
+        assert (first.json["status"], first.json["source_commit"]) == ("ready", env.sha("v2"))
+        assert first.json["workspace_path"] == str(env.clone)
+        assert _g(env.clone, "config", "--get", "remote.origin.url").strip() == URL
+        second = _resolve(env, "--target-ref", "v2", "--update-clone")
+        assert (second.json["status"], second.json["clone"]) == ("ready", str(env.clone)), second.stdout
+        r = env.run("classify", "--source-repo", bare, "--source-root", str(env.clone))
+        assert (r.json["remote"], r.json["skip_reason"], r.json["usable"]) == (True, None, True)
+        r = env.run("open", "--source-repo", bare, "--source-root", str(env.clone), "--source-ref", "v2",
+                    "--pinned-commit", env.sha("v2"))
+        assert (r.json["status"], r.json["target_commit"]) == ("ready", env.sha("v2")), r.stdout
+        (env.tmp_path / bare).mkdir(parents=True)  # the helper runs from here
+        r = env.run("resolve", "--source-repo", bare, "--target-ref", "v2")
+        assert (r.rc, r.json["status"], r.json["skip_reason"]) == (0, "skipped", "not-remote")
+
     def test_git_missing_is_unavailable(self, env, monkeypatch):
         monkeypatch.setattr(_mod(), "_resolve_outside_cwd", lambda _name: None)
         code, out = _mod().resolve(_args("resolve", "--source-repo", URL))
@@ -2042,22 +2534,8 @@ class TestResolve:
 
     def test_update_clone_takes_the_workspace_lock(self, env):
         env.clone_at("v1")
-        lock = env.clone / ".skf-workspace.lock"
-        holder = (
-            "import importlib.util, os, sys, time\n"
-            f"spec = importlib.util.spec_from_file_location('m', {str(HELPER)!r})\n"
-            "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
-            f"fd = os.open({str(lock)!r}, os.O_RDWR | os.O_CREAT, 0o644)\n"
-            "m._acquire_lock(fd)\n"
-            "print('locked', flush=True)\n"
-            "time.sleep(3)\n"
-        )
-        child = subprocess.Popen([sys.executable, "-c", holder], stdout=subprocess.PIPE, text=True)
-        try:
-            assert child.stdout.readline().strip() == "locked"
+        with _held_lock(env.clone / ".skf-workspace.lock"):
             r = _resolve(env, "--target-ref", "v2", "--update-clone", "--lock-timeout", "0.5")
-        finally:
-            child.wait(timeout=30)
         assert (r.json["status"], r.json["clone_status"], r.json["clone_skip_reason"]) == (
             "ready", "skipped", "lock-busy")
         assert _g(env.clone, "rev-parse", "HEAD") == env.sha("v1")

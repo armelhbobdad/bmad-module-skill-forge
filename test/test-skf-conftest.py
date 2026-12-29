@@ -27,6 +27,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -220,6 +221,64 @@ def test_ceiling_holds_inside_an_enclosing_repository(tmp_path: Path) -> None:
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "4 passed" in proc.stdout, proc.stdout
+
+
+def test_cpu_growth_tells_one_pass_from_a_pass_for_each_part(cpu_growth) -> None:
+    """The limit its callers use, 24, lies between the two, also for calls far shorter than a tick of the clock."""
+    assert cpu_growth(lambda n: sum(range(n)), 500, 4_000) < 24
+    assert cpu_growth(lambda n: [sum(range(n)) for _ in range(n // 10)], 500, 4_000) > 24
+
+
+@pytest.fixture
+def measured(monkeypatch, cpu_growth):
+    """measured(large, slow, limit): what cpu_growth returns and the calls it made, on a clock only the calls move.
+
+    A small call takes 1/8 s and a large one `large` s, so one call fills a window. The windows that `slow` names take
+    6 times as long: ("large", 1) is the first of the large ones."""
+    now, calls = [0.0], []
+
+    def growth(large, slow=(), limit=24):
+        def call(size):
+            calls.append(size)
+            now[0] += {"small": 0.125, "large": large}[size] * (6 if (size, calls.count(size)) in slow else 1)
+
+        monkeypatch.setattr(time, "process_time", lambda: now[0])
+        return cpu_growth(call, "small", "large", limit=limit), calls
+
+    return growth
+
+
+ONE_PASS, A_PASS_FOR_EACH_PART = 1.0, 8.0
+
+
+@pytest.mark.parametrize("slow", [
+    [("large", 1)], [("small", 1)], [("large", 1), ("small", 2)], [("large", 1), ("large", 2), ("large", 3)],
+    [("large", at) for at in range(2, 10)], [("small", 3)],
+], ids=["large", "small", "each-in-its-round", "large-in-three-rounds", "large-after-the-first", "small-in-the-last"])
+def test_a_slow_window_does_not_fail_work_of_one_pass(measured, slow) -> None:
+    """Measured once, the slow large window alone gave 48."""
+    assert measured(ONE_PASS, slow)[0] == 8
+
+
+@pytest.mark.parametrize("slow", [
+    [], [("large", 1)], [("small", 1)], [("small", 1), ("small", 2)], [("small", 3)],
+], ids=["none", "large", "small", "small-in-two-rounds", "small-in-the-last"])
+def test_a_slow_window_does_not_hide_a_pass_for_each_part(measured, slow) -> None:
+    """Measured once, or by the least ratio, the slow small window gave 11."""
+    assert measured(A_PASS_FOR_EACH_PART, slow)[0] >= 64
+
+
+@pytest.mark.parametrize("large, limit, rounds", [
+    (ONE_PASS, 24, 3),
+    (ONE_PASS, 5, 9),
+    (3.0, 24, 9),
+    (A_PASS_FOR_EACH_PART, 24, 4),
+    (600.0, 24, 1),
+], ids=["under-the-limit", "over-a-limit-of-its-own", "at-the-limit", "30-s-used", "a-fault-of-minutes"])
+def test_cpu_growth_measures_again_only_at_or_over_the_limit(measured, large, limit, rounds) -> None:
+    growth, calls = measured(large, limit=limit)
+    assert growth == large * 8
+    assert calls == ["small", "large"] * rounds
 
 
 def test_scrub_list_covers_git_local_env_vars(tmp_path: Path) -> None:

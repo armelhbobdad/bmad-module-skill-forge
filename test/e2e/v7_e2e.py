@@ -4,11 +4,11 @@
 # ///
 """Skill Forge 13 on BMAD v7, end to end: install, set up and migrate the way a user does.
 
-Two scenarios, each in a scratch project under a work folder outside this checkout:
+Three scenarios, each in a scratch project under a work folder outside this checkout:
 
-  fresh    An empty project. `npx skills add` installs BMAD-METHOD's core-tools at
-           v7.2.1, then Skill Forge from this checkout; `setup.py` sets it up with the
-           default answers. Checks: `setup.py --status` is current (or only a newer
+  fresh    An empty project. `npx skills add` installs BMAD-METHOD's core-tools at the
+           --bmad release, then Skill Forge from this checkout; `setup.py` sets it up with
+           the default answers. Checks: `setup.py --status` is current (or only a newer
            Skill Forge release keeps it from being so), the skf record's
            version is package.json's, no member skill is missing, every declared module
            script is installed under `_bmad/skf/scripts/` (non-.py files of schemas/,
@@ -26,23 +26,48 @@ Two scenarios, each in a scratch project under a work folder outside this checko
            `setup.py --remove-retired` with each name the record's retired.toml
            retires. Checks each `checklist` item of
            migration-1.toml, that the sidecar, the output folders and the user's own
-           skill are untouched, and the fresh checks above.
+           skill are untouched, and the fresh checks above (all but
+           `validate_manifests.py`).
 
-Both project folders have a space in their name by default, so every command is
-known to take a path with a space.
+  bmad-upgrade
+           An empty project, installed and set up as in fresh on the oldest BMAD release
+           Skill Forge accepts, with answers that are not the defaults. It then moves to
+           the --bmad release: core-tools added again at that tag, `setup.py`, and
+           `--remove-retired` with each skill BMAD reports retired. Checks the installed
+           core-tools release before and after the move, that BMAD reports exactly the
+           installed skills its new record retires, that the skf answers and
+           `_bmad/skf/scripts/` are unchanged, and the fresh checks above on the new
+           release (all but `validate_manifests.py`).
+
+--bmad is the core-tools release: by default the one the helper CLI's install steps add
+(CORE_TOOLS_RELEASE in tools/cli/lib/v13-defaults.js), or the oldest one Skill Forge
+accepts (`required_skills` in skills/bmod-skf/bmod.toml). The skills CLI is the one the
+helper names (SKILLS_CLI in tools/cli/lib/skills-cli.js), so the test installs Skill
+Forge, and by default the core tools, with what users are told to run.
+
+--core-tools-by bmad-installer adds the core tools with the skills CLI that BMAD's own
+installer (`npx bmad-method`, the way from BMAD v6 to v7) bundles at that release, and with
+the options it passes, but at the --bmad tag, where the installer takes the default branch unless it
+is given a ref. Skill Forge is still added with SKILLS_CLI.
+
+Each project folder has a space in its name by default, so every command is known to take
+a path with a space.
 
 Run it locally from anywhere (network: npm for the skills CLI, GitHub for BMAD-METHOD):
 
   python3 test/e2e/v7_e2e.py fresh
-  python3 test/e2e/v7_e2e.py upgrade
+  python3 test/e2e/v7_e2e.py upgrade --bmad 7.2.1
+  python3 test/e2e/v7_e2e.py upgrade --core-tools-by bmad-installer
+  python3 test/e2e/v7_e2e.py bmad-upgrade
   python3 test/e2e/v7_e2e.py all --keep          # keep the work folder to look at
 
 It needs Python 3.11 or later, Node.js with npx, uv, and git; the upgrade scenario also
 needs this checkout's node_modules (`npm ci`). The work folder is a new folder under
 TMPDIR, or `--work <folder>` (a folder that does not exist yet, or an empty one). It must
 be outside this checkout; nothing is installed into the checkout. The work folder is
-removed after a passing run unless `--keep`; after a failure it stays, with the output
-of every command under `<work>/logs/`.
+removed after a passing run unless `--keep`; one that cannot be removed in full is reported
+and does not fail the run. After a failure it stays, with the output of every command under
+`<work>/logs/`.
 
 The skills CLI also finds skills in a source's agent folders (`.claude/skills/` and the
 like), which a developer checkout may link to its own BMAD install. So Skill Forge is
@@ -59,6 +84,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -71,13 +97,45 @@ CHECKOUT = Path(__file__).resolve().parents[2]
 FIXTURE = CHECKOUT / "test" / "fixtures" / "v12-install"
 CLI = CHECKOUT / "tools" / "cli" / "skf-cli.js"
 
-SKILLS_CLI = "skills@1.9.1"
-BMAD_SOURCE = "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.2.1"
-BMAD_VERSION = "7.2.1"
+
+def cli_constant(file: str, pattern: str) -> str:
+    """The one value `pattern` finds in tools/cli/lib/<file>, so this test never holds a copy of it."""
+    found = re.findall(pattern, (CHECKOUT / "tools" / "cli" / "lib" / file).read_text(encoding="utf-8"), re.M)
+    if len(found) != 1:
+        raise SystemExit(f"error: tools/cli/lib/{file} has {len(found)} matches of {pattern!r}, not one")
+    return found[0]
+
+
+def required_bmad() -> str:
+    """The oldest `bmad` release Skill Forge accepts, from its record."""
+    record = tomllib.loads((CHECKOUT / "skills" / "bmod-skf" / "bmod.toml").read_text(encoding="utf-8"))["bmod"]
+    return next(entry["version"] for entry in record["required_skills"] if entry["skill"] == "bmad")
+
+
+def bmad_source(release: str) -> str:
+    """The core-tools source at a release, as the docs and the helper CLI name it."""
+    return f"bmad-code-org/BMAD-METHOD/skills/core-tools#v{release}"
+
+
+SKILLS_CLI = cli_constant("skills-cli.js", r"^const SKILLS_CLI = '(skills@[^']+)';$")
+CORE_TOOLS_RELEASE = cli_constant("v13-defaults.js", r"^const CORE_TOOLS_RELEASE = '(\d+\.\d+\.\d+)';$")
+REQUIRED_BMAD = required_bmad()
+# Oldest first: the minimum and what the install steps add, one release when the two are the same.
+BMAD_RELEASES = sorted({REQUIRED_BMAD, CORE_TOOLS_RELEASE}, key=lambda release: tuple(map(int, release.split("."))))
+# What BMAD's own installer runs, by BMAD-METHOD release: the skills CLI its package.json pins, and the options its
+# src/skills-cli.js passes (--metadata aside, which is for telemetry). It copies the skills when it installs for one
+# agent. test/test-v7-e2e-pins.py asks for an entry for each release tested: read both files of a new one.
+INSTALLER = {
+    "7.2.1": ("skills@1.9.1", ("-y", "--json")),
+    "7.3.0": ("skills@1.9.1", ("-y", "--json")),
+}
+# Who adds the core tools: the docs' command, or BMAD's own installer.
+CORE_TOOLS_BY = ("skills-cli", "bmad-installer")
 AGENT = "claude-code"
 SKILLS_DIR = Path(".claude", "skills")
 MODULE = "skf"
 RECORD = "bmod-skf"
+CORE_TOOLS_RECORD = "bmod-core-tools"
 PREFLIGHT_REF = "{project-root}/_bmad/skf/scripts/skf-preflight.py"
 BACKUP_PREFIX = ".skf-v12-backup-"
 
@@ -96,6 +154,12 @@ FIXTURE_KEPT = (
     "forge-data",
     ".claude/skills/acme-own-skill",
 )
+
+# The answers bmad-upgrade gives, so an answer that is kept is not mistaken for a default that is asked again.
+UPGRADE_ANSWERS = {
+    "skills_output_folder": "{project-root}/compiled-skills",
+    "forge_data_folder": "{project-root}/forge-work",
+}
 
 # No telemetry from the skills CLI, no colour codes or npm notices in the logs.
 QUIET_ENV = {
@@ -149,12 +213,15 @@ class Runner:
         self.count = 0
 
     def __call__(
-        self, args: list[object], *, cwd: Path, label: str, ok: tuple[int, ...] = (0,)
+        self, args: list[object], *, cwd: Path, label: str, ok: tuple[int, ...] = (0,), home: Path | None = None
     ) -> subprocess.CompletedProcess[str]:
+        """`home`: the folder the command takes as the home folder (HOME, and USERPROFILE on Windows)."""
         argv = [str(arg) for arg in args]
         self.count += 1
         log = self.logs / f"{self.count:03d}-{label}.log"
         env = {**os.environ, **QUIET_ENV}
+        if home is not None:
+            env.update(HOME=str(home), USERPROFILE=str(home))
         try:
             proc = subprocess.run(
                 argv,
@@ -212,8 +279,10 @@ def differences(left: dict[str, str], right: dict[str, str]) -> list[str]:
 
 
 class Context:
-    def __init__(self, work: Path) -> None:
+    def __init__(self, work: Path, bmad: str, core_tools_by: str) -> None:
         self.work = work
+        self.bmad = bmad
+        self.core_tools_by = core_tools_by
         self.logs = work / "logs"
         self.logs.mkdir(parents=True, exist_ok=True)
         self.run = Runner(self.logs)
@@ -244,7 +313,7 @@ class Context:
             dst = dest / rel
             if src.is_symlink():
                 dst.parent.mkdir(parents=True, exist_ok=True)
-                dst.symlink_to(src.readlink())
+                dst.symlink_to(src.readlink(), target_is_directory=src.is_dir())
             elif src.is_file():
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src, dst)
@@ -257,24 +326,43 @@ class Context:
 
     # -- install and set up ---------------------------------------------------------
 
-    def skills_add(self, project: Path, source: object, label: str) -> None:
+    def skills_add(
+        self,
+        project: Path,
+        source: object,
+        label: str,
+        cli: str = SKILLS_CLI,
+        flags: tuple[str, ...] = ("-y", "--copy"),
+    ) -> None:
         self.run(
-            [self.npx, "-y", SKILLS_CLI, "add", source, "--skill", "*", "-a", AGENT, "-y", "--copy"],
+            [self.npx, "-y", cli, "add", source, "--skill", "*", "-a", AGENT, *flags],
             cwd=project,
             label=label,
         )
 
-    def install(self, project: Path) -> None:
+    def add_core_tools(self, project: Path, bmad: str, label: str) -> None:
+        if self.core_tools_by == "bmad-installer":
+            self.skills_add(project, bmad_source(bmad), label, *INSTALLER[bmad])
+        else:
+            self.skills_add(project, bmad_source(bmad), label)
+        skills = project / SKILLS_DIR
+        core = self.record(project, CORE_TOOLS_RECORD)
+        check(core["version"] == bmad, f"core-tools {bmad} installed in {SKILLS_DIR.as_posix()}/", core["version"])
+        absent = [name for name in core["skills"] if not (skills / name / "SKILL.md").is_file()]
+        check(not absent, f"all {len(core['skills'])} skills of core-tools {bmad} are there", {"absent": absent})
+
+    def install(self, project: Path, bmad: str) -> None:
         source = self.source()
-        heading(f"Install BMAD core-tools {BMAD_VERSION} and Skill Forge with {SKILLS_CLI}")
-        self.skills_add(project, BMAD_SOURCE, "skills-add-core-tools")
-        core = tomllib.loads((project / SKILLS_DIR / "bmod-core-tools" / "bmod.toml").read_text(encoding="utf-8"))
-        check(
-            core["bmod"]["version"] == BMAD_VERSION, f"core-tools {BMAD_VERSION} installed in {SKILLS_DIR.as_posix()}/"
-        )
+        cli = INSTALLER[bmad][0] if self.core_tools_by == "bmad-installer" else SKILLS_CLI
+        heading(f"Install BMAD core-tools {bmad} with {cli} and Skill Forge with {SKILLS_CLI}")
+        self.add_core_tools(project, bmad, "skills-add-core-tools")
         self.skills_add(project, source, "skills-add-skf")
-        record = self.record(project)
-        members = record["skills"]
+        self.check_installed_skills(project)
+
+    def check_installed_skills(self, project: Path) -> None:
+        heading("Skill Forge's record and installed skills")
+        source = self.source()
+        members = self.record(project)["skills"]
         expected = sorted(
             entry.name
             for entry in (source / "skills").iterdir()
@@ -285,15 +373,15 @@ class Context:
             diff = differences(file_hashes(project / SKILLS_DIR / name), file_hashes(source / "skills" / name))
             check(not diff, f"{name}: the installed copy equals skills/{name}", {"differs": diff[:5]} if diff else "")
 
-    def retired(self, project: Path) -> dict[str, str | None]:
-        """Each skill the installed record's retired.toml retires, with the name it was renamed to (None if removed)."""
-        data = tomllib.loads((project / SKILLS_DIR / RECORD / "retired.toml").read_text(encoding="utf-8"))
+    def retired(self, project: Path, record: str = RECORD) -> dict[str, str | None]:
+        """Each skill an installed record's retired.toml retires, with the name it was renamed to (None if removed)."""
+        data = tomllib.loads((project / SKILLS_DIR / record / "retired.toml").read_text(encoding="utf-8"))
         names: dict[str, str | None] = {entry["from"]: entry["to"] for entry in data.get("renamed", [])}
         names.update(dict.fromkeys(data.get("removed", [])))
         return names
 
-    def record(self, project: Path) -> dict:
-        return tomllib.loads((project / SKILLS_DIR / RECORD / "bmod.toml").read_text(encoding="utf-8"))["bmod"]
+    def record(self, project: Path, name: str = RECORD) -> dict:
+        return tomllib.loads((project / SKILLS_DIR / name / "bmod.toml").read_text(encoding="utf-8"))["bmod"]
 
     def setup_py(self, project: Path, *flags: object, label: str, ok: tuple[int, ...] = (0,)) -> object:
         bmad = project / SKILLS_DIR / "bmad"
@@ -317,8 +405,9 @@ class Context:
         )
         return json_of(proc, label)
 
-    def headless_setup(self, project: Path, name: str) -> dict:
-        heading("Set up headless: --list-config-questions, the default answers, --module-answers")
+    def headless_setup(self, project: Path, name: str, skf_answers: dict[str, str] | None = None) -> dict:
+        given = "skf answers that are not the defaults" if skf_answers else "the default answers"
+        heading(f"Set up headless: --list-config-questions, {given}, --module-answers")
         questions = self.setup_py(project, "--list-config-questions", label="setup-questions")
         check(isinstance(questions, list), f"{len(questions)} config questions listed")
         keys = {(q["module"], q["key"]) for q in questions}
@@ -329,16 +418,26 @@ class Context:
         flags: list[object] = []
         if questions:
             answers = self.work / f"answers-{name}.toml"
-            answers.write_text(answers_toml(questions), encoding="utf-8")
+            answers.write_text(answers_toml(questions, skf_answers or {}), encoding="utf-8")
             flags = ["--module-answers", answers]
         result = self.setup_py(project, *flags, label="setup")
         check(result.get("problems") == [], f"setup.py ran ({result.get('status')}) with no problems")
         check(result.get("pending_questions") == [], "no config question is left unanswered")
         return result
 
-    # -- checks shared by both scenarios ----------------------------------------------
+    def skf_settings(self, project: Path, label: str = "resolve-config") -> dict:
+        """[modules.skf] as BMAD's resolve_config.py reads it, the record's defaults included."""
+        resolver = project / "_bmad" / "scripts" / "resolve_config.py"
+        proc = self.run(
+            [self.uv, "run", "--no-cache", resolver, "--project-root", project, "--key", f"modules.{MODULE}"],
+            cwd=project,
+            label=label,
+        )
+        return json_of(proc, label).get(f"modules.{MODULE}", {})
 
-    def check_status(self, project: Path) -> None:
+    # -- checks the scenarios share ---------------------------------------------------
+
+    def check_status(self, project: Path, bmad: str) -> None:
         heading("setup.py --status")
         status = self.setup_py(project, "--status", label="setup-status")
         skf_state = [
@@ -360,7 +459,8 @@ class Context:
             check(again.get("status") == "current", "a second setup changes nothing", {"status": again.get("status")})
         else:
             check(status.get("current") is True, "current is true", detail)
-        check((status.get("bmad") or {}).get("version") == BMAD_VERSION, f"bmad {BMAD_VERSION}")
+        installed = (status.get("bmad") or {}).get("version")
+        check(installed == bmad, f"bmad {bmad}", {"status names": installed})
         modules = [entry for entry in status.get("modules", []) if entry.get("module") == MODULE]
         check(len(modules) == 1, "one skf module is installed")
         skf = modules[0]
@@ -438,7 +538,14 @@ class Context:
     def migrate(
         self, project: Path, *flags: str, label: str, ok: tuple[int, ...] = (0,)
     ) -> subprocess.CompletedProcess[str]:
-        return self.run([self.node, CLI, "migrate", "--project-root", project, *flags], cwd=project, label=label, ok=ok)
+        """Run migrate with an empty home folder: it looks there for Skill Forge too, and one that whoever runs this has
+        installed would take Cursor out of agents_left. Every other command keeps the real one, for npm's and uv's
+        caches. The empty one covers migrate's own fallback to uv too, when no Python on PATH is 3.11 or later: that uv
+        finds none of the real one's caches and Pythons."""
+        home = self.work / "empty-home"
+        home.mkdir(exist_ok=True)
+        argv = [self.node, CLI, "migrate", "--project-root", project, *flags]
+        return self.run(argv, cwd=project, label=label, ok=ok, home=home)
 
     def migrate_json(self, project: Path, *flags: str, label: str, ok: tuple[int, ...] = (0,)) -> dict:
         return json_of(self.migrate(project, *flags, "--json", label=label, ok=ok), label)
@@ -450,9 +557,9 @@ class Context:
         project.mkdir()
         print(f"\n### fresh: {project}")
         self.run([self.git, "init", "-q", "."], cwd=project, label="git-init-fresh")
-        self.install(project)
+        self.install(project, self.bmad)
         self.headless_setup(project, "fresh")
-        self.check_status(project)
+        self.check_status(project, self.bmad)
         self.check_module_scripts(project)
         self.check_preflight_per_skill(project)
         heading("BMAD-METHOD's validate_manifests.py on this checkout")
@@ -479,7 +586,7 @@ class Context:
         check(all(kept.values()), f"user state recorded: {', '.join(FIXTURE_KEPT)}")
         check(detect_signals(project), f"migration-1.toml detect finds SKF 12: {detect_signals(project)}")
 
-        self.install(project)
+        self.install(project, self.bmad)
 
         heading("migrate refuses before bmad setup skf, and changes nothing")
         before = file_hashes(project)
@@ -548,15 +655,7 @@ class Context:
         check(not left, "no skills folder holds a retired skill", {"left": left})
 
         heading("migration-1.toml checklist")
-        resolver = project / "_bmad" / "scripts" / "resolve_config.py"
-        resolved = json_of(
-            self.run(
-                [self.uv, "run", "--no-cache", resolver, "--project-root", project, "--key", f"modules.{MODULE}"],
-                cwd=project,
-                label="resolve-config",
-            ),
-            "resolve-config",
-        ).get(f"modules.{MODULE}", {})
+        resolved = self.skf_settings(project)
         check(
             all(resolved.get(key) == value for key, value in restores.items()) and resolved == applied.get("effective"),
             "1. resolve_config --key modules.skf prints every restored value, as effective does",
@@ -621,16 +720,75 @@ class Context:
             diff = differences(hashes, file_hashes(project / rel))
             check(not diff, f"{rel} is unchanged", {"differs": diff[:5]} if diff else "")
 
-        self.check_status(project)
+        self.check_installed_skills(project)
+        self.check_status(project, self.bmad)
+        self.check_module_scripts(project)
+        self.check_preflight_per_skill(project)
+
+    def bmad_upgrade(self, name: str) -> None:
+        project = self.work / name
+        project.mkdir()
+        print(f"\n### bmad-upgrade, {REQUIRED_BMAD} to {self.bmad}: {project}")
+        self.run([self.git, "init", "-q", "."], cwd=project, label="git-init-bmad-upgrade")
+        self.install(project, REQUIRED_BMAD)
+        start = self.record(project, CORE_TOOLS_RECORD)["version"]
+        check(start == REQUIRED_BMAD, f"the project starts on core-tools {REQUIRED_BMAD}", {"installed": start})
+        self.headless_setup(project, "bmad-upgrade", UPGRADE_ANSWERS)
+        self.check_status(project, REQUIRED_BMAD)
+        settings = self.skf_settings(project, "resolve-config-before")
+        check(
+            {key: settings.get(key) for key in UPGRADE_ANSWERS} == UPGRADE_ANSWERS,
+            f"the skf answers are not the defaults: {sorted(UPGRADE_ANSWERS)}",
+            settings,
+        )
+        scripts = file_hashes(project / "_bmad" / MODULE / "scripts")
+
+        heading(f"Move to BMAD core-tools {self.bmad}: add it again, set up, remove what it retires")
+        self.add_core_tools(project, self.bmad, "skills-add-core-tools-again")
+        # What the new record retires of the skills that are there: the older release's, which the add leaves in place.
+        leaving = sorted(
+            name for name in self.retired(project, CORE_TOOLS_RECORD) if (project / SKILLS_DIR / name).exists()
+        )
+        result = self.setup_py(project, label="setup-after-bmad-move")
+        entries = result.get("retired_skills", [])
+        retired = sorted(entry["skill"] for entry in entries)
+        # A retired skill is a problem of its own until it is removed: the new record does not list it.
+        others = [problem for problem in result.get("problems", []) if problem.get("skill") not in retired]
+        check(not others, f"setup.py ran ({result.get('status')}), with no problem but the retired skills", others)
+        check(result.get("pending_questions") == [], "no config question is left unanswered")
+        check(
+            retired == leaving and all(entry.get("module") == "core-tools" for entry in entries),
+            f"setup.py reports what the core tools retire, and nothing else: {', '.join(leaving) or 'none'}",
+            {"installed and retired": leaving, "retired_skills": entries},
+        )
+        if leaving:
+            self.setup_py(project, "--remove-retired", *leaving, label="setup-remove-retired-bmad")
+        left = [name for name in leaving if (project / SKILLS_DIR / name).exists()]
+        check(not left, f"the {len(leaving)} retired skills are gone", {"left": left})
+        end = self.record(project, CORE_TOOLS_RECORD)["version"]
+        check(end == self.bmad, f"the project is now on core-tools {self.bmad}", {"installed": end})
+        after = self.skf_settings(project, "resolve-config-after")
+        check(after == settings, "the skf answers are unchanged", {"before": settings, "after": after})
+        diff = differences(scripts, file_hashes(project / "_bmad" / MODULE / "scripts"))
+        check(
+            scripts and not diff,
+            f"the {len(scripts)} files of _bmad/skf/scripts/ are unchanged",
+            {"differs": diff[:5]},
+        )
+        self.check_installed_skills(project)
+        self.check_status(project, self.bmad)
         self.check_module_scripts(project)
         self.check_preflight_per_skill(project)
 
 
-def answers_toml(questions: list[dict]) -> str:
-    """The default answer of every question, in setup.md's `--module-answers` shape."""
+def answers_toml(questions: list[dict], skf_answers: dict[str, str]) -> str:
+    """An answer to every question, in setup.md's `--module-answers` shape: the one `skf_answers` gives for a key of
+    skf's, and the default for any other."""
     by_module: dict[str, list[tuple[str, object]]] = {}
     for question in questions:
-        by_module.setdefault(question["module"], []).append((question["key"], question.get("default", "")))
+        given = skf_answers if question["module"] == MODULE else {}
+        value = given.get(question["key"], question.get("default", ""))
+        by_module.setdefault(question["module"], []).append((question["key"], value))
     lines: list[str] = []
     for module, entries in by_module.items():
         lines.append(f"[modules.{json.dumps(module)}]")
@@ -711,16 +869,35 @@ def make_work(requested: str | None) -> tuple[Path, bool]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
-    parser.add_argument("scenario", choices=("fresh", "upgrade", "all"))
+    parser.add_argument("scenario", choices=("fresh", "upgrade", "bmad-upgrade", "all"))
+    parser.add_argument(
+        "--bmad",
+        choices=BMAD_RELEASES,
+        default=CORE_TOOLS_RELEASE,
+        help=f"the core-tools release (default: {CORE_TOOLS_RELEASE}, the one the install steps add)",
+    )
+    parser.add_argument(
+        "--core-tools-by",
+        choices=CORE_TOOLS_BY,
+        default=CORE_TOOLS_BY[0],
+        help=f"add the core tools with {SKILLS_CLI} as the docs say (the default), or with the skills CLI that BMAD's own "
+        "installer bundles at that release",
+    )
     parser.add_argument("--work", help="the work folder (default: a new folder under TMPDIR)")
     parser.add_argument("--keep", action="store_true", help="keep the work folder after a passing run")
     parser.add_argument("--fresh-name", default="fresh project", help="the fresh project's folder name")
     parser.add_argument("--upgrade-name", default="acme app", help="the upgrade project's folder name")
+    parser.add_argument("--bmad-upgrade-name", default="bmad move", help="the bmad-upgrade project's folder name")
     args = parser.parse_args(argv)
-    for name in (args.fresh_name, args.upgrade_name):
+    if args.scenario == "bmad-upgrade" and args.bmad == REQUIRED_BMAD:
+        parser.error(f"bmad-upgrade starts at {REQUIRED_BMAD}: --bmad must be a newer release")
+    for name in (args.fresh_name, args.upgrade_name, args.bmad_upgrade_name):
         if not name or Path(name).name != name or name in (".", "..", "logs", "source"):
             parser.error(f"project folder name {name!r} must be one plain folder name")
 
+    # A command's output can hold characters the console's encoding lacks (cp1252 on Windows).
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors="backslashreplace")
     try:
         work, made = make_work(args.work)
     except SystemExit as error:
@@ -731,20 +908,28 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     print(f"checkout: {CHECKOUT}\nwork:     {work}")
     try:
-        context = Context(work)
+        context = Context(work, args.bmad, args.core_tools_by)
         if args.scenario in ("fresh", "all"):
             context.fresh(args.fresh_name)
         if args.scenario in ("upgrade", "all"):
             context.upgrade(args.upgrade_name)
+        if args.scenario in ("bmad-upgrade", "all"):
+            if args.bmad == REQUIRED_BMAD:
+                print(f"\n### bmad-upgrade: not run, {REQUIRED_BMAD} is the release it starts at")
+            else:
+                context.bmad_upgrade(args.bmad_upgrade_name)
     except Failure as error:
         print(f"\nFAIL: {error}", file=sys.stderr)
         print(f"The work folder stays for a look: {work} (command output under logs/)", file=sys.stderr)
         return 1
-    print(f"\nPASS: {args.scenario}")
+    print(f"\nPASS: {args.scenario} (BMAD {args.bmad}, core tools by {args.core_tools_by})")
     if args.keep or not made:
         print(f"Kept: {work}")
     else:
-        shutil.rmtree(work)
+        # Git's objects are read-only, which stops a removal on Windows: that is no reason to fail a run that passed.
+        shutil.rmtree(work, ignore_errors=True)
+        if work.exists():
+            print(f"Not removed in full: {work}")
     return 0
 
 

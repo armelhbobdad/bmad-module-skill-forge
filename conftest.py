@@ -24,11 +24,21 @@ checkout).
 pytest loads this file for every test file under test/, whether
 package.json test:python collects the folder or one file is named on the
 command line; only --noconftest skips it.
+
+It also holds `cpu_growth`, for a test that some work grows no faster than
+its input: a limit on the clock fails on a busy machine. `limit_from`,
+`grandchild` and `stepped_clock` keep a test of a wait or a time limit from
+failing because the machine was slow for a few seconds.
 """
 
 from __future__ import annotations
 
+import math
 import os
+import subprocess
+import time
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -115,3 +125,119 @@ def _hermetic_git_config(tmp_path_factory):
         mp.setenv("GIT_CONFIG_NOSYSTEM", "1")
         mp.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path_factory.getbasetemp()))
         yield
+
+
+def _written(path: Path) -> bool:
+    try:
+        return path.stat().st_size > 0
+    except OSError:
+        return False
+
+
+@pytest.fixture
+def limit_from(monkeypatch):
+    """limit_from(path): a time limit on a child starts once `path` holds something, or once the child has ended.
+
+    A test of a time limit gives a short one to a child that never ends by itself. A slow machine can use that limit up
+    before the child has done what the test looks at, so the child writes `path` when it has.
+    """
+    def start(path: Path) -> None:
+        class Popen(subprocess.Popen):
+            def wait(self, timeout=None):
+                while timeout is not None and not _written(path) and self.poll() is None:
+                    time.sleep(0.01)
+                return super().wait(timeout)
+
+        monkeypatch.setattr(subprocess, "Popen", Popen)
+
+    return start
+
+
+# Says it runs, then writes the last path once the test lets it go. It ends by itself after about a minute.
+GRANDCHILD = """
+import pathlib, sys, time
+started, go, survived = map(pathlib.Path, sys.argv[1:])
+started.write_text("x")
+for _ in range(6000):
+    if go.exists():
+        survived.write_text("x")
+        break
+    time.sleep(0.01)
+"""
+
+
+@pytest.fixture
+def grandchild(tmp_path_factory):
+    """A process a stopped child must take with it. The child runs `argv` (sys.executable comes first); `started` holds
+    something once it runs. After the stop, survived() lets it go and says whether it was still there: it writes nothing
+    before that, however late the stop comes. The paths are arguments, not code, so a Windows path cannot break it."""
+    folder = tmp_path_factory.mktemp("grandchild")
+    started, go, marker = (folder / name for name in ("started", "go", "survived"))
+
+    def survived() -> bool:
+        go.write_text("x")
+        end = time.monotonic() + 2
+        while not marker.exists() and time.monotonic() < end:
+            time.sleep(0.02)
+        return marker.exists()
+
+    return SimpleNamespace(argv=["-c", GRANDCHILD, str(started), str(go), str(marker)], started=started,
+                           survived=survived)
+
+
+@pytest.fixture
+def stepped_clock(monkeypatch):
+    """stepped_clock(mod): mod gets a clock that only its own sleeps move, returned as [seconds].
+
+    A short wait then ends after the same tries on every machine, where a pause could use it up before the second."""
+    def give(mod) -> list[float]:
+        now = [0.0]
+
+        def sleep(seconds: float) -> None:
+            now[0] += seconds
+
+        monkeypatch.setattr(mod, "time", SimpleNamespace(monotonic=lambda: now[0], sleep=sleep))
+        return now
+
+    return give
+
+
+@pytest.fixture
+def cpu_growth():
+    """growth(call, small, large, limit=24): the CPU time call(large) takes, over that of call(small).
+
+    Give two inputs of one shape, the large one 8 times as long as the small one. Work that reads its input once then
+    grows about 8 times and work that reads it again for each of its parts about 64 times, so a test asserts a growth
+    under 24. A fault that reads a bounded stretch again is slow without growing faster than its input: compare that
+    one with a harmless input of the same length, given as `small`. A test that asserts another limit gives it here too.
+
+    Both are CPU time of this process, which other load moves far less than a time on the clock. It still moves it: on a
+    slower core, on a core another program shares or while Python collects its garbage, the same work can take several
+    times as much. So the two are measured in turn, in three rounds or more, and the least of each is compared, the one
+    nearest to the work itself. The least ratio would not do: a slow window for `small` would hide a real fault.
+
+    A growth at or over the limit is measured again, up to nine rounds, so a slow window has to hit every one to fail a
+    test. No round starts once that has used 30 s of CPU time: a fault that takes minutes fails after its first round.
+
+    In a round, each call is repeated until 0.1 s has been used, so one short run, or a coarse clock (15 ms on Windows),
+    does not decide the result.
+    """
+    def cost(call, given) -> float:
+        runs, spent, began = 0, 0.0, time.process_time()
+        while spent < 0.1:
+            call(given)
+            runs, spent = runs + 1, time.process_time() - began
+        return spent / runs
+
+    def growth(call, small, large, limit=24) -> float:
+        began, least_small, least_large = time.process_time(), math.inf, math.inf
+        for done in range(1, 10):
+            least_small = min(least_small, cost(call, small))
+            least_large = min(least_large, cost(call, large))
+            grown = least_large / least_small
+            enough = done >= 3 if grown < limit else time.process_time() - began > 30
+            if enough:
+                break
+        return grown
+
+    return growth

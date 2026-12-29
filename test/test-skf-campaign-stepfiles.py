@@ -878,7 +878,8 @@ def test_activation_checks_the_templates_before_mode_routing() -> None:
             "`{project-root}/_bmad/custom/skf-campaign.toml` or `.user.toml`, or, when it is a bundled template, "
             "add Skill Forge again with the skills CLI at the installed version (`npx skills@~1.12.2 add "
             "\"armelhbobdad/bmad-module-skill-forge#v<version>\" --skill \"*\"`, with -g for a global install; "
-            "a person runs it in their own terminal and reads the security findings before answering, and an agent "
+            "a person runs it and reads the security findings before answering, in their own terminal, not one a coding "
+            "agent opened, where the skills CLI asks nothing, and an agent "
             "never runs it with a flag that skips them; `<version>` is the `version` under `[bmod]` in `bmod-skf/bmod.toml` in your skills folder), then ask "
             "the bmad skill to run `bmad setup skf` from the project root.\"") in flat
     assert ("with the error envelope of `references/campaign-contracts.md` at phase `activation` and with every "
@@ -889,7 +890,7 @@ def test_activation_checks_the_templates_before_mode_routing() -> None:
     events = " ".join(_step("campaign-contracts.md").split())
     assert ("For the non-numbered routing/terminal steps (`resume`, `health-check`), and for a HARD HALT in SKILL.md "
             "On Activation (slug `activation`), emit `\"stage\":null` with the slug.") in events
-    assert ("`activation_steps_append` runs at step 5, after step 3's template check has passed and step 4 has "
+    assert ("`workflow.activation_steps_append` runs at step 5, after step 3's template check has passed and step 4 has "
             "parsed the CLI overrides.") in flat
 
 

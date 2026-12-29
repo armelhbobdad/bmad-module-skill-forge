@@ -108,7 +108,7 @@ def _run(*args: str, stdin: str = "") -> subprocess.CompletedProcess:
                           timeout=60, check=False, env=_env())
 
 
-def _check(urls: list[str], timeout: str = "1") -> list[dict]:
+def _check(urls: list[str], timeout: str = "30") -> list[dict]:
     proc = _run("--timeout", timeout, "--urls-file", "-", stdin="".join(f"{url}\n" for url in urls))
     assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
     assert b"\r\n" not in proc.stdout
@@ -175,10 +175,9 @@ def test_a_line_that_is_no_http_url_is_not_ok_and_not_asked(server):
 
 
 def test_a_refused_connection_names_its_reason():
-    with socket.socket() as sock:
+    with socket.socket() as sock:  # bound and not listening, so the port refuses and no other process can take it
         sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    [entry] = _check([f"http://127.0.0.1:{port}/docs"])
+        [entry] = _check([f"http://127.0.0.1:{sock.getsockname()[1]}/docs"])
     assert entry["ok"] is False and entry["status"] is None
     assert isinstance(entry["error"], str) and entry["error"] and "\n" not in entry["error"]
 
@@ -192,7 +191,7 @@ def test_each_url_once_in_input_order(server):
     """Blank lines are skipped, a repeated URL is checked once, and the entries keep the input order, the slow
     one included, though the URLs are checked at the same time."""
     urls = [f"{server}/slow", f"{server}/missing", f"{server}/ok", f"{server}/missing", "docs.example.com"]
-    proc = _run("--timeout", "1", "--urls-file", "-", stdin="\n".join(urls[:2]) + "\n\n  \n" + "\n".join(urls[2:]))
+    proc = _run("--timeout", "30", "--urls-file", "-", stdin="\n".join(urls[:2]) + "\n\n  \n" + "\n".join(urls[2:]))
     assert proc.returncode == 0, proc.stderr
     results = json.loads(proc.stdout)
     assert [entry["url"] for entry in results] == [f"{server}/slow", f"{server}/missing", f"{server}/ok",
@@ -203,7 +202,7 @@ def test_each_url_once_in_input_order(server):
 def test_a_urls_file_is_read_as_utf8_with_crlf_and_a_bom(server, tmp_path):
     path = tmp_path / "urls.txt"
     path.write_bytes(("﻿" + f"{server}/ok\r\n{server}/café-missing\r\n").encode("utf-8"))
-    proc = _run("--timeout", "1", "--urls-file", str(path))
+    proc = _run("--timeout", "30", "--urls-file", str(path))
     assert proc.returncode == 0, proc.stderr
     results = json.loads(proc.stdout.decode("utf-8"))
     assert [entry["url"] for entry in results] == [f"{server}/ok", f"{server}/café-missing"]

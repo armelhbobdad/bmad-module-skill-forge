@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
   "name": "bmad-module-skill-forge",
-  "version": "14.4.0",
+  "version": "14.6.0",
   "description": "BMAD module: turn code and docs into instructions AI agents can actually follow. Progressive capability tiers (Quick/Forge/Forge+/Deep).",
   "keywords": [
     "bmad",
@@ -63,8 +63,8 @@
     "test:file-refs-tool": "node test/test-validate-file-refs.js && node test/test-validate-docs-drift.js",
     "test:install": "node test/test-installation-components.js && node test/test-pack-contents.js && node test/test-npx-wrapper.js && node test/test-validate-skills.js",
     "test:knowledge": "node test/test-knowledge-base.js",
-    "test:python": "uv run --with pytest --with pyyaml --with jsonschema --with ast-grep-cli==0.51.3 pytest test tests --import-mode=importlib -o \"python_files=test-*.py test_*.py *_test.py\" -v",
-    "test:rehype": "node test/test-rehype-markdown-links.js",
+    "test:python": "uv run --with pytest --with pytest-xdist --with pyyaml --with jsonschema --with ast-grep-cli==0.51.3 pytest test tests --import-mode=importlib -o \"python_files=test-*.py test_*.py *_test.py\" -v",
+    "test:rehype": "node test/test-rehype-markdown-links.js && node test/test-build-docs.js",
     "test:tool-requirements-tool": "node test/test-tool-requirements.js",
     "test:toolsmith-gate": "node test/test-toolsmith-gate.js",
     "test:workflow": "node test/test-workflow-state.js",

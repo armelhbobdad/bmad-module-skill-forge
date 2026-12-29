@@ -1012,12 +1012,12 @@ def test_the_rescope_option_loads_quick_extract_by_its_references_path():
     assert "then load `references/quick-extract.md` to re-extract" in line
 
 
-def test_a_package_id_on_another_host_tries_the_web_search_first():
-    """W3 re-check enhancement-5: a Go module path or a Maven coordinate is searched before the redirect."""
+def test_a_package_id_on_another_host_gets_one_try_before_the_redirect():
+    """W3 re-check enhancement-5: a package page or a Maven coordinate is searched, a Go module path's host is asked."""
     route = _section(_read(RESOLVE_TARGET), "### 2. Route by Kind", "### 3. ")
-    for needle in ("the Go module path `go.uber.org/zap`", "an `unparsed` Maven coordinate `<group>:<artifact>`",
-                   "run the web-search step of §3's `fallthrough` branch; show the redirect only when it finds no "
-                   "GitHub URL", "`bmad-toolsmith`"):
+    for needle in ("such as `go.uber.org/zap`", "an `unparsed` input `<group>:<artifact>`",
+                   "run the web-search step of §3's `fallthrough` branch.", "Take `<group>:<artifact>` as `package_name` and run the same search.",
+                   "they get one try first, and the redirect is shown only when it gives none:", "`bmad-toolsmith`"):
         assert needle in route, needle
     # BMAD v7 retired the BMad Builder skills; Toolsmith replaces them.
     for retired in ("bmad-workflow-builder", "bmad-agent-builder"):
@@ -1169,7 +1169,7 @@ def test_a_url_whose_ref_was_refused_says_so():
                    "URL alone for its default branch."):
         assert needle in refused, needle
     [gate] = [line for line in route.splitlines() if line.startswith("**GATE [default: HALT]**")]
-    assert "(for `unparsed`, the one `refused_ref` or `targets` selects)" in gate
+    assert "(for `unparsed`, the one `refused_ref` or `targets` selects, or the " in gate
     out = _resolver().parse_target("https://github.com/o/r/tree/v1$HOME/packages/a")
     assert (out["kind"], out["refused_ref"], out["targets"], out["ref"]) == ("unparsed", "v1$HOME", None, None)
     for target in ("https://github.com/o/r/tree/v1/packages/a", "lodash axios", "a skill for onboarding"):
@@ -1203,9 +1203,9 @@ def test_several_targets_point_at_batch_mode():
     for sentence in prose:
         assert parse(sentence)["targets"] is None, sentence
     [gate] = [line for line in route.splitlines() if line.startswith("**GATE [default: HALT]**")]
-    assert "emit the redirect for the kind (for `unparsed`, the one `refused_ref` or `targets` selects)" in gate
+    assert "emit the redirect for the kind (for `unparsed`, the one `refused_ref` or `targets` selects, or the " in gate
     halt = _filled(_staged(gate, "halt.json"))
-    assert (halt["reason"], halt["details"]) == ("<the redirect's first sentence>", {"kind": "<kind>"})
+    assert (halt["reason"], halt["details"]) == ("<the redirect's first sentence>", {"kind": "<the kind whose redirect was shown>", "cause": "<cause>"})
     assert "  targets:" in _resolver().__doc__
     when = _paragraph(_section(_read(DOCS), "### Quick Skill (QS)", "**Agent:**"), "**When to Use:**")
     assert ("Quick Skill compiles one target per run, so an input that names several packages or URLs, such as "
@@ -1218,20 +1218,21 @@ def test_the_fallthrough_branch_holds_only_the_web_search():
     the web search registry-resolution.md held until #1173."""
     registry = _step("### 3. Registry Resolution", "### 3a. ")
     [fallthrough] = [line for line in registry.splitlines() if line.startswith('- **On `status: "fallthrough"`**')]
-    for needle in ('Search the web for `"{package_name} github repository"`, spending at most 15 seconds, and read '
+    for needle in ('Otherwise search the web for `"{package_name} github repository"`, spending at most 15 seconds, and read '
                    "the top results for a `github.com/<owner>/<repo>` URL.",
                    "Take a URL only when that repository is the package's source",
-                   "(`uber-go/zap` for `go.uber.org/zap`, `google/guava` for `com.google.guava:guava`)",
+                   "(`serde-rs/serde` for `docs.rs/serde`, `google/guava` for `com.google.guava:guava`)",
                    "keep a `/tree/<ref>/<folder>` URL whole when the package is one folder of a larger repository.",
-                   "If web search also finds no such URL in those 15 seconds, HARD HALT below."):
+                   "If web search also finds no such URL in those 15 seconds, a package page that §2 sent here gets §2's redirect "
+                   "for it, and in headless mode §2's GATE. For any other input, a Maven coordinate among them, HARD HALT below."):
         assert needle in fallthrough, needle
     for stale in ("registry.npmjs.org", "pypi.org/pypi", "crates.io/api", "by hand", "{registryResolutionData}"):
         assert stale not in fallthrough, stale
     assert "registryResolutionData" not in _read(RESOLVE_TARGET).split("---\n", 2)[1]
     assert "`skills/skf-quick-skill/references/resolve-target.md` §3" in _resolver().__doc__
-    # The Go and Maven examples it names parse as the kinds that reach the search.
+    # The package page and the Maven coordinate it names parse as the kinds that reach the search.
     parse = _resolver().parse_target
-    assert parse("go.uber.org/zap")["kind"] == "other-host"
+    assert (parse("docs.rs/serde")["kind"], parse("docs.rs/serde")["host"]) == ("other-host", "docs.rs")
     assert parse("com.google.guava:guava")["kind"] == "unparsed"
 
 
@@ -1469,7 +1470,7 @@ def test_every_kind_the_parser_returns_has_a_route():
     for kind in ("other-host", "local-path", "unparsed"):
         assert f"  - **`{kind}`**" in route, kind
     [gate] = [line for line in route.splitlines() if line.startswith("**GATE [default: HALT]**")]
-    assert "exit code 3 (resolution-failure)" in gate and '"details": {"kind": "<kind>"}' in gate
+    assert "exit code 3 (resolution-failure)" in gate and '"details": {"kind": "<the kind whose redirect was shown>", "cause": "<cause>"}' in gate
 
 
 def test_every_status_the_resolver_returns_has_a_branch():
@@ -1551,11 +1552,23 @@ def test_the_tag_check_reads_the_github_probe_listing():
     assert "gh api" not in check
     block = _bash_block(check, " tags ")
     assert block == ("uv run {githubProbe} tags --repo='{owner}/{repo}' --version='{target_version}' "
-                     "--name='{package_name or repo_name}' --limit 5\n")
+                     "--name='{package_name or repo_name}' --limit 5 [--want='{each of version_tags}' ...]\n")
+    assert ("\nPass one `--want` for each of the `version_tags` §2's `ask-module-host` gave, in their order: the tags of a Go module "
+            "that lies in a folder, the nearest folder first, such as `service/s3/types/v1.50.0` and `service/s3/v1.50.0`, which come "
+            "before the repository's own `v1.50.0`. The probe's `found` names those the repository has, and its `version_match` the "
+            "repository's own; §4 checks a tag that `needs_go_mod` holds and can take another of them. When a `version_tag`, the first of "
+            "them, was given and `match` is another tag, go by `version_tag_required`:\n") in check
     probe = _load(GITHUB_PROBE, "skf_github_probe_for_quick_contract")
-    for field in ("match", "tags", "nearest"):
+    args = probe._build_parser().parse_args(["tags", "--repo", "o/r", "--version=v1.50.0", "--name=s3", "--limit", "5",
+                                             "--want=service/s3/types/v1.50.0", "--want=service/s3/v1.50.0"])
+    assert args.want == ["service/s3/types/v1.50.0", "service/s3/v1.50.0"]
+    for field in ("match", "version_match", "found", "tags", "nearest"):
         assert field in probe._EMPTY["tags"], field
-    assert '- **`status: "ok"` with `match` set**: set `source_ref` ← `match`' in check
+    assert "A version that ends in `+incompatible`, Go's mark for a module without a go.mod, is looked for without it when no tag has it." in (
+        " ".join(probe.__doc__.split()))
+    assert ('- **`status: "ok"` with `match` set**: set `source_ref` ← `match`, which replaces a `/tree/` URL\'s ref. Step 3\'s '
+            "ref-aware source reading uses this value to fetch from the tagged commit. Drop a `+incompatible` at the end of "
+            "`target_version`: it is a mark of Go's, and no part of the version. Proceed to §4.\n") in check
     assert '- **`status: "ok"` with `match` null**: the listing lacks the tag.' in check
     assert "{the probe's `nearest`, else its `tags`" in check
     [unavailable] = [line for line in check.splitlines() if line.startswith('- **`status: "unavailable"`')]

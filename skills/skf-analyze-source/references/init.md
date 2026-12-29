@@ -135,7 +135,7 @@ uv run {skillInventoryHelper} "{skills_output_folder}"
 "**Existing skills detected:**
 {list each existing skill name and path}
 
-These units will be flagged as 'already skilled' during analysis. If source changes are detected, I'll recommend running update-skill instead of generating new briefs."
+These units will be flagged as 'already skilled' during analysis. If source changes are detected, I'll recommend running update-skill (create-stack-skill for a stack skill) instead of generating new briefs."
 
 **IF existing briefs found:**
 "**Briefs with no compiled skill yet:** {list each name and path}. Their units are analyzed again; a brief is rewritten only when you confirm its unit."

@@ -2165,9 +2165,11 @@ class TestSnippetLengthBounds:
             assert figure.findall(path.read_text(encoding="utf-8")) == [budget] * count, path.name
         assert f"past its {mod.SNIPPET_TOKEN_CEILING}-token ceiling" in sections.read_text(encoding="utf-8")
         stated = {}
-        for path in sorted(p for root in (skills, REPO_ROOT / "docs") for p in root.rglob("*") if p.is_file()):
+        # Not __pycache__: another process that loads a script there writes and renames files while this reads.
+        for path in sorted(p for root in (skills, REPO_ROOT / "docs") for p in root.rglob("*")
+                           if "__pycache__" not in p.parts and p.is_file()):
             data = path.read_bytes()
-            if b"\0" in data:  # a binary file, such as a bytecode cache
+            if b"\0" in data:  # a binary file, such as an image
                 continue
             for number in figure.findall(data.decode("utf-8", errors="replace")):
                 stated.setdefault(number, []).append(path.relative_to(REPO_ROOT).as_posix())

@@ -52,7 +52,7 @@ From the brief, apply scope and pattern filters:
 - `scope.include`: file globs to include
 - `scope.exclude`: file globs to exclude
 
-At Forge tier and above the recipe runner (§4) applies these globs to the source tree itself: its `files_in_scope_list` and `files_without_recipes_list` are the filtered file list, and `files_in_scope` its count. Where a step reads the list without the runner (at Quick tier, for a `component-library` brief (§2c), and in a §4 branch that extracts without the runner), resolve `{extractPublicApiHelper}` as §4 does and build it from the source tree resolved in step 1 by step 1 of `{entryPointsByHandData}`. When a call of that file fails as its step 4 says, **HARD HALT** (exit code 4, `write-failed`, phase `extract`, or exit code 3, `helper-missing`, when the helper is missing): "Cannot list or count the public API: {its `error:` line}. Fix the brief, or ask the bmad skill to run `bmad setup skf` from the project root, then re-run create-skill."
+At Forge tier and above the recipe runner (§4) applies these globs to the source tree itself: its `files_in_scope_list` and `files_without_recipes_list` are the filtered file list, and `files_in_scope` its count. Where a step reads the list without the runner (at Quick tier, for a `component-library` brief (§2c), and in a §4 branch that extracts without the runner), resolve `{extractPublicApiHelper}` as §4 does and build it from the source tree resolved in step 1 by step 1 of `{entryPointsByHandData}`. A Quick-tier source on github.com is listed at `HEAD`, whatever `source_ref` the brief holds. A repository on another host (`{github_repo}` is null) has no list yet: build it once §2a has read the source into a tree. When a call of that file fails as its step 4 says, **HARD HALT** (exit code 4, `write-failed`, phase `extract`, or exit code 3, `helper-missing`, when the helper is missing): "Cannot list or count the public API: {its `error:` line}. Fix the brief, or ask the bmad skill to run `bmad setup skf` from the project root, then re-run create-skill."
 
 ### 2a. Resolve Source Access
 
@@ -62,9 +62,17 @@ At Forge tier and above the recipe runner (§4) applies these globs to the sourc
 
 Load `{sourceResolutionData}` completely. It says which brief field picks the ref and how to choose between several matching tags, and it holds the tag warnings, the Local Source Warning, Source Commit Capture and Version Reconciliation.
 
-**Local source, or a Quick-tier remote source:** nothing to resolve. Apply the Local Source Warning to a local path. A Quick-tier remote source is read through `gh_bridge` in §4, and its `source_ref` is `HEAD`.
+**Local source, or a Quick-tier source on github.com** (`{github_repo}` is set)**:** nothing to resolve. Apply the Local Source Warning to a local path. The Quick-tier source is read through `gh_bridge` in §4, and its `source_ref` is `HEAD`.
 
-**Remote source at Forge, Forge+ or Deep tier:** load `{remoteSourceAccessData}` and follow its **Read the Source Into a Private Tree** section: it reads the source into the private tree `{source_tree}` names, which step 7 and every HALT after this close, and binds `{source_root}`, `{resolved-source-path}` and `{remote_clone_path}`.
+**Every other remote source** (at Forge, Forge+ or Deep tier; at Quick tier, a repository on another host than github.com)**:** load `{remoteSourceAccessData}` and follow its **Read the Source Into a Private Tree** section: it reads the source into the private tree `{source_tree}` names, which step 7 and every HALT after this close, and binds `{source_root}`, `{resolved-source-path}` and `{remote_clone_path}`. A Quick-tier run reads that tree as it reads a local folder: the Quick strategy of §4, every export T1-low.
+
+**A repository on another host than github.com that git could not read** (`{remoteSourceAccessData}` sends the run here)**:** no other tool of this run reads that host, and a repository of the same name on GitHub is another repository. **HARD HALT** (exit code 3, `source-not-found`, phase `extract`): "Could not read `{source_repo}`: {source_resolve_message}. Skill Forge reads a repository on another host than github.com only through git. Clone it and set `source_repo` in the brief to that folder. {access} Then re-run create-skill." `{host}` is the host the address names, without a port, and `{access}` goes by the kind of address:
+
+- `https://`, or no scheme and a `/` after the host or its port: "If `gh` is signed in to the host, `gh auth setup-git --hostname='{host}'` lets git read it too."
+- SSH (`ssh://`, or a `:` after the host as in `git@{host}:owner/name`): "Or check that your SSH key has access to {host}. If `gh` is signed in to the host, you can also write the address in its `https://` form and run `gh auth setup-git --hostname='{host}'`, which has no effect on an SSH address."
+- Any other: leave it out.
+
+When `{source_resolve_status}` is `skipped`, leave `{access}` out. When `{source_resolve_reason}` is `git-unavailable`, leave it out too and put "Install git, or clone the repository on another machine and set `source_repo` in the brief to a copy of that folder." in place of the "Clone it" sentence.
 
 Then run Source Commit Capture and Version Reconciliation from `{sourceResolutionData}` on `{source_root}`.
 
@@ -113,7 +121,7 @@ If `{ccc_discovery}` is empty or not in context: proceed with existing file orde
 
 **Skip this section entirely if `source_type: "docs-only"`:** there is no source tree to scan.
 
-**Remote source guard:** if `source_root` is still a remote URL after §2a, there is no local tree to walk, and the helper refuses a source root that is not a directory. That happens for a Quick-tier remote source, which §2a never clones, and for a remote source §2a could not read into a tree, which it falls back to reading like Quick tier. Skip the scan and continue to §2c: record `authoritative_files_scan: {not_scanned: "remote source not cloned"}` for the evidence report and display "**Authoritative files scan skipped:** `{source_repo}` was not cloned in this run, so authoritative AI documentation files (`llms.txt`, `AGENTS.md` and the like) outside the brief's scope were not looked for. A run with a local tree (a local checkout, or a remote source cloned at Forge tier or higher) scans them."
+**Remote source guard:** if `source_root` is still a remote URL after §2a, there is no local tree to walk, and the helper refuses a source root that is not a directory. That happens for a Quick-tier source on github.com, which §2a never clones, and for a remote source §2a could not read into a tree, which it falls back to reading like Quick tier. Skip the scan and continue to §2c: record `authoritative_files_scan: {not_scanned: "remote source not cloned"}` for the evidence report and display "**Authoritative files scan skipped:** `{source_repo}` was not cloned in this run, so authoritative AI documentation files (`llms.txt`, `AGENTS.md` and the like) outside the brief's scope were not looked for. A run with a local tree (a local checkout, or a remote source cloned at Forge tier or higher) scans them."
 
 Load `{authoritativeFilesProtocol}` and execute it: it scans the source tree for authoritative AI documentation files (`llms.txt`, `AGENTS.md`, `.cursorrules` and the like) the brief's scope filters left out, and records each decision in the brief at once, so re-runs replay it.
 

@@ -21,7 +21,7 @@ When `source_repo` is a remote URL (GitHub URL or owner/repo format) and the tie
 - The extraction step warns the user explicitly before degrading: a silent drop from AST (T1) to source reading (T1-low) would leave them trusting a lower-confidence result without knowing it changed
 - **create-skill:** the warning includes actionable guidance (clone locally and update `source_repo` in the brief to the local path)
 - **update-skill:** does not degrade to source reading for a remote skill: when it cannot get the commit to read, it stops before change detection (`init:source-tree`), since reading any other tree would compare the skill with the wrong code; when only the network is down, it reads the pinned commit from the workspace clone.
-- Extraction proceeds using Quick tier strategy (source reading via gh_bridge, resolved as `gh api` commands or direct file I/O; see `knowledge/tool-resolution.md`)
+- Extraction proceeds using Quick tier strategy (source reading via gh_bridge at `source_ref`, the ref the run records, or direct file I/O; see `knowledge/tool-resolution.md`)
 - All results labeled T1-low with `[SRC:...]` citations
 - The degradation reason is recorded in the evidence report
 

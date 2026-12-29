@@ -39,6 +39,7 @@
  * with, so it never reports success while SKF 13 cannot start.
  */
 
+const os = require('node:os');
 const path = require('node:path');
 const fs = require('fs-extra');
 const yaml = require('js-yaml');
@@ -65,8 +66,9 @@ const {
   unreadableModuleText,
 } = require('./project-state');
 const { findPython, preflightConfig, readTomlFiles, resolveConfig } = require('./python');
+const { UNIVERSAL_FOLDER, usesUniversalFolder } = require('./skills-cli');
 const { v6UpgradeText } = require('./steps');
-const { CONFIG_QUESTIONS, FOLDER_KEYS, LIST_KEYS, MODULE_CODE, MODULE_DEFAULTS } = require('./v13-defaults');
+const { CONFIG_QUESTIONS, FOLDER_KEYS, LIST_KEYS, MODULE_CODE, MODULE_DEFAULTS, RECORD_FOLDER } = require('./v13-defaults');
 
 const BACKUP_PREFIX = '.skf-v12-backup-';
 const CUSTOM_CONFIG = path.join('_bmad', 'custom', 'config.toml');
@@ -585,11 +587,26 @@ function listRestore(key, v12Value, layered, own = null) {
   return { value: own ? [...own, ...missing] : missing, expect, note };
 }
 
+/** The scopes whose .agents/skills holds the bmod-skf record: `project`, and `global` for the home folder (-g). */
+async function universalScopes(projectDir) {
+  const scopes = [];
+  for (const [scope, dir] of [
+    ['project', projectDir],
+    ['global', os.homedir()],
+  ]) {
+    if (await isFile(path.join(dir, UNIVERSAL_FOLDER, RECORD_FOLDER, 'bmod.toml'))) scopes.push(scope);
+  }
+  return scopes;
+}
+
 /**
  * For each IDE the SKF 12 install named, its skills folder when no SKF 13
  * skill will be left there: no bmod-skf record and no skf-* folder that stays.
+ * An IDE the skills CLI installs into .agents/skills instead is served by the
+ * bmod-skf record there, in one of the scopes `universal` (universalScopes),
+ * and is not left.
  */
-async function agentsLeftWithoutSkf(projectDir, ideCodes, moves) {
+async function agentsLeftWithoutSkf(projectDir, ideCodes, moves, universal) {
   const platforms = platformsByCode();
   const moving = new Set(moves.map((move) => move.path));
   const left = [];
@@ -598,10 +615,11 @@ async function agentsLeftWithoutSkf(projectDir, ideCodes, moves) {
     const platform = platforms.get(code);
     if (!platform?.folder || seen.has(platform.folder)) continue;
     seen.add(platform.folder);
+    if (universal.some((scope) => usesUniversalFolder(code, scope))) continue;
     const dir = path.join(projectDir, platform.folder);
     const names = await fs.readdir(dir).catch(() => []);
     const stays = names.some(
-      (name) => (name === `bmod-${MODULE_CODE}` || name.startsWith('skf-')) && !moving.has(posix(path.join(platform.folder, name))),
+      (name) => (name === RECORD_FOLDER || name.startsWith('skf-')) && !moving.has(posix(path.join(platform.folder, name))),
     );
     if (!stays) left.push({ ide: code, name: platform.name, folder: posix(platform.folder) });
   }
@@ -691,8 +709,9 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
   const ideCodes = [
     ...new Set([...(Array.isArray(manifest?.ides) ? manifest.ides : []), ...(Array.isArray(v12?.ides) ? v12.ides : [])]),
   ].filter((code) => typeof code === 'string');
+  const universal = await universalScopes(root);
   const agentsLeft = planned.moves.some((move) => move.kind.startsWith('ide-'))
-    ? await agentsLeftWithoutSkf(root, ideCodes, planned.moves)
+    ? await agentsLeftWithoutSkf(root, ideCodes, planned.moves, universal)
     : [];
   const sidecar = await fs.pathExists(path.join(root, SIDECAR_DIR));
   const gitignore = sidecar && !(await gitignoreCovers(root));
@@ -726,6 +745,9 @@ async function planMigration(projectDir, { now = new Date(), env = process.env }
     notes,
     warnings,
     agentsLeft,
+    // The scopes whose .agents/skills holds Skill Forge, so the text names them for Kiro, and gives it no command: one could only
+    // put Skill Forge into the project's .agents/skills, again or as a second copy.
+    universalScopes: universal,
     // A version only, so nothing else reaches a command the user runs (skf-preflight.py's VERSION_RE); null for none.
     installedVersion: /^[\dA-Za-z][\dA-Za-z.+-]*$/.test(recorded) ? recorded : null,
     sidecar: sidecar ? posix(SIDECAR_DIR) : null,
@@ -813,9 +835,36 @@ async function applyRestores(plan, { env }) {
 }
 
 /**
+ * Take the `wrote` bytes of a failed append off `file` again, which `fd` has
+ * open; false when they may still be there. They stay when another process has
+ * changed the file since, or put another in its place: a cut could take a line
+ * of its own. The cut goes through a handle of its own, as Windows does not cut
+ * a file through one opened to append.
+ */
+async function takeBack(file, fd, end, wrote) {
+  if (wrote === 0) return true;
+  let cut;
+  try {
+    cut = await fs.open(file, 'r+');
+    const held = await fs.fstat(fd, { bigint: true });
+    const named = await fs.fstat(cut, { bigint: true });
+    if (named.dev !== held.dev || named.ino !== held.ino || named.size !== BigInt(end + wrote)) return false;
+    await fs.ftruncate(cut, end);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (cut !== undefined) await fs.close(cut).catch(() => {});
+  }
+}
+
+/**
  * Append `entry` to the project's .gitignore, on its own line, leaving every
  * byte already there as it is. A .gitignore that is missing is created; one
- * that cannot be read throws, and is not written.
+ * that cannot be read throws, and is not written. A failed write takes off
+ * again what it wrote, or its error says that the line may be left cut. An
+ * error that comes only when the file is closed is thrown as it is: the line
+ * is then written, and may still not have reached the disk.
  */
 async function appendGitignore(projectDir, entry) {
   const file = path.join(projectDir, '.gitignore');
@@ -827,7 +876,26 @@ async function appendGitignore(projectDir, entry) {
     bytes = Buffer.alloc(0);
   }
   const lead = bytes.length > 0 && bytes.at(-1) !== 0x0a ? '\n' : '';
-  await fs.appendFile(file, `${lead}${entry}\n`);
+  const line = Buffer.from(`${lead}${entry}\n`);
+  const fd = await fs.open(file, 'a');
+  try {
+    const { size: end } = await fs.fstat(fd);
+    let wrote = 0;
+    try {
+      while (wrote < line.length) {
+        const { bytesWritten } = await fs.write(fd, line, wrote);
+        wrote += bytesWritten;
+      }
+    } catch (error) {
+      // Cut to `_bmad/`, the line would keep the whole install out of git.
+      if (!(await takeBack(file, fd, end, wrote))) error.message += `; the line \`${entry}\` may be left cut in the file`;
+      throw error;
+    }
+  } catch (error) {
+    await fs.close(fd).catch(() => {}); // the user reads the error of the write
+    throw error;
+  }
+  await fs.close(fd);
 }
 
 /**

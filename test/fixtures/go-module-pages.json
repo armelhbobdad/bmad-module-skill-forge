@@ -1,0 +1,62 @@
+{
+  "go.uber.org/zap/zapcore": {
+    "status": 200,
+    "page": "<!DOCTYPE html>\n<html>\n    <head>\n        <meta name=\"go-import\" content=\"go.uber.org/zap git https://github.com/uber-go/zap\">\n        <meta name=\"go-source\" content=\"go.uber.org/zap https://github.com/uber-go/zap https://github.com/uber-go/zap/tree/master{/dir} https://github.com/uber-go/zap/tree/master{/dir}/{file}#L{line}\">\n        <meta http-equiv=\"refresh\" content=\"0; url=https://pkg.go.dev/go.uber.org/zap/zapcore\">\n    </head>\n    <body>\n        Nothing to see here. Please <a href=\"https://pkg.go.dev/go.uber.org/zap/zapcore\">move along</a>.\n    </body>\n</html>\n"
+  },
+  "k8s.io/client-go": {
+    "status": 200,
+    "page": "\n            <html><head>\n                  <meta name=\"go-import\"\n                        content=\"k8s.io/client-go\n                                 git https://github.com/kubernetes/client-go\">\n                  <meta name=\"go-source\"\n                        content=\"k8s.io/client-go\n                                 https://github.com/kubernetes/client-go\n                                 https://github.com/kubernetes/client-go/tree/master{/dir}\n                                 https://github.com/kubernetes/client-go/blob/master{/dir}/{file}#L{line}\">\n            </head></html>\n        "
+  },
+  "golang.org/x/net": {
+    "status": 200,
+    "page": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<title>The Go Programming Language</title>\n<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"/>\n<meta name=\"go-import\" content=\"golang.org/x/net git https://go.googlesource.com/net\">\n<meta http-equiv=\"refresh\" content=\"0; url=https://pkg.go.dev/golang.org/x/net\">\n</head>\n<body>\n<a href=\"https://pkg.go.dev/golang.org/x/net\">Redirecting to documentation...</a>\n</body>\n</html>\n"
+  },
+  "golang.org/x/tools/gopls": {
+    "status": 200,
+    "page": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<title>The Go Programming Language</title>\n<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"/>\n<meta name=\"go-import\" content=\"golang.org/x/tools git https://go.googlesource.com/tools\">\n<meta http-equiv=\"refresh\" content=\"0; url=https://pkg.go.dev/golang.org/x/tools/gopls\">\n</head>\n<body>\n<a href=\"https://pkg.go.dev/golang.org/x/tools/gopls\">Redirecting to documentation...</a>\n</body>\n</html>\n"
+  },
+  "gopkg.in/yaml.v3": {
+    "status": 200,
+    "page": "\n<html>\n<head>\n<meta name=\"go-import\" content=\"gopkg.in/yaml.v3 git https://gopkg.in/yaml.v3\">\n<meta name=\"go-source\" content=\"gopkg.in/yaml.v3 _ https://github.com/go-yaml/yaml/tree/v3.0.1{/dir} https://github.com/go-yaml/yaml/blob/v3.0.1{/dir}/{file}#L{line}\">\n</head>\n<body>\ngo get gopkg.in/yaml.v3\n</body>\n</html>\n"
+  },
+  "google.golang.org/protobuf": {
+    "status": 200,
+    "page": "<!DOCTYPE html>\n<html>\n<head>\n<meta name=\"go-import\" content=\"google.golang.org/protobuf git https://github.com/protocolbuffers/protobuf-go\">\n\n<meta http-equiv=\"refresh\" content=\"0; url=https://pkg.go.dev/google.golang.org/protobuf\">\n</head>\n<body>\n<a href=\"https://pkg.go.dev/google.golang.org/protobuf\">Redirecting to documentation...</a>\n</body>\n</html>\n"
+  },
+  "cloud.google.com/go/storage": {
+    "status": 200,
+    "page": "<!DOCTYPE html>\n<html>\n  <head>\n    \n    <meta name=\"go-import\" content=\"cloud.google.com/go git https://github.com/googleapis/google-cloud-go\">\n    <meta name=\"go-source\" content=\"cloud.google.com/go https://github.com/googleapis/google-cloud-go https://github.com/GoogleCloudPlatform/gcloud-golang/tree/master{/dir} https://github.com/GoogleCloudPlatform/gcloud-golang/tree/master{/dir}/{file}#L{line}\">\n    <meta name=\"robots\" content=\"noindex\">\n    <meta http-equiv=\"refresh\" content=\"0; url=https://pkg.go.dev/cloud.google.com/go/storage\">\n  </head>\n  <body>\n    Redirecting to <a href=\"https://pkg.go.dev/cloud.google.com/go/storage\">pkg.go.dev/cloud.google.com/go/storage</a>.\n  </body>\n</html>\n"
+  },
+  "go.etcd.io/etcd/client/v3": {
+    "status": 200,
+    "page": "<!DOCTYPE html>\n<html>\n<head>\n<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"/>\n<meta name=\"go-import\" content=\"go.etcd.io/etcd git https://github.com/etcd-io/etcd\">\n<meta name=\"go-source\" content=\"go.etcd.io/etcd https://github.com/etcd-io/etcd https://github.com/etcd-io/etcd/tree/master{/dir} https://github.com/etcd-io/etcd/blob/master{/dir}/{file}#L{line}\">\n<meta http-equiv=\"refresh\" content=\"0; url=https://pkg.go.dev/go.etcd.io/etcd//client/v3\">\n</head>\n<body>\nNothing to see here; <a href=\"https://pkg.go.dev/go.etcd.io/etcd//client/v3\">see the package on godoc</a>.\n</body>\n</html>"
+  },
+  "go.mongodb.org/mongo-driver/v2": {
+    "status": 200,
+    "page": "<!DOCTYPE html>\n<html lang=\"en\">\n    <head>\n    <meta http-equiv=\"refresh\" content=\"5; url=https://pkg.go.dev/go.mongodb.org/mongo-driver/v2\">\n    <meta name=\"go-import\" content=\"go.mongodb.org/mongo-driver git https://github.com/mongodb/mongo-go-driver.git\">\n    <meta name=\"go-source\" content=\"go.mongodb.org/mongo-driver https://github.com/mongodb/mongo-go-driver https://github.com/mongodb/mongo-go-driver/tree/master{/dir} https://github.com/mongodb/mongo-go-driver/blob/master{/dir}/{file}#L{line}\">\n</head>\n<body>Redirecting to docs...</body>\n</html>\n"
+  },
+  "helm.sh/helm/v3": {
+    "status": 200,
+    "page": "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=go-import content=\"helm.sh/helm/v3 git https://github.com/helm/helm\"><meta name=go-source content=\"helm.sh/helm/v3 git https://github.com/helm/helm https://github.com/helm/helm/tree/dev-v3{/dir} https://github.com/helm/helm/blob/dev-v3{/dir}/{file}#L{line}\"><meta http-equiv=refresh content=\"0; url=https://github.com/helm/helm\"></head><body>Nothing to see here; <a href=https://github.com/helm/helm>move along</a>.</body></html>"
+  },
+  "gonum.org/v1/gonum": {
+    "status": 404,
+    "page": "<!doctype html><html lang=\"en-us\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta http-equiv=\"x-ua-compatible\" content=\"IE=edge\"><meta name=\"generator\" content=\"Source Themes Academic 4.8.0\"><meta name=\"author\" content=\"Gonum Numerical Packages\"><meta name=\"description\" content=\"Consistent, composable, and comprehensible scientific code\"><meta name=\"theme-color\" content=\"#2962ff\"><meta property=\"twitter:card\" content=\"summary_large_image\"><meta property=\"og:site_name\" content=\"Gonum\"><meta property=\"og:url\" content=\"https://www.gonum.org/404.html\"><meta property=\"og:title\" content=\"404 Page not found | Gonum\"><meta property=\"og:description\" content=\"Consistent, composable, and comprehensible scientific code\"><meta property=\"og:image\" content=\"https://www.gonum.org/media/gophernumerical.png\"><meta property=\"twitter:image\" content=\"https://www.gonum.org/media/gophernumerical.png\"><meta property=\"og:locale\" content=\"en-us\"><meta name=\"go-import\" content=\"gonum.org/v1/exp git https://github.com/gonum/exp\"><meta name=\"go-import\" content=\"gonum.org/v1/gonum git https://github.com/gonum/gonum\"><meta name=\"go-import\" content=\"gonum.org/v1/hdf5 git https://github.com/gonum/hdf5\"><meta name=\"go-import\" content=\"gonum.org/v1/netlib git https://github.com/gonum/netlib\"><meta name=\"go-import\" content=\"gonum.org/v1/plot git https://github.com/gonum/plot\"><meta name=\"go-import\" content=\"gonum.org/v1/tools git https://github.com/gonum/tools\"><meta name=\"go-source\" content=\"gonum.org/v1/exp https://github.com/gonum/exp/ https://github.com/gonum/exp/tree/master{/dir} https://github.com/gonum/exp/blob/master{/dir}/{file}#L{line}\"><meta name=\"go-source\" content=\"gonum.org/v1/gonum https://github.com/gonum/gonum/ https://github.com/gonum/gonum/tree/master{/dir} https://github.com/gonum/gonum/blob/master{/dir}/{file}#L{line}\"><meta name=\"go-source\" content=\"gonum.org/v1/hdf5 https://github.com/gonum/hdf5/ https://github.com/gonum/hdf5/tree/master{/dir} https://github.com/gonum/hdf5/blob/master{/dir}/{file}#L{line}\"><meta name=\"go-source\" content=\"gonum.org/v1/netlib https://github.com/gonum/netlib/ https://github.com/gonum/netlib/tree/master{/dir} https://github.com/gonum/netlib/blob/master{/dir}/{file}#L{line}\"><meta name=\"go-source\" content=\"gonum.org/v1/plot https://github.com/gonum/plot/ https://github.com/gonum/plot/tree/master{/dir} https://github.com/gonum/plot/blob/master{/dir}/{file}#L{line}\"><meta name=\"go-source\" content=\"gonum.org/v1/tools https://github.com/gonum/tools/ https://github.com/gonum/tools/tree/master{/dir} https://github.com/gonum/tools/blob/master{/dir}/{file}#L{line}\"><title>404 Page not found | Gonum</title></head>"
+  },
+  "mvdan.cc/sh/v3": {
+    "status": 200,
+    "page": "<!DOCTYPE html>\n<head>\n\t<meta http-equiv=\"content-type\" content=\"text/html; charset=utf-8\">\n\t<meta name=\"go-import\" content=\"mvdan.cc/sh/v3 git https://github.com/mvdan/sh\">\n\t<meta name=\"go-source\" content=\"mvdan.cc/sh/v3 https://github.com/mvdan/sh https://github.com/mvdan/sh/tree/HEAD{/dir} https://github.com/mvdan/sh/blob/HEAD{/dir}/{file}#L{line}\">\n\t<meta http-equiv=\"refresh\" content=\"0; url=https://github.com/mvdan/sh\">\n</head>\n</html>\n"
+  },
+  "filippo.io/age": {
+    "status": 200,
+    "page": "<head><meta name=\"go-import\" content=\"filippo.io/age git https://github.com/FiloSottile/age\">"
+  },
+  "modernc.org/sqlite": {
+    "status": 200,
+    "page": "<!DOCTYPE html>\n<html>\n<head>\n<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"/>\n<meta name=\"go-import\" content=\"modernc.org/sqlite git https://gitlab.com/cznic/sqlite\">\n<meta name=\"go-source\" content=\"modernc.org/sqlite _ https://gitlab.com/cznic/sqlite/-/tree/master{/dir} https://gitlab.com/cznic/sqlite/-/blob/master{/dir}/{file}#L{line}\">\n<meta http-equiv=\"refresh\" content=\"0; url=https://pkg.go.dev/modernc.org/sqlite\">\n</head>\n<body>\nRedirecting to docs at <a href=\"https://pkg.go.dev/modernc.org/sqlite\">pkg.go.dev/modernc.org/sqlite</a>...\n</body>\n</html>\n"
+  },
+  "gitlab.gnome.org/GNOME/glib": {
+    "status": 200,
+    "page": "<html><head><meta name=\"go-import\" content=\"gitlab.gnome.org/GNOME/glib git https://gitlab.gnome.org/GNOME/glib.git\"></head><body>go get gitlab.gnome.org/GNOME/glib</body></html>"
+  }
+}

@@ -81,6 +81,30 @@ Since Skill Forge 14.0, a halt message names the step that brings back a missing
 
 Then re-run the workflow that stopped. Neither step touches the skills you generated or your forge data.
 
+### `bmad setup` lists an SKF override as incompatible
+
+From BMAD 7.3.0, `bmad setup` compares each override file, `_bmad/custom/<skill-name>.toml` and `_bmad/custom/<skill-name>.user.toml`, with the `customize.toml` its skill ships. It lists under `custom_incompatible`, and calls the install not current until you fix it:
+
+- a value of another type than the bundled one, such as the TOML boolean `true` for `force_source_authority_in_headless` or `forbid_purge_in_headless`, a number without quotes for `default_threshold`, or a number in quotes for `quality_gate_soft_target` (for `on_complete`, `bmad setup` also accepts a list of strings, while SKF needs one string);
+- a key the bundled file does not have there, such as one written above the `[workflow]` line, one under `[workflow]` in Ferris's file, or Test Skill's `scoring_rules_path`, which SKF removed;
+- a file that does not parse.
+
+BMAD may add that the skill will halt on its next run, and that you should update or remove the override. No SKF workflow halts because of this report: each one reads the file as it did before BMAD 7.3.0. The four settings above work in either form, a key above the `[workflow]` line is ignored, and a file that does not parse makes the workflow warn and use its bundled settings.
+
+**Fix:** correct how the setting is written, and do not delete one that is in effect just to clear the report: without `forbid_purge_in_headless`, the headless purge guard is off, and without `force_source_authority_in_headless`, a headless rename of an official skill halts unless you pass `--acknowledge-official`. Write each setting under the file's `[workflow]` line (`[agent]` for Ferris; add the line if the file has none), in the type of its bundled value:
+
+| Setting | How to write it |
+| --- | --- |
+| Drop Skill `forbid_purge_in_headless` | `forbid_purge_in_headless = "true"` |
+| Rename Skill `force_source_authority_in_headless` | `force_source_authority_in_headless = "true"` |
+| Test Skill `default_threshold` | `default_threshold = "85"` |
+| Campaign `quality_gate_soft_target` | `quality_gate_soft_target = 85` |
+| Campaign `quality_gate_soft_fallback` | `quality_gate_soft_fallback = 75` |
+
+Keep the value you meant: the table turns the purge guard and the rename approval on. `force_source_authority_in_headless = ""` (or `"false"`) keeps the approval off. `forbid_purge_in_headless = ""` turns the guard off, while `"false"` leaves it on.
+
+A key above the `[workflow]` line has never applied, so deleting it changes nothing, while moving it below the line turns it on. A setting you move under the right table (`[workflow]`, or `[agent]` for Ferris) takes effect from then on. Ferris has no `on_complete`, so delete it from his file. Delete a key that SKF removed too, such as `scoring_rules_path`: it does nothing. Then ask your agent to run `bmad setup skf` again. [Customizing a Workflow](/docs/workflows.md#customizing-a-workflow) describes the settings.
+
 ### Forge reports ast-grep is unavailable
 
 If setup reports that ast-grep was not detected, install it to unlock the Forge tier: <https://ast-grep.github.io>. Re-run `@Ferris SF` afterward and your tier upgrades automatically. If `tier_override` is set in `_bmad/_memory/forger-sidecar/preferences.yaml`, setup keeps that tier instead; set it to `~` to use the detected one.
@@ -91,13 +115,25 @@ Create Skill (`CS`) always needs a skill brief. Given a skill name, it loads `<f
 
 **Fix:** run `@Ferris BS` to write a brief (or `@Ferris AN` to get recommended briefs for a large repo), then run `@Ferris CS <skill-name>`. To make a skill without a brief, use `@Ferris QS` instead.
 
+### "Could not read `<address>`" for a repository outside GitHub
+
+Skill Forge reads a repository on another host than github.com (GitLab, Bitbucket, Codeberg, GitHub Enterprise or a server of your own) only through git, at every tier. The address must hold an owner and a name, as `https://git.example.com/acme/widgets` does. When it holds no owner, or git cannot read it, Create Skill stops with exit code 3 (`source-not-found`) and shows the reason, which is git's message when git was asked: the address is wrong, the host cannot be reached, or git has no access to a private repository.
+
+**Fix:** check that `git ls-remote <address>` works in your terminal without asking for a password, because Skill Forge runs git with its prompts off. Then run Create Skill again.
+
+- **SSH address** (`git@host:owner/name` or `ssh://`): check that your SSH key has access to the host.
+- **`https://` address:** if the GitHub CLI is signed in to the host, as with GitHub Enterprise, `gh auth setup-git --hostname <host>` lets git use that login. It has no effect on an SSH address: write the `https://` form in the brief to use it.
+- **Neither works:** clone the repository yourself and set `source_repo` in the brief to the folder.
+
+Brief Skill reads GitHub repositories and local folders only, so give it the folder too. Two of its runs stop with exit code 3 (`target-inaccessible`) for a repository on another host: a headless run that gets it as `target_repo`, and `[R] Revise Scope` on a brief that names it. Opening such a brief and approving it without `[R] Revise Scope` works, whether you give its path, pick `[U] Revise` or pass `from_brief` in a headless run. An SSH alias of your own, such as `git@github-work:owner/name`, counts as another host in Brief Skill: write `https://github.com/owner/name` instead.
+
 ### "Ecosystem match found"
 
 No run stops here today. Quick Skill has a step that checks for an official skill that already covers your source, but agentskills.io offers no registry API to ask, so the step skips the check and Quick Skill goes straight on to extraction. Create Skill has no such check since 3.0.0. Once a registry API lists an official skill for your source, Quick Skill will show it with three choices: **[P] Proceed** compiles your own skill anyway, for a different scope or custom content; **[I] Install** stops so you can install the official skill instead; **[A] Abort** cancels. A headless run will pick **[P]**. When you already know of an official skill that fits your needs, installing it with `npx skills@~1.12.2 add <skill-name>` is usually the better choice, because the library's maintainers test it and keep it current.
 
 ### Quick-tier skills have lower confidence scores
 
-Quick tier reads source without AST analysis, so signatures are read directly from files rather than structurally verified, and its claims carry the T1-low confidence label. Install ast-grep to upgrade to the Forge tier, where each export an ast-grep rule matches is AST-verified and labeled T1. The label follows the tool that read the export, not the tier: an export ast-grep cannot match, because it cannot parse the file or no rule fits the export, is still read by eye and labeled T1-low, at Forge, Forge+ and Deep too. See [Confidence Tiers](/docs/concepts.md#confidence-tiers-t1t1-lowt2t3).
+Quick tier reads source without AST analysis, so signatures are read directly from files rather than structurally verified, and its claims carry the T1-low confidence label. Install ast-grep to upgrade to the Forge tier, where each export whose definition an ast-grep rule matches is AST-verified and labeled T1. The label follows the tool that read the export, not the tier: an export ast-grep cannot match, because it cannot parse the file or no rule fits the export, is still read by eye and labeled T1-low, at Forge, Forge+ and Deep too. See [Confidence Tiers](/docs/concepts.md#confidence-tiers-t1t1-lowt2t3).
 
 ### Want semantic discovery for large codebases?
 
@@ -201,19 +237,19 @@ Surfaced by `@Ferris RS` (exit `5`) when an earlier rename of the skill to the s
 
 ### Update Skill stops with `blocked` before detecting changes
 
-Surfaced by `@Ferris US` for a skill built at Forge tier or above from a remote repository, when `--target-ref` is passed for any other skill, when `--source-root` is passed for a skill that is not read from a local folder, or when `--target-version` is passed for a skill that is not docs-only (under `--headless`, `error.phase` is `init:source-tree`). Update Skill reads the commit that the skill's `source_ref` points to now, or the tag, branch or commit passed with `--target-ref`, so every step compares the skill with one known commit. It stops before comparing anything when it cannot get that commit, and `error.reason` says why:
+Surfaced by `@Ferris US` for a skill built from a remote repository at Forge tier or above, or at Quick tier from another host than GitHub, when `--target-ref` is passed for any other skill, when `--source-root` is passed for a skill that is not read from a local folder, or when `--target-version` is passed for a skill that is not docs-only (under `--headless`, `error.phase` is `init:source-tree`). Update Skill reads the commit that the skill's `source_ref` points to now, or the tag, branch or commit passed with `--target-ref`, so every step compares the skill with one known commit. It stops before comparing anything when it cannot get that commit, and `error.reason` says why:
 
 - `ref-not-found`: the ref no longer exists upstream. `invalid-ref`: the ref is not a valid tag or branch name.
 - `upstream-unreachable`: the repository cannot be reached, and either `--target-ref` was passed (it always needs the network) or the skill's pinned commit is not on this machine.
 - `fetch-failed` or `checkout-failed`: git could not fetch or check out the commit, for example after a dropped connection or on a full disk.
 - `timed-out`: reading the commit did not finish within the time limit Update Skill gives it; a first fetch of a large repository is slow.
 - `tree-folder-failed`: no folder for the checkout could be created, neither in SKF's own cache folder nor in the system temp folder.
-- `git-unavailable`: `git` is not installed. `helper-failed`: `skf-source-tree.py` is missing, or it was stopped before it printed a result.
-- `target-ref-needs-remote-source`: `--target-ref` was passed for a skill built from a local folder, from documentation only, or at Quick tier.
+- `git-unavailable`: `git` is not installed. `helper-failed`: `skf-source-tree.py` is missing, it was stopped before it printed a result, or the disk was full when it wrote its files.
+- `target-ref-needs-remote-source`: `--target-ref` was passed for a skill built from a local folder, from documentation only, or at Quick tier from a repository on GitHub.
 - `source-root-needs-local-source`: `--source-root` was passed for a skill built from a remote repository, at any tier, or from documentation only. Such a skill is read from its repository: drop the flag.
-- `target-version-needs-docs-only`: `--target-version` was passed for a skill built from source code. Such a skill takes the next patch version, or its source's version when that is higher and the skill was built at Forge tier or above from a remote repository: drop the flag, or, for such a remote skill, pass `--target-ref <tag>` to move it to another release.
+- `target-version-needs-docs-only`: `--target-version` was passed for a skill built from source code. Such a skill takes the next patch version, or its source's version when that is higher and the skill was built from a remote repository at Forge tier or above, or at Quick tier from another host than GitHub: drop the flag, or, for such a remote skill, pass `--target-ref <tag>` to move it to another release.
 
-**Fix:** for `upstream-unreachable`, `fetch-failed` or `timed-out`, check your network and your access to the repository, then re-run. For `checkout-failed` or `tree-folder-failed`, free disk space and check that you can write to those folders. Install `git` for `git-unavailable`. For `helper-failed`, the message says which: when `skf-source-tree.py` is missing, ask your agent to run `bmad setup skf`; when the shell stopped it, re-run with a longer timeout for your shell tool, since a first fetch of a large repository is slow. When the tag or branch was deleted or renamed upstream, pass the one to use with `--target-ref <tag|branch|HEAD>`; the skill then records it as its `source_ref`. When only the network is down, `--target-ref` was not passed and the pinned commit is on this machine, Update Skill does not stop: it compares that commit, and its report and `warnings[]` say that upstream changes were not checked (`source-not-fetched`).
+**Fix:** for `upstream-unreachable`, `fetch-failed` or `timed-out`, check your network and your access to the repository, then re-run. For `checkout-failed` or `tree-folder-failed`, free disk space and check that you can write to those folders. Install `git` for `git-unavailable`. For `helper-failed`, the message says which: when `skf-source-tree.py` is missing, ask your agent to run `bmad setup skf`; when the shell stopped it, re-run with a longer timeout for your shell tool, since a first fetch of a large repository is slow; when it says `No space left on device`, free disk space. When the tag or branch was deleted or renamed upstream, pass the one to use with `--target-ref <tag|branch|HEAD>`; the skill then records it as its `source_ref`. When only the network is down, `--target-ref` was not passed and the pinned commit is on this machine, Update Skill does not stop: it compares that commit, and its report and `warnings[]` say that upstream changes were not checked (`source-not-fetched`).
 
 If Test Skill stops with `workspace-drift` right after an update, the update's report says why the source that Test Skill reads was not moved to the commit the update recorded (`workspace-clone-not-updated`). It also gives the `git` commands that move it there once no other skill needs it where it is. Use those commands, once you know that no other skill needs the source where it is: Test Skill's own message does not remind you of that. When the repository already holds the new commit and the skill follows a branch, the `git checkout` in that message names the branch and does not reach the commit.
 

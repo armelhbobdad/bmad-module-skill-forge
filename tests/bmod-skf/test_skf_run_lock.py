@@ -540,8 +540,8 @@ class TestAcrossProcesses:
     def test_the_lock_outlives_the_process_that_took_it(self, tmp_path):
         """A holder process exits; a second run is refused until the timeout, then replaces it.
 
-        --stale-after 0.05 is 3 seconds. held_since has whole seconds, so the
-        second call is refused as long as it starts within 2 seconds of the first.
+        The second call counts the lock as stale after an hour, so it is refused
+        however late it starts; --stale-after 0.05, which the third gives, is 3 seconds.
         """
         lock = tmp_path / "1.0.0" / ".test-skill.lock"
         owner_a, owner_b = "test-skill:demo:run-a", "test-skill:demo:run-b"
@@ -555,12 +555,12 @@ class TestAcrossProcesses:
         assert _record(lock)["owner"] == owner_a
 
         code, second, err = _cli("acquire", "--lock", str(lock), "--owner", owner_b,
-                                 "--stale-after", "0.05")
+                                 "--stale-after", "60")
         assert code == 3, err
         assert second["acquired"] is False
         assert second["held_by"] == owner_a
 
-        stale_at = datetime.strptime(second["stale_at"], "%Y-%m-%dT%H:%M:%SZ").replace(
+        stale_at = datetime.strptime(first["stale_at"], "%Y-%m-%dT%H:%M:%SZ").replace(
             tzinfo=timezone.utc)
         time.sleep(max((stale_at - datetime.now(timezone.utc)).total_seconds() + 0.2, 0))
 
