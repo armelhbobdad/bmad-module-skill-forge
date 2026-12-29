@@ -5,6 +5,8 @@ emitEnvelopeHelper: '{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.p
 bundleFile: '{run_dir}/extraction-bundle.json'
 exportRecordsFile: '{run_dir}/export-records.json'
 importCountsFile: '{run_dir}/import-counts.json'
+stackCitationsHelper: '{project-root}/_bmad/skf/scripts/skf-stack-citations.py'
+libraryVersionsFile: '{run_dir}/library-versions.json'
 ---
 
 # Step 4: Parallel Library Extraction
@@ -162,6 +164,14 @@ Count the libraries at each tier with the `{renderStackMetadataHelper}` §3a res
 ```bash
 uv run {renderStackMetadataHelper} metadata --bundle "{bundleFile}"
 ```
+
+**Library versions.** Once that call has read the bundle, record which version of each library the project uses today. Step 7 copies it into the provenance map, and Audit Skill compares it with the project later. `{stackCitationsHelper}` is SKF's `skf-stack-citations.py` helper under the module root:
+
+```bash
+uv run {stackCitationsHelper} versions "{bundleFile}" --scan-root "{scan_root}" --project-root "{project_root}" -o "{libraryVersionsFile}"
+```
+
+It reads the project's manifests and lock files, never the versions the subprocesses returned. This never stops the run: on any exit but `0`, append a `workflow_warnings[]` entry (`step: "step-04"`, `severity: "warn"`, `code: "library-versions-not-recorded"`, `message`: its `error`, else its first stderr line, and that an audit of this stack will not compare its library versions) and go on. When `unread_manifests` in the line it prints is not empty, append the same entry with those files as the ones an audit cannot compare. Never write the file by hand.
 
 Report the extraction results from `{bundleFile}`: per library the export count, pattern count, confidence tier, and success/partial status; the overall `{success_count}/{total_count}` extracted; the number of libraries at each tier, the call's `confidence_distribution` (the unit of `metadata.json`'s); and the export label counts §3a kept. At Deep tier, add the T2-enrichment count (`{enriched_count}/{total_count}` libraries with temporal collections available); and if any library lacked a temporal collection, add the tip: run **[CS] Create Skill** at Deep tier for those libraries to generate temporal collections, then re-run **[SS]** for full T2 enrichment. Note any warning count.
 

@@ -101,8 +101,14 @@ def stack(tmp_path: Path, files: dict, entries: list, end: str = "\n", stamped: 
         hashes = [entry["source_line_hash"] for entry in written["entries"] or [] if isinstance(entry, dict)] \
             if isinstance(written["entries"], list) else []
         assert json.loads(out) == {"status": "ok", "entries": len(hashes), "recorded": sum(value is not None for value in hashes),
-                                   "cited_files": len(written["cited_files"])}
+                                   "cited_files": len(written["cited_files"]), "library_versions": False}
     return path
+
+
+@pytest.fixture(autouse=True)
+def no_libraries(monkeypatch):
+    """What a stack's libraries say is test_skf_library_versions.py's."""
+    monkeypatch.setattr(citations, "library_versions", lambda *_args: (([], []), None))
 
 
 def audit(tmp_path: Path) -> dict:
@@ -113,11 +119,12 @@ def audit(tmp_path: Path) -> dict:
     assert code == 0, out
     result = json.loads(saved.read_text(encoding="utf-8"))
     printed = json.loads(out)  # the line step 1d reads
-    for key in ("compared", "not_compared", "warning", "stats", "beside_score"):
+    for key in ("compared", "not_compared", "warnings", "stats", "beside_score"):
         assert printed[key] == result[key], key
     left, total = result["stats"]["not_compared"], result["stats"]["total"]
     assert result["compared"] == total - left and bool(result["not_compared"]) == bool(left)
-    assert result["warning"] == (f"citations_not_compared: {left} of {total}" if left else None)
+    assert [each for each in result["warnings"] if each.startswith("citations")] == (
+        [f"citations_not_compared: {left} of {total}"] if left else [])
     code, tables = call(render, "citations", saved)
     assert code == 0, tables
     code, out = call(classify, "--citations", saved, "-o", findings)
@@ -381,8 +388,8 @@ def test_the_report_says_what_the_comparison_leaves_out(tmp_path):
     assert (result["score"], result["beside_score"], result["stats"]["files_compared"]) == ("CLEAN", "", 1)
     note = result["tables"].split("**What this does not say:**")[1]
     for said in ("A name counts wherever it stands in its file, comments included", "a longer hyphenated name counts too (`react-dom` "
-                 "for `react`)", "its signature, new exports, the files that show the integrations (`co_import_files`) and the versions "
-                 "of the libraries were not checked."):
+                 "for `react`)", "its signature, new exports and the files that show the integrations (`co_import_files`) were not "
+                 "checked."):
         assert said in note, said
 
 
@@ -395,7 +402,8 @@ def test_the_text_beside_the_score_counts_what_the_score_leaves_out(tmp_path):
     assert result["beside_score"] == ("2 of 6 citations read differently, 3 of 6 citations not compared (2 not found today), "
                                       "2 of 3 cited files have changed since the build")
     assert result["stats"] == {"total": 6, "missing": 0, "changed": 2, "not_compared": 3, "same": 1, "not_found_today": 2,
-                               "files_compared": 3, "files_changed": 2}
+                               "files_compared": 3, "files_changed": 2,
+                               "libraries": {"total": 0, "moved": 0, "not_compared": 0, "changed": 0, "same": 0}}
     skipped = result["tables"].split("### Not Compared (not graded) (3)")[1].split("###")[0]
     assert max(map(skipped.index, ("absent", "gone.js"))) < skipped.index("kleur.blue"), "not found today come first"
     assert "| Export | Cited At | Why | Today |" in skipped
@@ -694,7 +702,7 @@ def test_the_steps_route_these_stacks_and_say_what_was_not_compared():
     assert "| 1d | Stack Citations (code-mode stacks only) | references/stack-citations.md | Yes |" in skill
     assert "its `beside_score` is not empty, write that text after the score, as it stands" in report
     assert "with the text §1 wrote after it" in report, "the closing message gives the score alone"
-    assert "**No cited export went missing**, among the lines that could be compared." in report
+    assert "**No cited export went missing and no library moved to another major version**, among those that could be compared." in report
 
 
 # What a file must say of these stacks for a run, or a reader, to act right: (the file, its words).
@@ -702,7 +710,7 @@ SAID = {
     "the route": ("skf-audit-skill/references/init.md", "If `{code_mode_stack}` is true (a v2 stack built from this project), its provenance "
                   "entries mostly cite"),
     "the plan shown": ("skf-audit-skill/references/init.md", "- {Code-mode stack, at any tier: the project lines the stack cites, compared as "
-                       "text with what they held when the stack was built (step 1d), with no source re-index}"),
+                       "text with what they held when the stack was built, and the versions of its libraries (step 1d), with no source re-index}"),
     "why there is no baseline, in the order of its two causes": (
         "skf-audit-skill/references/init.md", "{was built before Skill Forge recorded the lines a stack cites / cites no line of this project}"),
     "step 1d as done": ("skf-audit-skill/references/stack-citations.md", "append `'stack-citations'` to `stepsCompleted`"),
@@ -727,7 +735,8 @@ SAID = {
     "the file of the comparison": ("bmod-skf/scripts/knowledge/version-paths.md", "or, for a stack built from the project, "
                                    "`stack-citations.json`,"),
     "a stack is built again": ("skf-update-skill/references/init.md", "the drift report says what changed: which constituent skills, or, for a "
-                               "stack built from your project's code, which of the lines it cites."),
+                               "stack built from your project's code, which of the lines it cites and which libraries moved to "
+                               "another major version."),
     "the map's two fields": ("../docs/architecture.md", "For a stack built from your project's code, each entry has a `source_line_hash` and the "
                              "map a `cited_files` table: hashes of the lines and files of your project the stack cites"),
     "when a hash is null": ("skf-create-stack-skill/assets/provenance-map-schema.md", "null when the file could not be read, when no line there "
@@ -739,7 +748,7 @@ SAID = {
     "a hash, never the text": ("skf-create-stack-skill/assets/provenance-map-schema.md", "the sha256 of the cited line"),
     "the field of an entry": ("skf-create-stack-skill/assets/provenance-map-schema.md", '"source_line_hash": "sha256:{hash of the cited line}"'),
     "what is checked": ("../docs/concepts.md", "A stack built from your project's code is checked by the lines of your project it cites: does each "
-                        "still read as it did when the stack was built?"),
+                        "still read as it did when the stack was built, and does the project still use the same major version of each library?"),
 }
 
 
@@ -839,7 +848,7 @@ def step_1d_rules() -> list[str]:
     """Step 1d's two rules on a saved comparison: nothing compared, and something left out."""
     text = STEP_1D.read_text(encoding="utf-8").split("**Once the comparison is saved,**")[1].split("### 2.")[0]
     nothing, some = text.split("- **Otherwise,**")
-    assert "- **`compared` is 0:**" in nothing and "when `warning` is not null, record it" in some
+    assert "- **`compared` is 0:**" in nothing and "record each item of `warnings`" in some
     return [nothing, some]
 
 
@@ -885,17 +894,17 @@ def test_a_stack_of_installed_copies_only_stops_until_they_are_installed(tmp_pat
 def test_a_score_that_leaves_lines_out_goes_on_with_a_warning(tmp_path, left):
     stack(tmp_path, {"a.js": JS}, [record("kleur.cyan", "a.js", 4), record("kleur", "a.js", 1), *[record("absent", "a.js", 1)] * left])
     result = audit(tmp_path)
-    assert (result["score"], result["warning"]) == ("CLEAN", "citations_not_compared: 1 of 3" if left else None)
+    assert (result["score"], result["warnings"]) == ("CLEAN", ["citations_not_compared: 1 of 3"] * left)
     run, report = tmp_path / "run", tmp_path / "drift-report.md"
     if left:
         (command,) = re.findall(r"`uv run \{emitEnvelopeHelper\} (record [^`]+)`", step_1d_rules()[1])
-        assert shlex.split(command) == ["record", "--run-dir", "{run_dir}", "--warning", "{warning}"]
-        emitter(run, "record", "--warning", result["warning"])
+        assert shlex.split(command) == ["record", "--run-dir", "{run_dir}", "--warning", "$(cat {run_dir}/warning.txt)"]
+        emitter(run, "record", "--warning", result["warnings"][0])
     run.mkdir(exist_ok=True)
     report.write_text("---\nskill_name: s\nupstream_moved: null\n---\n", encoding="utf-8")
     payload = context.build(str(report), str(tmp_path / "severity.json"))
     line = emitter(run, "emit", "--workflow", "skf-audit-skill", "--result-dir", tmp_path, payload=payload)
-    assert json.loads(line.partition(": ")[2]).get("warnings") == ([result["warning"]] if left else None)
+    assert json.loads(line.partition(": ")[2]).get("warnings", []) == result["warnings"]
     answer = piped(tmp_path, line)
     assert (answer["decision"], answer["reason"], answer["skipped"]) == ("skip", "CLEAN", ["US"])
 

@@ -194,8 +194,9 @@ Classify (the default mode):
                     fetch_failed[] and skipped_null_hash[] are no findings
     --citations     a skf-stack-citations.py result, the whole drift of a
                     code-mode stack: each record whose status is missing is
-                    changed/citation, with its source_library; every other
-                    status is no finding. A result that compared nothing is
+                    changed/citation, with its source_library, and each
+                    library whose status is moved changed/library, with its
+                    name and no file; every other status is no finding. A result that compared nothing is
                     an error (exit 1), never a CLEAN score
   Each may be given with or without --from-diff. A FILE of these five
   that does not exist is skipped (the stage that saves it did not run),
@@ -257,6 +258,7 @@ CONSTITUENT_MISSING_RULE = "Constituent skills that can no longer be found (comp
 SCRIPT_ASSET_RULE = "Added or changed script, asset or doc files (Script/Asset Drift)"
 DOC_SOURCE_RULE = "Changed documentation sources of a docs-only skill (doc drift)"
 CITATION_RULE = "Exports a code-mode stack cites that their file no longer names, or whose file is gone"
+LIBRARY_RULE = "Libraries whose major version (in npm and Cargo the minor of a 0.x) moved in the project since the stack was built (code-mode stacks)"
 
 
 def _rule(severity, rule, types, categories, above_threshold=None):
@@ -312,6 +314,7 @@ RULES = (
     _rule("MEDIUM", SCRIPT_ASSET_RULE, ("added", "changed"), ("file",)),
     _rule("MEDIUM", CONSTITUENT_MISSING_RULE, ("removed",), ("constituent",)),
     _rule("MEDIUM", CITATION_RULE, ("changed",), ("citation",)),
+    _rule("MEDIUM", LIBRARY_RULE, ("changed",), ("library",)),
     _rule("LOW", "Style or convention changes (formatting, naming patterns)",
           STRUCTURAL_TYPES, ("style", "convention")),
     _rule("LOW", "Comment or documentation changes in source",
@@ -1100,7 +1103,10 @@ def project_citations(data):
         raise ValueError("no cited line could be compared, so there is nothing to score: stop the run as step 1d says "
                          "(source-unreadable)")
     return [_finding("changed", "citation", rec, f"{rec.get('why')}; today {rec.get('today')}")
-            for rec in data["records"] if isinstance(rec, dict) and rec.get("status") == "missing"]
+            for rec in data["records"] if isinstance(rec, dict) and rec.get("status") == "missing"] + [
+        _finding("changed", "library", {"name": rec.get("library"), "source_library": rec.get("library")},
+                 f"another major version than when the stack was built: {rec.get('why')}")
+        for rec in data.get("libraries") or [] if isinstance(rec, dict) and rec.get("status") == "moved"]
 
 
 # Each projection source: its name in the summary line, its argparse dest,

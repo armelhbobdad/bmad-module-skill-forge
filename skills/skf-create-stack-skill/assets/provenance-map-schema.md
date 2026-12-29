@@ -49,9 +49,15 @@ Used when the workflow ran in code-mode against an actual codebase. `source_repo
       "confidence": "T1|T1-low"
     }
   ],
-  "cited_files": {"{file}": "sha256:{hash of the file's text}"}
+  "cited_files": {"{file}": "sha256:{hash of the file's text}"},
+  "library_versions": {
+    "reader": {"npm": 1, "python": 1, "rust": 1, "go": 1}, "scan_root": "{folder}", "files": ["{manifest or lock file}"], "unread": [],
+    "libraries": {"{library}": {"{manifest}": {"declared": ["{version}"], "locked": {"{lock file}": ["{version}"]}}}}
+  }
 }
 ```
+
+`library_versions` is what `skf-stack-citations.py versions` recorded in step 4 §4, copied by `stamp` and never written by hand: for each library of the stack, each manifest that declares it, with every version text it declares (for one that can hold a URL, the tag in it and a sha256 of it) and the version each lock file gives; `rules`, when another setting of the project says something of that version; `aside`, when the place is listed but never graded; `null` for a manifest of a kind that is not compared, and for the whole field when nothing was recorded. `skf-library-versions.py` says how it is read. `reader` holds the number of that reading for each language, and Audit Skill compares only the places whose number is its own.
 
 ## Compose-mode variant
 

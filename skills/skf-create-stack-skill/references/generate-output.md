@@ -176,16 +176,17 @@ uv run {verifyProvenanceCompletenessHelper} fix \
 
 Read the JSON, not the exit code, ignoring `missing` and `orphaned` (a stack's `exports` is `[]`). Record a `workflow_warnings[]` entry (`severity: "info"`, `code: "provenance-lines-fixed"`) naming the lines `fix` moved, and one (`code: "provenance-line-unverified"`, `message`: the item's `export_name`, `source_file`, `source_line`, `reason` and `definition_lines`, and, when it carries `folded_to`, that its line was checked against that base name) per `stale[]` item of the last `verify`. The check is advisory (`provenance-lines-unchecked`) and ends at a `summary.stale_check` of `skipped-no-source-root`. Delete `{forge_version}/provenance-verify.skf-tmp` at the end.
 
-**Cited text (code mode only).** Once the map's lines are final (after the last `verify`, or after the write above when that check did not run), record in the map a hash of each cited line and of each cited file inside the project, which Audit Skill compares with the project later. They are the hashes of the project at this moment, not when step 4 read it. `{stackCitationsHelper}` is SKF's `skf-stack-citations.py` helper under the module root. If it is missing, invoke the rollback contract from §1, with exit 3, `halt_reason: "helper-missing"` and phase `generate-output:cited-text` for its HALT. Otherwise run:
+**Cited text (code mode only).** Once the map's lines are final (after the last `verify`, or after the write above when that check did not run), record in the map a hash of each cited line and of each cited file inside the project, which Audit Skill compares with the project later. They are the hashes of the project at this moment, not when step 4 read it. The call also copies the library versions step 4 §4 recorded into the map, as `library_versions`. `{stackCitationsHelper}` is SKF's `skf-stack-citations.py` helper under the module root. If it is missing, invoke the rollback contract from §1, with exit 3, `halt_reason: "helper-missing"` and phase `generate-output:cited-text` for its HALT. Otherwise run:
 
 ```bash
-uv run {stackCitationsHelper} stamp "{forge_version}/provenance-map.skf-tmp" --project-root "{project_root}"
+uv run {stackCitationsHelper} stamp "{forge_version}/provenance-map.skf-tmp" --project-root "{project_root}" --versions "{run_dir}/library-versions.json"
 ```
 
 Read the line it prints:
 
 - **`recorded` is 0 and `entries` is not:** check `{project_root}` and that each entry's `source_file` is relative to it, correct what is wrong and run the call again.
 - **`recorded` is lower than `entries`, also when it is still 0:** record a `workflow_warnings[]` entry (`code: "cited-text-not-recorded"`, `message`: "{recorded} of {entries} citations have their text recorded; an audit lists the others as not compared.", and at 0 also "No audit can compare this stack until it is built again with files that can be read.") and go on.
+- **`library_versions` is false:** the map holds no library versions (step 4 could not record them, or ran before SKF did). Run the `versions` command that `references/parallel-extract.md` §4 gives under **Library versions**, then this call again. When it is still false, record a `workflow_warnings[]` entry (`code: "library-versions-not-recorded"`, `message`: "an audit of this stack will not compare its library versions"), unless step 4 did, and go on.
 - **Exit `1`:** its `error` says that the project root is not a folder (fill in `{project_root}` and run it again), names the map it could not read (write the map again with the call above, then run this one again) or the write that failed (invoke the rollback contract from §1).
 - **Any other exit, or no JSON:** the helper crashed or could not run. Invoke the rollback contract from §1, with exit 3, `halt_reason: "helper-missing"` and phase `generate-output:cited-text` for its HALT, showing its first stderr line.
 

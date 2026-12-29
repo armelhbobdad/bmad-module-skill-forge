@@ -129,6 +129,7 @@ scripts = [
   "scripts/skf-hash-content.py",
   "scripts/skf-health-check-seen.py",
   "scripts/skf-language-corpora.py",
+  "scripts/skf-library-versions.py",
   "scripts/skf-load-provenance.py",
   "scripts/skf-manifest-ops.py",
   "scripts/skf-merge-ccc-exclusions.py",

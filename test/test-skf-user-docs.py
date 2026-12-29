@@ -2189,7 +2189,7 @@ def test_audit_section_documents_upstream_the_baseline_and_label_differences():
                   "A stack built before SKF recorded these hashes stops with `no-baseline` (exit `3`)",
                   "A stack with a version 1 provenance map is still audited as before, its exports as one list, since that map names no "
                   "library: build it again with `@Ferris SS` to have its cited lines compared",
-                  "library versions or the files that show how two libraries work together (`co_import_files`)"):
+                  "signatures, new exports or the files that show how two libraries work together (`co_import_files`)"):
         assert token in stack, token
     report = _read(SRC / "skf-audit-skill" / "references" / "report.md")
     assert "The skill matches the source at `{audit_ref}`" in report
@@ -2200,7 +2200,7 @@ def test_audit_section_documents_upstream_the_baseline_and_label_differences():
     assert "`@Ferris US <name> --target-ref <upstream_ref>`" in output and "whatever the drift score" in output
     assert "CLEAN means the skill matches the source at the ref the audit read: the ref it was built from, or the " \
            "newer ref `[C]` audits" in output
-    assert "For a code-mode stack it means only that no cited export went missing among the lines that could be compared" in output
+    assert "For a code-mode stack it means only that no cited export went missing and no library moved to another major version, among those that could be compared" in output
     assert "the source it was built from;" not in output
     assert "ready to export" not in output
     [row] = [line for line in _read(WORKFLOWS).splitlines() if line.startswith("| AS | `SKF_AUDIT_RESULT_JSON`")]

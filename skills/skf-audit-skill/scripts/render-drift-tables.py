@@ -169,6 +169,11 @@ citations CITATIONS
                                 Export | Cited At | Why | Today
     ### Citations That Read The Same (N)
                                 Export | Cited At | Today
+    ### Library Versions        one line: the count of each status, or that
+                                none could be compared, then
+                                Library | Version | Compared, one row per
+                                library that is not the same, then the
+                                manifests that could not be read
     **What this does not say:** what the comparison leaves out
   Each table prints only when it has rows, which keep the file's order.
 
@@ -1013,6 +1018,23 @@ CITATION_TABLES = (("missing", "No Longer Named"), ("changed", "Citations That R
                    ("not_compared", "Not Compared (not graded)"), ("same", "Citations That Read The Same"))
 
 
+LIBRARY_STATUSES = (("moved", "another major version"), ("not_compared", "not compared (not graded)"),
+                    ("changed", "changed inside one major version (not graded)"), ("same", "the same"))
+
+
+def _library_versions(libraries, notes) -> list[str]:
+    """The Library Versions part of a code-mode stack's section, from the result's `libraries` and `library_notes`."""
+    notes = [f"Not compared: {text(note)}." for note in (notes if isinstance(notes, list) else [])]
+    if not isinstance(libraries, list):
+        return ["", "### Library Versions", "", *notes]
+    rows = [r for r in libraries if isinstance(r, dict)]
+    counts = ", ".join(f"{sum(r.get('status') == status for r in rows)} {title}" for status, title in LIBRARY_STATUSES)
+    listed = [[code(r.get("library")), title, text(r.get("why"))] for status, title in LIBRARY_STATUSES[:3] for r in rows
+              if r.get("status") == status]
+    return ["", "### Library Versions", "", f"Of {len(rows)} libraries, as this project uses them now and when the stack was built: {counts}.",
+            *(["", _table(("Library", "Version", "Compared"), listed)] if listed else []), *(["", *notes] if notes else [])]
+
+
 def render_citations(data) -> str:
     """The Structural Drift section of a code-mode stack, from a skf-stack-citations.py result: what was
     compared, the count of each status, a table for each that has records, and what the comparison leaves out."""
@@ -1034,11 +1056,12 @@ def render_citations(data) -> str:
         if rows:
             header = ("Export", "Cited At", *(["Why"] if why else []), "Today")
             out += ["", f"### {title} ({len(rows)})", "", _table(header, rows)]
+    out += _library_versions(data.get("libraries"), data.get("library_notes"))
     out += ["", "**What this does not say:** the stack cites lines of this project, and only their text was compared; for a "
                 "cited line that did not name its export, the nearest line that did. A name counts wherever it stands in "
                 "its file, comments included, and a longer hyphenated name counts too (`react-dom` for `react`). Whether a "
-                "line still defines or calls the export, its signature, new exports, the files that show the "
-                "integrations (`co_import_files`) and the versions of the libraries were not checked."]
+                "line still defines or calls the export, its signature, new exports and the files that show the "
+                "integrations (`co_import_files`) were not checked. A library that kept its major version can still have changed."]
     return "\n".join(out) + "\n"
 
 
