@@ -247,8 +247,8 @@ def _lets_in(declared: str, major: tuple, place: str) -> bool:
 
 def _whole(text: bytes) -> str:
     """The hash of a text that is not read, without the login of each address in it and without each field of its `?...`
-    that holds a key: a renewed one is no other text, and no hash can give one away. One of SOURCE_FIELDS stays whatever
-    its value looks like, since it can name the version. A text with neither has the hash of its bytes, as in 14.6.0 and
+    that holds a key, by its name or its start: a renewed one is no other text. One of SOURCE_FIELDS stays whatever its
+    value looks like, since it can name the version. A text with neither has the hash of its bytes, as in 14.6.0 and
     14.6.1, whose records hold that of any text: `compare` still knows it (OLD_HASHES)."""
     def bare(found: re.Match) -> bytes:
         *login, host = re.split(b"@|%40", found[2])

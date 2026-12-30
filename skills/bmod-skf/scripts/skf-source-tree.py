@@ -78,16 +78,14 @@ open
   does not apply). Anything else is `skipped`.
 
   git reads the remote at --source-repo as it is. When the server then asks
-  for a login, refuses the one it got or shows that account no repository
-  (`not found`, 403, or what ssh says), open, resolve and advance try the
-  address without its login, which git's credential helper answers, and then
-  the login of SKF's clone, when that was made at the same address (scheme,
-  host, port and path). Meanwhile git starts no program that asks the user;
-  when none works, the first address is asked once more with such programs,
-  and its error is the one reported. A password from
-  --source-repo or the clone never reaches that helper before the server
-  took it, and the clone's never does. No other file of SKF's holds a login:
-  run.json and every message have the address without it.
+  for a login, refuses the one it got or shows that account no repository,
+  open, resolve and advance try the address without its login, which git's
+  credential helper answers, and then the login of SKF's clone, when that was
+  made at the same address (scheme, host, port and path). No program asks the
+  user meanwhile; when none works, the first address is asked once more with
+  such programs, and its error is the one reported. A password from
+  --source-repo reaches the helper only once the server took it, one of the
+  clone never. run.json and every message have the address without its login.
 
   The target ref is --target-ref when given, else --source-ref; an empty,
   `null`, `none` or `HEAD` ref means the remote's default branch. `git
@@ -226,14 +224,13 @@ resolve
 
 keep-login
 
-  Lets SKF's clone hold the login of an address that no file of the project
-  is going to hold: the one on stdin, or the source_repo of --brief. git
-  reads the address once, asking nobody; when that works, a clone at the same
-  address takes the login as advance says below, and is not moved, and a
-  missing one is made. Prints {"status": "kept" | "not-kept" | "no-login",
-  "source_repo", "warnings"} and exits 0, whatever happened: `source_repo` is
-  the address without its login. A path, a documentation page and an address
-  with nothing before its host are "no-login", and nothing is read.
+  Lets SKF's clone hold the login of the address on stdin, or in --brief,
+  that no file of the project is going to hold. git reads the address once,
+  asking nobody; when that works, a clone at the same address takes the login
+  as advance says below, unmoved, and a missing one is made. Prints
+  {"status": "kept" | "not-kept" | "no-login", "source_repo": the address
+  without its login, "warnings"} and exits 0, whatever happened. A path, a
+  page and an address with no login are "no-login", and nothing is read.
 
 ref
 
@@ -589,8 +586,7 @@ def _resolve_outside_cwd(command: str) -> str | None:
 # _is_link_or_junction, skf-check-workspace-drift.py for _git, _out and
 # _login_options too, skf-source-root.py for parse_remote,
 # skf-detect-registry.py and skf-disqualify-candidates.py for _git, the
-# second for _addresses too,
-# skf-extract-public-api.py for _git and _resolve_outside_cwd,
+# second for _addresses too, skf-extract-public-api.py for _git and _resolve_outside_cwd,
 # skf-extraction-inventory.py for _resolve_outside_cwd,
 # skf-health-check-seen.py for _run and _resolve_outside_cwd,
 # skf-extraction-snapshot.py for parse_remote, skf-drift-sentinel.py for
@@ -852,8 +848,7 @@ def _rev(cwd: str | Path, rev: str, limited: bool = True) -> str | None:
 
 @functools.cache
 def _addresses():
-    """skf-source-root.py from this folder: its without_login gives the form of an address that files and messages
-    hold."""
+    """skf-source-root.py from this folder, which knows the login of an address."""
     path = Path(__file__).resolve().parent / "skf-source-root.py"
     spec = importlib.util.spec_from_file_location("skf_source_root_for_source_tree", path)
     module = importlib.util.module_from_spec(spec)
@@ -946,8 +941,7 @@ def _url(source_repo: str, parsed: tuple[str, tuple[str, ...], str]) -> str:
 
 
 def _one_address(url: str) -> str:
-    """`url` without its login, as two spellings of one address compare: scheme, host, port and path must be the same,
-    for another port or scheme can be another server."""
+    """`url` without its login, as two spellings of one address compare: another port can be another server."""
     scheme, _, rest = _addresses().without_login(url, page=False).partition("://")
     host, _, path = re.split("[?#]", rest)[0].partition("/")
     return f"{scheme.lower()}://{host.lower()}/{path.rstrip('/').removesuffix('.git')}"
@@ -979,11 +973,8 @@ def _login_options(url: str) -> list[str]:
 
 
 class _Remote:
-    """The remote a run reads, and the login git reads it with.
-
-    git is asked at the address as given, as if there were no other. Only when the server then wants another login come
-    the same address without its login, for which git asks the user's credential helper, and the one SKF's clone was
-    made with. The first that works serves the rest of the run."""
+    """The remote a run reads, and the login git reads it with, in the order `open` gives above. The first that works
+    serves the rest of the run."""
 
     def __init__(self, source_repo: str, parsed: tuple[str, tuple[str, ...], str], clone: str | None) -> None:
         self.given = self.url = _url(source_repo, parsed)
@@ -992,7 +983,6 @@ class _Remote:
 
     @functools.cached_property
     def _left(self) -> list[str]:
-        """The other addresses that are still to try."""
         return list(self._others())
 
     def _others(self):
@@ -1007,15 +997,13 @@ class _Remote:
                 yield origin
 
     def next(self) -> bool:
-        """Turn to the next address, once the server refused this one; False, and back to the first, when none is
-        left."""
+        """Turn to the next address, once the server refused this one; False, back at the first, when none is left."""
         self.refused, self.worked = True, False
         self.url = self._left.pop(0) if self._left else self.given
         return self.url != self.given
 
     def options(self) -> list[str]:
-        """git's options for a call at `url`. A password that was given and works is stored, as git does for any
-        command."""
+        """git's options for a call at `url`. A password that was given and works is stored, as git always does."""
         return [] if self.worked and self.url == self.given else _login_options(self.url)
 
     def git(self, cwd: str | Path, *args, timeout: float) -> tuple[int, bytes, str] | None:
@@ -2369,9 +2357,6 @@ _ASKS_LOGIN_RE = re.compile(r"could not read (?:Username|Password)|Authenticatio
 # to which an `insteadOf` of the user can send an https address.
 _NOT_SEEN_RE = re.compile(r"repository '.*' not found|returned error: 40[34]\b|Permission denied \(|"
                           r"Repository not found\.|Could not read from remote repository")
-LOGIN_REMEDY = (". {why} Skill Forge takes the login out of the files of your project, so let git have it, from a "
-                "credential helper (on github.com, `gh auth setup-git`) or through the ssh address as source_repo, "
-                "until `git ls-remote {address}` works in a terminal without asking")
 
 
 def login_remedy(message: str, source_repo: str) -> str:
@@ -2382,9 +2367,11 @@ def login_remedy(message: str, source_repo: str) -> str:
         return ""
     url = _url(source_repo, parsed)
     why = ("The server did not take the login in the address: it is wrong, no longer valid, or a name without its "
-           "password." if _login(url) else
-           "The server asks for a login: the repository is private, or there is none at this address.")
-    return LOGIN_REMEDY.format(why=why, address=_addresses().without_login(url, page=False))
+           "password" if _login(url) else
+           "The server asks for a login: the repository is private, or there is none at this address")
+    return (f". {why}. Skill Forge takes the login out of the files of your project, so let git have it, from a "
+            "credential helper (on github.com, `gh auth setup-git`) or through the ssh address as source_repo, until "
+            f"`git ls-remote {_addresses().without_login(url, page=False)}` works in a terminal without asking")
 
 
 def _shown(out: dict, source_repo: str) -> dict:
