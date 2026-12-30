@@ -128,6 +128,16 @@ Skill Forge reads a repository on another host than github.com (GitLab, Bitbucke
 
 Brief Skill reads GitHub repositories and local folders only, so give it the folder too. Two of its runs stop with exit code 3 (`target-inaccessible`) for a repository on another host: a headless run that gets it as `target_repo`, and `[R] Revise Scope` on a brief that names it. Opening such a brief and approving it without `[R] Revise Scope` works, whether you give its path, pick `[U] Revise` or pass `from_brief` in a headless run. An SSH alias of your own, such as `git@github-work:owner/name`, counts as another host in Brief Skill: write `https://github.com/owner/name` instead.
 
+### A skill holds the login of its source address
+
+Export Skill warns that a file `holds the login or the key of a source address` when a package still has the password, the token or the `?token=...` of the address it was built from. Skill Forge 14.6.1 and older wrote that address into the skill's files as you gave it; since 14.6.2 no file holds the login.
+
+**Fix:** renew the password or the token first when the skill was committed or published. Then update the skill (`@Ferris US <name>`), which takes the login out of its files. Build it again with `@Ferris CS <name>` when the update finds no change, or when the skill was built from documentation alone, since such a run leaves the files as they are. Three places stay for you: a `[MANUAL]` block, which the update names, an older version folder, which `@Ferris DS <name>` removes, and the git history.
+
+After that, git needs a login of its own on every machine but the one whose Skill Forge clone has it: see [An address with a login in it](#could-not-read-address-for-a-repository-outside-github). A scheduled `skf-drift-sentinel.py check` needs the credential helper in its job, and without it exits 1. Audit Skill does not stop there: it warns and compares the skill with the version it was built from.
+
+The address of a page keeps its `?...` and its `#...`, which can name the page. When one looks like a key, Brief Skill says so and leaves it to you.
+
 ### "Ecosystem match found"
 
 No run stops here today. Quick Skill has a step that checks for an official skill that already covers your source, but agentskills.io offers no registry API to ask, so the step skips the check and Quick Skill goes straight on to extraction. Create Skill has no such check since 3.0.0. Once a registry API lists an official skill for your source, Quick Skill will show it with three choices: **[P] Proceed** compiles your own skill anyway, for a different scope or custom content; **[I] Install** stops so you can install the official skill instead; **[A] Abort** cancels. A headless run will pick **[P]**. When you already know of an official skill that fits your needs, installing it with `npx skills@~1.12.2 add <skill-name>` is usually the better choice, because the library's maintainers test it and keep it current.
