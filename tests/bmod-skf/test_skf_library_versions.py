@@ -1666,17 +1666,20 @@ def test_a_comment_in_a_catalog_starts_behind_a_space(row, value):
     assert reader._pnpm_workspace(f"catalog:\n  lib: {row}\n")["catalog"][0] == ("lib", value)
 
 
-def test_a_long_text_is_cut_at_once():
-    start = time.process_time()
-    for unit in ("-1.1", "/-1.1", "@1.1", "&semver:4 ", "&v1.1&a=1.1", "1.1.zip-", "1", "/releases/download/", "/releases/download/a", "/-/archive/", "/a/archive/", "/zip/a", ".tar.a"):
+@pytest.mark.parametrize("unit", [
+    "-1.1", "/-1.1", "@1.1", "&semver:4 ", "&v1.1&a=1.1", "1.1.zip-", "1", "/releases/download/", "/releases/download/a", "/-/archive/", "/a/archive/", "/zip/a", ".tar.a"])
+def test_a_long_text_is_cut_at_once(cpu_growth, unit):
+    """Each rule reads a text once, whatever it repeats. A limit in seconds failed on a Windows runner, so this looks at the growth,
+    one unit at a time: over all of them, a rule that is slow for one hid among the others."""
+    def cut(size: int) -> None:
         for front in ("x/lib#v4", "https://x/lib"):
-            for size in (980, 80000):
-                for end in ("", "/"):
-                    text = front + unit * (size // len(unit)) + end
-                    assert shown(text).count("sha256:") in (1, 2) or shown(text) == "?" and re.search("@|://", text)
-                    assert reader._source("rust", {"git": "x", "tag": text}, "lib").count("sha256:") == (0 if shown(text) == "?" else 2)
-                    reader._pnpm_workspace(f"catalog:\n  lib: {text}\n  {text}\n")
-    assert time.process_time() - start < 5
+            for end in ("", "/"):
+                text = front + unit * (size // len(unit)) + end
+                assert shown(text).count("sha256:") in (1, 2) or shown(text) == "?" and re.search("@|://", text)
+                assert reader._source("rust", {"git": "x", "tag": text}, "lib").count("sha256:") == (0 if shown(text) == "?" else 2)
+                reader._pnpm_workspace(f"catalog:\n  lib: {text}\n  {text}\n")
+    cut(980)
+    assert cpu_growth(cut, 5_000, 40_000) < 24
 
 
 @pytest.mark.parametrize(("front", "unit"), [("https://h.io/x#", "&@1.0"), ("x/y#", "&a=@1.0"), ("git+https://h.io/x.git#v", "=@1.0&v")])
