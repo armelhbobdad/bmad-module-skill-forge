@@ -216,7 +216,8 @@ def test_an_amended_brief_and_its_copy_hold_none(tmp_path):
     *((tail, True) for tail in ("?token=x", "?api_key=x", "?pat=x", "?pwd=x", "?jwt=x", "?code=x", "?a=b&sig=x", ";token=x",
                                 "#access_token=x", "#/guide?token=x", "?0123456789abcdef0123456789abcdef")),
     *((tail, False) for tail in ("", "?path=/docs", "?design=1", "?author=a", "?v=2", "#/guide", "?title=Client",
-                                 "#section-2-of-the-guide-to-getting-started"))])
+                                 "#section-2-of-the-guide-to-getting-started", "#thenameofoneverylongsection",
+                                 "#diff-0123456789abcdef0123456789abcdef"))])
 def test_a_page_with_what_looks_like_a_key_is_named(tail, key):
     writer = load("skf-write-skill-brief")
     _, notes = writer._drop_logins({"doc_urls": [{"url": f"https://docs.example.test/g{tail}"}]})
@@ -390,6 +391,17 @@ def test_a_clone_takes_the_login_of_its_own_address_alone(origin, read, kept, tm
     git("config", "remote.origin.url", origin)
     TREE._keep_login(tmp_path, read)
     assert git("config", "--get", "remote.origin.url").strip() == (kept or origin)
+
+
+def test_a_clone_that_a_run_leaves_alone_keeps_its_address(tmp_path, server):
+    """Another run may still be writing a clone whose HEAD names no commit."""
+    clone = tmp_path / "ws" / "repos" / HOST / "acme" / "widgets"
+    for args in (["init", "-q", str(clone)], ["-C", str(clone), "config", "remote.origin.url", CLEAN]):
+        subprocess.run(["git", *args], check=True)
+    (tmp_path / "given.json").write_text(json.dumps({"source_repo": LOGIN}), encoding="utf-8")
+    ran = json.loads(_run("skf-source-tree.py", "resolve", "--brief", tmp_path / "given.json", "--update-clone").stdout)
+    assert (ran["status"], ran["clone_status"], ran["clone_skip_reason"]) == ("ready", "skipped", "head-unverified")
+    assert "s3cr3t" not in (clone / ".git" / "config").read_text(encoding="utf-8")
 
 
 def test_two_servers_on_one_host_are_two_sources(tmp_path, server, monkeypatch):
