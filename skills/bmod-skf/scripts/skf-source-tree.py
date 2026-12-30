@@ -76,6 +76,12 @@ open
   must name the same repository (read with `git config`, so `insteadOf`
   does not apply). Anything else is `skipped`.
 
+  No file of SKF's keeps the login of an address, but its clone does. When
+  --source-repo holds none and the clone was made with one for the same
+  address (scheme, host, port and path), open, resolve and advance let git
+  read the remote with that one, unless the server refuses it. run.json and
+  every message hold the address without a login.
+
   The target ref is --target-ref when given, else --source-ref; an empty,
   `null`, `none` or `HEAD` ref means the remote's default branch. `git
   ls-remote` names the commit the ref points to now: a tag wins over a
@@ -177,7 +183,8 @@ resolve
   HEAD does not resolve (`head-unverified`): that may be another run's
   clone still being written, since create-skill clones before it locks.
   The tree is read either way, so a clone that could not be moved never
-  changes what the run reads.
+  changes what the run reads. The clone then keeps the login of
+  --source-repo, as advance says below.
 
   Output (one ASCII line; every key is always present):
     status             "ready" | "ambiguous" | "skipped" | "unavailable"
@@ -274,7 +281,9 @@ advance
   into a folder beside it that is renamed to --clone once the clone is
   complete: no other run sees it half made, and when another run made
   --clone meanwhile, this call removes only its own folder
-  (`clone-failed`).
+  (`clone-failed`). A clone that ends at --target (`advanced` or `ok`)
+  takes the login of --source-repo into its `remote.origin.url` when both
+  name the same address, so a later run whose file holds none can use it.
 
   refs/skf/advance, the ref a fetch into the clone writes, is always
   deleted again. When the time limit stops a fetch or the checkout in the
@@ -557,13 +566,15 @@ def _resolve_outside_cwd(command: str) -> str | None:
 # _sibling() for _run, _resolve_outside_cwd and REF_RE), skf-fetch-temporal.py
 # for parse_remote, _run, _resolve_outside_cwd, _rmtree and
 # _is_link_or_junction, skf-source-root.py for parse_remote,
-# skf-detect-registry.py and skf-disqualify-candidates.py for _git,
+# skf-detect-registry.py and skf-disqualify-candidates.py for _git (the
+# second for _addresses too),
 # skf-extract-public-api.py for _git and _resolve_outside_cwd,
 # skf-extraction-inventory.py for _resolve_outside_cwd,
 # skf-health-check-seen.py for _run and _resolve_outside_cwd,
 # skf-extraction-snapshot.py for parse_remote, skf-drift-sentinel.py for
-# resolve, close, parse_remote, clone_path, _build_parser, _url, _git, _ok,
-# _start_clock, _new_run_dir, _rmtree and, with skf-check-workspace-drift.py,
+# resolve, close, classify, parse_remote, clone_path, login_remedy,
+# _build_parser, _fetch_url, _git, _ok, _start_clock, _new_run_dir, _rmtree
+# and, with skf-check-workspace-drift.py,
 # _run stopping the call on a subprocess.TimeoutExpired, and skf-campaign's
 # campaign-validate-pins.py for match_tags: keep those names and what they take
 # and return.

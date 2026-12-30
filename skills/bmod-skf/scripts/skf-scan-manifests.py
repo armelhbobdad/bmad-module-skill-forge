@@ -782,8 +782,9 @@ def parse_package_swift(text: str) -> tuple[list[Dep], list[str]]:
         url = m.group("url")
         # derive name from final path segment, trim trailing `.git`; what follows a `?`, `#`, `;` or `&` can be a key,
         # and what stands before the `:` of `<user>:<password>@<host>:<name>` a login
-        name = re.split(r"(?i:[?#]|%3F|%23)|[;&](?!.*@)", url, maxsplit=1)[0].rstrip("/")
-        name = re.split("[/:]", name)[-1]
+        login, at, rest = url.rpartition("@")  # a `;` or a `&` before the `@` is a part of a password
+        name = re.split(r"(?i:[?#]|%3F|%23)", login + at + re.split("[;&]", rest)[0], maxsplit=1)[0]
+        name = re.split("[/:]", name.rstrip("/"))[-1]
         if name.endswith(".git"):
             name = name[: -len(".git")]
         version = m.group("version")

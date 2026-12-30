@@ -231,8 +231,14 @@ Output of `amend` (success):
     "excluded":   ["src/internal.py"],                  # paths appended to scope.exclude
     "appended":   <integer>,                            # amendment entries written
     "skipped_duplicates": <integer>,                    # amendment entries the brief held
-    "bytes":      <integer>
+    "bytes":      <integer>,
+    "warnings":   ["string", ...]                       # only when there is one to give
   }
+
+`write` and `amend` take the login of an address out of source_repo,
+doc_urls and description, and out of the backup of an amended brief: a
+brief is a file of the project. A warning says so, says when an address may
+still hold a login or a key, and never shows it.
 
 Errors emit `{"status": "error", "message": "...", "field": "..."|null}`
 to stderr and exit non-zero.
@@ -1006,13 +1012,22 @@ def _addresses():
     return module
 
 
-# What looks like a key behind the `?`, `#` or `;` of an address: a field by its name, or a long word with a digit.
-_KEY_RE = re.compile(r"[?#;](?:.*[&?#;/])?(?:[\w.-]*(?:token|secret|passw|credential|signature|key|session)[\w.-]*"
-                     r"|sig|auth|pass|pwd|pat|jwt|code)=|[?#;](?:.*[&?#;=])?(?=\w*\d)(?=\w*[a-z])\w{24,}(?:[&#;]|\Z)",
-                     re.IGNORECASE | re.DOTALL)
+# The names of a field that holds a key: one with such a word in it, or one of the short ones.
+_KEY_WORD_RE = re.compile("token|secret|passw|credential|signature|key|session", re.IGNORECASE)
+_KEY_NAMES = frozenset({"sig", "auth", "pass", "pwd", "pat", "jwt", "code"})
 # What can still be a login once without_login has read an address: an `@`, or an escaped one, that starts no scope, and
 # what stands before `@<host>:<port>/` in an address with no scheme, where only `git@` is known to be a user of ssh.
 _AT_RE = re.compile(r"https?://.*(?:(?<!/)@|%40)|(?!git@)[^@/:]+@[^@/:]+:\d+/", re.IGNORECASE | re.DOTALL)
+
+
+def _looks_to_hold_a_key(address: str) -> bool:
+    """True for an address with what looks like a key behind its `?`, `#` or `;`: a field by its name, or a long word
+    with a digit and a letter in it."""
+    tail = re.sub("[^?#;]*", "", address, count=1)
+    names = [field.partition("=")[0] for field in re.split("[&?#;/]", tail) if "=" in field]
+    words = re.findall(r"(?<=[&?#;=])\w{24,}(?=[&#;]|\Z)", tail)
+    return any(name.lower() in _KEY_NAMES or (_KEY_WORD_RE.search(name) and re.fullmatch(r"[\w.-]+", name))
+               for name in names) or any(re.search(r"\d", word) and re.search("(?i)[a-z]", word) for word in words)
 
 
 def _drop_logins(brief: dict[str, Any]) -> tuple[list[tuple[str, str]], list[str]]:
@@ -1037,7 +1052,7 @@ def _drop_logins(brief: dict[str, Any]) -> tuple[list[tuple[str, str]], list[str
         entry["url"] = clean
     if any(was != clean for was, clean in links):
         notes.append("doc_urls: a brief holds no login of an address, and Skill Forge reads no page behind one")
-    if any(_KEY_RE.search(clean) for _, clean in links):
+    if any(_looks_to_hold_a_key(clean) for _, clean in links):
         notes.append("doc_urls: an address looks to hold a key behind its `?`, `#` or `;`. It stays, since it can name "
                      "the page, and the published skill shows it: take it out if it is one")
     known += links

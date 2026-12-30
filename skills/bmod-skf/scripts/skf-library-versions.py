@@ -182,8 +182,10 @@ KNOWN = re.compile(
 # The fields of a query that name the source: words of uv and Cargo, and of the archives of GitLab, GitHub and Bitbucket.
 SOURCE_FIELDS = frozenset({"rev", "tag", "branch", "ref", "sha", "commit", "at", "path", "subdirectory", "version", "v"})
 # In a text that is not read: the login of an address, and its `?...`. Yarn escapes the whole address of an archive.
-LOGINS = re.compile(rb"(://|%3A%2F%2F|\b(?:github|gitlab|bitbucket|gist):)(?:(?!%2F|%3F)[^\s'\"/?#])*(?:@|%40)", re.I)
-QUERIES = re.compile(rb"((?:://|%3A%2F%2F)[^\s'\"?#]*?)(\?|%3F)([^\s'\"#]*)", re.I)
+# Each finds an address to its end, with a login or a `?...` or without, so that no part of a long text is read twice.
+LOGINS = re.compile(rb"(://|%3A%2F%2F|\b(?:github|gitlab|bitbucket|gist):(?!//))"
+                    rb"((?:(?!%2F|%3F|://|%3A%2F%2F)[^\s'\"/?#])*)", re.I)
+QUERIES = re.compile(rb"((?:://|%3A%2F%2F)[^\s'\"?#]*?)(?:(\?|%3F)([^\s'\"#]*)|(?=[\s'\"#]|\Z))", re.I)
 SOURCE_FIELD = re.compile(rf"(?:{'|'.join(sorted(SOURCE_FIELDS))})(?:=|%3D)(?:[\w.+/-]|%2F){{1,200}}".encode(), re.I)
 OLD_HASHES: set[str] = set()  # those of the record that is compared
 
@@ -247,11 +249,13 @@ def _whole(text: bytes) -> str:
     those that name the source, as _hashable leaves them out: a renewed token is no other text, and no hash can give one
     away. A record of 14.6.0 or 14.6.1 holds the hash of the text itself, which `compare` still knows (OLD_HASHES)."""
     def named(found: re.Match) -> bytes:
+        if found[2] is None:
+            return found[1]
         kept = [field for field in re.split(b"(?i:&|%26)", found[3]) if SOURCE_FIELD.fullmatch(field)]
         return found[1] + (found[2] + b"&".join(kept) if kept else b"")
 
     whole = f"sha256:{hashlib.sha256(text).hexdigest()}"
-    clean = QUERIES.sub(named, LOGINS.sub(rb"\1", text))
+    clean = QUERIES.sub(named, LOGINS.sub(lambda found: found[1] + re.split(b"@|%40", found[2])[-1], text))
     return whole if whole in OLD_HASHES else f"sha256:{hashlib.sha256(clean).hexdigest()}"
 
 

@@ -25,9 +25,10 @@ The recorded form, the first that applies:
   <absolute> any other folder (another drive, a shared folder), as given,
              with `/` on Windows.
 
-A URL, null and an empty value stay as they are. A link counts where it
-leads as well as where it stands: a folder the project or the home folder
-reaches only through one still takes the short form. A home folder that is
+Null and an empty value stay as they are. A URL stays too, less its login
+(see "An address" below). A link counts where it leads as well as where it
+stands: a folder the project or the home folder reaches only through one
+still takes the short form. A home folder that is
 the root of the file system (a container with HOME=/) or that cannot be
 found (no HOME and no account entry) gives no `~/` form.
 
@@ -37,7 +38,8 @@ project always starts with `./` (`.` for the root): a bare `vendor/zod`
 reads as the GitHub repository `vendor/zod`. Whether it is a path is the
 answer `classify` of skf-source-tree.py gives. What that command reads as
 a repository, any other URL, and a relative value that names nothing on
-disk (a documentation site written without `https://`) stay as written.
+disk (a documentation site written without `https://`) stay as written,
+less the login of an address.
 Two values that name one folder, an absolute path an older version
 recorded among them, have one recorded form, so a reader that compares a
 `source_repo` compares what `record_repo` gives for both.
@@ -50,6 +52,16 @@ Its path is written as the folder's name is, never percent-encoded. Outside
 the project and the home folder the URL stays as written. Read back, it is
 a `file://` URL with the absolute path: no other program, git included,
 expands a `~` in one.
+
+An address. No file and no message of SKF holds the login of one:
+`without_login` turns `https://<user>:<password>@<host>/o/r.git?token=<key>`
+into `https://<host>/o/r.git`. A repository's address loses its `?...` and
+its `#...`, which name nothing in it and can hold a key; a page's keeps
+them, since they can name the page. A user name alone goes too, as it can be
+a token, but the user that ssh logs in as (`git@`) stays: without it ssh
+logs in as somebody else. `cut` takes the logins of given addresses out of
+the text of a file, and `in_message` every login it can see out of a
+message. git gets the address as the user typed it, never this form.
 
 Reading back, `~/` is the home folder of whoever runs SKF now, so a package
 moved to another machine names that user's own workspace. Skills built
@@ -113,7 +125,7 @@ _PATH_RE = re.compile(r"[/\\~]|\.{1,2}(?:[/\\]|\Z)|[A-Za-z]:[/\\]|file:", re.IGN
 _SCHEME_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
 # The login before the host of an address: all up to the last `@` before its first `/`, `?` or `#`; and where a password
 # holds one of these, up to the last `@` that no `/` stands before, for `/@acme` is a scope. `<host>:8443/` is a port.
-_LOGIN_RE = re.compile(r"[^/?#]*@|[^/?#@]*:(?!\d*(?:[/?#]|\Z)).*(?<!/)@", re.DOTALL)
+_LOGIN_RE = re.compile(r"[^/?#]*@|(?=[^/?#@]*:(?!\d*(?:[/?#]|\Z))).*(?<!/)@", re.DOTALL)
 # What follows the login of an address that has no scheme: any host behind `<user>:<password>@`; behind a token alone,
 # or a password with a `/` in it, only what cannot be a folder; `<host>:<path>` is the scp form.
 _ANY_HOST_RE = re.compile(r"(?:\[[^\]/]*\]|[^/@:]+)(?::\d+)?/")
@@ -124,10 +136,12 @@ _SCP_HOST_RE = re.compile(r"[^/@:]+:")
 _REPOSITORY_RE = re.compile(r"(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org)(?::\d+)?(?:[/?#]|\Z)|"
                             r"[^?#]*(?:\.git/*(?:[?#]|\Z)|/_git/)", re.IGNORECASE)
 # A login in a message: as git quotes one, behind a scheme or before a host that it could not look up; and
-# `<user>:<password>@` before a host whose `/` or `:` starts a path.
+# `<user>:<password>@` before a host whose `/` or `:` starts a path. Of that one, _WORD_RE reads the whole word before
+# the `@` and _USER_RE finds the user in it, so a long word is read once and not again from each of its characters.
 _SAID_RE = re.compile(r"(?P<front>(?P<scheme>\b(?:git\+)?(?:https?|ssh|git|ftps?)://)|\blook up )"
-                      r"(?P<login>[^\s'\"`<>/?#]*@)|"
-                      rf"(?<![\w./@:-])(?P<bare>[\w.%+-]+:[^\s'\"`<>/?#@]+@)(?={_HOST}(?::\d+)?(?P<end>[/:]))", re.IGNORECASE)
+                      r"(?P<login>[^\s'\"`<>/?#]*@)", re.IGNORECASE)
+_WORD_RE = re.compile(rf"(?<![^\s'\"`<>/?#@])[^\s'\"`<>/?#@]+@(?={_HOST}(?::\d+)?(?P<end>[/:]))", re.IGNORECASE)
+_USER_RE = re.compile(r"(?<![\w.%+/@:-])[\w.%+-]+:(?!@)")
 
 
 def is_url(value: str) -> bool:
@@ -198,13 +212,17 @@ def cut(text: str, *known) -> str:
 def in_message(text: str, *known) -> str:
     """`text`, a message or a warning, `cut`, and with no login in any address of git or of the web that it quotes."""
     def shown(found: re.Match) -> str:
-        if found["bare"]:
-            return _user(found["bare"]) if found["end"] == ":" else ""
         if "ssh" in (found["scheme"] or "").lower():
             return found["front"] + (_user(found["login"]) if ":" in found["login"] else found["login"])
         return found["front"]
 
-    return _SAID_RE.sub(shown, cut(text, *known))
+    def word(found: re.Match) -> str:
+        user = _USER_RE.search(found.string, found.start(), found.end())
+        if user is None:
+            return found[0]
+        return found.string[found.start():user.start()] + (user[0][:-1] + "@" if found["end"] == ":" else "")
+
+    return _WORD_RE.sub(word, _SAID_RE.sub(shown, cut(text, *known)))
 
 
 def _slashes(text: str, pathmod) -> str:

@@ -64,6 +64,10 @@ run:
     language and tool_versions for a single skill (plus ast_node_count when
     confidence_distribution.t1 is above 0), language and tool_versions for a
     stack;
+  - the login or the key of an address metadata.json records (source_repo,
+    upstream_files and doc_sources), as SKF 14.6.1 and older wrote it, as one
+    low issue under validation.metadata.issues for each .md and .json file of
+    the package that holds it, with its lines and never the login;
   - SKILL.md Section 7b (Scripts & Assets) cross-reference against on-disk
     scripts/ and assets/ files, under validation.crossref_7b.{missing,orphans}
     (a §7b-named file absent on disk is high; an on-disk file not named in §7b
@@ -547,8 +551,11 @@ def login_issues(skill_dir, data):
     for path in sorted(Path(skill_dir).rglob("*")) if known else ():
         if path.suffix not in (".md", ".json") or not path.is_file():
             continue
-        lines = [number for number, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1)
-                 if rules.cut(line, *known) != line]
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:  # a warning may not stop an export
+            continue
+        lines = [number for number, line in enumerate(text.splitlines(), 1) if rules.cut(line, *known) != line]
         if lines:
             name = path.relative_to(skill_dir).as_posix()
             issues.append({"severity": "low", "field": name, "message": (

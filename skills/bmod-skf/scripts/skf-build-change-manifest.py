@@ -614,6 +614,14 @@ Metadata (update-skill write.md §3b):
   a component-library's Component Library stats of
   assembly-component-library.md, a reference-app's notes).
 
+  The login of an address leaves source_repo too. When --metadata holds one
+  there, as SKF 14.6.1 and older wrote it, it also leaves the Markdown
+  beside --skill-md (SKILL.md, context-snippet.md and references/) and the
+  description read from it. The warning "source-login: ..." names each file,
+  and "source-login-kept: ..." each [MANUAL] block that still holds the
+  login, since a block is the user's own. The Markdown of a docs-only skill
+  stays: the next update compares a document by the address the skill cites.
+
   tool_versions names the tools this run used: the old tool_versions
   ({"ast_grep": null, "qmd": null} when absent, or when it is not an
   object, which adds a warning), with skf set to the version
@@ -4313,7 +4321,20 @@ def _skill_description(path: str) -> str:
     return description
 
 
-_MANUAL_RE = re.compile(r"<!--\s*\[MANUAL:\s*([^\]]+?)\s*\]\s*-->.*?<!--\s*\[/MANUAL:\s*\1\s*\]\s*-->", re.DOTALL)
+_MANUAL_RE = re.compile(r"<!--\s*\[(/?)MANUAL:((?:(?!<!--)[^\]])+)\]\s*-->")
+
+
+def _manual_blocks(text: str) -> list[tuple[int, int, str]]:
+    """(start, end, name) of each [MANUAL] block, its two markers in it: an opening one with the first closing one of
+    its name behind it, as find_manual_blocks of skf-hash-content.py pairs them."""
+    closed, blocks = {}, []
+    for mark in reversed(list(_MANUAL_RE.finditer(text))):
+        name = mark[2].strip()
+        if mark[1]:
+            closed[name] = mark.end()
+        elif name in closed:
+            blocks.append((mark.start(), closed[name], name))
+    return blocks[::-1]
 
 
 def _drop_login(package: Path, metadata: dict) -> list[str]:
@@ -4332,11 +4353,13 @@ def _drop_login(package: Path, metadata: dict) -> list[str]:
             continue
         name, text = path.relative_to(package).as_posix(), path.read_bytes().decode("utf-8", "surrogateescape")
         clean, end = "", 0
-        for block in _MANUAL_RE.finditer(text):
-            clean += rules.cut(text[end:block.start()], known) + block[0]
-            end = block.end()
-            if rules.cut(block[0], known) != block[0]:
-                kept.append(f"[MANUAL:{block[1]}] of {name}")
+        for start, stop, block in _manual_blocks(text):
+            if start < end:
+                continue  # a block inside another
+            clean += rules.cut(text[end:start], known) + text[start:stop]
+            end = stop
+            if rules.cut(text[start:stop], known) != text[start:stop]:
+                kept.append(f"[MANUAL:{block}] of {name}")
         clean += rules.cut(text[end:], known)
         if clean != text:
             _write_atomic(path, clean.encode("utf-8", "surrogateescape"), keep_stat=True)

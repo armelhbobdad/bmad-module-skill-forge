@@ -197,7 +197,10 @@ documentation URL and "remote" for anything else, and `clone_url` the URL
 git clones a remote target from (null for the other kinds): a URL with a
 scheme or an SSH address as given, `https://<path>` for a host path
 without a scheme (`github.com/acme/mono`) and `https://github.com/<path>`
-for the `owner/repo` shorthand. Both are null without a --target.
+for the `owner/repo` shorthand. `source_repo` is the target as a file holds
+it, without the login of an address and, but for a documentation URL,
+without its `?...` and `#...` (`without_login` of skf-source-root.py);
+`clone_url` keeps them, for git alone. All three are null without a --target.
 `--probe-git` adds git's verdict on a "docs" target as `git_probe` (see
 `probe_git`): "repository" when git reads a repository at the URL (on most
 hosts a repository's main page, such as a self-hosted GitLab, Gitea or

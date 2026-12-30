@@ -60,6 +60,7 @@ SSH_USERS = [f"ssh://git@{HOST}/acme/widgets.git", f"git@{HOST}:acme/widgets.git
              f"ssh://jane+ci@{HOST}:29418/acme/widgets"]
 KEPT = [CLEAN, *SSH_USERS, "acme/widgets", "acme/widgets@v1.0", "npm:@acme/widgets", "npm:lib@1.2.3", "c#/lib",
         f"https://{HOST}/@acme/widgets", f"https://{HOST}/acme/widgets@v1.0", f"https://{HOST}:8443/a@b/c",
+        f"https://{HOST}/a%20b:c@d.test/e", f"https://{HOST}/a+b:c@d.test/e",
         "/srv/a@b?c", "./a@b.c/d", "../user:pw@h.test/x", "~/user:pw@h.test/x", "C:\\src\\a@b",
         "D:/work/@acme.io/team/sdk", "C:/Users/jane@corp.test/src/lib", "file:///srv/a@b?c", "", None]
 
@@ -122,6 +123,22 @@ def test_a_file_of_a_skill_loses_that_login_alone():
     text = f"{LOGIN}\nhttps://user:s3cr3t@{HOST}/acme/widgets/blob/main/a.md\nhttps://user:password@example.test/x\n"
     assert ROOT.cut(text, (LOGIN, CLEAN)) == (
         f"{CLEAN}\nhttps://{HOST}/acme/widgets/blob/main/a.md\nhttps://user:password@example.test/x\n")
+
+
+LIBRARIES, WRITER, SWIFT, MANIFEST = (load(name) for name in (
+    "skf-library-versions", "skf-write-skill-brief", "skf-scan-manifests", "skf-build-change-manifest"))
+
+
+@pytest.mark.parametrize("read, start, unit, end", [
+    (ROOT.without_login, "https://", "a:", "/@h.test/a"), (ROOT.in_message, "", "+", "@"), (ROOT.in_message, "", "(a:", ""),
+    (ROOT.in_message, "", "https://u:p@", ""), (lambda text: LIBRARIES._whole(text.encode()), "", "github:", ""),
+    (lambda text: LIBRARIES._whole(text.encode()), "", "://", ""), (WRITER._looks_to_hold_a_key, "", "?a", "!"),
+    (WRITER._looks_to_hold_a_key, "?", "token", "!="), (WRITER._AT_RE.match, "https://", "/@", ""),
+    (lambda text: SWIFT.parse_package_swift(f'.package(url: "{text}", from: "1.2.0")'), "", ";", "@"),
+    (MANIFEST._manual_blocks, "", "<!-- [MANUAL: ", ""), (MANIFEST._manual_blocks, "", "<!-- [MANUAL:a] -->", "")])
+def test_a_long_text_is_read_in_time_with_its_length(read, start, unit, end, cpu_growth):
+    """A file of a project, an address or git's own words, made to be read again from each of its parts."""
+    assert cpu_growth(lambda length: read(start + unit * (length // len(unit)) + end), 5_000, 40_000) < 24
 
 
 def _run(script, *args, stdin="", env=None):
@@ -540,6 +557,39 @@ def test_an_updated_package_holds_the_login_in_no_file_but_a_block_of_the_user(t
     assert "source-login" not in again.stdout and was == {path: path.read_bytes() for path in package.rglob("*.md")}
 
 
+def test_an_update_leaves_the_metadata_it_read_as_it_was(tmp_path):
+    """The login to look for in the Markdown is the one of that metadata, read after the clean address was made."""
+    read = {"version": "1.0.0", "source_repo": LOGIN, "source_root": LOGIN, "upstream_files": {"source_repo": LOGIN},
+            "doc_sources": [{"url": f"file://{tmp_path.as_posix()}/README.md", "detected_via": "readme_always"}],
+            "exports": [], "stats": {"effective_denominator": 3}, "tool_versions": {"skf": "14.6.1"}}
+    was = json.dumps(read)
+    left, _ = MANIFEST.update_metadata(read, {"exports": ["a"], "scripts": [], "assets": []},
+                                       {"stats": {"scripts_count": 0, "assets_count": 0}, "confidence_distribution": {}},
+                                       version=None, generation_date="2026-12-30T00:00:00Z", project_root=tmp_path)
+    assert json.dumps(read) == was and "cr3t" not in json.dumps(left) and left["doc_sources"] != read["doc_sources"]
+
+
+def test_a_block_of_the_user_is_found_as_the_other_scripts_find_it():
+    mark = "<!-- [{}MANUAL:{}] -->".format
+    text = "\n".join((mark("", "a"), "1", mark("/", " a "), mark("", "open"), mark("", "b "), mark("", "in"), mark("/", "in"),
+                      mark("/", "b"), mark("", "a"), "2", mark("/", "a"), mark("/", "a"), "é <!--[MANUAL:a b]-->", "3",
+                      mark("/", "a b"), mark("/", "none")))
+    found = load("skf-hash-content").find_manual_blocks(text.encode())
+    assert [(len(text[:start].encode()), name) for start, _, name in MANIFEST._manual_blocks(text)] == [
+        (block["byte_offset"], block["name"]) for block in found]
+    assert [text[start:stop].count("MANUAL") for start, stop, _ in MANIFEST._manual_blocks(text)] == [2, 4, 2, 2, 2]
+
+
+def test_a_block_inside_a_block_is_kept_once(tmp_path):
+    package = _package(tmp_path / "widgets", LOGIN)
+    block = (f"<!-- [MANUAL:out] -->\n<!-- [MANUAL:in] -->\n{LOGIN}\n<!-- [/MANUAL:in] -->\n{LOGIN}\n"
+             "<!-- [/MANUAL:out] -->\n")
+    (package / "references" / "a.md").write_text(f"{LOGIN}\n{block}{LOGIN}\n", encoding="utf-8")
+    notes = " ".join(json.loads(_updated(package).stdout)["warnings"])
+    assert (package / "references" / "a.md").read_text(encoding="utf-8") == f"{CLEAN}\n{block}{CLEAN}\n"
+    assert "[MANUAL:out] of references/a.md" in notes and "[MANUAL:in]" not in notes
+
+
 def test_an_updated_documentation_skill_keeps_what_the_next_update_compares(tmp_path):
     package = _package(tmp_path / "widgets", "https://user:s3cr3t@docs.example.test/g", scope_type="docs-only")
     was = (package / "references" / "a.md").read_bytes()
@@ -556,6 +606,19 @@ def test_export_names_each_file_that_holds_a_login_and_goes_on(tmp_path):
     assert ran.returncode == 0 and out["result"] == "PASS" and "s3cr3t" not in ran.stdout
     clean = json.loads(_run("skf-validate-output.py", _package(tmp_path / "b" / "widgets", CLEAN), "--export-gate").stdout)
     assert not [issue for issue in clean["validation"]["metadata"]["issues"] if "login" in issue["message"]]
+
+
+def test_a_file_that_cannot_be_read_stops_no_export(tmp_path, monkeypatch):
+    package, read = _package(tmp_path / "widgets", LOGIN), Path.read_text
+
+    def refused(path, *args, **kwargs):
+        if path.name == "a.md":
+            raise PermissionError(13, "Permission denied", str(path))
+        return read(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", refused)
+    issues = load("skf-validate-output").login_issues(package, {"source_repo": LOGIN})
+    assert [issue["field"] for issue in issues] == ["SKILL.md", "context-snippet.md", "metadata.json"]
 
 
 @pytest.mark.parametrize("address", [
@@ -588,7 +651,8 @@ def test_the_hash_of_a_text_that_is_not_read_holds_no_login(manifest, name, text
 
 @pytest.mark.parametrize("text", [
     "https://user:%s@h.test/lib.tgz", "https://h.test/lib.tgz?token=%s", "https://h.test/lib.tgz?ref=v1&token=%s",
-    "github:user:%s@o/r", "::__archiveUrl=https%%3A%%2F%%2Fuser%%3A%s%%40h.test%%2Flib.tgz",
+    "github:user:%s@o/r", "gist://user:%s@h.test/a", "github:a,https://user:%s@h.test/lib.tgz",
+    "https://h.test/a https://h.test/b?token=%s", "::__archiveUrl=https%%3A%%2F%%2Fuser%%3A%s%%40h.test%%2Flib.tgz",
     "::__archiveUrl=https%%3A%%2F%%2Fh.test%%2Flib.tgz%%3Ftoken%%3D%s"])
 def test_a_renewed_login_is_no_other_text(text):
     whole = load("skf-library-versions")._whole
