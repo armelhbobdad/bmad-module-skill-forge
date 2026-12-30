@@ -39,7 +39,8 @@ reads as the GitHub repository `vendor/zod`. Whether it is a path is the
 answer `classify` of skf-source-tree.py gives. What that command reads as
 a repository, any other URL, and a relative value that names nothing on
 disk (a documentation site written without `https://`) stay as written,
-less the login of an address.
+less the login of an address, and less the `?...` and `#...` of one that
+reads as a repository, as `<host>/<owner>/<repo>` does.
 Two values that name one folder, an absolute path an older version
 recorded among them, have one recorded form, so a reader that compares a
 `source_repo` compares what `record_repo` gives for both.
@@ -62,6 +63,13 @@ a token, but the user that ssh logs in as (`git@`) stays: without it ssh
 logs in as somebody else. `cut` takes the logins of given addresses out of
 the text of a file, and `in_message` every login it can see out of a
 message. git gets the address as the user typed it, never this form.
+
+For a warning, `holds_login` tells a password, a token or a key from a user
+name, an anchor or a `?tab=`, by its look. `files_with_login` names the
+files of a package that hold one in an address that its metadata.json
+records, less an example such as `<user>:<token>@`: Update Skill and Export
+Skill both ask it. `may_hold_login` names an address with an `@` left that
+nothing here can tell from the end of a password.
 
 Reading back, `~/` is the home folder of whoever runs SKF now, so a package
 moved to another machine names that user's own workspace. Skills built
@@ -109,7 +117,7 @@ import os
 import re
 import sys
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
 sys.dont_write_bytecode = True
@@ -123,9 +131,10 @@ _FILE = "file://"
 # A value that can only be a path: `/srv`, `~/src`, `./lib`, `C:/src`. An `@` or a `#` in one is part of a name.
 _PATH_RE = re.compile(r"[/\\~]|\.{1,2}(?:[/\\]|\Z)|[A-Za-z]:[/\\]|file:", re.IGNORECASE)
 _SCHEME_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
-# The login before the host of an address: all up to the last `@` before its first `/`, `?` or `#`; and where a password
-# holds one of these, up to the last `@` that no `/` stands before, for `/@acme` is a scope. `<host>:8443/` is a port.
-_LOGIN_RE = re.compile(r"[^/?#]*@|(?=[^/?#@]*:(?!\d*(?:[/?#]|\Z))).*(?<!/)@", re.DOTALL)
+# The login before the host of an address: all up to the last `@` before its first `/`, `?` or `#`, or before the next
+# `/` when a password holds an `@` and then a `#`; and where one holds a `/`, up to the last `@` that no `/` stands
+# before, for `/@acme` is a scope. `<host>:8443/` is a port, and `[::1]` a host.
+_LOGIN_RE = re.compile(r"[^/?#]*@(?:[^/?#@]*[?#][^/]*@)?|(?!\[)(?=[^/?#@]*:(?!\d*(?:[/?#]|\Z))).*(?<!/)@", re.DOTALL)
 # What follows the login of an address that has no scheme: any host behind `<user>:<password>@`; behind a token alone,
 # or a password with a `/` in it, only what cannot be a folder; `<host>:<path>` is the scp form.
 _ANY_HOST_RE = re.compile(r"(?:\[[^\]/]*\]|[^/@:]+)(?::\d+)?/")
@@ -135,13 +144,22 @@ _SCP_HOST_RE = re.compile(r"[^/@:]+:")
 # The rest of an http(s) address that names a repository, as _docs_host of skf-skill-inventory.py tells one from a page.
 _REPOSITORY_RE = re.compile(r"(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org)(?::\d+)?(?:[/?#]|\Z)|"
                             r"[^?#]*(?:\.git/*(?:[?#]|\Z)|/_git/)", re.IGNORECASE)
+# An address without a scheme that is too short to be `<host>/<owner>/<repo>`, and so names a page.
+_ONE_PART_RE = re.compile(r"[^/?#@:]*(?::\d+)?(?:/[^/?#]*)?(?:[?#]|\Z)")
 # A login in a message: as git quotes one, behind a scheme or before a host that it could not look up; and
 # `<user>:<password>@` before a host whose `/` or `:` starts a path. Of that one, _WORD_RE reads the whole word before
 # the `@` and _USER_RE finds the user in it, so a long word is read once and not again from each of its characters.
-_SAID_RE = re.compile(r"(?P<front>(?P<scheme>\b(?:git\+)?(?:https?|ssh|git|ftps?)://)|\blook up )"
-                      r"(?P<login>[^\s'\"`<>/?#]*@)", re.IGNORECASE)
+_SAID_RE = re.compile(r"(?P<front>(?P<scheme>\b(?:[a-z]+\+)?(?:https?|ssh|git|ftps?)://)|"
+                      rf"\blook up (?=[^\s@/]+@{_HOST}(?:[\s:]|\Z)))(?P<login>[^\s'\"`<>/?#]*@)", re.IGNORECASE)
 _WORD_RE = re.compile(rf"(?<![^\s'\"`<>/?#@])[^\s'\"`<>/?#@]+@(?={_HOST}(?::\d+)?(?P<end>[/:]))", re.IGNORECASE)
-_USER_RE = re.compile(r"(?<![\w.%+/@:-])[\w.%+-]+:(?!@)")
+_USER_RE = re.compile(r"(?<![\w.%+/@:-])(?!mailto:)[\w.%+-]+:(?!@)")
+# What a key looks like, for a warning: a field by its name, or a long word with a digit and a letter in it. And what
+# stands for a password in the examples of a document.
+_KEY_NAME_RE = re.compile("token|secret|passw|credential|signature|session|key(?!word)", re.IGNORECASE)
+_KEY_NAMES = frozenset({"sig", "auth", "pass", "pwd", "pat", "jwt"})
+_KEY_RE = re.compile(r"(?:glpat-)?\w{20,}", re.ASCII)
+_EXAMPLE_RE = re.compile(r"[<${].*|(?:[a-z]+[_-])*(?:password|pass|token)|your[_-].*|[*.x]+", re.IGNORECASE | re.DOTALL)
+_BREAK_RE = re.compile(r"[\s'\"`<>]+")  # where an address in a text ends
 
 
 def is_url(value: str) -> bool:
@@ -179,8 +197,9 @@ def without_login(value, page=None, folder=None):
     """The address `value` as a file or a message holds it: without its login, and without the `?...` and the `#...` of
     a repository's, which name nothing in it and can hold a key. A page keeps those two. `page` says which it is; with
     None the address does, as Skill Forge names a skill: any http(s) one is a page but for github.com, gitlab.com,
-    bitbucket.org and a path that ends in `.git`. Any other value stays as it is, a path among them; `folder` is where
-    a relative one stands (default: the current folder). git gets the address as the user typed it, never this one."""
+    bitbucket.org and a path that ends in `.git`, and one without a scheme that is no `<host>/<owner>/<repo>`. Any other
+    value stays as it is, a path among them; `folder` is where a relative one stands (default: the current folder). git
+    gets the address as the user typed it, never this one."""
     text = value.strip() if isinstance(value, str) else ""
     if not re.search("[@?#]", text) or _PATH_RE.match(text):
         return value
@@ -188,7 +207,8 @@ def without_login(value, page=None, folder=None):
         return value
     front, _, rest = _parts(text)
     if page is None:
-        page = front.lower() in ("https://", "http://") and not _REPOSITORY_RE.match(rest)
+        page = not _REPOSITORY_RE.match(rest) if front.lower() in ("https://", "http://") else (
+            not front and bool(_ONE_PART_RE.match(rest)))
     if not page and (front or re.match(r"[^/?#]*[.:]", rest)):  # `c#/lib` can be a folder
         rest = re.split("[?#]", rest)[0]
     return in_message(front + rest)
@@ -196,16 +216,20 @@ def without_login(value, page=None, folder=None):
 
 def cut(text: str, *known) -> str:
     """`text` with the logins of the addresses in `known` taken out, each a pair (as it was written, without_login of
-    it): wherever the address stands, and its login before the same host. Every other address stays, such as
-    `https://user:password@host` in the examples of a document."""
+    it): wherever the address stands, percent-encoded too, and its login before the same host. Every other address
+    stays, such as `https://user:password@host` in the examples of a document."""
     for written, clean in known:
         if not isinstance(written, str) or written.strip() in ("", clean.strip()):
             continue
-        text = text.replace(written.strip(), clean.strip())
-        front, login, rest = _parts(written.strip())
-        if front and login:
-            host = re.split("[/?#]", rest.removeprefix(_user(login)), maxsplit=1)[0]
-            text = text.replace(f"://{login}{host}", f"://{host}")
+        written, clean = written.strip(), clean.strip()
+        front, login, rest = _parts(written)
+        user = _user(login) if login and rest.startswith(_user(login)) else ""
+        for was, now in ((written, clean), (quote(written, safe=""), quote(clean, safe=""))):
+            text = re.sub(re.escape(was) + r"(?![\w%+-]|\.\w)", lambda _, now=now: now, text)
+        if login:
+            host = re.split("[/?#]", rest.removeprefix(user), maxsplit=1)[0]
+            before = "" if ":" in login else "://"  # a name alone, before a host, can be a mail address
+            text = text.replace(before + login + host, before + user + host)
     return text
 
 
@@ -223,6 +247,96 @@ def in_message(text: str, *known) -> str:
         return found.string[found.start():user.start()] + (user[0][:-1] + "@" if found["end"] == ":" else "")
 
     return _WORD_RE.sub(word, _SAID_RE.sub(shown, cut(text, *known)))
+
+
+def key_name(name: str) -> bool:
+    """Whether a field of an address is one for a key, by its name."""
+    return name.lower() in _KEY_NAMES or bool(_KEY_NAME_RE.search(name) and re.fullmatch(r"[\w.-]+", name))
+
+
+def _is_key(word: str) -> bool:
+    return bool(_KEY_RE.fullmatch(word) and re.search(r"\d", word) and re.search("[A-Za-z]", word))
+
+
+def holds_login(address: str) -> bool:
+    """Whether an address holds what looks like a password, a token or a key: `<user>:<password>@`, a token alone before
+    the `@`, or behind a `?`, a `#` or a `;` a field that key_name knows or a token. A user name alone is none, nor is
+    an anchor, `?tab=` or an example."""
+    _, login, rest = _parts(address)
+    user, _, password = login.removesuffix("@").partition(":")
+    tail = re.sub("[^?#;]*", "", rest, count=1)
+    fields = [field.partition("=") for field in re.split("[&?#;/]", tail)]
+    return _is_key(user) or any(map(_is_key, re.findall(r"(?<=[&?;=])\w{20,}(?=[&#;]|\Z)", tail))) or any(
+        value and not _EXAMPLE_RE.fullmatch(value)
+        for value in (password, *(value for name, _, value in fields if key_name(name))))
+
+
+def may_hold_login(address: str) -> bool:
+    """Whether an address that without_login read has an `@` left that can be the end of a password: any before its
+    `?...` but the one of a scope (`/@acme`), of a version (`react@18.2`) or of a user of ssh. Where its first part has
+    a `:` that starts no port, each `@` in it is one."""
+    text = re.sub(r"(?i)\A(?:[a-z+]*ssh[a-z+]*://[^/:]+@|git@|[\w.-]+@(?=[^/:@]+:(?!\d+/))|npm:@?)", "",
+                  unquote(address.strip()))
+    first = re.match(r"(?:[A-Za-z][\w+.-]*:/+)?(?:\[[^\]/]*\])?([^/?#]*)", text)[1]
+    if not re.search(r":(?!\d*\Z)", first):
+        text = re.sub(r"/@[\w-]+(?=/|\Z)|@(?!\d+(?:\.\d+){3}(?:[:/]|\Z))v?\d[\w.+-]*", "", re.split("[?#]", text)[0])
+    return "@" in text
+
+
+def _place(address) -> str | None:
+    """A pattern for the host and the path of an address, whatever stands around them, or None for a value that is none:
+    the same repository can stand in a text with another login, as a link into it or in the form of ssh."""
+    text = address.strip() if isinstance(address, str) else ""
+    if not text or _PATH_RE.match(text):
+        return None
+    rest = re.sub("^[^/@]*@", "", re.split("[?#;]", _parts(text)[2])[0]).rstrip("/").removesuffix(".git")
+    if not re.match(r"[^/]*[.:]|localhost(?:/|\Z)", rest):
+        rest = f"github.com/{rest}"  # `<owner>/<repo>`
+    host, path = re.match(r"((?:\[[^\]/]*\]|[^/:]*)(?::\d+(?=/|\Z))?)[:/]*(.*)", rest, re.DOTALL).groups()
+    return re.escape(host) + (rf"[:/]/?{re.escape(path)}" if path else "") + r"(?:\.git)?(?![\w-]|\.\w)"
+
+
+def lines_with_login(text: str, *addresses) -> list[int]:
+    """The lines of `text` in which one of `addresses`, a repository or a page, stands with what looks like a password,
+    a token or a key, whatever login the address itself still has."""
+    places, lines = sorted(filter(None, set(map(_place, addresses)))), []
+    known = re.compile("|".join(places), re.IGNORECASE)
+    for number, line in enumerate(text.splitlines(), 1) if places else ():
+        for word in _BREAK_RE.split(line) if re.search("[@=]", line) else ():
+            if any(holds_login(f"https://{before.rpartition('://')[2] if before.endswith('@') else ''}h{after}")
+                   for found in (known.finditer(word) if re.search("[@=]", word) else ())
+                   for before, after in [(word[max(0, found.start() - 400):found.start()],
+                                          re.split(r"[)\],]", word[found.end():found.end() + 400])[0])]):
+                lines.append(number)
+                break
+    return lines
+
+
+def recorded_addresses(metadata: dict) -> list[tuple[str, bool | None]]:
+    """(address, the `page` of without_login) of each address metadata.json records: source_repo, the one of
+    upstream_files and each page of doc_sources."""
+    def listed(value) -> list:
+        return value if isinstance(value, list) else [value]
+
+    page = "docs-only" in (metadata.get("scope_type"), metadata.get("source_type")) or None
+    found = [(each, page) for each in listed(metadata.get("source_repo"))]
+    found += [(entry.get("source_repo"), None) for entry in [metadata.get("upstream_files")] if isinstance(entry, dict)]
+    found += [(entry.get("url"), True) for entry in listed(metadata.get("doc_sources")) if isinstance(entry, dict)]
+    return [(each, page) for each, page in found if isinstance(each, str) and each.strip()]
+
+
+def files_with_login(package, metadata: dict) -> dict[str, list[int]]:
+    """{name: lines} of each .md and .json file of a package that holds one, its [MANUAL] blocks included, in an address
+    that metadata.json records."""
+    addresses, found = [address for address, _ in recorded_addresses(metadata)], {}
+    for path in sorted(Path(package).rglob("*")):
+        try:
+            if path.suffix.lower() in (".md", ".json") and path.is_file():
+                lines = lines_with_login(path.read_text(encoding="utf-8", errors="replace"), *addresses)
+                found.update({path.relative_to(package).as_posix(): lines} if lines else {})
+        except OSError:  # a warning may not stop an export
+            continue
+    return found
 
 
 def _slashes(text: str, pathmod) -> str:

@@ -235,10 +235,10 @@ Output of `amend` (success):
     "warnings":   ["string", ...]                       # only when there is one to give
   }
 
-`write` and `amend` take the login of an address out of source_repo,
-doc_urls and description, and out of the backup of an amended brief: a
-brief is a file of the project. A warning says so, says when an address may
-still hold a login or a key, and never shows it.
+`write` and `amend` take the login of source_repo and of doc_urls out of
+every text of the brief, and out of the backup of an amended one: a brief
+is a file of the project. A warning says so, says when an address may still
+hold a login or a key, and never shows it.
 
 Errors emit `{"status": "error", "message": "...", "field": "..."|null}`
 to stderr and exit non-zero.
@@ -1012,52 +1012,42 @@ def _addresses():
     return module
 
 
-# The names of a field that holds a key: one with such a word in it, or one of the short ones.
-_KEY_WORD_RE = re.compile("token|secret|passw|credential|signature|key|session", re.IGNORECASE)
-_KEY_NAMES = frozenset({"sig", "auth", "pass", "pwd", "pat", "jwt", "code"})
-# What can still be a login once without_login has read an address: an `@`, or an escaped one, that starts no scope, and
-# what stands before `@<host>:<port>/` in an address with no scheme, where only `git@` is known to be a user of ssh.
-_AT_RE = re.compile(r"https?://.*(?:(?<!/)@|%40)|(?!git@)[^@/:]+@[^@/:]+:\d+/", re.IGNORECASE | re.DOTALL)
-
-
-def _looks_to_hold_a_key(address: str) -> bool:
-    """True for an address with what looks like a key behind its `?`, `#` or `;`: a field by its name, or a long word
-    with a digit and a letter in it."""
-    tail = re.sub("[^?#;]*", "", address, count=1)
-    names = [field.partition("=")[0] for field in re.split("[&?#;/]", tail) if "=" in field]
-    words = re.findall(r"(?<=[&?#;=])\w{24,}(?=[&#;]|\Z)", tail)
-    return any(name.lower() in _KEY_NAMES or (_KEY_WORD_RE.search(name) and re.fullmatch(r"[\w.-]+", name))
-               for name in names) or any(re.search(r"\d", word) and re.search("(?i)[a-z]", word) for word in words)
-
-
 def _drop_logins(brief: dict[str, Any]) -> tuple[list[tuple[str, str]], list[str]]:
-    """Take the login of an address, and the `?...` and `#...` of the repository's, out of `brief`. Returns each address
-    as it was given and as it is now, and what to tell the user."""
+    """Take the login of an address, and the `?...` and `#...` of the repository's, out of `brief`: out of source_repo
+    and doc_urls, and out of every other text of it. Returns each address as it was given and as it is now, and what to
+    tell the user."""
     rules, given, page = _addresses(), brief.get("source_repo"), brief.get("source_type") == "docs-only"
-    known, notes = [], []
-    if isinstance(given, str):
-        brief["source_repo"] = clean = rules.without_login(given, page=page)
-        known.append((given, clean))
-        if clean != given:
-            notes.append(f"source_repo is written as {clean}: a brief holds no login of an address" + (
-                "" if page else ", no `?...` and no `#...`. When the repository is private, let git have its login, "
-                                "from a credential helper or through the ssh address, before Create Skill reads it"))
-        if not page and _AT_RE.match(clean):
-            notes.append("source_repo still holds an `@` that Skill Forge cannot tell from a login: when a password or a "
-                         "token stands before it, take it out of the brief by hand")
     docs = brief.get("doc_urls") if isinstance(brief.get("doc_urls"), list) else []
-    pages = [entry for entry in docs if isinstance(entry, dict) and isinstance(entry.get("url"), str)]
-    links = [(entry["url"], rules.without_login(entry["url"], page=True)) for entry in pages]
-    for entry, (_, clean) in zip(pages, links):
-        entry["url"] = clean
-    if any(was != clean for was, clean in links):
-        notes.append("doc_urls: a brief holds no login of an address, and Skill Forge reads no page behind one")
-    if any(_looks_to_hold_a_key(clean) for _, clean in links):
-        notes.append("doc_urls: an address looks to hold a key behind its `?`, `#` or `;`. It stays, since it can name "
-                     "the page, and the published skill shows it: take it out if it is one")
-    known += links
-    if isinstance(brief.get("description"), str):
-        brief["description"] = rules.cut(brief["description"], *known)
+    links = [(entry["url"], rules.without_login(entry["url"], page=True)) for entry in docs
+             if isinstance(entry, dict) and isinstance(entry.get("url"), str)]
+    source = [(given, rules.without_login(given, page=page))] if isinstance(given, str) else []
+    known, notes = [*source, *links], []
+
+    def clean(value):
+        if isinstance(value, dict):
+            return {key: clean(each) for key, each in value.items()}
+        return [clean(each) for each in value] if isinstance(value, list) else (
+            rules.cut(value, *known) if isinstance(value, str) else value)
+
+    if any(was != now for was, now in known):
+        brief.update({key: clean(value) for key, value in brief.items() if key not in ("source_repo", "doc_urls")})
+        brief.update({"source_repo": source[0][1]} if source else {})
+        brief.update({"doc_urls": [{**clean(entry), "url": dict(links).get(entry.get("url"), entry.get("url"))}
+                                   if isinstance(entry, dict) else entry for entry in docs]} if docs else {})
+    for field, pairs, pages in (("source_repo", source, page), ("doc_urls", links, True)):
+        if any(was != now for was, now in pairs):
+            shown = f"source_repo is written as {source[0][1]}" if field == "source_repo" and not rules.holds_login(
+                source[0][1]) else f"{field} is written without its login"
+            notes.append(f"{shown}: a brief holds no login of an address" + (
+                ", and Skill Forge reads no page behind one" if pages else
+                ", no `?...` and no `#...`. When the repository is private, let git have its login, from a credential "
+                "helper or through the ssh address, before Create Skill reads it"))
+        if any(rules.may_hold_login(now) for _, now in pairs):
+            notes.append(f"{field} still holds an `@` that Skill Forge cannot tell from the end of a login: when a "
+                         "password or a token stands before it, take it out of the brief by hand")
+        if any(rules.holds_login(now) for _, now in pairs):
+            notes.append(f"{field}: an address looks to hold a key behind its `?`, `#` or `;`. It stays, since it can "
+                         "name the page, and the published skill shows it: take it out if it is one")
     return known, notes
 
 
@@ -1265,6 +1255,9 @@ def cmd_amend(target: Path) -> int:
     known, notes = _drop_logins(brief)
     if any(was != clean for was, clean in known):  # the copy is a file of the project as the brief is
         original = _addresses().cut(original.decode("utf-8-sig"), *known).encode("utf-8")
+        copy = _parse_brief_yaml(original.decode("utf-8"))
+        if any(was != clean for was, clean in _drop_logins(copy)[0]):  # an address that YAML writes with an escape
+            original = render_yaml(copy).encode("utf-8")
     backup = target.with_name(target.name + ".bak")
     try:
         _write_whole(backup, original)

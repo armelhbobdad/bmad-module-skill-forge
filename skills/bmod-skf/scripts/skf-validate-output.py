@@ -64,10 +64,13 @@ run:
     language and tool_versions for a single skill (plus ast_node_count when
     confidence_distribution.t1 is above 0), language and tool_versions for a
     stack;
-  - the login or the key of an address metadata.json records (source_repo,
+  - a login or a key in an address metadata.json records (source_repo,
     upstream_files and doc_sources), as SKF 14.6.1 and older wrote it, as one
     low issue under validation.metadata.issues for each .md and .json file of
-    the package that holds it, with its lines and never the login;
+    the package that holds one, with its lines and never the login. The
+    address in the file counts, so a file is named after metadata.json was
+    cleaned too; a user name alone, an anchor or an example such as
+    `<user>:<token>@` is no login;
   - SKILL.md Section 7b (Scripts & Assets) cross-reference against on-disk
     scripts/ and assets/ files, under validation.crossref_7b.{missing,orphans}
     (a §7b-named file absent on disk is high; an on-disk file not named in §7b
@@ -536,32 +539,14 @@ def _address_rules():
 
 
 def login_issues(skill_dir, data):
-    """A low issue for each file of the package that holds the login of an address metadata.json records, as a release
+    """A low issue for each file of the package that holds a login in an address metadata.json records, as a release
     before 14.6.2 wrote it: the file and its lines, never the login."""
-    rules, upstream, docs = _address_rules(), data.get("upstream_files"), data.get("doc_sources")
-    if rules is None:
-        return []
-    repos = data.get("source_repo") if isinstance(data.get("source_repo"), list) else [data.get("source_repo")]
-    repos += [upstream.get("source_repo")] if isinstance(upstream, dict) else []
-    pages = [entry.get("url") for entry in docs if isinstance(entry, dict)] if isinstance(docs, list) else []
-    known = [pair for pair in [*((each, rules.without_login(each)) for each in repos),
-                               *((each, rules.without_login(each, page=True)) for each in pages)]
-             if isinstance(pair[0], str) and pair[0] != pair[1]]
-    issues = []
-    for path in sorted(Path(skill_dir).rglob("*")) if known else ():
-        if path.suffix not in (".md", ".json") or not path.is_file():
-            continue
-        try:
-            text = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:  # a warning may not stop an export
-            continue
-        lines = [number for number, line in enumerate(text.splitlines(), 1) if rules.cut(line, *known) != line]
-        if lines:
-            name = path.relative_to(skill_dir).as_posix()
-            issues.append({"severity": "low", "field": name, "message": (
-                f"{name} holds the login or the key of a source address (line {', '.join(map(str, lines[:5]))}): renew "
-                "that password or token, then update the skill or build it again before you publish it")})
-    return issues
+    rules = _address_rules()
+    return [{"severity": "low", "field": name, "message": (
+        f"{name} holds the login or the key of a source address (line {', '.join(map(str, lines[:5]))}): renew that "
+        "password or token, then update the skill, or build it again, before you publish it. An update leaves your "
+        "[MANUAL] blocks as they are")}
+        for name, lines in (rules.files_with_login(skill_dir, data) if rules else {}).items()]
 
 
 # The number of export names the export gate's `package.top_exports` lists.

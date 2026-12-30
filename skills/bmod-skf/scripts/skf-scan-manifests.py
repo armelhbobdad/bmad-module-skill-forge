@@ -774,19 +774,34 @@ _SWIFT_PACKAGE = re.compile(
 )
 
 
+def _addresses():
+    """skf-source-root.py from this folder: its without_login gives the form of an address that a file holds."""
+    path = Path(__file__).resolve().parent / "skf-source-root.py"
+    spec = importlib.util.spec_from_file_location("skf_source_root", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _swift_name(url: str) -> str:
+    """The name of a package's repository: the last part of its path, less `.git`, a `?...`, a `#...` and a field for a
+    key behind a `;`, a `&` or an escaped `?` or `#`. The login of the address is taken off before anything is cut."""
+    rules = _addresses()
+    host, _, path = rules._parts(url)[2].partition("/")
+    path = re.split("[?#]", path or re.split("[@:]", host)[-1])[0]
+    fields = list(re.finditer(r"(?i:[;&]|%3F|%23)([\w.-]+)(?i:=|%3D)", path))
+    if any(rules.key_name(field[1]) for field in fields):
+        path = path[:fields[0].start()]
+    return path.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
+
+
 def parse_package_swift(text: str) -> tuple[list[Dep], list[str]]:
     """Extract `.package(url:..., from:...)` entries from a Package.swift."""
     warnings: list[str] = []
     deps: list[Dep] = []
     for m in _SWIFT_PACKAGE.finditer(text):
         url = m.group("url")
-        # derive name from final path segment, trim trailing `.git`; what follows a `?`, `#`, `;` or `&` can be a key,
-        # and what stands before the `:` of `<user>:<password>@<host>:<name>` a login
-        login, at, rest = url.rpartition("@")  # a `;` or a `&` before the `@` is a part of a password
-        name = re.split(r"(?i:[?#]|%3F|%23)", login + at + re.split("[;&]", rest)[0], maxsplit=1)[0]
-        name = re.split("[/:]", name.rstrip("/"))[-1]
-        if name.endswith(".git"):
-            name = name[: -len(".git")]
+        name = _swift_name(url)
         version = m.group("version")
         deps.append({"name": name, "version": version})
     return deps, warnings

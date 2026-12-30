@@ -186,7 +186,6 @@ SOURCE_FIELDS = frozenset({"rev", "tag", "branch", "ref", "sha", "commit", "at",
 LOGINS = re.compile(rb"(://|%3A%2F%2F|\b(?:github|gitlab|bitbucket|gist):(?!//))"
                     rb"((?:(?!%2F|%3F|://|%3A%2F%2F)[^\s'\"/?#])*)", re.I)
 QUERIES = re.compile(rb"((?:://|%3A%2F%2F)[^\s'\"?#]*?)(?:(\?|%3F)([^\s'\"#]*)|(?=[\s'\"#]|\Z))", re.I)
-SOURCE_FIELD = re.compile(rf"(?:{'|'.join(sorted(SOURCE_FIELDS))})(?:=|%3D)(?:[\w.+/-]|%2F){{1,200}}".encode(), re.I)
 OLD_HASHES: set[str] = set()  # those of the record that is compared
 
 
@@ -247,11 +246,17 @@ def _lets_in(declared: str, major: tuple, place: str) -> bool:
 def _whole(text: bytes) -> str:
     """The hash of a text that is not read. The login of each address in it stays out, and each field of its `?...` but
     those that name the source, as _hashable leaves them out: a renewed token is no other text, and no hash can give one
-    away. A record of 14.6.0 or 14.6.1 holds the hash of the text itself, which `compare` still knows (OLD_HASHES)."""
+    away. Such a field keeps its whole value: a hash that moves is better than a version that moves unseen. A record of
+    14.6.0 or 14.6.1 holds the hash of the text itself, which `compare` still knows (OLD_HASHES)."""
+    def names(field: bytes) -> bool:
+        name, _, value = re.sub("(?i:%3D)", "=", field.decode("latin-1"), count=1).partition("=")
+        value = unquote(value, "latin-1")
+        return bool(value) and (name.lower() in SOURCE_FIELDS or bool(FILE.search(value) or re.fullmatch(TAG, value)))
+
     def named(found: re.Match) -> bytes:
         if found[2] is None:
             return found[1]
-        kept = [field for field in re.split(b"(?i:&|%26)", found[3]) if SOURCE_FIELD.fullmatch(field)]
+        kept = [field for field in re.split(b"(?i:&|%26)", found[3]) if names(field)]
         return found[1] + (found[2] + b"&".join(kept) if kept else b"")
 
     whole = f"sha256:{hashlib.sha256(text).hexdigest()}"

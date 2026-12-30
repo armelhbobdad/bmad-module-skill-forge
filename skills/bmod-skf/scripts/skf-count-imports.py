@@ -1905,14 +1905,29 @@ def _bare_path(value: str) -> str:
     return text.rstrip("/") or text
 
 
+def _addresses():
+    """skf-source-root.py from this folder: its without_login gives the form of an address that a file holds."""
+    path = Path(__file__).resolve().parent / "skf-source-root.py"
+    spec = importlib.util.spec_from_file_location("skf_source_root", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def units_from(units_file: object, project_path: str, modules: list[str] | None = None) -> dict:
     """The --units input of one project path from analyze-source's units
     file (see `units-from`). Raises InputError."""
     rows = units_file.get("units") if isinstance(units_file, dict) else None
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         raise InputError("the units file holds no `units` list of objects")
-    key = _bare_path(project_path)
-    mine = [row for row in rows if isinstance(row.get("project_path"), str) and _bare_path(row["project_path"]) == key]
+    rules = _addresses()
+
+    def read(value: str) -> str:  # as skf-disqualify-candidates.py wrote it
+        return _bare_path(rules.without_login(value, page=False))
+
+    project_path = read(project_path)
+    mine = [row for row in rows
+            if isinstance(row.get("project_path"), str) and read(row["project_path"]) == project_path]
     if not mine:
         raise InputError(f"the units file holds no unit of the project path {project_path!r}")
     entries: list[dict] = []

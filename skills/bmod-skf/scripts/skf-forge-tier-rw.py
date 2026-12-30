@@ -876,16 +876,16 @@ def cmd_register_ccc_index(target: Path, lock_timeout: float = REGISTRY_LOCK_WAI
         bare = _addresses().without_login
         source_repo = entry["source_repo"] = bare(source_repo)
         registry = list(data.get("ccc_index_registry") or [])
-        replaced = False
-        for i, existing in enumerate(registry):
-            if (isinstance(existing, dict)
-                    and bare(existing.get("source_repo")) == source_repo
-                    and existing.get("skill_name") == skill_name):
-                registry[i] = entry
-                replaced = True
-                break
-        if not replaced:
+        same = [i for i, existing in enumerate(registry)
+                if isinstance(existing, dict) and bare(existing.get("source_repo")) == source_repo
+                and existing.get("skill_name") == skill_name]
+        replaced = bool(same)
+        if replaced:
+            registry[same[0]] = entry
+        else:
             registry.append(entry)
+        for i in reversed(same[1:]):  # an entry with the login beside one without it
+            del registry[i]
 
         rendered = render_forge_tier_yaml(_payload_from(data, ccc_index_registry=registry))
         _atomic_write(target, rendered)
