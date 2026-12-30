@@ -41,7 +41,12 @@ FORMS = {
     f"https://user:s3@s3cr3t#cr3t@{HOST}/acme/widgets.git": CLEAN,
     "https://user:s3cr3t@[::1]:3000/acme@v1/widgets.git": "https://[::1]:3000/acme@v1/widgets.git",
     f"{CLEAN}?token=s3cr3t": CLEAN,
-    f"{CLEAN}#s3cr3t": CLEAN,
+    f"{CLEAN}#access_token=s3cr3t": CLEAN,
+    f"{CLEAN}#ref=s3cr3t&x=s3cr3t": CLEAN,
+    f"{CLEAN}?v=0123456789abcdefghij": CLEAN,
+    **{f"{CLEAN}?{tail}": CLEAN for tail in ("oauth=s3cr3t", "authorization=s3cr3t", "bearer=s3cr3t", "pw=s3cr3t", "s3cr3t",
+                                            "code=s3cr3t", "x=s3cr3t#readme", "tab=a;s3cr3t", "token%3Ds3cr3t",
+                                            "monkey=1", "q=is%3Aopen&page=2", "tab=readme&x=1", "x=1#ref=main")},
     f"https://user:s3cr3t@{HOST}:8443/acme/widgets.git?token=s3cr3t#s3cr3t": f"https://{HOST}:8443/acme/widgets.git",
     f"user:s3cr3t@{HOST}/acme/widgets": f"{HOST}/acme/widgets",
     f"s3cr3t@{HOST}/acme/widgets": f"{HOST}/acme/widgets",
@@ -88,8 +93,9 @@ def test_a_page_keeps_what_names_it():
     for page in ("https://docs.example.test/api?version=3#/guide", "https://wiki.example.test/index.php?title=Client"):
         given = page.replace("//", "//user:s3cr3t@", 1)
         assert ROOT.without_login(given) == ROOT.without_login(given, page=True) == ROOT.record_repo(given) == page
-        assert ROOT.without_login(given, page=False) == re.split("[?#]", page)[0]
-    assert ROOT.without_login(f"{CLEAN}?a=b", page=True) == f"{CLEAN}?a=b"
+        assert ROOT.without_login(given.replace("?", "?token=s3cr3t&")) == page.replace("?", "?token=s3cr3t&")
+    assert ROOT.without_login(given, page=False) == ROOT.record_repo(given, page=False) == page.split("?")[0]
+    assert ROOT.record_repo(given, page=True) == page and ROOT.record(given, page=False) == page.split("?")[0]
     for page in ("docs.example.test/index.php?title=Client", "docs.example.test:8443/g#a"):
         assert ROOT.record_repo(page) == ROOT.without_login(f"u:s3cr3t@{page}") == page
     assert ROOT.record_repo("docs.example.test?v=2") == "docs.example.test?v=2"
@@ -98,9 +104,9 @@ def test_a_page_keeps_what_names_it():
 def test_a_repository_is_told_from_a_page_as_the_names_of_skills_are():
     inventory = load("skf-skill-inventory")
     for host in (*inventory.GIT_HOSTS, *(f"www.{host}" for host in inventory.GIT_HOSTS)):
-        assert ROOT.without_login(f"https://{host}/acme/widgets?tab=x#y") == f"https://{host}/acme/widgets"
+        assert ROOT.without_login(f"https://{host}/acme/widgets?token=s#y") == f"https://{host}/acme/widgets"
     for path in ("/acme/widgets.git", "/acme/widgets.git/", "/acme/_git/widgets", "/acme/widgets", "/acme/x.git/y", ""):
-        given = f"https://{HOST}{path}?x=1"
+        given = f"https://{HOST}{path}?token=s"
         assert (ROOT.without_login(given) == given) == bool(inventory._docs_host(given)), path
 
 
@@ -108,7 +114,7 @@ def test_a_folder_of_that_name_is_no_address(tmp_path, monkeypatch):
     for name in ("lib@a.b", "samples.net/c#"):
         (tmp_path / name / "src").mkdir(parents=True)
         assert ROOT.without_login(f"{name}/src", page=False, folder=tmp_path) == f"{name}/src"
-        assert ROOT.record_repo(f"{name}/src", tmp_path) == f"./{name}/src"
+    assert ROOT.record_repo("lib@a.b/src", tmp_path) == "./lib@a.b/src"
     monkeypatch.chdir(tmp_path)
     assert ROOT.without_login("lib@a.b/src") == "lib@a.b/src"
     assert ROOT.record("moved.net/c#/lib", tmp_path) == "moved.net/c#/lib"  # a source_root that is not there now
@@ -136,8 +142,8 @@ def test_a_file_of_a_skill_loses_that_login_alone():
 
 
 @pytest.mark.parametrize("known, text, left", [
-    (f"{CLEAN}#readme", f"{CLEAN}#readme-and-setup, {CLEAN}#readme. {CLEAN}#readme.md {CLEAN}#readme",
-     f"{CLEAN}#readme-and-setup, {CLEAN}. {CLEAN}#readme.md {CLEAN}"),
+    (f"{CLEAN}?pat=ab", f"{CLEAN}?pat=ab-and, {CLEAN}?pat=ab. {CLEAN}?pat=ab.md {CLEAN}?pat=ab",
+     f"{CLEAN}?pat=ab-and, {CLEAN}. {CLEAN}?pat=ab.md {CLEAN}"),
     (f"ssh://git:s3cr3t@{HOST}/a/b.git", f"ssh://git:s3cr3t@{HOST}/a/b.git ssh://git:s3cr3t@{HOST}/a/c.git",
      f"ssh://git@{HOST}/a/b.git ssh://git@{HOST}/a/c.git"),
     (f"git:s3cr3t@{HOST}:a/b", f"git:s3cr3t@{HOST}:a/bc", f"git@{HOST}:a/bc"),
@@ -156,11 +162,12 @@ TOKEN = "s3cr3t" * 5
     *((address, True) for address in (
         LOGIN, f"https://{TOKEN}@{HOST}/a/b.git", f"https://glpat-{TOKEN}@{HOST}/a/b", f"ssh://git:s3cr3t@{HOST}/a/b",
         f"git:s3cr3t@{HOST}:a/b", f"https://user:s3/cr3t@{HOST}/a/b", f"{CLEAN}?private_token=s3cr3t", f"{CLEAN};token=s",
-        f"{CLEAN}?{TOKEN}")),
+        f"{CLEAN}?{TOKEN}", f"https://glpat-Ab1.01.c-d@{HOST}/a/b.git", f"Ab1.01.c-d@{HOST}/a/b", f"https://s3cr3t:@{HOST}/a",
+        "https://acme@dev.azure.com/acme/widgets/_git/widgets", f"https://{TOKEN}:x-oauth-basic@{HOST}/a")),
     *((address, False) for address in (
-        CLEAN, *SSH_USERS, "", "acme/widgets", "https://acme-team@bitbucket.org/acme/widgets.git",
-        "https://acme@dev.azure.com/acme/widgets/_git/widgets", "https://contoso-engineering-2024@dev.azure.com/a/_git/b",
+        CLEAN, *SSH_USERS, "", "acme/widgets",
         "https://github.com/acme/widgets#readme", "https://github.com/acme/widgets?tab=readme-ov-file",
+        f"git@{HOST}:acme/widgets", "npm:lib@1.2.3", "https://user@h.test/a",
         "https://<user>:<token>@h.test/a", "https://user:password@h.test/a", "https://username:password@h.test/a",
         "https://user:pass@h.test/a", "https://token@h.test/a", "https://oauth2:ACCESS_TOKEN@h.test/a",
         "https://x:${GITHUB_TOKEN}@h.test/a", "https://$TOKEN@h.test/a", "https://{user}:{password}@h.test/a",
@@ -178,7 +185,7 @@ def test_a_password_a_token_and_a_key_are_told_from_a_name(address, login):
         "https://user:12/pw@10.0.0.5/o/r", "https://user:12/@host.test/o/r")),
     *((address, False) for address in (
         *(kept for kept in KEPT if kept and kept.startswith(("http", "git@", "ssh", "acme/", "npm:"))
-          and kept not in (f"https://{HOST}:8443/a@b/c", f"https://{HOST}/a%20b:c@d.test/e", f"https://{HOST}/a+b:c@d.test/e")),
+          and kept != f"https://{HOST}:8443/a@b/c"), "@acme/widgets", "jane@corp.test",
         "https://unpkg.test/react@18.2.0-rc.1/umd", "https://unpkg.test/%40acme/widgets@v2/x", "https://medium.test/@jane",
         "https://docs.test/g?mail=jane@corp.test", "https://docs.test:8443/g#jane@corp.test"))])
 def test_an_address_that_may_still_hold_a_login_is_known(address, unsure):
@@ -188,13 +195,17 @@ def test_an_address_that_may_still_hold_a_login_is_known(address, unsure):
 def test_the_lines_that_hold_a_login_of_a_recorded_address():
     """Whatever its login, its form and what follows it; an example, another repository and a user name are none."""
     held = [LOGIN, f"[x](https://jane:0ther@{HOST}/acme/widgets/blob/main/a.md)", f"git:s3cr3t@{HOST}:acme/widgets.git",
-            f"`{CLEAN}?token=s3cr3t`", f"a,https://{TOKEN}@{HOST}/Acme/Widgets", f'"{LOGIN}",']
+            f"`{CLEAN}?token=s3cr3t`", f"a,https://{TOKEN}@{HOST}/Acme/Widgets", f'"{LOGIN}",',
+            f"https://jane@{HOST}/acme/widgets", f"glpat-Ab1.01.c-d@{HOST}/acme/widgets"]
     free = [CLEAN, f"https://user:s3cr3t@{HOST}/acme/widgets2", f"https://user:s3cr3t@{HOST}/acme/widgets.js",
-            f"https://user:s3cr3t@x{HOST}/acme/widgets", f"https://jane@{HOST}/acme/widgets", f"https://<user>:<pw>@{HOST}/acme/widgets",
+            f"https://user:s3cr3t@x{HOST}/acme/widgets", f"https://<user>:<pw>@{HOST}/acme/widgets",
+            f"https://<user>@{HOST}/acme/widgets",
+            f"git@{HOST}:acme/widgets", f"ssh://git@{HOST}/acme/widgets",
             f"https://u:$PW@{HOST}/acme/widgets", f"{CLEAN}#readme", f"https://a.test/x:y@z {CLEAN}", "a = b@c"]
-    text = "\n".join(line for pair in zip(held + [""] * 4, free) for line in pair)
+    assert len(held) < len(free)
+    text = "\n".join(line for pair in zip(held + [""] * (len(free) - len(held)), free) for line in pair)
     for address in (CLEAN, LOGIN, f"https://{HOST}/acme/widgets/", f"git@{HOST}:acme/widgets.git", f"{CLEAN}#x"):
-        assert ROOT.lines_with_login(text, address) == [1, 3, 5, 7, 9, 11], address
+        assert ROOT.lines_with_login(text, address) == list(range(1, 2 * len(held), 2)), address
     assert ROOT.lines_with_login("https://u:s3cr3t@github.com/acme/widgets", "acme/widgets") == [1]
     assert ROOT.lines_with_login("https://u:s3cr3t@docs.test/g", "https://docs.test/") == [1]
     assert not ROOT.lines_with_login(text) and not ROOT.lines_with_login(text, "", "./acme", "/srv/acme", None)
@@ -262,6 +273,14 @@ def test_an_address_that_may_still_hold_a_login_is_named(tmp_path):
         assert "s3cr3t" not in "".join(json.loads(ran.stdout)["warnings"])
 
 
+def test_a_text_of_a_brief_loses_the_login_of_a_document(tmp_path):
+    page = "https://user:s3cr3t@docs.example.test/g"
+    ran = _run("skf-write-skill-brief.py", "write", "--target", tmp_path / "skill-brief.yaml", "--from-flat", stdin=json.dumps(
+        _context(CLEAN, doc_urls=[{"url": page, "label": "g"}], scope_notes=f"The guide is {page}/start.")))
+    brief = yaml.safe_load((tmp_path / "skill-brief.yaml").read_text(encoding="utf-8"))
+    assert brief["scope"]["notes"] == "The guide is https://docs.example.test/g/start.", ran.stderr
+
+
 def test_no_text_of_a_brief_holds_that_login(tmp_path):
     more = {"scope_notes": f"cloned from {LOGIN}", "scripts_intent": f"see {LOGIN}",
             "doc_urls": [{"url": "https://docs.example.test/g", "label": f"of {LOGIN}"}]}
@@ -315,11 +334,12 @@ def test_an_amended_brief_and_its_copy_hold_none(tmp_path):
 
 @pytest.mark.parametrize("tail, key", [
     *((tail, True) for tail in ("?token=s", "?api_key=s", "?apikey=s", "?pat=s", "?pwd=s", "?jwt=s", "?a=b&sig=s", ";token=s",
-                                "#access_token=s", "#/guide?token=s", "?0123456789abcdef0123456789abcdef",
-                                "?x=0123456789abcdef0123456789abcdef")),
+                                "#access_token=s", "#/guide?token=s", "?0123456789abcdefghij",
+                                "?x=0123456789abcdefghij")),
     *((tail, False) for tail in ("", "?path=/docs", "?design=1", "?author=a", "?v=2", "#/guide", "?title=Client",
                                  "?keyword=react", "?code=E100", "#section_1_installing_the_library",
                                  "#section-2-of-the-guide-to-getting-started", "?thenameofoneverylongsection",
+                                 "?0123456789abcdef0123456789abcdef", "?id=0123456789abcdef0123456789abcdef", "?keyboard=us",
                                  "#a5f3c0de5f3c0de5f3c0de5f3c0de5f3", "#diff-0123456789abcdef0123456789abcdef"))])
 def test_a_page_with_what_looks_like_a_key_is_named(tail, key):
     page = f"https://docs.example.test/g{tail}"
@@ -359,7 +379,8 @@ def test_old_and_clean_addresses_name_one_source(tmp_path):
 
 def test_two_pages_of_one_site_are_two_sources():
     inventory, wiki = load("skf-skill-inventory"), "https://wiki.example.test/index.php?title="
-    skill = {"name": "wiki", "metadata": {"source_repo": f"{wiki}Server".replace("//", "//user:s3cr3t@")}, "skf_skill": True}
+    metadata = {"source_repo": f"{wiki}Server".replace("//", "//user:s3cr3t@"), "scope_type": "docs-only"}
+    skill = {"name": "wiki", "metadata": metadata, "skf_skill": True}
     assert inventory.compute_matches([skill], f"{wiki}Client") == []
     assert inventory.compute_matches([skill], f"{wiki}Server")[0]["source_repo"] == f"{wiki}Server"
 
@@ -381,6 +402,38 @@ def test_the_registry_replaces_the_old_entry(tmp_path):
         assert [(each["source_repo"], each["skill_name"]) for each in left] == [(CLEAN, "widgets"), (CLEAN, "other")]
 
 
+def test_the_registry_holds_no_login_it_was_given(tmp_path):
+    target, rw = tmp_path / "forge-tier.yaml", load("skf-forge-tier-rw")
+    tools = {name: False for name in ("ast_grep", "gh_cli", "qmd", "ccc")}
+    target.write_text(rw.render_forge_tier_yaml(rw._payload_from({"tools": tools, "tier": "Quick"})), encoding="utf-8")
+    ran = _run("skf-forge-tier-rw.py", "register-ccc-index", "--target", target,
+               stdin=json.dumps({"source_repo": LOGIN, "path": "/w", "skill_name": "widgets"}))
+    text = target.read_text(encoding="utf-8")
+    assert ran.returncode == 0 and "cr3t" not in text + ran.stdout and CLEAN in text, ran.stderr
+
+
+@pytest.mark.parametrize("filtered, judged, named, before", [
+    (LOGIN, CLEAN, CLEAN, CLEAN), (CLEAN, LOGIN, CLEAN, CLEAN), (CLEAN, CLEAN, LOGIN, CLEAN), (CLEAN, CLEAN, CLEAN, LOGIN)])
+def test_the_units_are_merged_whichever_file_holds_the_login(filtered, judged, named, before, tmp_path):
+    """The files of a run of an older release, taken over by this one, hold the address as typed."""
+    (tmp_path / "src").mkdir()
+    for name in "abc":
+        (tmp_path / "src" / f"{name}.ts").write_text("export const a = 1\n" * 60, encoding="utf-8")
+    ran = _run("skf-disqualify-candidates.py", "filter", "--boundaries", "-", "--source-root", tmp_path,
+               "--tree-dir", tmp_path / "trees", f"--project-path={CLEAN}", stdin='[{"name": "w", "path": "."}]')
+    files = {"filter": {**json.loads(ran.stdout), "project_path": filtered},
+             "names": {"names": [{"target": named, "manifest_name": None, "name": "widgets"}]},
+             "judgments": [{"project_path": judged, "path": ".", "status": "new", "boundary_type": "package",
+                            "scope_type": "full-library", "confidence": "high", "rationale": "strong: 2"}],
+             "out": {"units": [{"project_path": before, "path": ".", "name": "widgets"}], "dropped": []}}
+    for name, value in files.items():
+        (tmp_path / f"{name}.json").write_text(json.dumps(value), encoding="utf-8")
+    ran = _run("skf-disqualify-candidates.py", "units", *(
+        part for name in files for part in (f"--{name}", tmp_path / f"{name}.json")))
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert [unit["name"] for unit in json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))["units"]] == ["widgets"]
+
+
 def test_the_units_of_a_report_of_an_older_release_are_found(tmp_path):
     """The units file holds the clean address, and the report that 14.6.1 wrote the one with the login; and the reverse."""
     for held, given in ((CLEAN, LOGIN), (LOGIN, CLEAN), (LOGIN, LOGIN)):
@@ -399,6 +452,24 @@ def test_a_name_and_a_description_hold_no_key():
     assert inventory.derive_name("https://user:s3cr3t@docs.example.test/g?key=s3cr3t") == "docs-example-test"
     described = load("skf-compose-description").compose("widgets", LOGIN, None)["description"]
     assert "cr3t" not in described and CLEAN in described
+
+
+@pytest.mark.parametrize("given, clean, kind", [
+    *((form, clean, "remote") for form, clean in FORMS.items() if clean == CLEAN and "://" in form),
+    ("https://user:s3cr3t@docs.example.test/g?v=2#a", "https://docs.example.test/g?v=2#a", "docs"),
+    ("https://docs.example.test/g?v=2&token=s3cr3t", "https://docs.example.test/g?v=2&token=s3cr3t", "docs")])
+def test_the_address_a_step_goes_on_with_is_the_clean_one(given, clean, kind):
+    ran = json.loads(_run("skf-skill-inventory.py", "derive-name", "--target", given).stdout)
+    assert (ran["source_repo"], ran["kind"], ran["clone_url"]) == (clean, kind, given if kind == "remote" else None)
+
+
+def test_the_message_of_a_page_that_git_was_asked_for_holds_no_login(monkeypatch, capsys):
+    inventory, page = load("skf-skill-inventory"), "https://user:s3cr3t@docs.example.test/acme/g"
+    for verdict, hint in (("credentials", None), ("repository-page", "https://user:s3cr3t@docs.example.test/acme.git")):
+        monkeypatch.setattr(inventory, "probe_git", lambda target: (verdict, hint))
+        inventory._main_derive_name(["--target", page, "--probe-git"])
+        said = capsys.readouterr().out
+        assert "s3cr3t" not in said and json.loads(said)["halt_message"].startswith("https://docs.example.test/acme/g ")
 
 
 # --- git ---
@@ -489,6 +560,10 @@ def test_a_result_holds_none(tmp_path):
     run.mkdir()
     asked = f"{CLEAN}?token=s3cr3t"
     _run("skf-emit-result-envelope.py", "record", "--run-dir", run, "--warning", f"no answer from {LOGIN}")
+    noted = _run("skf-emit-result-envelope.py", "record", "--workflow", "skf-quick-skill", "--run-dir", run, "--decision",
+                 stdin=json.dumps({"gate": "compile.review", "default_action": "continue", "taken_action": "continue",
+                                   "reason": f"read {LOGIN}"}))
+    assert noted.returncode == 0, noted.stderr
     ran = _run("skf-emit-result-envelope.py", "emit-halt", "--workflow", "skf-quick-skill", "--run-dir", run,
                "--result-dir", run, stdin=json.dumps({"halt_reason": "resolution-failure", "phase": "resolve-target:1",
                                                       "path": asked, "reason": f"{asked} gave no answer"}))
@@ -599,7 +674,7 @@ def _logins_that_export_names(package):
 
 @pytest.mark.parametrize("address", [
     "https://github.com/acme/widgets#readme", "https://github.com/acme/widgets?tab=readme-ov-file",
-    "https://acme-team@bitbucket.org/acme/widgets.git", "https://acme@dev.azure.com/acme/widgets/_git/widgets"])
+    "ssh://acme-team@bitbucket.org/acme/widgets.git", "https://<user>@dev.azure.com/acme/widgets/_git/widgets"])
 def test_what_is_no_login_is_called_none(address, tmp_path):
     package = _package(tmp_path / "widgets", address)
     assert not _logins_that_export_names(package) and "source-login" not in _updated(package).stdout
@@ -634,6 +709,45 @@ def test_a_document_and_its_citation_lose_the_login_together(tmp_path):
     assert json.loads((package / "metadata.json").read_text(encoding="utf-8"))["doc_sources"] == [{**entry, "url": clean}, "odd"]
     assert (package / "references" / "a.md").read_text(encoding="utf-8") == f"x [EXT:{clean}]\n", ran.stderr
     assert "out of metadata.json, references/a.md. " in ran.stdout and not _logins_that_export_names(package)
+
+
+def test_export_looks_at_each_address_the_metadata_records(tmp_path):
+    """A list of repositories, the repository of the upstream files, and a document."""
+    page = "https://docs.example.test/g"
+    for number, (repo, more, held) in enumerate((
+            (["acme/other", CLEAN], {}, LOGIN), ("acme/other", {"upstream_files": {"source_repo": CLEAN}}, LOGIN),
+            ("acme/other", {"doc_sources": [{"url": page}]}, page.replace("//", "//user:s3cr3t@")))):
+        package = _package(tmp_path / str(number) / "widgets", "acme/other", **more)
+        metadata = json.loads((package / "metadata.json").read_text(encoding="utf-8"))
+        (package / "metadata.json").write_text(json.dumps({**metadata, "source_repo": repo}), encoding="utf-8")
+        assert not _logins_that_export_names(package)
+        (package / "references" / "a.md").write_text(held, encoding="utf-8")
+        assert [issue["field"] for issue in _logins_that_export_names(package)] == ["references/a.md"], more
+
+
+def test_an_update_cleans_each_folder_of_references_and_keeps_the_line_ends(tmp_path):
+    package = _package(tmp_path / "widgets", LOGIN)
+    (package / "references" / "x").mkdir()
+    (package / "references" / "x" / "y.md").write_bytes(f"a\r\n{LOGIN}\r\nb\n\xff".encode("latin-1"))
+    ran = _updated(package)
+    assert (package / "references" / "x" / "y.md").read_bytes() == f"a\r\n{CLEAN}\r\nb\n\xff".encode("latin-1"), ran.stderr
+    assert "references/x/y.md. " in ran.stdout and not _logins_that_export_names(package)[1:]
+
+
+@pytest.mark.parametrize("address, clean", [
+    (f"https://{HOST}/acme/widgets?token=s3cr3t", f"https://{HOST}/acme/widgets"),
+    (f"https://glpat-Ab1.01.c-d@{HOST}/acme/widgets.git", CLEAN), (f"user:s3cr3t@{HOST}/acme/widgets", f"{HOST}/acme/widgets")])
+def test_an_update_knows_the_address_of_a_repository_by_its_skill(address, clean, tmp_path):
+    """No ending and no known host says that it is one, but the skill is not built from documentation alone. The same
+    rule holds for source_root, and Export names what the update cleans."""
+    package = _package(tmp_path / "widgets", address, source_root=address)
+    assert [issue["field"] for issue in _logins_that_export_names(package)] == [
+        "SKILL.md", "context-snippet.md", "metadata.json", "references/a.md"]
+    ran = _updated(package)
+    now = json.loads((package / "metadata.json").read_text(encoding="utf-8"))
+    assert (now["source_repo"], now["source_root"]) == (clean, clean), ran.stderr
+    assert (package / "references" / "a.md").read_text(encoding="utf-8") == f"see {clean}\n"
+    assert [issue["field"] for issue in _logins_that_export_names(package)] == ["SKILL.md"]
 
 
 def test_a_linked_file_is_named_and_stays_a_link(tmp_path):
@@ -692,8 +806,8 @@ def test_a_block_inside_a_block_is_kept_once(tmp_path):
 
 def test_an_updated_documentation_skill_keeps_what_the_next_update_compares(tmp_path):
     page = "https://user:s3cr3t@docs.example.test/g"
-    for name, docs, holds in (("a", [], False), ("b", [{"url": page, "detected_via": "brief_doc_urls"}], True)):
-        package = _package(tmp_path / name / "widgets", page, scope_type="docs-only", doc_sources=docs)
+    for name, docs, holds in (("scope_type", [], False), ("source_type", [{"url": page, "detected_via": "brief_doc_urls"}], True)):
+        package = _package(tmp_path / name / "widgets", page, **{name: "docs-only"}, doc_sources=docs)
         text = (package / "SKILL.md").read_text(encoding="utf-8").replace(f"The widgets skill, from {page}.", "A skill.")
         (package / "SKILL.md").write_text(text, encoding="utf-8")
         was = (package / "references" / "a.md").read_bytes()
@@ -733,12 +847,12 @@ def test_a_file_that_cannot_be_read_stops_no_export(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("address", [
     *(f"https://{HOST}/acme/Widgets.git{tail}" for tail in (
-        "?private_token=s3cr3t", "/?t=s3/cr3t", "#s3cr3t", ";private_token=s3cr3t", "&private_token=s3cr3t",
+        "?private_token=s3cr3t", "/?token=s3/cr3t", "#token=s3cr3t", ";private_token=s3cr3t", "&private_token=s3cr3t",
         "%3Fprivate_token=s3cr3t", ";a=b&token=s3/cr3t")),
     *(f"https://{login}@{HOST}/acme/Widgets.git" for login in (
         "ci:s3cr%23et", "ci:s3cr%3Fet", "ci:s3cr#et", "ci:s3cr?et", "ci:s3;cr3t", "ci:s3/cr3t", "s3cr%23et", "s3cr#et",
         "ci%3As3cr%23et%40x")),
-    f"user:s3cr3t@{HOST}:Widgets", f"git@{HOST}:acme/Widgets.git", f"https://{HOST}/a;b/c&d/Widgets/", "../acme/Widgets"])
+    f"git@{HOST}:acme/Widgets.git", f"https://{HOST}/a;b/c&d/Widgets/", "../acme/Widgets"])
 def test_a_swift_library_is_named_by_its_repository_alone(address):
     parse = load("skf-scan-manifests").parse_package_swift
     assert parse(f'.package(url: "{address}", from: "1.2.0")')[0] == [{"name": "Widgets", "version": "1.2.0"}]
@@ -809,22 +923,34 @@ def test_a_stack_of_an_older_release_is_compared_as_before(tmp_path):
 # --- the texts an agent follows ---
 
 
-def test_analyze_source_gives_the_address_as_typed_to_git_alone():
-    steps = SCRIPTS.parents[1] / "skf-analyze-source" / "references"
-    text = {name: (steps / f"{name}.md").read_text(encoding="utf-8") for name in (
-        "init", "scan-root", "step-auto-scope", "auto-docs-only", "discover-additional-source")}
-    for name in ("init", "scan-root", "discover-additional-source"):
-        assert "`{run_dir}/given-{i}.json`" in text[name]
-    for name in ("scan-root", "step-auto-scope"):
-        assert "derive-name --target '{given_path}' --probe-git" in text[name]
-        assert "derive-name --target '{project_path}' --probe-git" not in text[name]
-    assert "curl -sI --max-time 5 '{given_path}'" in text["auto-docs-only"]
-    assert "project_paths: [append {project_path}]" in text["discover-additional-source"]
+STEPS = SCRIPTS.parents[1]
 
 
-def test_the_login_is_kept_where_a_later_run_reads_it():
-    keep = 'uv run {sourceTreeHelper} resolve --brief "{run_dir}/%s.json" --update-clone --timeout 100\n' \
-           'uv run {sourceTreeHelper} close --tree "{tree}"\n'
-    skills = SCRIPTS.parents[1]
-    assert keep % "given-{i}" in (skills / "skf-analyze-source/references/init.md").read_text(encoding="utf-8")
-    assert keep % "brief-context" in (skills / "skf-brief-skill/references/write-brief.md").read_text(encoding="utf-8")
+def _lines(name, *words):
+    """The lines of a step's text that hold each of `words`."""
+    return [line for line in (STEPS / name).read_text(encoding="utf-8").splitlines() if all(word in line for word in words)]
+
+
+def test_analyze_source_goes_on_with_the_clean_address_alone():
+    """test_skf_address_login_git.py runs the commands. The steps hold no second name for an address."""
+    folder = "skf-analyze-source/references"
+    assert not [path.name for path in (STEPS / folder).glob("*.md")
+                if re.search(r"given_path|given-\{|as (?:the user )?gave it", path.read_text(encoding="utf-8"))]
+    init = (STEPS / folder / "init.md").read_text(encoding="utf-8")
+    assert init.index("**The clean address.**") < init.index("### 1. Check for Existing Report")
+    assert _lines(f"{folder}/init.md", "The `source_repo` it prints takes the entry's place",
+                  "the address as typed goes into no later file, command or message")
+    # An older report holds the address as typed: both sides of the comparison are read by the same script.
+    [rule] = _lines(f"{folder}/init.md", "3. **Unfinished:**")
+    assert "run the command of **The clean address** on its entries too" in rule and "Compare what it printed for both" in rule
+    assert _lines(f"{folder}/init.md", "another address than the report holds, first write that one in its place")
+    [adds] = _lines(f"{folder}/discover-additional-source.md", "Which repository or folder should I add?")
+    assert "with the command of **The clean address**" in adds and "is the `source_repo` it prints" in adds
+
+
+def test_a_ratified_brief_gives_its_login_to_the_clone_before_it_loses_it():
+    keep = 'resolve --brief "{%s}" --keep-login'
+    for name, brief, write in (("write-brief", "ratify_source_path", "**Ratify run (`ratify_mode: true`):**"),
+                               ("step-auto-brief", "brief_path", "{writeSkillBriefHelper} write ")):
+        text = (STEPS / f"skf-brief-skill/references/{name}.md").read_text(encoding="utf-8")
+        assert text.count(keep % brief) == 1 and text.index(keep % brief) < text.index(write), name

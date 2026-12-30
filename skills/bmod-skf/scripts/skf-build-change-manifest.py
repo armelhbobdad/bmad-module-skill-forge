@@ -2945,7 +2945,8 @@ def apply_update(*, update_type: str, provenance: dict | None, skill_name: str, 
         if value is not None or metadata is not None:
             doc[key] = (value if value is not None else metadata.get(key)) or None
     warnings += _absolute_path_warning("provenance", _record_map_paths(
-        doc, project_root, (metadata or {}).get("source_root"), source_root))
+        doc, project_root, (metadata or {}).get("source_root"), source_root,
+        _source_root().is_docs_only(metadata) if metadata is not None else None))
     block = {
         "last_update": generation_date,
         "update_type": update_type,
@@ -4256,10 +4257,11 @@ def _source_root():
     return _beside("skf-source-root.py", "record_repo")
 
 
-def _record_source_paths(doc: dict, project_root: str | Path | None, old=None, new=None) -> None:
-    """Put the source_root and source_repo `doc` holds (metadata.json or the provenance map) in the recorded form.
-    With `new`, the folder this run read, a source_repo that named `old` (metadata.json's source_root) names it, and
-    so does the source_root beside it: a local source that moved. A repository names no folder, so it stays."""
+def _record_source_paths(doc: dict, project_root: str | Path | None, old=None, new=None, page=None) -> None:
+    """Put the source_root and source_repo `doc` holds (metadata.json or the provenance map) in the recorded form;
+    `page` says whether they are the address of one (without_login). With `new`, the folder this run read, a source_repo
+    that named `old` (metadata.json's source_root) names it, and so does the source_root beside it: a local source that
+    moved. A repository names no folder, so it stays."""
     try:
         if new and "source_repo" in doc:
             there = _source_root().moved(doc["source_repo"], old, new, project_root)
@@ -4267,23 +4269,20 @@ def _record_source_paths(doc: dict, project_root: str | Path | None, old=None, n
                 doc.update({"source_repo": there, **({"source_root": str(new)} if "source_root" in doc else {})})
         for key, write in (("source_root", _source_root().record), ("source_repo", _source_root().record_repo)):
             if key in doc:
-                doc[key] = write(doc[key], project_root)
+                doc[key] = write(doc[key], project_root, page=page)
     except ImportError as exc:
         raise ValueError(f"{exc}; {SETUP_REMEDY}") from exc
-
-
-def _docs_only(metadata: dict) -> bool:
-    return "docs-only" in (metadata.get("scope_type"), metadata.get("source_type"))
 
 
 def _record_metadata_paths(out: dict, project_root: str | Path | None, old=None, new=None) -> list[tuple]:
     """Put each source path metadata.json holds in the recorded form (`old` and `new` as _record_source_paths takes
     them), in `out`, whose nested values are replaced, never changed. The (name, value) pairs of what it then holds."""
-    _record_source_paths(out, project_root, old, new)
+    docs_only = _source_root().is_docs_only(out)
+    _record_source_paths(out, project_root, old, new, docs_only)
     paths = [(key, out.get(key)) for key in ("source_root", "source_repo")]
     if isinstance(out.get("upstream_files"), dict):  # the license step, which writes it, does not run under an override
         out["upstream_files"] = dict(out["upstream_files"])
-        _record_source_paths(out["upstream_files"], project_root, old, new)
+        _record_source_paths(out["upstream_files"], project_root, old, new, False)
         paths.append(("upstream_files.source_repo", out["upstream_files"].get("source_repo")))
     if isinstance(out.get("doc_sources"), list):
         def written(entry):
@@ -4292,7 +4291,7 @@ def _record_metadata_paths(out: dict, project_root: str | Path | None, old=None,
             url = entry.get("url")
             if entry.get("detected_via") == "readme_always":
                 url = _source_root().record(_source_root().moved(url, old, new, project_root, files=True), project_root)
-            elif not _docs_only(out):  # else the URL the skill cites, by which the next update compares the document
+            elif not docs_only:  # else the URL the skill cites, by which the next update compares the document
                 url = _source_root().without_login(url, page=True)
             return {**entry, "url": url} if url != entry.get("url") else entry
 
@@ -4301,9 +4300,9 @@ def _record_metadata_paths(out: dict, project_root: str | Path | None, old=None,
     return paths
 
 
-def _record_map_paths(out: dict, project_root: str | Path | None, old=None, new=None) -> list[tuple]:
-    """_record_metadata_paths for the provenance map."""
-    _record_source_paths(out, project_root, old, new)
+def _record_map_paths(out: dict, project_root: str | Path | None, old=None, new=None, page=None) -> list[tuple]:
+    """_record_metadata_paths for the provenance map, with the `page` of the metadata.json beside it."""
+    _record_source_paths(out, project_root, old, new, page)
     return [(key, out.get(key)) for key in ("source_root", "source_repo")]
 
 
@@ -4354,10 +4353,9 @@ def _drop_login(package: Path, metadata: dict) -> list[str]:
     [MANUAL] blocks and links excepted. Returns the files it changed. The Markdown of a docs-only skill stays as it is:
     the next update compares a document by the address the skill cites."""
     rules, changed = _source_root(), []
-    known = [(each, rules.without_login(each, page=page)) for each, page in rules.recorded_addresses(metadata)
-             if rules._parts(each.strip())[1] or rules.holds_login(each)]
+    known = [(each, rules.without_login(each, page=page)) for each, page in rules.recorded_addresses(metadata)]
     files = (package / "SKILL.md", package / "context-snippet.md", *sorted(package.glob("references/**/*.md")))
-    for path in files if known and not _docs_only(metadata) else ():
+    for path in files if any(was != now for was, now in known) and not rules.is_docs_only(metadata) else ():
         if not path.is_file() or path.is_symlink():
             continue
         text = path.read_bytes().decode("utf-8", "surrogateescape")

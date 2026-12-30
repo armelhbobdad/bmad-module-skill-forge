@@ -35,7 +35,7 @@ These sections form the essential standalone body. Target: **under 300 lines tot
 
 **Section 1: Overview (~10 lines):**
 - 1-line summary of what the library does
-- Source repo, version, branch. When the skill is built from a local folder, give the folder's name alone (`zod`), never its path: SKILL.md is published, and the path names the author's home folder. An address stands without its login (`https://<user>:<password>@<host>/...`), its `?...` and its `#...`, as metadata.json records it
+- Source repo, version, branch. When the skill is built from a local folder, give the folder's name alone (`zod`), never its path: SKILL.md is published, and the path names the author's home folder. An address stands as metadata.json records it, without its login (`https://<user>:<password>@<host>/...`)
 - Forge tier used for compilation
 - Export count and confidence summary
 

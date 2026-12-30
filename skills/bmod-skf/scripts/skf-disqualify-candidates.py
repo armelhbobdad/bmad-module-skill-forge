@@ -1186,8 +1186,8 @@ def bare_path(value: str) -> str:
 
 
 def project_address(value: str) -> str:
-    """A project path as the report, the units and the briefs hold it: an address without its login, its `?...` and its
-    `#...` (skf-source-root.py)."""
+    """A project path as the report, the units and the briefs hold it: an address without a login or a key
+    (skf-source-root.py)."""
     trees = _source_tree_module()
     return trees._addresses().without_login(value, page=False) if trees else value
 

@@ -198,8 +198,7 @@ git clones a remote target from (null for the other kinds): a URL with a
 scheme or an SSH address as given, `https://<path>` for a host path
 without a scheme (`github.com/acme/mono`) and `https://github.com/<path>`
 for the `owner/repo` shorthand. `source_repo` is the target as a file holds
-it, without the login of an address and, but for a documentation URL,
-without its `?...` and `#...` (`without_login` of skf-source-root.py);
+it, without a login or a key (`without_login` of skf-source-root.py);
 `clone_url` keeps them, for git alone. All three are null without a --target.
 `--probe-git` adds git's verdict on a "docs" target as `git_probe` (see
 `probe_git`): "repository" when git reads a repository at the URL (on most
@@ -2317,7 +2316,7 @@ def _docs_host(target):
 def _target_segments(target):
     """The path segments of a repository URL or a local path: scheme, a
     Windows drive, ``.git`` and trailing slashes stripped, ``\\`` read as
-    ``/``. A login, a ``?...`` and a ``#...`` name no folder.
+    ``/``. A login or a key names no folder.
     """
     s = _source_root().without_login(str(target).strip(), page=False)
     for scheme in ("https://", "http://"):
@@ -2628,7 +2627,8 @@ def _match_entry(entry, reason):
     return {
         "name": entry.get("name"),
         "active_version": entry.get("active_version"),
-        "source_repo": _source_root().without_login(meta.get("source_repo")) if meta else None,
+        "source_repo": _source_root().without_login(
+            meta.get("source_repo"), page=_source_root().is_docs_only(meta)) if meta else None,
         "active_path": entry.get("active_path"),
         "match_reason": reason,
         "skf_skill": bool(entry.get("skf_skill")),

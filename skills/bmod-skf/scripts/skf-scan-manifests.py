@@ -783,25 +783,17 @@ def _addresses():
     return module
 
 
-def _swift_name(url: str) -> str:
-    """The name of a package's repository: the last part of its path, less `.git`, a `?...`, a `#...` and a field for a
-    key behind a `;`, a `&` or an escaped `?` or `#`. The login of the address is taken off before anything is cut."""
-    rules = _addresses()
-    host, _, path = rules._parts(url)[2].partition("/")
-    path = re.split("[?#]", path or re.split("[@:]", host)[-1])[0]
-    fields = list(re.finditer(r"(?i:[;&]|%3F|%23)([\w.-]+)(?i:=|%3D)", path))
-    if any(rules.key_name(field[1]) for field in fields):
-        path = path[:fields[0].start()]
-    return path.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
-
-
 def parse_package_swift(text: str) -> tuple[list[Dep], list[str]]:
     """Extract `.package(url:..., from:...)` entries from a Package.swift."""
     warnings: list[str] = []
     deps: list[Dep] = []
+    without_login = _addresses().without_login
     for m in _SWIFT_PACKAGE.finditer(text):
-        url = m.group("url")
-        name = _swift_name(url)
+        url = without_login(m.group("url"), page=False)  # a key behind it would stand in the name
+        # derive name from final path segment, trim trailing `.git`
+        name = url.rstrip("/").rsplit("/", 1)[-1]
+        if name.endswith(".git"):
+            name = name[: -len(".git")]
         version = m.group("version")
         deps.append({"name": name, "version": version})
     return deps, warnings

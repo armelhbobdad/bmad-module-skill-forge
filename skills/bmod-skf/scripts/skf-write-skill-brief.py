@@ -1013,9 +1013,9 @@ def _addresses():
 
 
 def _drop_logins(brief: dict[str, Any]) -> tuple[list[tuple[str, str]], list[str]]:
-    """Take the login of an address, and the `?...` and `#...` of the repository's, out of `brief`: out of source_repo
-    and doc_urls, and out of every other text of it. Returns each address as it was given and as it is now, and what to
-    tell the user."""
+    """Take the login of an address, and the key of the repository's, out of `brief`: out of source_repo and doc_urls,
+    and out of every other text of it. Returns each address as it was given and as it is now, and what to tell the
+    user."""
     rules, given, page = _addresses(), brief.get("source_repo"), brief.get("source_type") == "docs-only"
     docs = brief.get("doc_urls") if isinstance(brief.get("doc_urls"), list) else []
     links = [(entry["url"], rules.without_login(entry["url"], page=True)) for entry in docs
@@ -1038,10 +1038,10 @@ def _drop_logins(brief: dict[str, Any]) -> tuple[list[tuple[str, str]], list[str
         if any(was != now for was, now in pairs):
             shown = f"source_repo is written as {source[0][1]}" if field == "source_repo" and not rules.holds_login(
                 source[0][1]) else f"{field} is written without its login"
-            notes.append(f"{shown}: a brief holds no login of an address" + (
+            notes.append(f"{shown}: a brief holds no login and no key of an address" + (
                 ", and Skill Forge reads no page behind one" if pages else
-                ", no `?...` and no `#...`. When the repository is private, let git have its login, from a credential "
-                "helper or through the ssh address, before Create Skill reads it"))
+                ". When the repository is private, let git have its login, from a credential helper or through the ssh "
+                "address, before Create Skill reads it"))
         if any(rules.may_hold_login(now) for _, now in pairs):
             notes.append(f"{field} still holds an `@` that Skill Forge cannot tell from the end of a login: when a "
                          "password or a token stands before it, take it out of the brief by hand")
