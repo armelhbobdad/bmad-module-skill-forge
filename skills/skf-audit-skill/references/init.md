@@ -216,7 +216,7 @@ If `{legacy_stack_provenance}` is true: log a note that this stack uses the v1 p
    - **`status` is `ready`:** bind `{source_tree}` ← `tree`. Leave `{source_root}` as it is: §5b asks the remote through SKF's clone, and §6 then binds it to the tree.
    - **Anything else:** no tree was opened. Bind `{baseline_unread}` ← the `reason` of an `unavailable` result, `skipped`, `short-commit` (`{baseline_commit}` is not 40 hex digits, so nothing was run) or `helper-unavailable` (a missing helper, or a command that fails or prints no JSON), and `{why}` ← its `message`, else that code in your words.
 
-**Validate:** With no `{source_tree}`, confirm the source directory exists and is accessible. If it is missing or unreadable → HALT with **exit 3**, `halt_reason: "source-dir-missing"`, phase `init:source-dir`, `"path": "{source_root}"`: "The source of `{skill_name}`, `{source_root}`, is not a folder this run can read{, and the commit the skill was built from could not be read in its place: {why}, when `{baseline_unread}` is set}."
+**Validate:** With no `{source_tree}`, confirm the source directory exists and is accessible. If it is missing or unreadable → HALT with **exit 3**, `halt_reason: "source-dir-missing"`, phase `init:source-dir`, `"path": "{source_root}"`: "The source of `{skill_name}`, `{source_root}`, is not a folder this run can read{, and the commit the skill was built from could not be read in its place: {why}, when `{baseline_unread}` is set}{, and the skill does not record both the commit and the ref it was built from, so nothing can be read in its place, when `{baseline_commit}` or `{baseline_ref}` is null}."
 
 ### 5b. Detect Upstream Drift
 

@@ -524,7 +524,8 @@ def test_a_commit_that_cannot_be_read_warns_and_goes_on(upstream, tmp_path):
     validate = section[section.index("**Validate:**"):]
     assert validate.startswith("**Validate:** With no `{source_tree}`, confirm the source directory exists and is accessible.")
     assert ("and the commit the skill was built from could not be read in its place: {why}, when `{baseline_unread}` is "
-            "set") in validate
+            "set}{, and the skill does not record both the commit and the ref it was built from, so nothing can be read in "
+            "its place, when `{baseline_commit}` or `{baseline_ref}` is null}") in validate
     settled = _flow(_slice(_read(INIT), "### 6. Create Drift Report", "Create `{outputFile}`"))
     assert "When `{source_tree}` is set, bind `{source_root}` ← `{source_tree}`; `source_path` below stays the recorded one" in settled
     assert ("When it is null and `{baseline_unread}` is set, the audit reads SKF's clone at another commit than the "
