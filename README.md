@@ -70,7 +70,7 @@ Skill Forge is a [BMAD](https://github.com/bmad-code-org/BMAD-METHOD) v7 module.
 
 ```bash
 npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.3.0" --skill "*"
-npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.6.0" --skill "*"
+npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.6.1" --skill "*"
 ```
 
 Skill Forge needs the `bmad` skill 7.2.1 or later. Tested with BMAD's core tools 7.2.1 and 7.3.0, each installed at its release tag with `skills@~1.12.2`.
