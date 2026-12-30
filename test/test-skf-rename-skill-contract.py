@@ -512,8 +512,8 @@ def test_an_official_rename_says_what_happens_to_a_shared_address():
             "keeps `{old_name}` until you push it. The push removes the folder an address you shared names",
             "share the new address (`@Ferris EX` prints it for an official skill)",
             "An address with a tag or a commit still installs `{old_name}`.",
-            "they run `npx skills@~1.12.2 remove '{old_name}'` (with `-g` for a global install), then add the skill from its new address",
-            "If they installed it from the branch you pushed, `npx skills@~1.12.2 update` in a terminal tells them `{old_name}` was "
+            "they run `npx skills@~1.13.1 remove '{old_name}'` (with `-g` for a global install), then add the skill from its new address",
+            "If they installed it from the branch you pushed, `npx skills@~1.13.1 update` in a terminal tells them `{old_name}` was "
             "deleted upstream and offers to remove their copy, but does not install `{new_name}`.")),
         ("workflows.md", _read("docs/workflows.md"), (
             "keeps the old name until you push the rename, that push removes the folder an address you shared names, and "
@@ -658,7 +658,7 @@ def test_the_rename_names_the_installed_copies_it_leaves():
             "`installed-copy-not-renamed:`, which the next steps name.") in report
     steps = report[report.index("Close with the next steps:"):]
     for token in ("For each path in `installed_copies`", "the rebuilt rows point at the same folder under `{new_name}`",
-                  'run `npx skills@~1.12.2 add "{new_skill_group}/{version}/{new_name}"`, then reload the IDE.',
+                  'run `npx skills@~1.13.1 add "{new_skill_group}/{version}/{new_name}"`, then reload the IDE.',
                   "`{version}` is `target_version`, else the first of `renamed_versions` (newest first)",
                   "`{new_skill_group}` is absolute, as export requires"):
         assert token in steps, token
