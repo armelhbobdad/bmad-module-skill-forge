@@ -4355,7 +4355,8 @@ def _drop_login(package: Path, metadata: dict) -> list[str]:
     rules, changed = _source_root(), []
     known = [(each, rules.without_login(each, page=page)) for each, page in rules.recorded_addresses(metadata)]
     files = (package / "SKILL.md", package / "context-snippet.md", *sorted(
-        path for path in package.glob("references/**/*") if path.suffix.lower() == ".md"))
+        (path for path in package.glob("references/**/*") if path.suffix.lower() == ".md"),
+        key=lambda path: path.parts))
     for path in files if any(was != now for was, now in known) and not rules.is_docs_only(metadata) else ():
         if not path.is_file() or path.is_symlink():
             continue

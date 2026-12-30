@@ -356,7 +356,7 @@ def files_with_login(package, metadata: dict) -> dict[str, list[int]]:
     """{name: lines} of each .md and .json file of a package that holds one, its [MANUAL] blocks included, in an address
     that metadata.json records."""
     addresses, found = [address for address, _ in recorded_addresses(metadata)], {}
-    for path in sorted(Path(package).rglob("*")):
+    for path in sorted(Path(package).rglob("*"), key=lambda path: path.parts):  # Windows sorts a Path without its case
         try:
             if path.suffix.lower() in (".md", ".json") and path.is_file():
                 lines = lines_with_login(path.read_text(encoding="utf-8", errors="replace"), *addresses)
