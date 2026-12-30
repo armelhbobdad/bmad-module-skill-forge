@@ -96,12 +96,15 @@ def test_any_other_value_stays(given, tmp_path):
 
 @pytest.mark.parametrize("name", [
     "token", "private_token", "client_secret", "password", "passwd", "credentials", "X-Amz-Signature", "api_key", "apikey",
-    "access-key", "privateKey", "deploy_key", "pw", "pwd", "pass", "auth", "oauth", "authorization", "bearer", "sig", "jwt", "PAT"])
+    "access-key", "privateKey", "deploy_key", "pw", "pwd", "pass", "auth", "oauth", "authorization", "bearer", "sig", "jwt", "PAT",
+    "key", "KEY", "%6Bey"])
 def test_a_field_is_a_key_by_its_name(name):
     assert ROOT.without_login(f"{CLEAN}?x=1&{name}=s") == CLEAN and ROOT.holds_login(f"https://{HOST}/g?{name}=s")
 
 
-@pytest.mark.parametrize("name", ["tokenizer", "keyword", "key", "sort_key", "compass", "author", "oauthority", "patch", "signal"])
+@pytest.mark.parametrize("name", [
+    "tokenizer", "keyword", "keys", "key_id", "sort_key", "primary-key", "monkey", "compass", "author", "oauthority", "patch",
+    "signal"])
 def test_a_name_that_only_looks_so_is_none(name):
     assert ROOT.without_login(f"{CLEAN}?{name}=s") == f"{CLEAN}?{name}=s" and not ROOT.holds_login(f"{CLEAN}?{name}=s")
 
@@ -222,7 +225,7 @@ def test_every_form_of_that_login_goes_and_nothing_beside_it(known, text, left):
         f"git:s3cr-3t@{HOST}:a/b", f"https://user:s3/cr-3t@{HOST}/a/b", f"{CLEAN}?private_token=s3cr-3t", f"{CLEAN};token=s",
         f"{CLEAN}?ghp_{TOKEN}", f"https://{COMMIT}@{HOST}/a/b.git", f"https://ghp_{TOKEN}:x-oauth-basic@{HOST}/a",
         f"https://{TOKEN}:@{HOST}/a", f"https://jane:%24ecret9@{HOST}/a", "https://user:hunter@h.test/a",
-        "https://user:password@h.test/a?token=s")),
+        "https://user:password@h.test/a?token=s", "https://h.test/a?key=value")),
     *((address, False) for address in (
         CLEAN, *SSH_USERS, "", "acme/widgets",
         "https://github.com/acme/widgets#readme", "https://github.com/acme/widgets?tab=readme-ov-file",
@@ -232,7 +235,8 @@ def test_every_form_of_that_login_goes_and_nothing_beside_it(known, text, left):
         "https://user:pass@h.test/a", "https://token@h.test/a", "https://oauth2:ACCESS_TOKEN@h.test/a",
         "https://x:${GITHUB_TOKEN}@h.test/a", "https://$TOKEN@h.test/a", "https://{user}:{password}@h.test/a",
         "https://x:YOUR_API_KEY@h.test/a", "https://x:***@h.test/a", "https://h.test/a?token=<token>",
-        "https://h.test/a?token=$TOKEN", "https://h.test/a?token=", "https://<token>:x-oauth-basic@h.test/a",
+        "https://h.test/a?token=$TOKEN", "https://h.test/a?token=", "https://h.test/a?key=<key>",
+        "https://<token>:x-oauth-basic@h.test/a",
         "https://USERNAME:PAT@h.test/a", "https://$env:GITHUB_PAT@h.test/a", "https://%DEPLOY_TOKEN%@h.test/a",
         "https://x:%DEPLOY_TOKEN%@h.test/a", "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@h.test/a",
         *(f"https://x:{word}@h.test/a" for word in (
@@ -408,8 +412,8 @@ def test_an_amended_brief_and_its_copy_hold_none(tmp_path):
 
 
 @pytest.mark.parametrize("tail, key", [
-    *((tail, True) for tail in ("?token=s", "?api_key=s", "?apikey=s", "?pat=s", "?pwd=s", "?jwt=s", "?a=b&sig=s", ";token=s",
-                                "#access_token=s", "#/guide?token=s", f"?ghp_{TOKEN}", f"?x=ghp_{TOKEN}")),
+    *((tail, True) for tail in ("?token=s", "?api_key=s", "?key=s", "?apikey=s", "?pat=s", "?pwd=s", "?jwt=s", "?a=b&sig=s",
+                                ";token=s", "#access_token=s", "#/guide?token=s", f"?ghp_{TOKEN}", f"?x=ghp_{TOKEN}")),
     *((tail, False) for tail in ("", "?path=/docs", "?design=1", "?author=a", "?v=2", "#/guide", "?title=Client",
                                  "?keyword=react", "?code=E100", f"?{TOKEN}", f"?x={TOKEN}", "#section_1_installing_the_library",
                                  "#section-2-of-the-guide-to-getting-started", "?thenameofoneverylongsection",
@@ -828,7 +832,8 @@ def test_export_looks_at_each_address_the_metadata_records(tmp_path):
     page = "https://docs.example.test/g"
     for number, (repo, more, held) in enumerate((
             (["acme/other", CLEAN], {}, LOGIN), ("acme/other", {"upstream_files": {"source_repo": CLEAN}}, LOGIN),
-            ("acme/other", {"doc_sources": [{"url": page}]}, page.replace("//", "//user:s3cr-3t@")))):
+            ("acme/other", {"doc_sources": [{"url": page}]}, page.replace("//", "//user:s3cr-3t@")),
+            ("acme/other", {"doc_sources": [{"url": page}]}, f"{page}?key=s3cr-3t"))):
         package = _package(tmp_path / str(number) / "widgets", "acme/other", **more)
         metadata = json.loads((package / "metadata.json").read_text(encoding="utf-8"))
         (package / "metadata.json").write_text(json.dumps({**metadata, "source_repo": repo}), encoding="utf-8")
@@ -993,7 +998,7 @@ def test_the_hash_of_a_text_that_is_not_read_holds_no_login(manifest, name, text
 
 @pytest.mark.parametrize("text", [
     "https://user:%s@h.test/lib.tgz", "https://h.test/lib.tgz?token=%s", "https://h.test/lib.tgz?ref=v1&token=%s",
-    "https://h.test/lib.tgz?ref=v1;token=%s",
+    "https://h.test/lib.tgz?ref=v1;token=%s", "https://h.test/lib.tgz?key=%s",
     "github:user:%s@o/r", "gist://user:%s@h.test/a", "ssh://git:%s@h.test/a", "github:a,https://user:%s@h.test/lib.tgz",
     "https://h.test/a https://h.test/b?token=%s", "::__archiveUrl=https%%3A%%2F%%2Fuser%%3A%s%%40h.test%%2Flib.tgz",
     "::__archiveUrl=https%%3A%%2F%%2Fh.test%%2Flib.tgz%%3Ftoken%%3D%s"])
@@ -1027,7 +1032,7 @@ def test_a_stack_of_an_older_release_is_compared_as_before(tmp_path):
     versions = load("skf-library-versions")
     lock = ("lockfileVersion: '9.0'\nimporters:\n\n  .:\n    dependencies:\n      lib:\n        specifier: ^4\n"
             "        version: 4.1.0\n\npackages:\n\n  lib@4.1.0:\n    resolution: {integrity: sha512-x}\n")
-    settings = f"overrides: &all\n  other: git+{LOGIN}\n"
+    settings = f"overrides: &all\n  other: git+{LOGIN}\n  more: https://{HOST}/more.tgz?key=s3cr-3t\n"
     for name, text in (("package.json", '{"dependencies":{"lib":"^4"}}'), ("pnpm-lock.yaml", lock),
                        ("pnpm-workspace.yaml", settings)):
         (tmp_path / name).write_text(text, encoding="utf-8")

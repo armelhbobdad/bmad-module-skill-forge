@@ -159,7 +159,8 @@ _USER_RE = re.compile(r"(?<![\w.%+/@:-])(?!mailto:)[\w.%+-]+:(?!@)")
 # A key, by the name of its field, by how the tokens of a git host start, and by its look. A field that names a source
 # holds none by its look (SOURCE_FIELDS of skf-library-versions.py).
 _KEY_NAME_RE = re.compile("token(?![a-z])|secret|passw|credential|signature|(?:api|access|private|deploy)[_-]?key|"
-                          "(?<![a-z])(?:pw|pwd|pass|o?auth|authorization|bearer|sig|jwt|pat)(?![a-z])", re.IGNORECASE)
+                          r"(?<![a-z])(?:pw|pwd|pass|o?auth|authorization|bearer|sig|jwt|pat)(?![a-z])|\Akey\Z",
+                          re.IGNORECASE)
 _PREFIX_RE = re.compile(r"(?=.*\d)(?:gh[opsur]_|github_pat_|gl(?:pat|dt|cbt)-|AT[AC]TT3)[\w-]{16}", re.ASCII)
 _LONG_RE = re.compile("(?=.*[0-9])(?=.*[A-Za-z])[A-Za-z0-9]{20,}")
 _SOURCE_FIELDS = frozenset("rev tag branch ref sha commit at path subdirectory version v".split())
