@@ -2,3 +2,4 @@ type: fixed
 scope: all workflows, helper-cli
 summary: |
   Every skills CLI command that Skill Forge's docs, workflows and helper give now names version 1.13 (`npx skills@~1.13.1`), which brings the fixes of the last weeks. It asks the same questions as 1.12. Two things differ in 1.13: `remove` with the name of a skill that is not installed exits 1 instead of 0, and `update` lists the project skills you added from a folder as skipped. Skills you installed with 1.12 stay as they are: there is nothing to do.
+prs: [1517]
