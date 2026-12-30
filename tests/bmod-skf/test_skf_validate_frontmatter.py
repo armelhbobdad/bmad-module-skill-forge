@@ -625,6 +625,13 @@ class TestDefaultStackName:
             self._link(tmp_path / "myapp-stack", "MyApp-stack")
         assert mod.check_default_stack_name("MyApp", str(tmp_path))["earlier_stack"] is None
 
+    def test_a_name_that_stays_needs_no_other_script(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(mod, "INVENTORY_HELPER", tmp_path / "missing.py")
+        self._stack(tmp_path, "acme-web-stack")
+        assert mod.check_default_stack_name("acme-web", str(tmp_path))["name"] == "acme-web-stack"
+        with pytest.raises(FileNotFoundError):
+            mod.check_default_stack_name("my_app", str(tmp_path))
+
     def test_a_missing_skills_folder_holds_no_earlier_stack(self, tmp_path):
         result = mod.check_default_stack_name("my_app", str(tmp_path / "skills"))
         assert (result["name"], result["earlier_stack"]) == ("my-app-stack", None)
