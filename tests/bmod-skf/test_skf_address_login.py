@@ -278,13 +278,15 @@ def test_the_lines_that_hold_a_login_of_a_recorded_address():
     held = [LOGIN, f"[x](https://jane:0ther@{HOST}/acme/widgets/blob/main/a.md)", f"git:s3cr-3t@{HOST}:acme/widgets.git",
             f"`{CLEAN}?token=s3cr-3t`", f"a,https://{TOKEN}@{HOST}/Acme/Widgets", f'"{LOGIN}",',
             f"glpat-{TOKEN}@{HOST}/acme/widgets", f"https://{TOKEN}:x-oauth-basic@{HOST}/acme/widgets", f"{CLEAN}?ghp_{TOKEN}",
-            f"[x](https://jane:{'eyJ-b_c.' * 65}@{HOST}/acme/widgets)", f"jane:{'eyJ-b_c.' * 1000}@{HOST}:acme/widgets"]
+            f"[x](https://jane:{'eyJ-b_c.' * 65}@{HOST}/acme/widgets)", f"jane:{'eyJ-b_c.' * 1000}@{HOST}:acme/widgets",
+            f"见{LOGIN}", f"_{LOGIN} is ours_", f"1.{LOGIN}"]
     free = [CLEAN, f"https://user:s3cr-3t@{HOST}/acme/widgets2", f"https://user:s3cr-3t@{HOST}/acme/widgets.js",
             f"https://user:s3cr-3t@x{HOST}/acme/widgets", f"https://<user>:<pw>@{HOST}/acme/widgets",
             f"https://<user>@{HOST}/acme/widgets", f"https://jane@{HOST}/acme/widgets",
             f"git@{HOST}:acme/widgets", f"ssh://git@{HOST}/acme/widgets",
             f"https://x-access-token:${{{{ secrets.GITHUB_TOKEN }}}}@{HOST}/acme/widgets",
-            f"https://u:$PW@{HOST}/acme/widgets", f"{CLEAN}#readme", f"https://a.test/x:y@z {CLEAN}", "a = b@c"]
+            f"https://u:$PW@{HOST}/acme/widgets", f"{CLEAN}#readme", f"https://a.test/x:y@z {CLEAN}", "a = b@c",
+            f"见https://jane@{HOST}/acme/widgets"]
     assert len(held) < len(free)
     text = "\n".join(line for pair in zip(held + [""] * (len(free) - len(held)), free) for line in pair)
     for address in (CLEAN, LOGIN, f"https://{HOST}/acme/widgets/", f"git@{HOST}:acme/widgets.git", f"{CLEAN}#x"):

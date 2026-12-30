@@ -172,7 +172,7 @@ _EXAMPLE_RE = re.compile(r"\\?(?:(?:[<${[*]|&lt;|%3C).*|%(?![0-9a-f]{2}).*|.*[>}
                          r"(?:[a-z]+[_-])*(?:password|pass|token)|user(?:name)?|your[_-].*|(?:[a-z_]+[_-])?[*.x]+|"
                          r"(?-i:[A-Z_]+|![A-Z_]+!))", re.IGNORECASE | re.DOTALL)
 _BREAK_RE = re.compile(r"[\s'\"`<>]+")  # where an address in a text ends
-_BEFORE_RE = re.compile(r"[\w+.-]*\Z")  # the scheme before its `://`
+_BEFORE_RE = re.compile(r"(?:[a-z][a-z0-9+.-]*)?\Z", re.IGNORECASE)  # the scheme before its `://`
 
 
 def is_url(value: str) -> bool:
