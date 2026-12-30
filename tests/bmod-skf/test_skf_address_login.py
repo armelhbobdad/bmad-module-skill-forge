@@ -46,9 +46,8 @@ FORMS = {
     f"{CLEAN}?token=s3cr-3t": CLEAN,
     f"{CLEAN}#access_token=s3cr-3t": CLEAN,
     **{f"{CLEAN}{tail}": CLEAN for tail in (
-        "?oauth=s3cr-3t", "?authorization=s3cr-3t", "?bearer=s3cr-3t", "?pw=s3cr-3t", "?accessToken=s3cr-3t", "?api-key=s3cr-3t",
-        "?credentials=s3cr-3t", "?token%3Ds3cr-3t", "?tab=a;jwt=s3cr-3t#readme", "?tab=readme#sig=s3cr-3t", "?token=<token>", f"?{TOKEN}", f"?x={TOKEN}", f"#{TOKEN}",
-        f"?ref=ghp_{TOKEN}", f"?x=glpat-{TOKEN}")},
+        "?accessToken=s3cr-3t", "?token%3Ds3cr-3t", "?tab=a;jwt=s3cr-3t#readme", "?tab=readme#sig=s3cr-3t",
+        "?token=<token>", f"?x={TOKEN}#a", f"?ref=ghp_{TOKEN}")},
     f"https://user:s3cr-3t@{HOST}:8443/acme/widgets.git?token=s3cr-3t#s3cr-3t": f"https://{HOST}:8443/acme/widgets.git",
     f"user:s3cr-3t@{HOST}/acme/widgets": f"{HOST}/acme/widgets",
     f"s3cr-3t@{HOST}/acme/widgets": f"{HOST}/acme/widgets",
@@ -95,10 +94,43 @@ def test_any_other_value_stays(given, tmp_path):
     assert ROOT.record_repo(given, tmp_path, ntpath) == given or given.startswith(("/", "~", ".", "C:\\", "file:"))
 
 
+@pytest.mark.parametrize("name", [
+    "token", "private_token", "client_secret", "password", "passwd", "credentials", "X-Amz-Signature", "api_key", "apikey",
+    "access-key", "privateKey", "deploy_key", "pw", "pwd", "pass", "auth", "oauth", "authorization", "bearer", "sig", "jwt", "PAT"])
+def test_a_field_is_a_key_by_its_name(name):
+    assert ROOT.without_login(f"{CLEAN}?x=1&{name}=s") == CLEAN and ROOT.holds_login(f"https://{HOST}/g?{name}=s")
+
+
+@pytest.mark.parametrize("name", ["tokenizer", "keyword", "key", "sort_key", "compass", "author", "oauthority", "patch", "signal"])
+def test_a_name_that_only_looks_so_is_none(name):
+    assert ROOT.without_login(f"{CLEAN}?{name}=s") == f"{CLEAN}?{name}=s" and not ROOT.holds_login(f"{CLEAN}?{name}=s")
+
+
+@pytest.mark.parametrize("word, key, login", [
+    *((f"{start}{TOKEN}", True, True) for start in (
+        "ghp_", "gho_", "ghs_", "ghu_", "ghr_", "github_pat_", "glpat-", "gldt-", "glcbt-", "ATATT3", "ATCTT3")),
+    ("ghp_" + "a1" * 8, True, True), ("ghp_" + "a1" * 7, False, False), ("ghp_" + "ab" * 15, False, False),
+    ("glossary-of-term-2024-and-more", False, False), ("npm_" + TOKEN, False, False),
+    ("z1" * 10, True, True), ("z1" * 9 + "z", False, False), ("zy" * 15, False, False), ("12" * 15, False, False),
+    (COMMIT, False, True)])
+def test_a_word_is_a_key_by_its_start_or_its_look(word, key, login):
+    """Behind the path of a repository, where a commit is none; and as a token alone before the host."""
+    for tail in (f"?{word}", f"#{word}", f"?x={word}"):
+        assert (ROOT.without_login(CLEAN + tail) == CLEAN) == key, tail
+        assert ROOT.holds_login(CLEAN + tail) == (key and not word.isalnum() or word.startswith("AT")), tail
+    assert ROOT.holds_login(f"https://{word}@{HOST}/a/b") == login
+
+
 @pytest.mark.parametrize("tail", ["%3Ftoken%3Ds3cr-3t", "%23pat=s3cr-3t", ";token=s3cr-3t", "&x=1&token=s3cr-3t"])
 def test_a_key_behind_another_mark_goes_too(tail):
     assert ROOT.without_login(f"https://github.com/acme/widgets{tail}") == "https://github.com/acme/widgets"
     assert ROOT.without_login(CLEAN + tail, page=False) == CLEAN
+
+
+@pytest.mark.parametrize("name", ["R&D", "R%26D", "C%23Lib"])
+def test_a_mark_in_the_name_of_a_repository_starts_no_field(name):
+    for tail in ("?token=s3cr-3t", "&token=s3cr-3t", ";token=s3cr-3t", "#token=s3cr-3t"):
+        assert ROOT.without_login(f"https://github.com/acme/{name}{tail}") == f"https://github.com/acme/{name}"
 
 
 def test_an_address_inside_another_one_loses_its_login():
@@ -128,6 +160,12 @@ def test_a_repository_is_told_from_a_page_as_the_names_of_skills_are():
     for path in ("/acme/widgets.git", "/acme/widgets.git/", "/acme/_git/widgets", "/acme/widgets", "/acme/x.git/y", ""):
         given = f"https://{HOST}{path}?token=s"
         assert (ROOT.without_login(given) == given) == bool(inventory._docs_host(given)), path
+
+
+def test_the_pin_helper_shows_no_login():
+    """Analyze Source gives it the address as typed, and shows what it prints when it stops."""
+    ran = _run("skf-validate-pins.py", f"--repo-url={LOGIN}", "--pin=1.0.0")
+    assert (ran.returncode, json.loads(ran.stderr)["error"]) == (2, f"Not a GitHub URL: {CLEAN}")
 
 
 def test_a_folder_of_that_name_is_no_address(tmp_path, monkeypatch):
@@ -196,6 +234,7 @@ def test_every_form_of_that_login_goes_and_nothing_beside_it(known, text, left):
         "https://h.test/a?token=$TOKEN", "https://h.test/a?token=", "https://<token>:x-oauth-basic@h.test/a",
         "https://USERNAME:PAT@h.test/a", "https://$env:GITHUB_PAT@h.test/a", "https://%DEPLOY_TOKEN%@h.test/a",
         "https://x:%DEPLOY_TOKEN%@h.test/a", "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@h.test/a",
+        *(f"https://x:{word}@h.test/a" for word in ("%TOKEN", "(pw)", "--", "_", "xxxx", "username", "your-secret1", "[pw")),
         "https://user:ghp_xxxx@h.test/a", "https://user:[token]@h.test/a", "https://user:my-token@h.test/a"))])
 def test_a_password_a_token_and_a_key_are_told_from_a_name(address, login):
     assert ROOT.holds_login(address) == login

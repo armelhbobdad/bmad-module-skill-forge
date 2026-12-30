@@ -508,7 +508,7 @@ def test_a_typed_login_reads_the_source_and_then_serves_create_skill(step, copy,
               "forge_data_folder": run.parent / "forge", "skill_name": "w", "unit-name": "w",
               **{name: SCRIPTS / f"skf-{script}.py" for name, script in helpers.items()}}
 
-    def shell(file, start):
+    def shell(file, start, copy=copy):
         line = _step(f"skf-analyze-source/references/{file}.md", start).replace("source-{i}", copy)
         line = re.sub(r"\{([\w-]+)\}", lambda name: str(values[name[1]]), line.replace("uv run", f"'{sys.executable}'"))
         ran = subprocess.run(["bash", "-c", line], capture_output=True, text=True, cwd=run.parent)
@@ -529,6 +529,11 @@ def test_a_typed_login_reads_the_source_and_then_serves_create_skill(step, copy,
     shell("scan-root", 'git config --file "{run_dir}/source-{i}/.git/config"')
     kept = json.loads((run / "keep-login.json").read_text(encoding="utf-8"))
     assert kept == {"status": "kept", "source_repo": server.url(), "warnings": []}
+    # A scan root that is no copy, in a project that is itself a clone: its own address is none of the run's.
+    git(run.parent, "init", "-q", ".")
+    git(run.parent, "remote", "add", "origin", server.url("eve:0ther"))
+    shell("scan-root", 'git config --file "{run_dir}/source-{i}/.git/config"', "source-9")
+    assert json.loads((run / "keep-login.json").read_text(encoding="utf-8"))["status"] == "no-login"
     shutil.rmtree(run)
     assert not [path for path in run.parent.rglob("*") if path.is_file() and b"s3cr-3t" in path.read_bytes()]
     assert _reads(machine, server.url(), head) == READ and machine.origin() == typed
