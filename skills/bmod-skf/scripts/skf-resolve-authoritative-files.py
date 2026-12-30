@@ -290,9 +290,15 @@ def parse_brief_yaml(text: str):
     second, empty document, so `yaml.safe_load` refuses such a brief. A
     document that holds no value (empty, or an explicit null such as `~`) is
     skipped wherever it stands; more than one document that holds a value is
-    refused with yaml.YAMLError, as is text that is not YAML.
+    refused with yaml.YAMLError, as is text that is not YAML. That error names
+    the problem and the number of its line: PyYAML's own quotes the line, which
+    can hold the login of an address.
     """
-    documents = [doc for doc in yaml.safe_load_all(text) if doc is not None]
+    try:
+        documents = [doc for doc in yaml.safe_load_all(text) if doc is not None]
+    except yaml.MarkedYAMLError as exc:
+        mark = exc.problem_mark or exc.context_mark
+        raise yaml.YAMLError(f"{exc.problem or exc.context}{f' at line {mark.line + 1}' if mark else ''}") from None
     if len(documents) > 1:
         raise yaml.YAMLError(
             f"a skill brief is a single document; this text holds {len(documents)}"

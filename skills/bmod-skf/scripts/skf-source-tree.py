@@ -2323,10 +2323,8 @@ def _parse_brief(raw: bytes):
     spec.loader.exec_module(resolver)
     try:
         return resolver.parse_brief_yaml(raw.decode("utf-8-sig"))
-    except resolver.yaml.YAMLError as exc:  # its own text quotes the line, which can hold a login
-        mark = getattr(exc, "problem_mark", None) or getattr(exc, "context_mark", None)
-        said = f"{exc.problem} at line {mark.line + 1}" if mark else exc
-        raise ValueError(f"it is not valid YAML: {said}") from exc
+    except resolver.yaml.YAMLError as exc:
+        raise ValueError(f"it is not valid YAML: {exc}") from exc
 
 
 def _read_recorded(args: argparse.Namespace) -> None:

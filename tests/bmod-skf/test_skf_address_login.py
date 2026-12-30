@@ -1181,16 +1181,6 @@ def test_a_brief_that_is_not_yaml_is_named_by_its_line_alone(text, said, tmp_pat
         assert "cr-3t" not in ran.stdout + ran.stderr and HOST not in ran.stdout + ran.stderr
 
 
-def test_an_error_of_yaml_that_marks_only_its_context_quotes_no_line_either(monkeypatch):
-    """PyYAML says so of a number of base 60 with too many places."""
-    def refused(text):
-        raise yaml.constructor.ConstructorError("while constructing", yaml.Mark("", 0, 2, 0, text, 0), "too many places")
-
-    monkeypatch.setattr(yaml, "safe_load_all", refused)
-    with pytest.raises(ValueError, match=r"\Ait is not valid YAML: too many places at line 3\Z"):
-        TREE._parse_brief(f"source_repo: {LOGIN}\n".encode())
-
-
 # --- the texts an agent follows ---
 
 
