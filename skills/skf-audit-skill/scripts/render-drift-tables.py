@@ -172,8 +172,9 @@ citations CITATIONS
     ### Library Versions        one line: the count of each status, or that
                                 none could be compared, then
                                 Library | Version | Compared, one row per
-                                library that is not the same, then the
-                                manifests that could not be read
+                                library with the versions compared, those
+                                that moved first and the same ones last,
+                                then the manifests that could not be read
     **What this does not say:** what the comparison leaves out
   Each table prints only when it has rows, which keep the file's order.
 
@@ -1029,7 +1030,7 @@ def _library_versions(libraries, notes) -> list[str]:
         return ["", "### Library Versions", "", *notes]
     rows = [r for r in libraries if isinstance(r, dict)]
     counts = ", ".join(f"{sum(r.get('status') == status for r in rows)} {title}" for status, title in LIBRARY_STATUSES)
-    listed = [[code(r.get("library")), title, text(r.get("why"))] for status, title in LIBRARY_STATUSES[:3] for r in rows
+    listed = [[code(r.get("library")), title, text(r.get("why"))] for status, title in LIBRARY_STATUSES for r in rows
               if r.get("status") == status]
     return ["", "### Library Versions", "",
             f"Of {len(rows)} libraries, as this project uses them now and when the stack was built: {counts}.",

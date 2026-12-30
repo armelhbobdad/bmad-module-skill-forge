@@ -739,6 +739,43 @@ SAID = {
     "one source of findings": ("skf-audit-skill/references/severity-classify.md", "A code-mode stack has none either: when "
                                "`{auditDataFolder}/stack-citations.json` exists, step 1d saved it, so the command projects that file alone:"),
     "what to do, also at CLEAN": ("skf-audit-skill/references/report.md", "and there is a finding or a `beside_score`:}"),
+    "where, for a library that moved": (
+        "skf-audit-skill/references/report.md", "or, for a library that moved to another major version, which has no line, the manifest or "
+        "lock file its row of the **Library Versions** table names"),
+    "a broken manifest comes first": (
+        "skf-audit-skill/references/report.md", "says that a manifest cannot be read, and not that it did not change since the stack was built:}\n**First:** Repair {each such manifest}. Until it "
+        "can be read, neither an audit nor a new build can tell which versions it gives.\n\n{IF `{auditDataFolder}/stack-citations.json` exists "
+        "(a code-mode stack), and there is a finding"),
+    "why a stack has no documents to compare": (
+        "skf-audit-skill/references/doc-drift.md", "\"`[SS] Create Stack Skill` records none, so the audit of a stack compares no documents.\""),
+    "the repository of a project with no remote": (
+        "skf-create-stack-skill/assets/provenance-map-schema.md", 'For a project with no remote they are `["."]` and `{".": "{hash}"}`, the '
+        "project root itself, with `null` for the hash outside git."),
+    "the form of a folder in the map": (
+        "skf-create-stack-skill/assets/provenance-map-schema.md", "writes the path of a folder in the form `skf-source-root.py` gives: `.` for "
+        "the project root, `./<path>` inside it, `~/<path>` under the home folder, and an absolute path for any other folder. It cuts the login and "
+        "the `?...` query of an address, leaves out any other text that can hold a login or an absolute path, and warns when the absolute path of the project or the home folder is left in the map."),
+    "a repository with no remote": (
+        "skf-create-stack-skill/references/generate-output.md", "a repository with no remote by its path: the call writes the form the schema gives. "
+        "On exit `0`, append a `workflow_warnings[]` entry (`severity: \"warn\"`, `code: \"provenance-map-repository\"`, `message`: the line) for "
+        "each `warning:` line on its stderr."),
+    "a line check that could not look at uses": (
+        "skf-create-stack-skill/references/generate-output.md", "and a `summary.use_check` that starts with `skipped`, since a line that only uses "
+        "its export is then listed too"),
+    "which line is right": (
+        "skf-create-stack-skill/references/generate-output.md", "in a file that the import counts list for the library, imports the library or "
+        "names the export (of a dotted name, its last part)"),
+    "each library, for a reader": ("../docs/workflows.md", "The report lists each library with the versions it compared."),
+    "a remote without its token": (
+        "skf-create-stack-skill/assets/provenance-map-schema.md", "for each repository its remote URL, without a password or token in it (the "
+        "`git@` of an ssh address belongs to it)"),
+    "the counts of a stack": (
+        "skf-create-stack-skill/assets/metadata-contract.md", "\n`stats` stays all zero, as above"),
+    "the range a run fills in": (
+        "skf-create-stack-skill/assets/metadata-contract.md", '"compatibility": "{library} {semver-range}, or empty"'),
+    "the range of a stack": (
+        "skf-create-stack-skill/assets/metadata-contract.md", "`compatibility` names the library that gave the stack its version (step 7 §1) "
+        "and the range its manifest declares, `zod ^3.23.8`, or is `\"\"` when the version came from no library."),
     "the counts beside the score": ("skf-audit-skill/references/report.md", "`CLEAN, 1 of 10 citations reads differently`"),
     "not Update Skill": ("skf-audit-skill/references/report.md", "to build the stack again from the project as it is now: `[US] Update Skill` "
                          "does not take a stack."),

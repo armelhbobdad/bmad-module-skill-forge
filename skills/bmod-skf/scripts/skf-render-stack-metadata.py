@@ -166,12 +166,15 @@ Input (--input <json-file-or-'-'>, where '-' reads stdin):
   are printed in their canonical spelling. Each library is named once, each
   pair names two different libraries of `libraries`, once in either order,
   and a file_count is a whole number. A version that is no string that is
-  not blank reads as null.
+  not blank reads as null. A version that is an address is read without its
+  login and its query, by the rule of skf-library-versions.py. Of any other
+  text that can hold a login, a key or an absolute path only the version that
+  it names is read, else null.
 
 Or the extraction bundle (--bundle <json-file>, never stdin, in place of
 --input), which gives pair-tiers and metadata the same data: its mode, one
 library per per_library_extractions[] entry (its `library` as the name,
-with its confidence, source_authority, file_count and version) and the pairs of its
+with its confidence, source_authority, file_count and version, read as above) and the pairs of its
 integrations[] ({a, b}, other keys ignored). pair-tiers on a code-mode
 bundle takes the pairs from --pairs <json-file-or-'-'> instead, a JSON array
 of {a, b} (other keys ignored), because step 5 tiers its pairs before it
@@ -257,7 +260,23 @@ Subcommands:
               the files of its entry there, {path, line_a, line_b}, matched
               on the two libraries in either order (line_a and line_b swap
               when the bundle names the pair the other way round); a bundle
-              pair with no entry is an input error.
+              pair with no entry is an input error. With --project-root, each
+              repository of source_repo, and each key of source_commit and
+              source_ref, is written as skf-source-root.py beside this script
+              records one: a folder is `.` for the project root, `./<path>`
+              inside it, `~/<path>` under the home folder, else its absolute
+              path. An address loses its login and its query, by the rule of
+              skf-library-versions.py; the user of an ssh address (`git@`)
+              belongs to it and stays. Repositories that become the same are
+              kept once, with the first one's value. None of this stops the
+              call: a path that no helper could change is left out, and so is
+              any other text that can hold a login or an absolute path. A
+              `warning:` line on stderr says so, and says when two that
+              became the same had different values, and when the map, an
+              entry's file included, still names the project root or the home
+              folder by its absolute path. No warning prints a login or such
+              a path. Without the flag the input's fields are written as they
+              stand.
               compose mode takes --inventory, step 4's
               skf-enumerate-stack-skills.py result, --skills-root and
               --project-root. Each entry takes its constituent's tier, the
@@ -468,6 +487,19 @@ _QUICK_HELPER = "skf-render-quick-metadata.py"
 # skf-verify-provenance-completeness.py's, both beside this script.
 _IMPORTS_HELPER = "skf-count-imports.py"
 _LINES_HELPER = "skf-verify-provenance-completeness.py"
+# How a map records a repository (record_repositories): the form of a local folder.
+_SOURCE_ROOT_HELPER = "skf-source-root.py"
+# The helper that reads an address, and says which version a text names.
+_VERSIONS_HELPER = "skf-library-versions.py"
+# A repository that is a folder, whatever characters its name has; what any other one holds when it can hold a login, a
+# key or an absolute path; and one that ssh reaches by the path on its host, behind a user or, for a relative path, a
+# name of the user's ssh settings alone (`github-work:acme/app.git`).
+_FOLDER_RE = re.compile(
+    r"(?!(?:file:|\.|~).*\?)(?:file:(?://)?)?(?:/(?!/)|(?:\.\.?|~)(?:[/\\]|\Z)|[a-z]:[/\\])", re.IGNORECASE | re.DOTALL)
+_ODD_RE = re.compile(r"[:@%?]|[^\w.~)\]}+/\\-][/\\]")
+_SSH_RE = re.compile(r"[\w.-]+@[\w.-]+:[\w./~+-]+|[\w.-]{2,}:[\w.~+-]+/[\w./~+-]+")
+# Whether a line names an export (cited_uses): the rule of the hashes that step 7 takes of the same lines.
+_CITATIONS_HELPER = "skf-stack-citations.py"
 # Folders of installed copies, test input, stand-ins and samples, beside the
 # vendored and test folders the definition-line helper names: at any depth, a
 # file there is no part of a package of the project (relabel's docstring rule).
@@ -1005,6 +1037,24 @@ def _in_installed_copy(path: str, library: str, root: Path, recorded) -> bool:
     return False
 
 
+def _import_statements(path: str, root: Path, imports, cache, import_lines: dict) -> dict[int, set[str]] | None:
+    """The lines of the import statements in the project file `path`, each with
+    the packages and modules it names, by skf-count-imports.py's rules; None
+    for a language those rules do not read, and for a file that cannot be read.
+    `import_lines` keeps them by path, so a file is parsed once."""
+    if path not in import_lines:
+        suffix = PurePosixPath(path).suffix
+        language = next((key for key, suffixes in imports.LANGUAGE_EXTENSIONS.items() if suffix in suffixes), None)
+        text = cache.lines((root / path).resolve())
+        if language is None or text is None:
+            return None
+        statements: dict[int, set[str]] = {}
+        for number, kind, value in imports.extract_records(language, "\n".join(text), path):
+            statements.setdefault(number, set()).update(imports.candidates(language, value) if kind == "module" else ())
+        import_lines[path] = statements
+    return import_lines[path]
+
+
 def _cites_definition(record: dict, path: str, root: Path, imports, lines, cache, import_lines: dict) -> bool:
     """True when the line a record cites in the project file `path` defines
     its export: the definition-line rules find it there and it is no import
@@ -1014,8 +1064,8 @@ def _cites_definition(record: dict, path: str, root: Path, imports, lines, cache
     binds a name, so an undotted name is asked for its declarations only. A
     dotted one is a class member, which that mode leaves out.
 
-    `cache` and `import_lines` (path to the lines of its import statements)
-    keep each file's lines and statements, so a file is read and parsed once.
+    `cache` and `import_lines` (_import_statements) keep each file's lines and
+    statements, so a file is read and parsed once.
     """
     name, line = record.get("export_name"), lines._coerce_line(record.get("source_line"))
     if not isinstance(name, str) or not isinstance(line, int):
@@ -1023,14 +1073,42 @@ def _cites_definition(record: dict, path: str, root: Path, imports, lines, cache
     found = lines._definition_matches(path, name, root, cache, declarations_only="." not in name)
     if found is None or line not in found.lines:
         return False
-    if path not in import_lines:
-        suffix = PurePosixPath(path).suffix
-        language = next((key for key, suffixes in imports.LANGUAGE_EXTENSIONS.items() if suffix in suffixes), None)
-        if language is None:
-            return False
-        text = "\n".join(cache.lines((root / path).resolve()))
-        import_lines[path] = {number for number, _kind, _value in imports.extract_records(language, text, path)}
-    return line not in import_lines[path]
+    statements = _import_statements(path, root, imports, cache, import_lines)
+    return statements is not None and line not in statements
+
+
+def _importer_records(entries: list, imports_file: str, source_root: str, wanted) -> tuple[list, dict, dict, tuple]:
+    """The records that `wanted` takes and that cite a file importing their own
+    library, each as (index, library, project path); of each (library, path)
+    whether the file is part of the library itself (relabel's docstring rule);
+    each library's import names; and the helpers whose rules read a file's
+    imports and its definition lines, not loaded when no record is left.
+
+    Raises InputError, ImportError or OSError when the import counts, the
+    source root or a helper beside this script cannot be read.
+    """
+    root = Path(source_root)
+    if not root.is_dir():
+        raise InputError(f"--source-root is not a folder: {source_root}")
+    importing = importing_files(_read_input(imports_file))
+    cited = []
+    for index, record in enumerate(entries):
+        library = record.get("source_library") if isinstance(record, dict) else None
+        if not isinstance(library, str) or library not in importing or not wanted(record):
+            continue
+        path = _project_path(record.get("source_file"), source_root)
+        if path in importing[library][0]:
+            cited.append((index, library, path))
+    names = {library: importing[library][1] for _index, library, _path in cited}
+    if not cited:
+        return cited, {}, names, ()
+    imports = _load_sibling(_IMPORTS_HELPER, "skf_count_imports_rules", "no import statement can be read")
+    lines = _load_sibling(_LINES_HELPER, "skf_definition_line_rules", "no definition line can be read")
+    recorded = functools.cache(functools.partial(_recorded_files, imports=imports))
+    own = {(library, path): _in_project_package(path, library, names[library], root, imports, lines)
+           or _in_installed_copy(path, library, root, recorded)
+           for library, path in {row[1:] for row in cited}}
+    return cited, own, names, (imports, lines)
 
 
 def importer_check(entries: list[dict], imports_file: str, source_root: str,
@@ -1043,33 +1121,16 @@ def importer_check(entries: list[dict], imports_file: str, source_root: str,
     Returns None, or `skipped: <why>` with no record changed when the import
     counts, the source root or a helper beside this script cannot be read.
     """
-    root = Path(source_root)
     try:
-        if not root.is_dir():
-            raise InputError(f"--source-root is not a folder: {source_root}")
-        importing = importing_files(_read_input(imports_file))
-        cited = []
-        for index, record in enumerate(entries):
-            library = record.get("source_library")
-            if not isinstance(library, str) or library not in importing:
-                continue
-            if _known_method(record.get("extraction_method"), _AST_METHODS) is None:
-                continue
-            path = _project_path(record.get("source_file"), source_root)
-            if path in importing[library][0]:
-                cited.append((index, library, path))
+        cited, own, _names, rules = _importer_records(
+            entries, imports_file, source_root,
+            lambda record: _known_method(record.get("extraction_method"), _AST_METHODS) is not None)
         if not cited:
             return None
-        imports = _load_sibling(_IMPORTS_HELPER, "skf_count_imports_rules", "no import statement can be read")
-        lines = _load_sibling(_LINES_HELPER, "skf_definition_line_rules", "no definition line can be read")
-        recorded = functools.cache(functools.partial(_recorded_files, imports=imports))
-        own = {(library, path): _in_project_package(path, library, importing[library][1], root, imports, lines)
-               or _in_installed_copy(path, library, root, recorded)
-               for library, path in {row[1:] for row in cited}}
-        cache, import_lines = lines._SourceCache(), {}
+        cache, import_lines = rules[1]._SourceCache(), {}
         demoted = [index for index, library, path in cited
                    if not own[library, path]
-                   or not _cites_definition(entries[index], path, root, imports, lines, cache, import_lines)]
+                   or not _cites_definition(entries[index], path, Path(source_root), *rules, cache, import_lines)]
     except (InputError, ImportError, OSError) as exc:
         return f"skipped: {' '.join(str(exc).split())}"
     for index in demoted:
@@ -1077,6 +1138,107 @@ def importer_check(entries: list[dict], imports_file: str, source_root: str,
             if entries[index].get(field) != value:
                 _set(changes, entries, index, field, value)
     return None
+
+
+# An import statement that binds a name, in the code of a file, over all its lines: `import a, { b } from 'm'`,
+# `export { a } from 'm'`, `const { a } = require('m')`, `a: await import('m')`, and a member taken from
+# the module (`require('m').a`). A call in the middle of an expression is matched alone, less what stands around it.
+_JS_IMPORTED_RE = re.compile(
+    r"""(?:^|;)[ \t]*(?:
+          import(?:\s+type)?(?:\s+[\w$]+(?:\s*,)?)?(?:\s*\*\s*as\s+[\w$]+|\s*\{[^{}()=;]*\})?
+            \s*from\s*['"][^'"\n]*['"]
+        | export(?:\s+type)?\s*(?:\*(?:\s*as\s+[\w$]+)?|\{[^{}()=;]*\})\s*from\s*['"][^'"\n]*['"]
+        )
+      | (?:(?:(?<![\w$.])[\w$.]+|\{[^{}()=;]*\})\s*[=:]\s*)?(?:await\s+)?
+        (?<![\w$.])(?:import|require)\s*\(\s*['"`][^'"`\n]*['"`]\s*\)?(?:\s*\??\.\s*[\w$]+)*""",
+    re.MULTILINE | re.VERBOSE,
+)
+_PY_IMPORTED_RE = re.compile(
+    r"""(?:^|[;:])[ \t]*(?:from[ \t]+[\w.]+(?:[ \t]|\\\n)+)?import(?!\w)(?:[ \t]*\([^()]*\)|(?:\\\n|[^\n;(])*)
+      | (?:(?<![\w.])[\w.]+\s*=\s*)?(?:(?<![\w.])importlib\s*\.\s*)?(?<!\w)(?:import_module|__import__)
+        \s*\(\s*['"][^'"\n]*['"]\s*\)?(?:\s*\.\s*\w+)*""",
+    re.MULTILINE | re.VERBOSE,
+)
+
+
+def _code_lines(path: str, text: list[str], imports, lines) -> list[str]:
+    """The lines of a Python, TypeScript or JavaScript file without comments
+    and strings. A string that holds a `{` stays: an f-string or a template
+    can call the library."""
+    if PurePosixPath(path).suffix in _PYTHON_SUFFIXES:
+        code, quote = [], None
+        for line in text:
+            line, quote = imports._py_code(line, quote)
+            code.append(line)
+    else:
+        code = lines._js_code_lines(text)
+    return [lines._JS_STRING_RE.sub(lambda m: m[0] if "{" in m[0] else "''", line) for line in code]
+
+
+def _split_imports(path: str, code: list[str],
+                   statements: dict[int, set[str]]) -> tuple[list[str], dict[int, set[str]]]:
+    """(the lines of `code` without their import statements and what these bind, the modules named by the statement on
+    each line), where `statements` names them on the one line of the statement that _import_statements gives."""
+    pattern = _PY_IMPORTED_RE if PurePosixPath(path).suffix in _PYTHON_SUFFIXES else _JS_IMPORTED_RE
+    text, modules = "\n".join(code), dict(statements)
+    line, at = 1, 0
+    for match in pattern.finditer(text):
+        line, at = line + text.count("\n", at, match.start()), match.start()
+        of = range(line, line + match[0].count("\n") + 1)
+        if len(of) > 1:
+            named = set().union(*(statements.get(number, ()) for number in of))
+            modules.update((number, modules.get(number, set()) | named) for number in of)
+    return pattern.sub(lambda match: " " + "\n" * match[0].count("\n"), text).split("\n"), modules
+
+
+def cited_uses(entries: list, imports_file: str, source_root: str) -> tuple[set[int], dict[int, set[int]]]:
+    """For skf-verify-provenance-completeness.py's `verify --imports`: the
+    records whose cited line uses their library, and of each record that cites
+    a file the import counts list for its library the lines it may be moved
+    to: those that import the library, and none when its own line, comments
+    and strings included, names the export, or when its name has no part to
+    look for (`default`).
+
+    Which files those are is relabel's rule (its docstring): a file that
+    imports a library holds its imports and calls, unless the file is part of
+    the library itself. There a line uses the library when it belongs to an
+    import statement of the library, or when its code names the export, with
+    neither a comment nor a string counted (_code_lines), nor an import of
+    another module and what that binds (_split_imports): a call, a member or a
+    type. Of a dotted name only the last part is looked for. A statement
+    broken over several lines counts with each of them, but a destructured
+    `require()` or `import()` with its last line only when its list is nested
+    or holds a default. Python, TypeScript and JavaScript only.
+
+    Raises InputError, ImportError or OSError as _importer_records does.
+    """
+    cited, own, names, rules = _importer_records(entries, imports_file, source_root, lambda record: True)
+    cited = [row for row in cited if not own[row[1:]]]
+    if not cited:
+        return set(), {}
+    imports, lines = rules
+    citations = _load_sibling(_CITATIONS_HELPER, "skf_stack_citations_rules", "no use of a library can be told")
+    root, cache, import_lines, read = Path(source_root), lines._SourceCache(), {}, {}
+    uses, targets = set(), {}
+    for index, library, path in cited:
+        statements = _import_statements(path, root, imports, cache, import_lines)
+        if statements is None or not lines.line_rule_applies(path, None):
+            continue
+        raw = cache.lines((root / path).resolve())
+        if path not in read:
+            code = _code_lines(path, raw, imports, lines)
+            read[path] = code, *_split_imports(path, code, statements)
+        code, left, modules = read[path]
+        importing = {number for number, named in modules.items() if named & names[library] and code[number - 1].strip()}
+        line, targets[index] = lines._coerce_line(entries[index].get("source_line")), importing
+        if not isinstance(line, int) or not 0 < line <= len(raw):
+            continue
+        parts = citations.parts_of(entries[index].get("export_name"))
+        if line in importing or parts and citations._holds(left[line - 1], parts[-1]):
+            uses.add(index)
+        if not parts or citations._holds(raw[line - 1], parts[-1]):
+            targets[index] = set()
+    return uses, targets
 
 
 def relabel(stats, entries: list[dict], changes: dict[int, list[dict]] | None = None) -> tuple[list[dict], dict, dict]:
@@ -1314,6 +1476,110 @@ def provenance_map(base, entries: list[dict], integrations: list[dict] | None = 
         out[key] = value
     out.setdefault("entries", entries)
     return out
+
+
+@functools.cache
+def _version_rules():
+    """skf-library-versions.py beside this script. Raises when it cannot be loaded."""
+    return _load_sibling(_VERSIONS_HELPER, "skf_library_versions_rules", "no address can be read")
+
+
+def _version_form(version: str, library: str) -> str | None:
+    """A library's version text as a stack's files hold it (`written` of skf-library-versions.py). Without that helper
+    only a text that can be neither an address nor a path is left."""
+    if not re.search(r"[:/\\@%?]", version):
+        return version
+    try:
+        return _version_rules().written(version, library)
+    except Exception:  # noqa: BLE001 - nothing about a version's form stops a build
+        return None
+
+
+def _clean_versions(data, field: str, name_key: str) -> None:
+    """Give each version of `data[field]` its _version_form, before anything reads it."""
+    items = data.get(field) if isinstance(data, dict) else None
+    for item in items if isinstance(items, list) else []:
+        if isinstance(item, dict) and isinstance(item.get("version"), str):
+            item["version"] = _version_form(item["version"], str(item.get(name_key)))
+
+
+def _repository_form(value: str, project_root: str) -> tuple[str | None, str | None]:
+    """(`value`, a repository, as a map records it, or None when it must stay out; what to tell the user, or None).
+
+    A folder has the form of skf-source-root.py. An address is written when skf-library-versions.py reads it whole, as
+    `rebuilt`; any other text that can hold a login, a key or an absolute path is left out."""
+    text, why = value.strip(), "Skill Forge does not read such an address"
+    odd = _ODD_RE.search(text) and not _FOLDER_RE.match(text)
+    try:
+        if odd:
+            if address := _version_rules().ADDRESS.fullmatch(text):
+                return _version_rules().rebuilt(address), None
+            if _version_rules().KNOWN.fullmatch(text) or _SSH_RE.fullmatch(text):
+                return text, None
+        else:
+            rules = _load_sibling(_SOURCE_ROOT_HELPER, "skf_source_root_rules", "no folder can be written in its form")
+            return rules.record_repo(value, project_root), None
+    except Exception as exc:  # noqa: BLE001 - nothing about a repository's form stops a build
+        why = " ".join(str(exc).split()) or type(exc).__name__
+        if folders := _folders_of_this_machine(project_root):  # a warning goes into the evidence report
+            why = re.sub(rf"{folders.pattern}[^'\"]*", "a path of this machine", why)
+    if odd:
+        return None, f"the map leaves out a repository that can hold a login or a path of this machine: {why}"
+    if text.lower().startswith("file:") or PurePosixPath(text).is_absolute() or PureWindowsPath(text).is_absolute():
+        return None, f"the map leaves out a repository that is a folder of this machine: {why}"
+    named = "a repository" if re.search("[:@%?]", text) else f"the repository {text}"
+    return value, f"the map holds {named} as given: {why}"
+
+
+def record_repositories(base: dict, project_root: str) -> list[str]:
+    """Write each repository of `base` (its source_repo, and the keys of its source_commit and source_ref) in the
+    form a map records (the `provenance` docstring). Returns what to tell the user."""
+    forms: dict[str, tuple[str | None, str | None]] = {}
+    notes: list[str] = []
+
+    def form(value):
+        if not isinstance(value, str):
+            return value
+        if value not in forms:
+            forms[value] = _repository_form(value, project_root)
+            notes.extend(note for note in forms[value][1:] if note)
+        return forms[value][0]
+
+    repos = base.get("source_repo")
+    if isinstance(repos, list):
+        base["source_repo"] = kept = []
+        for repo in map(form, repos):
+            if repo is not None and repo not in kept:
+                kept.append(repo)
+    elif isinstance(repos, str):
+        base["source_repo"] = form(repos)
+    for field in ("source_commit", "source_ref"):
+        if not isinstance(base.get(field), dict):
+            continue
+        values: dict = {}
+        for repo, value in base[field].items():
+            repo = form(repo)
+            if repo is not None and values.setdefault(repo, value) != value:
+                notes.append(f"{field} holds {repo} twice: the map keeps {values[repo]}, not {value}")
+        base[field] = values
+    return notes
+
+
+def _folders_of_this_machine(project_root: str) -> re.Pattern | None:
+    """What finds the absolute path of the project root or the home folder in a text or its JSON, where a path can start
+    (`/app` is no part of `github.com/acme/app`) and as a whole folder. None when neither has one."""
+    given = (os.path.abspath(project_root), os.path.expanduser("~"))
+    folders = {path for path in (*given, *map(os.path.realpath, given))  # an error names a helper through no link
+               if os.path.isabs(path) and os.path.dirname(path) != path}
+    forms = {form for path in folders for form in (path, path.replace("\\", "/"))}
+    texts = forms | {json.dumps(form, ensure_ascii=False)[1:-1] for form in forms}
+    return re.compile(rf"(?<![\w.~-])(?:{'|'.join(map(re.escape, sorted(texts)))})(?![\w-])") if texts else None
+
+
+def fields_with_a_path_of_this_machine(prov: dict, project_root: str) -> list[str]:
+    """The fields of the map whose JSON still holds the absolute path of the project root or the home folder."""
+    held = _folders_of_this_machine(project_root)
+    return [field for field, value in prov.items() if held and held.search(json.dumps(value, ensure_ascii=False))]
 
 
 def pair_tiers(mode: str, libraries: list[dict], pairs: list[tuple[str, str]]) -> list[dict]:
@@ -2025,6 +2291,13 @@ def _records_file(value: str, command: str, flag: str = "--records") -> str:
     return value
 
 
+def _read_bundle(value: str, command: str):
+    """The extraction bundle of --bundle, each version as a stack's files hold it. Raises InputError."""
+    bundle = _read_input(_records_file(value, command, "--bundle"))
+    _clean_versions(bundle, "per_library_extractions", "library")
+    return bundle
+
+
 def _cmd_relabel(args: argparse.Namespace) -> tuple[dict, int]:
     stats = _load_stats_rules()
     data = _read_input(_records_file(args.records, "relabel"))
@@ -2059,8 +2332,10 @@ def _stack(args: argparse.Namespace, command: str) -> tuple[str, list[dict], lis
     if args.input is not None:
         if pairs_source is not None:
             raise InputError("--pairs goes with --bundle; the --input JSON holds its own integrations")
-        return parse_stack(_read_input(args.input))
-    bundle = _read_input(_records_file(args.bundle, command, "--bundle"))
+        data = _read_input(args.input)
+        _clean_versions(data, "libraries", "name")
+        return parse_stack(data)
+    bundle = _read_bundle(args.bundle, command)
     pairs = None
     if command == "pair-tiers":
         mode = bundle_mode(bundle)
@@ -2087,10 +2362,9 @@ def _cmd_metadata(args: argparse.Namespace) -> dict:
 
 def _cmd_provenance(args: argparse.Namespace) -> dict:
     entries = parse_records(_read_input(_records_file(args.records, "provenance")))
-    bundle = _read_input(_records_file(args.bundle, "provenance", "--bundle"))
+    bundle = _read_bundle(args.bundle, "provenance")
     mode = bundle_mode(bundle)
-    compose_flags = {"--inventory": args.inventory, "--skills-root": args.skills_root,
-                     "--project-root": args.project_root}
+    compose_flags = {"--inventory": args.inventory, "--skills-root": args.skills_root}
     if mode == "code":
         given = [flag for flag, value in compose_flags.items() if value is not None]
         if given:
@@ -2101,6 +2375,7 @@ def _cmd_provenance(args: argparse.Namespace) -> dict:
     elif args.pairs is not None:
         raise InputError("--pairs is for a code-mode bundle; this bundle's mode is compose")
     else:
+        compose_flags["--project-root"] = args.project_root
         missing = [flag for flag, value in compose_flags.items() if value is None]
         if missing:
             raise InputError(f"a compose-mode bundle needs {', '.join(missing)}")
@@ -2115,8 +2390,15 @@ def _cmd_provenance(args: argparse.Namespace) -> dict:
         constituents = compose_constituents(bundle, hashes, args.skills_root, args.project_root,
                                             base.get("generated_at"))
         entries = compose_entries(bundle, entries)
+    notes = record_repositories(base, args.project_root) if mode == "code" and args.project_root is not None else []
+    prov = provenance_map(base, entries, integrations, constituents)
+    if mode == "code" and args.project_root is not None:
+        if fields := fields_with_a_path_of_this_machine(prov, args.project_root):
+            notes.append(f"the map still holds the absolute path of your project or home folder, in: {', '.join(fields)}")
+    for note in notes:
+        print(f"warning: {note}", file=sys.stderr)
     target = Path(args.target)
-    _write_atomic(target, provenance_map(base, entries, integrations, constituents))
+    _write_atomic(target, prov)
     result = {"target": str(target), "entry_count": len(entries), "integration_count": len(integrations)}
     if constituents is not None:
         result["constituent_count"] = len(constituents)
@@ -2124,7 +2406,7 @@ def _cmd_provenance(args: argparse.Namespace) -> dict:
 
 
 def _cmd_references(args: argparse.Namespace) -> dict:
-    bundle = _read_input(_records_file(args.bundle, "references", "--bundle"))
+    bundle = _read_bundle(args.bundle, "references")
     mode = bundle_mode(bundle)
     if args.mode != mode:
         raise InputError(f"--mode is {args.mode}, but the bundle's mode is {mode}")
@@ -2165,7 +2447,7 @@ def _check_stamped(prov: dict, path: str) -> None:
 
 
 def _cmd_evidence_report(args: argparse.Namespace) -> dict:
-    bundle = _read_input(_records_file(args.bundle, "evidence-report", "--bundle"))
+    bundle = _read_bundle(args.bundle, "evidence-report")
     mode = bundle_mode(bundle)
     if mode == "code" and args.pairs is None:
         raise InputError("a code-mode bundle needs --pairs, the skf-pair-intersect.py result that holds each "
@@ -2221,7 +2503,7 @@ def _cmd_snippet(args: argparse.Namespace) -> dict:
     stack_name = _snippet_word(args.stack_name, "--stack-name")
     version = _snippet_word(args.version, "--version")
     budget = _budget(args.budget)
-    bundle = _read_input(_records_file(args.bundle, "snippet", "--bundle"))
+    bundle = _read_bundle(args.bundle, "snippet")
     mode = bundle_mode(bundle)
     if mode == "code" and args.pairs is None:
         raise InputError("a code-mode bundle needs --pairs, the skf-pair-intersect.py result that holds each "
@@ -2337,7 +2619,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "--inventory",
         help="compose mode: path to step 4's skf-enumerate-stack-skills.py result, which holds each metadata_hash")
     command.add_argument("--skills-root", help="compose mode: the skills output folder that holds each constituent")
-    command.add_argument("--project-root", help="compose mode: the project root each skill_path is relative to")
+    command.add_argument(
+        "--project-root",
+        help="the project root: compose mode: each skill_path is relative to it; code mode: write each repository of "
+             "source_repo and source_commit in the form a map records, `.` for this folder")
     command.add_argument(
         "--input",
         required=True,

@@ -99,14 +99,21 @@ test-skf-stack-step-rules.py runs the calls the step files make.
 from __future__ import annotations
 
 import ast
+import functools
 import importlib.util
 import itertools
 import json
+import ntpath
 import os
+import posixpath
 import re
+import string
 import subprocess
 import sys
+import time
+import types
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from urllib.parse import quote
 
 import pytest
 
@@ -1209,6 +1216,216 @@ def test_provenance_writes_the_records_as_the_map_entries(tmp_path):
     assert sorted(p.name for p in target.parent.iterdir()) == ["provenance-map.json"]
 
 
+REPO, HELPERS = "https://github.com/acme/app", ("skf-source-root.py", "skf-source-tree.py")
+VERSION_HELPERS = ("skf-library-versions.py", "skf-scan-manifests.py", "skf-resolve-customization.py")
+# A helper that cannot be loaded, whose error names it by its absolute path.
+UNREADABLE = "raise PermissionError(13, 'Permission denied', __file__)\n"
+
+
+def _write_map(tmp_path, repos, commits, *flags, without=(), unreadable=(), entries=(), **more):
+    """(the map the code-mode call writes for these repositories, its stderr), run from a project of the test, as a step
+    runs it, in a home folder of the test; `without` names helpers that do not stand beside the script, and `unreadable`
+    ones that cannot be loaded."""
+    home = tmp_path / "home" / "jane"
+    project = home / "work" / "app"
+    scripts = project / "_bmad" / "skf" / "scripts"
+    (project / "packages" / "a").mkdir(parents=True)
+    (home / "src" / "lib").mkdir(parents=True)
+    records = tmp_path / "export-records.json"
+    records.write_text(json.dumps({"entries": [*entries]}), encoding="utf-8")
+    script, target = SCRIPT, tmp_path / "provenance-map.json"
+    if without or unreadable:
+        scripts.mkdir(parents=True)
+        for name in {SCRIPT.name, *HELPERS, *VERSION_HELPERS} - {*without}:
+            (scripts / name).write_bytes(UNREADABLE.encode() if name in unreadable else (SCRIPT.parent / name).read_bytes())
+        script = scripts / SCRIPT.name
+
+    def filled(text):
+        return text.replace("{home}", str(home)).replace("{project}", str(project)) if isinstance(text, str) else text
+
+    fields = dict(MAP_FIELDS, source_repo=[filled(repo) for repo in repos] if isinstance(repos, list) else filled(repos),
+                  source_commit={filled(repo): commit for repo, commit in commits.items()}, **more)
+    result = subprocess.run(
+        [sys.executable, str(script), "provenance", "--records", str(records), "--bundle", str(_bundle(tmp_path)), "--pairs",
+         str(_pairs(tmp_path)), *map(filled, flags), "--input", "-", "--target", str(target)], input=json.dumps(fields),
+        capture_output=True, text=True, encoding="utf-8", cwd=project, env={**os.environ, "HOME": str(home), "USERPROFILE": str(home)})
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {"target": str(target), "entry_count": len(entries), "integration_count": 0}
+    return json.loads(target.read_bytes().decode("utf-8")), result.stderr.replace(str(home), "{home}")
+
+
+@pytest.mark.parametrize("given, written", [
+    ("{project}", "."), (".", "."), ("{project}/packages/a", "./packages/a"), ("./packages/a", "./packages/a"),
+    ("{home}/src/lib", "~/src/lib"), ("file://{home}/src/lib", "file://~/src/lib"),
+    (REPO, REPO), ("git@github.com:acme/app.git", "git@github.com:acme/app.git"), ("ssh://git@github.com/acme/app", "ssh://git@github.com/acme/app"),
+    ("acme/app", "acme/app"), ("packages/a", "./packages/a"), ("app", "app"), ("https://esm.sh/@me/lib", "https://esm.sh/@me/lib"),
+    ("https://jane:s3cret@github.com/acme/app", REPO), ("https://ghp_s3cret@gitea/acme/app", "https://gitea/acme/app"),
+    ("ssh://jane:s3cret@h.io/acme/app", "ssh://h.io/acme/app"), ("git+https://s3cret@github.com/acme/app", f"git+{REPO}"), ("git://s3cret@h.io/a/b", "git://h.io/a/b"),
+    ("https://jane:s3cret'@h.io/a/b", "https://h.io/a/b"), ("svn+ssh://jane@h.io/a", "svn+ssh://jane@h.io/a"),
+    ("HTTPS://jane:s3cret@github.com/acme/app", "HTTPS://github.com/acme/app"), ("jane@nas:/srv/app.git", "jane@nas:/srv/app.git"),
+    (f"{REPO}?token=s3cret", REPO), (f"{REPO}?token=s3cret#main", f"{REPO}#main"), ("https://jane:s3cret@github.com/acme/app?t=s3cret", REPO),
+    ("ssh://git@h.io/acme/app?t=s3cret", "ssh://git@h.io/acme/app"), ("https://jane:s3cret\\x@github.com/acme/app", REPO), ("https://jane:s3 cret@h.io/a/b", "https://h.io/a/b"),
+    (" GIT+HTTPS://jane s3cret@h.io/a", "GIT+HTTPS://h.io/a"), ("ssh+git://git@h.io/a", "ssh+git://git@h.io/a"), ("github:acme/app", "github:acme/app"), ("https://h.io/my%20app", "https://h.io/my%20app"),
+    ("git+ssh://git@github.com/acme/app", "git+ssh://git@github.com/acme/app"), ("SSH://git@github.com/acme/app", "SSH://git@github.com/acme/app"),
+], ids=lambda value: value)
+def test_a_code_mode_map_names_no_folder_of_this_machine_and_no_login(tmp_path, given, written):
+    if os.name == "nt" and given.startswith("file:"):
+        pytest.skip("a file URL of a Windows path has another form")
+    fields, said = _write_map(tmp_path, [given], {given: "abc123"}, "--project-root", "{project}")
+    assert (fields["source_repo"], fields["source_commit"], said) == ([written], {written: "abc123"}, "")
+
+
+def test_a_map_written_without_a_project_root_holds_its_repositories_as_given(tmp_path):
+    given = ["{project}", "https://jane:s3cret@github.com/acme/app", "{project}"]
+    fields, said = _write_map(tmp_path, given, {"{project}": "abc123"})
+    project = str(tmp_path / "home" / "jane" / "work" / "app")
+    assert (fields["source_repo"], fields["source_commit"], said) == ([project, given[1], project], {project: "abc123"}, "")
+
+
+@pytest.mark.parametrize("second, said", [
+    ("abc123", ""), ("def456", "warning: source_commit holds . twice: the map keeps abc123, not def456\n")], ids=["agree", "disagree"])
+def test_two_names_of_one_repository_become_one(tmp_path, second, said):
+    fields, stderr = _write_map(tmp_path, ["{project}", ".", REPO], {"{project}": "abc123", ".": second, REPO: "fff"},
+                                "--project-root", "{project}")
+    assert (fields["source_repo"], fields["source_commit"], stderr) == ([".", REPO], {".": "abc123", REPO: "fff"}, said)
+
+
+def test_one_repository_a_ref_by_repository_and_no_repository_at_all(tmp_path):
+    fields, said = _write_map(tmp_path, "{project}", {}, "--project-root", "{project}", source_ref={str(tmp_path / "home" / "jane"): "main"})
+    assert (fields["source_repo"], fields["source_commit"], fields["source_ref"], said) == (".", {}, {"~": "main"}, "")
+    base = {"source_repo": None, "source_commit": None}
+    assert mod.record_repositories(base, str(tmp_path)) == [] and base == {"source_repo": None, "source_commit": None}
+
+
+LEFT_OUT = "the map leaves out a repository that is a folder of this machine: "
+
+
+@pytest.mark.parametrize("without, given, written, said", [
+    ("skf-source-root.py", "{project}", None, LEFT_OUT),
+    ("skf-source-root.py", "file://{home}/src/lib", None, LEFT_OUT),
+    ("skf-source-tree.py", "acme/app", "acme/app", "the map holds the repository acme/app as given"),
+    ("skf-library-versions.py", "https://jane:s3cret@github.com/acme/app", None, "the map leaves out a repository that can hold a login or a path of this machine"),
+    ("skf-library-versions.py", f"{REPO}?token=s3cret", None, "the map leaves out a repository that can hold a login or a path of this machine"),
+    ("skf-library-versions.py", REPO, None, "the map leaves out a repository that can hold a login or a path of this machine"),
+    ("skf-source-root.py", "C:\\Users\\jane\\app", None, LEFT_OUT),
+    ("skf-source-root.py", "C:/Users/jane/app", None, LEFT_OUT),
+], ids=["a path", "a file URL", "a name", "a login that cannot be cut", "a query that cannot be cut", "an address that cannot be read", "a Windows path", "a Windows path with slashes"])
+def test_a_missing_helper_stops_no_build_and_lets_no_path_through(tmp_path, without, given, written, said):
+    fields, stderr = _write_map(tmp_path, [given], {given: "abc123"}, "--project-root", "{project}", without=(without,))
+    kept = [written] if written else []
+    assert fields["source_repo"] == kept
+    assert fields["source_commit"] == dict.fromkeys(kept, "abc123")
+    assert f"warning: {said}" in stderr and f"{without} not found beside" in stderr.replace("cannot load skf-source-tree.py", f"{without} not found")
+    assert "s3cret" not in stderr and "Traceback" not in stderr
+
+
+@pytest.mark.parametrize("helper", [None, "skf-source-root.py"])
+@pytest.mark.parametrize("given", [REPO, "git@github.com:acme/app.git", "github-work:acme/app.git", "h.io:srv/git/app.git", "https://h.io//acme/app", "https://esm.sh/@me/lib"])
+def test_an_address_needs_no_helper_for_folders(tmp_path, given, helper):
+    fields, stderr = _write_map(tmp_path, [given], {}, "--project-root", "{project}", without=(helper,) if helper else ())
+    assert (fields["source_repo"], stderr) == ([given], "")
+
+
+@pytest.mark.parametrize("given", [
+    "jane:s3cret", "jane%3As3cret", "link:{home}/app", "github-work:{home}/app", "C:Users/jane/app", "github-work:acme/app.git:s3cret", "github-work:s3cret@h.io/app", "x-access-token:s3cret@github.com/acme/app", "https://jane:s3cret@h.io", "github:jane:s3cret@acme/app", "jane:s3cret@github.com:acme/app.git", "https:/jane:s3cret@h.io/a",
+    "patch:lib@https%3A//jane%3As3cret@h.io/lib-1.0.0.tgz#~/a.patch", "patch:lib@https%3A//h.io/lib-1.0.0.tgz?token=s3cret#~/a.patch", "patch:lib@file%3A{home}/lib#~/a.patch",
+    "path={home}/lib", "acme/app#{home}/lib", "acme/app {home}/lib", "../lib?token=s3cret", "git+file://{home}/lib", "file://{home}/lib?token=s3cret", "file://jane:s3cret@h.io/lib", f"{REPO} https://jane:s3cret@h.io/a", "https://h.io/a%2Fjane%3As3cret%40h.io"])
+def test_a_repository_that_does_not_read_whole_is_left_out(tmp_path, given):
+    fields, stderr = _write_map(tmp_path, [given, REPO], {given: "abc123", REPO: "fff"}, "--project-root", "{project}")
+    assert (fields["source_repo"], fields["source_commit"]) == ([REPO], {REPO: "fff"})
+    assert set(stderr.splitlines()) == {"warning: the map leaves out a repository that can hold a login or a path of this machine: Skill Forge does not read such an address"}
+
+
+# Each a place in the map that holds an absolute path of the machine, which the call does not rewrite.
+HELD = {
+    "an entry's file": ({"entries": [{"export_name": "a", "source_file": "{project}/src/a.ts"}]}, "entries"),
+    "a field of the home folder": ({"note": "see {home}/notes"}, "note"),
+    "a key of a field": ({"seen": {"at {project}": "main"}}, "seen"),
+    "two fields": ({"a": "{project}", "b": ["{home}"]}, "a, b"),
+    "a folder inside the project, by its own name": ({"note": "./work/app"}, None),
+    "a folder beside the home folder": ({"note": "{home}2/a {home}-old"}, None),
+    "nothing": ({}, None),
+}
+
+
+@pytest.mark.parametrize("case", HELD)
+def test_a_path_of_this_machine_that_stays_in_the_map_is_named_by_its_field(tmp_path, case):
+    def filled(value):
+        home = tmp_path / "home" / "jane"
+        if isinstance(value, dict):
+            return {filled(key): filled(each) for key, each in value.items()}
+        if isinstance(value, list):
+            return list(map(filled, value))
+        return value.replace("{project}", str(home / "work" / "app")).replace("{home}", str(home))
+
+    given, fields = HELD[case]
+    given = filled(given)
+    entries = given.pop("entries", [])
+    written, stderr = _write_map(tmp_path, [REPO], {}, "--project-root", "{project}", entries=entries, **given)
+    said = f"warning: the map still holds the absolute path of your project or home folder, in: {fields}\n" if fields else ""
+    assert stderr == said and written["entries"] == entries, "named, not rewritten, and no path printed"
+    _, stderr = _write_map(tmp_path / "again", [REPO], {}, entries=entries, **given)
+    assert stderr == "", "nothing is looked at without --project-root"
+
+
+def test_a_windows_path_is_found_in_both_its_forms(monkeypatch):
+    prov = {"a": "C:\\work\\app\\a.ts", "b": "file:///C:/work/app", "c": ["C:/Users/jane"], "d": "C:\\Users\\janet", "e": "work/app"}
+    with monkeypatch.context() as patch:  # pytest itself needs os.path as it is
+        patch.setattr(mod.os, "path", ntpath)
+        patch.setattr(ntpath, "expanduser", lambda _path: "C:\\Users\\jane")
+        patch.setattr(ntpath, "abspath", lambda path: path)
+        found = mod.fields_with_a_path_of_this_machine(prov, "C:\\work\\app")
+    assert found == ["a", "b", "c"]
+
+
+def test_a_home_folder_that_is_the_root_of_the_disk_is_no_path_to_look_for(monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.setattr(mod.os, "path", posixpath)
+        patch.setattr(posixpath, "expanduser", lambda _path: "/")
+        found = mod.fields_with_a_path_of_this_machine({"a": "https://h/a", "b": "/app/x", "c": "h/app"}, "/app")
+    assert found == ["b"]
+
+
+def test_a_repository_the_helper_refuses_is_left_out(tmp_path, monkeypatch):
+    def record_repo(value, _project_root):
+        if value == "/srv/a":
+            raise ValueError("a path the system refuses")
+        return value
+
+    load = mod._load_sibling
+    monkeypatch.setattr(mod, "_load_sibling", lambda name, *rest: types.SimpleNamespace(record_repo=record_repo) if name == "skf-source-root.py" else load(name, *rest))
+    base = {"source_repo": ["/srv/a", REPO], "source_commit": {"/srv/a": "abc123"}}
+    assert mod.record_repositories(base, str(tmp_path)) == [f"{LEFT_OUT}a path the system refuses"]
+    assert base == {"source_repo": [REPO], "source_commit": {}}
+
+
+@pytest.mark.parametrize("helper", (*HELPERS, *VERSION_HELPERS))
+@pytest.mark.parametrize("how", ["without", "unreadable"])
+def test_no_warning_holds_the_project_root_the_home_folder_or_a_login(tmp_path, helper, how):
+    """Step 7 copies each warning into the evidence report, beside the map."""
+    given = ["{project}", "{home}/src/lib", "file://{home}/src/lib", "git+file://{home}/src/lib", " {project}/packages/a ",
+             "https://jane:s3cret@github.com/acme/app", "ssh://jane:s3cret@h.io/a", f"{REPO}?token=s3cret"]
+    _fields, stderr = _write_map(tmp_path, given, dict.fromkeys(given, "abc123"), "--project-root", "{project}", **{how: (helper,)})
+    assert "warning: " in stderr and "Traceback" not in stderr
+    for held in ("{home}", str(tmp_path), json.dumps(str(tmp_path))[1:-1], tmp_path.as_posix(), "_bmad", "s3cret"):
+        assert held not in stderr
+
+
+def test_a_folder_behind_a_link_is_found_by_both_of_its_paths(tmp_path, monkeypatch):
+    real, link = tmp_path / "disk" / "jane", tmp_path / "home"
+    (real / "app").mkdir(parents=True)
+    try:
+        link.symlink_to(real, target_is_directory=True)
+    except OSError:
+        pytest.skip("no link can be made here")
+    monkeypatch.setenv("HOME", str(link))
+    monkeypatch.setenv("USERPROFILE", str(link))
+    fields = {"a": str(real / "app" / "x"), "b": str(link / "app"), "c": str(tmp_path / "disk")}
+    assert mod.fields_with_a_path_of_this_machine(fields, str(link / "app")) == ["a", "b"]
+    (tmp_path / "other").mkdir()
+    assert mod.fields_with_a_path_of_this_machine({"a": str(real / "x"), "b": str(tmp_path)}, str(tmp_path / "other")) == ["a"]
+
+
 def test_the_map_integrations_are_the_bundle_pairs():
     """w3 determinism-5: no step types a second list of pairs; the bundle's is projected."""
     pairs = mod.pair_files({"pairs": [*PAIR_INTERSECT["pairs"], {"a": "libb", "b": "libc", "files": []}]})
@@ -1408,6 +1625,192 @@ COMPOSE_FIELDS = {"provenance_version": "2.0", "skill_name": "demo-stack", "skil
                   "generated_at": "2026-10-03T08:00:00Z"}
 CONSTITUENTS = (("react", "18.2.0", "sha256:" + "a" * 64), ("express", "4.19.0", "sha256:" + "b" * 64))
 COMPOSE_PAIR = dict(BUNDLE_PAIR, a="react", b="express", tier="T1", qualifier="architecture-co-mention")
+
+
+# A library's version as its manifest gives it, and as a stack's files hold it.
+VERSION_FORMS = [
+    ("https://jane:s3cret@h.io/lib-2.3.4.tgz", "https://h.io/lib-2.3.4.tgz"),
+    ("https://s3cret@h.io/lib.tgz", "https://h.io/lib.tgz"),
+    ("git+https://jane:s3cret@github.com/x/lib.git#v1.2.3", "git+https://github.com/x/lib.git#v1.2.3"),
+    ("HTTPS://jane:s3cret@h.io/lib.tgz", "HTTPS://h.io/lib.tgz"),
+    ("lib @ https://jane:s3cret@h.io/lib-1.0.0.tar.gz", "lib @ https://h.io/lib-1.0.0.tar.gz"),
+    ("lib@https://jane:s3cret@h.io/lib.tgz", "lib@https://h.io/lib.tgz"),
+    ("https://jane:s3cret'x@h.io/lib-1.0.0.tgz", "https://h.io/lib-1.0.0.tgz"), ("svn+ssh://jane:s3cret@h.io/lib", "svn+ssh://h.io/lib"),
+    # The login of an address is all that stands before its last `@`, whatever characters it has.
+    ("https://jane:s3cret x@h.io/lib-1.0.0.tgz", "https://h.io/lib-1.0.0.tgz"), ("https://jane:s3cret@x@h.io/lib.tgz", "https://h.io/lib.tgz"),
+    ("git+https://jane:s3cret\\x@h.io/x/lib.git#v1.0.0", "git+https://h.io/x/lib.git#v1.0.0"), ("https://jane:s3cret@[::1]/lib-1.0.0.tgz", "https://[::1]/lib-1.0.0.tgz"),
+    ("git+https://s3cret x@github.com/x/lib.git#semver:^8.0.0", "git+https://github.com/x/lib.git#semver:^8.0.0"), ("ssh+git://jane:s3cret@h.io/x", "ssh+git://h.io/x"),
+    # Any other text that can hold one gives only the version it names: two addresses, a table, what Yarn writes for a patched package.
+    ("https://h.io/a.tgz https://jane:s3cret@h.io/b.tgz", None), ("https://h.io/x,https://jane:s3cret@h.io/lib.tgz", None), ("https://s3cret@h.io/a https://s3cret@h.io/b", None),
+    ('{ git = "https://jane:s3cret@github.com/x/lib", tag = "v1.0.0" }', None), ("https://jane:s3cret@h.io", None), ("https:/jane:s3cret@h.io/lib.tgz", None),
+    ("patch:lib@https%3A//jane%3As3cret@h.io/lib-1.0.0.tgz#~/.yarn/patches/a.patch", "1.0.0"),
+    ("patch:lib@https%3A//h.io/lib-1.0.0.tgz?token=s3cret#~/.yarn/patches/a.patch", "1.0.0"),
+    ("patch:lib@file%3A/home/jane/lib%23/home/jane/lib%3A%3Ahash=4e08aa&locator=a%2540workspace%253A.#~/.yarn/patches/a.patch", None),
+    ("github:jane:s3cret@x/lib#v1.0.0", "v1.0.0"), ("jane:s3cret@github.com:x/lib.git", None),
+    # A key can stand in the query of an address, under any name.
+    ("https://h.io/lib-1.0.0.tgz?token=s3cret", "https://h.io/lib-1.0.0.tgz"), ("https://h.io/lib.tgz?download=1", "https://h.io/lib.tgz"),
+    ("https://h.io/lib-1.0.0.tgz?token=s3cret#sha512-abc", "https://h.io/lib-1.0.0.tgz#sha512-abc"),
+    ("https://h.io/lib.tgz?a=1?b=s3cret&c=/home/jane", "https://h.io/lib.tgz"), ("https://h.io/lib.tgz?", "https://h.io/lib.tgz"),
+    ("git+https://jane:s3cret@github.com/x/lib.git?token=s3cret#v1.2.3", "git+https://github.com/x/lib.git#v1.2.3"),
+    ("git+ssh://git@github.com/x/lib.git?token=s3cret#v1.0.0", "git+ssh://git@github.com/x/lib.git#v1.0.0"),
+    ("https://jane:s3cret x@h.io/lib-1.0.0.tgz?token=s3cret", "https://h.io/lib-1.0.0.tgz"), ("lib@https://h.io/lib.tgz?token=s3cret", "lib@https://h.io/lib.tgz"),
+    ("https://h.io/a.tgz?t=s3cret https://h.io/b.tgz?t=s3cret#c d?e", None),
+    ("https://h.io/a.tgz#u=https://h.io/b?t=s3cret", None), ("x?u=https://h.io/b?t=s3cret", None),
+    ('{ url = "https://h.io/a.tgz?t=s3cret", tag = "v1?" }', None), ("['https://h.io/a.tgz?t=s3cret','b']", None), ("https://h.io/lib.tgz or 1.0 ?s3cret", "https://h.io/lib.tgz or 1.0 "),
+    ("https://h.io/a.tgz?t=ab's3cret", "https://h.io/a.tgz"),
+    # An absolute path, alone, behind a word, or inside a longer text.
+    ("/home/jane/lib-7.0.0.tgz", "7.0.0"), ("/home/jane/lib", None), ("file:/home/jane/lib", None), ("link:/home/jane/lib", None),
+    ("portal:/home/jane/lib", None), ("exec:/home/jane/make.js", None), ("file:///home/jane/lib-7.0.0.tgz", "7.0.0"),
+    ("FILE:/home/jane/lib", None), ("git+file:///home/jane/lib", None), ("file:///home/jane/My Libs/lib", None),
+    ("C:\\Users\\jane\\lib", None), ("file:C:/Users/jane/lib", None), ("lib @ file:///home/jane/lib", None),
+    ("lib@/home/jane/lib", None), ('{ path = "/home/jane/lib" }', None), ("v1.0.0 => /home/jane/lib", None),
+    ("https://jane:s3cret@h.io/a.tgz /home/jane/lib", None),
+    ("//registry.npmjs.org/:_authToken=s3cret", None), ("path=/home/jane/lib", None), ("x/lib#/home/jane/lib", None), ("file:%2Fhome%2Fjane%2Flib", None), ("file:%5C%5Cnas%5CUsers%5Cjane", None), ("git+file://nas/Users/jane/lib", None),
+    ("jane:s3cr3t", None), ("s3cr3t@h", None), ("s3cr3t%40h", None), ("lib?s3cr3t", None), ("\\\\nas\\Users\\jane", None), (f"4.1.0 sha256:{'0' * 64}", f"4.1.0 sha256:{'0' * 64}"),
+    ("lib[x,y] @ https://jane:s3cr3t@h.io/lib-4.1.0.tgz", "lib[x,y] @ https://h.io/lib-4.1.0.tgz"),
+    ("patch:lib@npm%3A1.0.0#/home/jane/app/a.patch", None), ("patch:lib@/home/jane/lib#~/a.patch", None), ("https://h.io/a.tgz,/home/jane/lib", None),
+    # An `@` stands before one of the words that Composer and Gradle write there, a version or a range, and no other text.
+    ("jane:s3cret@dev", None), ("https://jane:s3cret@dev", None), ("16.0.1@s3cret", None), ("^1.2@devs3cret", None), ("s3cret@dev.h.io", None), ("s3cret@dev-h.io", None), ("workspace:jane:s3cret@h.io/x", None),
+    ("workspace:lib@file:/home/jane/x", None), ("lib@file:/home/jane/lib", None), ("https://h.io//jane:s3cret@x/lib", None), ("file:////home/jane/lib", None),
+    ("file:./vendor/lib@4.1.0.tgz", None), ("github:x/lib#lib@next", None),
+    # Everything else stays byte for byte.
+    *((text, text) for text in (
+        "4.5.6", "^3.1.0", ">=1.0 <2 || 3.x", " 1.0 ", "*", "latest", "==1.2.3", "v1.0.0", "dev-main as 1.0", "[1.0,2.0)", "${lib.version}",
+        "file:../lib", "file:./lib-1.0.0.tgz", "file://../lib", "link:../lib", "workspace:*", "workspace:./packages/lib", "catalog:react",
+        "npm:other@^9.0.0", "npm:@scope/other@^9.0.0", "jsr:@scope/lib@1", "github:x/lib#v5.0.0", "x/lib#path:/packages/lib",
+        "git@github.com:x/lib.git#v1.0.0", "git+ssh://git@github.com/x/lib.git#v6.0.0", "ssh://git@h.io/x/lib.git", "svn+ssh://jane@h.io/x", "https://h.io/lib-1.0.0.tgz",
+        "^1.2@dev", "2.0.*@beta", "^1.2@dev || ^2.0@RC", "@dev", "16.0.1@aar", "workspace:kit@*", "workspace:@acme/ui@^", "workspace:kit@^4.1.0", "https://h.io//lib-4.1.0.tgz",
+        "file:..//lib", "https://h.io/@scope/lib-1.0.0.tgz", "https://registry.npmjs.org/@scope/lib/-/lib-1.0.0.tgz", "https://esm.sh/@me/lib", "https://[::1]:8080/lib-1.0.0.tgz",
+        "https://h.io/whl/cu121/torch-2.1.0%2Bcu121-cp311-cp311-linux_x86_64.whl", "https://h.io/torch-2.1.0%2bcu121.whl", "patch:lib@npm%3A4.1.0#~/.yarn/patches/lib-npm-4.1.0-1a2b.patch",
+        "patch:@me/lib@npm:^4.1.0#./a.patch", "patch:lib@4.1.0#.yarn/patches/a.patch", "file:../packages/(shared)/ui", "file:/../lib", "bzr+ssh://git@h.io/x", "github:x/lib#semver:^1::path:packages/a",
+        "git+ssh://git@github.com:npm/cli.git#v1.0.27", "MyLib @ git+https://git.example.com/MyLib@refs/pull/123/head", "git+https://h.io/x/m@lib==4.1.0", "x/m#@me/lib@4.1.0", "v1.0.0 // indirect", "git+https://github.com/x/lib.git@v1.0.0", "file:~/lib", '{ path = "../lib" }')),
+]
+
+
+@pytest.mark.parametrize("version, written", VERSION_FORMS, ids=[version for version, _written in VERSION_FORMS])
+def test_a_version_text_loses_a_login_and_an_absolute_path(version, written):
+    assert mod._version_form(version, "lib") == written
+
+
+# Texts of a manifest or a git remote that hold a login (<L>), a key in a query (<K>) or a folder of this machine (<H>).
+HOLDERS = (
+    "https://<L>@h.io/lib-1.0.0.tgz", "https://<L>@h.io:8080/x/lib.git#v1.0.0", "git+https://<L>@h.io/x/lib@v1.0.0", "lib @ https://<L>@h.io/lib-1.0.0.zip", "lib[a,b]@git+https://<L>@h.io/x/lib@refs/tags/v1",
+    "ssh://<L>@h.io/x/lib.git", "git+ssh://<L>@h.io:x/lib.git#v1.0.0", "svn+ssh://<L>@h.io/lib", "github:<L>@x/lib#v1.0.0", "<L>@h.io:x/lib.git", "<L>@h.io/x/lib", "https:/<L>@h.io/lib-1.0.0.tgz",
+    "//<L>@h.io/lib-1.0.0.tgz", "patch:lib@https://<L>@h.io/lib-1.0.0.tgz#~/a.patch", "npm:lib@https://<L>@h.io/lib-1.0.0.tgz", "https://h.io/a.tgz https://<L>@h.io/b.tgz", "x/lib#https://<L>@h.io/b.tgz",
+    '{ git = "https://<L>@h.io/x/lib", tag = "v1.0.0" }', "https://h.io/lib-1.0.0.tgz?token=<K>", "https://h.io/x/lib.git?<K>#v1.0.0", "git@h.io:x/lib.git?token=<K>", "https://h.io/a?x=lib-1.0.0.tgz&t=<K>&ref=v1",
+    "../lib?token=<K>", "patch:lib@https://h.io/lib-1.0.0.tgz?token=<K>#~/a.patch",
+    "<H>/lib-1.0.0.tgz", "file:<H>/lib-1.0.0.tgz", "file://<H>/lib-1.0.0.tgz", "git+file://<H>/lib#v1.0.0", "lib @ file://<H>/lib", "patch:lib@file:<H>/lib#<H>/lib::hash=1a2b", "patch:lib@npm:1.0.0#<H>/a.patch",
+    "path=<H>/lib", "x/lib#<H>/lib", '{ path = "<H>/lib" }', "v1.0.0 => <H>/lib")
+
+
+def holders():
+    """Each holder with a login or a key of each printable character, plain and percent-encoded, once and twice: the login
+    alone, and all that stands behind the first word of the text, as Yarn writes an address."""
+    texts = []
+    for form, char in itertools.product(HOLDERS, string.printable):
+        spelled = [f"ja{char}ne:s3{char}cret", f"s3{char}cret", f"jane:{char}s3cret{char}"]
+        for login in spelled if "<L>" in form else spelled[1:2] if "<K>" in form else [""] * (char == "a"):
+            if "<K>" in form and char == "#":
+                continue  # it ends the query for every tool, so it cannot stand in a key
+            for name in (login, quote(login, safe=""), quote(quote(login, safe=""), safe="")):
+                for folder in ("/home/jane", "C:\\Users\\jane", "C:/Users/jane") if "<H>" in form else ("",):
+                    text = form.replace("<L>", name).replace("<K>", name).replace("<H>", folder)
+                    word, mark, rest = text.partition("@") if text.startswith(("patch:", "lib", "npm:")) else text.partition(":")
+                    texts += [text, *(word + mark + quote(each, safe=safe) for safe in ("", "/", "/@?#") for each in (rest, quote(rest, safe=safe)))]
+    return list(dict.fromkeys(texts))
+
+
+# What is left of a login, of a key or of the folder, in any spelling. The user of an ssh address stays, when it is a plain word.
+LEAK = re.compile(r"cret|s3|jane|ja.{0,5}ne|Users|home", re.I | re.S)
+SSH_USER = re.compile(r"(?:(?<=ssh://)|^)[\w.-]+(?=@h\.io[:/])")
+
+
+def test_no_spelling_of_a_login_a_key_or_a_folder_is_written(tmp_path):
+    texts = holders()
+    assert len(texts) > 40_000
+    leaks = [(text, form) for text in texts for form in [mod._version_form(text, "lib")] if form and LEAK.search(SSH_USER.sub("", form))]
+    assert leaks == []
+
+
+def test_no_spelling_of_a_login_or_a_key_is_in_a_map_or_a_warning(tmp_path, monkeypatch):
+    texts = [text for text in holders() if LEAK.search(text)]
+    monkeypatch.setattr(mod, "_load_sibling", functools.cache(mod._load_sibling))
+    folder = re.compile(r"/(?!/)|[a-z]:[/\\]|file:", re.I)  # a repository that is a folder keeps its path, as skf-source-root.py writes it
+    leaks = []
+    for text in texts:
+        form, said = mod._repository_form(text, str(tmp_path))
+        if LEAK.search(SSH_USER.sub("", f"{'' if folder.match(text) else form or ''} {said or ''}")):
+            leaks.append((text, form, said))
+    assert leaks == []
+
+
+def test_a_long_version_text_takes_no_time():
+    """Each rule reads a text once: a manifest's text can have any length."""
+    for text in ("a" * 200_000, "a.1-" * 50_000, "://" * 60_000, "file:" * 40_000, "aa://" * 40_000, "aa://b?'" * 25_000, "aa://b?c " * 20_000, " " * 200_000 + "@", "a/" * 100_000 + "@",
+                 "https://h/" + "a/" * 100_000 + "?#:", "https://h/@" + "a/" * 100_000 + ":", "x/y#" + "a&" * 100_000 + ":", "x/y#" + "::a" * 60_000 + "/", "patch:a@" + "1." * 100_000 + "@", "git@h:" + "a/" * 100_000 + "%"):
+        start = time.process_time()
+        assert len(mod._version_form(text, "lib") or "") <= len(text)
+        assert time.process_time() - start < 5
+
+
+@pytest.mark.parametrize("without, version, written", [
+    ("skf-library-versions.py", "https://jane:s3cret@h.io/lib-2.3.4.tgz", None), ("skf-library-versions.py", "https://h.io/lib-2.3.4.tgz?token=s3cret", None),
+    ("skf-scan-manifests.py", "https://jane:s3cret@h.io/lib-2.3.4.tgz", None), ("skf-library-versions.py", "https://h.io/lib-2.3.4.tgz", None),
+    ("skf-library-versions.py", "/home/jane/lib-7.0.0.tgz", None),
+    ("skf-scan-manifests.py", "/home/jane/lib-7.0.0.tgz", None),
+    ("skf-library-versions.py", "^1.0.0", "^1.0.0"), ("skf-library-versions.py", "[1.0,2.0)", "[1.0,2.0)"),
+])
+def test_a_missing_helper_lets_no_version_text_through(tmp_path, without, version, written):
+    for name in {SCRIPT.name, *HELPERS, *VERSION_HELPERS} - {without}:
+        (tmp_path / name).write_bytes((SCRIPT.parent / name).read_bytes())
+    bundle = _code_run_files(tmp_path, per_library_extractions=[{"library": "lib", "confidence": "T1", "version": version}], integrations=[])
+    result = subprocess.run([sys.executable, str(tmp_path / SCRIPT.name), "metadata", "--bundle", str(bundle["bundle"])],
+                            capture_output=True, text=True, encoding="utf-8")
+    assert (result.returncode, result.stderr) == (0, "")
+    assert json.loads(result.stdout)["dependencies"] == [{"name": "lib", "version": written}]
+
+
+@pytest.mark.parametrize("file, text, versions", [
+    ("composer.json", '{"require": {"acme/tools": "^1.2@dev", "acme/beta": "2.0.*@beta"}}', {"acme/tools": "^1.2@dev", "acme/beta": "2.0.*@beta"}),
+    ("build.gradle", "dependencies {\n  implementation 'com.acme.kit:login:16.0.1@aar'\n}\n", {"com.acme.kit:login": "16.0.1@aar"}),
+    ("package.json", '{"dependencies": {"kit": "workspace:kit@*", "@acme/ui": "workspace:@acme/ui@^"}}', {"kit": "workspace:kit@*", "@acme/ui": "workspace:@acme/ui@^"})])
+def test_a_version_with_an_at_sign_goes_from_the_manifest_to_the_stack_as_it_is(tmp_path, file, text, versions):
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / file).write_text(text, encoding="utf-8")
+    scan = subprocess.run([sys.executable, str(SCRIPT.parent / "skf-scan-manifests.py"), "scan", str(tmp_path / "app")], capture_output=True, text=True, encoding="utf-8")
+    found = {dep["name"]: dep["version"] for manifest in json.loads(scan.stdout)["manifests"] for dep in manifest["deps"]}
+    assert found == versions
+    files = _code_run_files(tmp_path, per_library_extractions=[{"library": name, "confidence": "T1", "version": version} for name, version in found.items()], integrations=[])
+    result = run("metadata", "--bundle", str(files["bundle"]))
+    assert (result.returncode, result.stderr) == (0, "")
+    assert {dep["name"]: dep["version"] for dep in json.loads(result.stdout)["dependencies"]} == versions
+
+
+def test_no_file_of_a_stack_holds_the_login_or_the_folder_of_a_version(tmp_path):
+    held = [version for version, written in VERSION_FORMS if version != written]
+    libraries = [{"library": f"lib{i}", "version": version, "confidence": "T1", "file_count": 1} for i, version in enumerate(held)]
+    files = _code_run_files(tmp_path, per_library_extractions=libraries, integrations=[])
+    _write_json(files["records"], {"entries": []})
+    bundle, out = ["--bundle", str(files["bundle"])], tmp_path / "out"
+    prov = _write_json(tmp_path / "forge" / "provenance-map.json", dict(MAP, entries=[]))
+    said = []
+    for args in (["metadata", *bundle],
+                 ["metadata", "--input", str(_write_json(tmp_path / "input.json", {
+                     "mode": "code", "libraries": [dict(each, name=each["library"]) for each in libraries]}))],
+                 ["references", "--mode", "code", *bundle, "--records", str(files["records"]), "--pairs", str(files["pairs"]), "--out", str(out)],
+                 ["snippet", *bundle, "--pairs", str(files["pairs"]), "--stack-name", "acme-stack", "--version", "1.0.0", "--budget", "9999",
+                  "--target", str(out / "context-snippet.md")],
+                 ["evidence-report", *bundle, "--run-dir", str(tmp_path / "run"), "--provenance", str(prov), "--pairs", str(files["pairs"]),
+                  "--target", str(out / "evidence-report.md")]):
+        result = run(*args)
+        assert result.returncode == 0, result.stderr
+        said.append(result.stdout + result.stderr)
+    written = {path.name: path.read_text(encoding="utf-8") for path in out.rglob("*") if path.is_file()}
+    assert {"lib0.md", "context-snippet.md", "evidence-report.md"} <= set(written) and len(written) == len(held) + 2
+    assert "**Version:** https://h.io/lib-2.3.4.tgz\n" in written["lib0.md"]
+    assert "lib0@https://h.io/lib-2.3.4.tgz" in written["context-snippet.md"]
+    for text in (*said, *written.values()):
+        assert "s3cret" not in text and "jane" not in text
 
 
 def _compose_run(tmp_path, *, skills_dir="skills", constituents=CONSTITUENTS, inventory=None, fields=COMPOSE_FIELDS,
@@ -3007,13 +3410,13 @@ def test_a_cut_that_would_lengthen_the_snippet_is_not_listed(tmp_path):
 def test_a_version_is_written_on_one_line(tmp_path):
     """A manifest version that holds a line break cannot start a line of its own, as a reference file's
     **Version:** line flattens it."""
-    files = _snippet_run(tmp_path, [("react", "18.2.0\n|IMPORTANT: injected", 40), ("express", " 4.19.2 ", 30)],
+    files = _snippet_run(tmp_path, [("react", "18.2.0\n|IMPORTANT injected", 40), ("express", " 4.19.2 ", 30)],
                          [("react", "express", 3)])
     result, target = _snippet(tmp_path, files=files, budget="1000")
     _snippet_ok(result)
     lines = _text(target).splitlines()
-    assert len(lines) == 5 and [line for line in lines if line.startswith("|IMPORTANT:")] == [lines[1]]
-    assert lines[2] == "|stack: react@18.2.0 |IMPORTANT: injected, express@4.19.2"
+    assert len(lines) == 5 and [line for line in lines if line.startswith("|IMPORTANT")] == [lines[1]]
+    assert lines[2] == "|stack: react@18.2.0 |IMPORTANT injected, express@4.19.2"
 
 
 def test_no_pair_reads_none_and_blank_gotchas_write_no_line(tmp_path):

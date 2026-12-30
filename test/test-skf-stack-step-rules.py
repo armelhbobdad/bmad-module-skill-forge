@@ -1001,6 +1001,8 @@ def test_step_7_runs_the_verifier_on_the_code_mode_map():
     check = _from(_sections(_body(text))["7"], "**Source lines (code mode only).**")
     verify = _call(check, "verifyProvenanceCompletenessHelper", "verify")
     assert '--source-root "{project_root}"' in verify and "--skill-dir" not in verify, verify
+    # The line that imports or first calls a library is a right line for an export known only from the project.
+    assert '--imports "{importCountsFile}"' in verify, verify
     fix = _call(check, "verifyProvenanceCompletenessHelper", "fix")
     assert '--provenance "{forge_version}/provenance-map.skf-tmp"' in fix, fix
     assert "`missing`" in check and "`orphaned`" in check
@@ -1012,6 +1014,12 @@ def test_the_line_check_calls_run_as_written(tmp_path):
     project_root = tmp_path / "project"
     (project_root / "libs" / "liba").mkdir(parents=True)
     (project_root / "libs" / "liba" / "api.py").write_bytes(LIBA_API)
+    (project_root / "app.py").write_bytes(b"from dotenv import load_dotenv\n\nload_dotenv()\n")
+    use = {"source_library": "dotenv", "source_file": "app.py", "export_name": "load_dotenv", "export_type": "function",
+           "source_line": 3, "extraction_method": "source_reading", "confidence": "T1-low", "signature_source": "T1-low"}
+    counts = tmp_path / "import-counts.json"
+    counts.write_text(json.dumps({"dependencies": [
+        {"name": "dotenv", "import_names": ["dotenv"], "files": [{"path": "app.py", "line": 1}]}]}), encoding="utf-8")
     staging = tmp_path / "skills" / "demo-stack" / "1.0.0" / "demo-stack.skf-tmp"
     staging.mkdir(parents=True)
     skill_md = b"# demo Stack Skill\n\n`get_config()` caches its result (libs/liba/api.py:10).\n"
@@ -1020,9 +1028,9 @@ def test_the_line_check_calls_run_as_written(tmp_path):
     forge_version = tmp_path / "forge" / "demo-stack" / "1.0.0"
     forge_version.mkdir(parents=True)
     provenance = forge_version / STAGED_MAP
-    provenance.write_text(json.dumps({"skill_type": "stack", "entries": _liba_records()}), encoding="utf-8")
+    provenance.write_text(json.dumps({"skill_type": "stack", "entries": [*_liba_records(), use]}), encoding="utf-8")
     values = {"{skill_staging}": str(staging), "{forge_version}": str(forge_version),
-              "{project_root}": str(project_root)}
+              "{project_root}": str(project_root), "{importCountsFile}": str(counts)}
 
     def run(subcommand):
         argv = _argv(_call(check, "verifyProvenanceCompletenessHelper", subcommand),
@@ -1035,11 +1043,11 @@ def test_the_line_check_calls_run_as_written(tmp_path):
     result = json.loads(verify_json.read_text(encoding="utf-8"))
     assert [(s["export_name"], s["reason"], s["definition_lines"]) for s in result["stale"]] == [
         ("get_config", "line-not-definition", [13])]
-    assert result["orphaned"] == ["Client", "connect", "get_config"]  # exports [] by design: ignored
+    assert result["orphaned"] == ["Client", "connect", "get_config", "load_dotenv"]  # exports [] by design: ignored
     fixed = run("fix")
     assert fixed.returncode == 0, fixed.stdout + fixed.stderr
     entries = json.loads(provenance.read_text(encoding="utf-8"))["entries"]
-    assert [e["source_line"] for e in entries] == [6, 13, 17]
+    assert [e["source_line"] for e in entries] == [6, 13, 17, 3], "a line that calls its library is a right line"
     assert (staging / "SKILL.md").read_bytes() == skill_md, "a plain file:line citation moved"
     again = run("verify")
     assert again.returncode == 1, again.stderr  # orphaned stays: stack exports are []
@@ -1049,8 +1057,9 @@ def test_the_line_check_calls_run_as_written(tmp_path):
     stamped = json.loads(provenance.read_text(encoding="utf-8"))
     lines = LIBA_API.decode("utf-8").splitlines()
     assert [e["source_line_hash"] for e in stamped["entries"]] == [
-        _sha256(" ".join(lines[number - 1].split())) for number in (6, 13, 17)]
-    assert stamped["cited_files"] == {"libs/liba/api.py": _sha256(LIBA_API.decode("utf-8"))}
+        *(_sha256(" ".join(lines[number - 1].split())) for number in (6, 13, 17)), _sha256("load_dotenv()")]
+    assert stamped["cited_files"] == {"libs/liba/api.py": _sha256(LIBA_API.decode("utf-8")),
+                                      "app.py": _sha256("from dotenv import load_dotenv\n\nload_dotenv()\n")}
 
 
 def _sha256(text: str) -> str:
@@ -1294,10 +1303,10 @@ def test_step_7_writes_the_code_mode_entries_with_the_helper(tmp_path):
     forge_version = tmp_path / "forge" / "demo-stack" / "1.0.0"
     forge_version.mkdir(parents=True)
     values = {"{exportRecordsFile}": str(records), "{bundleFile}": str(bundle), "{pairsFile}": str(pairs),
-              "{forge_version}": str(forge_version)}
+              "{forge_version}": str(forge_version), "{project_root}": str(tmp_path)}
     argv = _filled_argv(_provenance_call(), values)
-    fields = {"provenance_version": "2.0", "skill_name": "demo-stack", "skill_type": "stack", "source_repo": [],
-              "source_commit": {}, "generated_at": "2026-10-02T08:00:00Z"}
+    fields = {"provenance_version": "2.0", "skill_name": "demo-stack", "skill_type": "stack", "source_repo": [str(tmp_path)],
+              "source_commit": {str(tmp_path): "abc123"}, "generated_at": "2026-10-02T08:00:00Z"}
     for field in fields:
         assert f"`{field}`" in bullet, field
     result = subprocess.run([sys.executable, str(STACK_METADATA), *argv], input=json.dumps(fields),
@@ -1305,6 +1314,7 @@ def test_step_7_writes_the_code_mode_entries_with_the_helper(tmp_path):
     assert result.returncode == 0, result.stderr
     written = json.loads((forge_version / STAGED_MAP).read_text(encoding="utf-8"))
     assert written["entries"] == _liba_records()
+    assert (written["source_repo"], written["source_commit"]) == (["."], {".": "abc123"}), "the map names no folder of this machine"
     # line_a stays the line that imports libraries[0]: the swapped pair swaps its lines.
     assert written["integrations"] == [{"libraries": ["libb", "liba"], "pattern_type": "adapter",
                                         "detection_method": "co-import grep",

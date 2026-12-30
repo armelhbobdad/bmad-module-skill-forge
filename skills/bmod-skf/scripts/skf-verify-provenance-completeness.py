@@ -214,6 +214,24 @@ declare gives an empty list too, so it never moves onto another class's
 remains stays listed in both cases a script must not move to, that one and
 an indented line, and the item carries `move_by_hand: true`.
 
+Uses (`--imports FILE`, the skf-count-imports.py `count` result, for a
+code-mode stack): a stack records an export it knows only from the project
+at a line that imports or calls it. So an entry passes too when the import
+counts list its file for its `source_library`, the file is no part of that
+library, and its line imports the library or names the export in its code
+(of a dotted name only the last part is looked for), by `cited_uses` of
+skf-render-stack-metadata.py beside this script, whose `relabel` tells such
+files by the same rule. `summary.uses_count` counts them. In such a file the
+one line found can define a namesake of the project's own, and the comment
+and string rules can miss a call, so an item carries `move_by_hand: true`
+when its one `definition_lines` value does not import the library, and when
+its own line, comments and strings included, names the export. When the
+import counts or a helper cannot be read, `summary.use_check` is
+`skipped: <why>`, no use passes, and every item with one line carries it. An
+export's alias (`import { config as load }`, then `load()`) and a default
+export's own name for it are not followed: such a line stays listed. Without
+the flag nothing of this is looked at.
+
 Citation check (`--skill-dir DIR`, which must hold a `SKILL.md`): scans
 `DIR/SKILL.md` and `DIR/references/**/*.md` for `[AST:path:Ln]` /
 `[SRC:path:Ln]`, ranges `Ln-m` / `Ln-Lm` included (the first line counts);
@@ -279,7 +297,7 @@ no `node_kinds` / `node_kinds_unchecked` keys, and the one key added is
 Subcommands:
   verify --metadata <metadata.json> --provenance <provenance-map.json>
          [--source-root <path>] [--skill-dir <dir>] [--check-node-kinds]
-         [-o <out.json>]
+         [--imports <import-counts.json>] [-o <out.json>]
 
     Emit JSON:
       {
@@ -299,7 +317,7 @@ Subcommands:
            "move_by_hand": true},               # line-not-definition only,
                                                 # the one line is no fix's
                                                 # target (an import-list line
-                                                # was left out)
+                                                # was left out, or --imports)
           ...
         ],
         "citations": [
@@ -352,7 +370,10 @@ Subcommands:
           "node_kinds_checked": <int>,       # entries judged, ERROR included
           "node_kind_check_skipped": <int>,  # entries in an unmapped file
           "node_kind_check_errors": <int>,   # len(node_kinds_unchecked)
-          "node_kind_findings_count": <int>
+          "node_kind_findings_count": <int>,
+          # the two below appear with --imports only
+          "use_check": "checked" | "skipped-no-source-root" | "skipped: <why>",
+          "uses_count": <int>          # entries that use their library there
         }
       }
 
@@ -1076,6 +1097,8 @@ _LINE_WITH_END_RE = re.compile(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$")
 ATOMIC_WRITE_HELPER = "skf-atomic-write.py"
 HASH_CONTENT_HELPER = "skf-hash-content.py"
 SOURCE_ROOT_HELPER = "skf-source-root.py"
+# verify --imports: which files import an entry's library, and what a line there uses.
+STACK_RULES_HELPER = "skf-render-stack-metadata.py"
 # classify-stale's `--brief`: a skill brief's YAML and scope glob rules
 BRIEF_RESOLVER_HELPER = "skf-resolve-authoritative-files.py"
 ATOMIC_WRITE_TIMEOUT_SEC = 60
@@ -5570,15 +5593,37 @@ def resolve_source_root(prov: dict, override: str | None) -> Path | None:
     return root if root.is_dir() else None
 
 
+def _cited_uses(
+    entries: object, imports_file: str, source_root: Path
+) -> tuple[set[int], dict[int, set[int]] | None, str]:
+    """(the entries whose line uses their library, the lines a script may move
+    an entry to for each one that cites a file listed for its library, the
+    `use_check` of the summary), by skf-render-stack-metadata.py's rule. When
+    that cannot be told, (no entry, None, `skipped: <why>`): then no script
+    moves an entry. The reason names the counts file and a helper without
+    their folder, since step 7 copies it into a report."""
+    try:
+        rules = _load_sibling_module(STACK_RULES_HELPER, "skf_render_stack_metadata_uses")
+        return *rules.cited_uses(entries if isinstance(entries, list) else [], imports_file, str(source_root)), "checked"
+    except (ImportError, OSError, SyntaxError, ValueError) as exc:
+        why = str(exc)
+        scripts = f"{Path(__file__).resolve().parent}{os.sep}"
+        for given, name in ((imports_file, Path(imports_file).name), (scripts, "")):
+            why = why.replace(given, name).replace(repr(given)[1:-1], name)
+        return set(), None, f"skipped: {' '.join(why.split())}"
+
+
 def verify(
     metadata: dict,
     prov: dict,
     source_root: Path | None,
     skill_dir: Path | None = None,
     check_kinds: bool = False,
+    imports_file: str | None = None,
 ) -> dict:
     """Compute the completeness / orphan / stale / citation / node-kind
-    report."""
+    report. `imports_file` (verify --imports) lets a line of a file that
+    imports the entry's library use the export instead of defining it."""
     reexport_map = extract_reexport_map(prov)
 
     documented = extract_export_names(metadata)
@@ -5601,9 +5646,16 @@ def verify(
     citations_checked = 0
     line_check_skipped = 0
     line_check_folded = 0
+    uses: set[int] = set()
+    targets: dict[int, set[int]] | None = {}
+    use_summary: dict = {}
+    if imports_file is not None:
+        use_summary = {"use_check": "skipped-no-source-root", "uses_count": 0}
     if source_root is not None:
         cache = _SourceCache()
         entries = prov.get("entries")
+        if imports_file is not None:
+            uses, targets, use_summary["use_check"] = _cited_uses(entries, imports_file, source_root)
         if isinstance(entries, list):
             for index, entry in enumerate(entries):
                 if not isinstance(entry, dict):
@@ -5649,7 +5701,9 @@ def verify(
                     continue
                 if folded_to is not None:
                     line_check_folded += 1
-                if line not in matches.passes:
+                if line not in matches.passes and index in uses:
+                    use_summary["uses_count"] += 1
+                elif line not in matches.passes:
                     # An indented match the column-0 rule dropped joins
                     # the lines, so nobody auto-moves it; an @overload
                     # group gives its first line alone, the move target.
@@ -5659,6 +5713,12 @@ def verify(
                     )
                     if folded_to is not None:
                         item["folded_to"] = folded_to
+                    # In a file that imports the library, the one line found can
+                    # define a namesake of the project's own, and a line that names
+                    # the export can be right: `targets` holds the lines to move to.
+                    found = item["definition_lines"]
+                    if len(found) == 1 and (targets is None or found[0] not in targets.get(index, found)):
+                        by_hand = True
                     if by_hand:
                         item["move_by_hand"] = True
                     stale.append(item)
@@ -5713,6 +5773,7 @@ def verify(
         if skill_dir is not None
         else "skipped-no-skill-dir",
         **kind_summary,
+        **use_summary,
     }
     return result
 
@@ -6565,7 +6626,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
 
     try:
         result = verify(
-            metadata, prov, source_root, skill_dir, args.check_node_kinds
+            metadata, prov, source_root, skill_dir, args.check_node_kinds, args.imports
         )
     except Exception as exc:  # noqa: BLE001 - exit 2, never read as findings
         return _unexpected("verification", exc)
@@ -6990,6 +7051,16 @@ def _build_parser() -> argparse.ArgumentParser:
             "ask the ast-grep CLI whether each ast-grep entry's ast_node_type "
             "is a node kind of its file's language; skipped when ast-grep is "
             "not found."
+        ),
+    )
+    p.add_argument(
+        "--imports",
+        default=None,
+        help=(
+            "path to the skf-count-imports.py count JSON of a code-mode "
+            "stack: a line that imports or uses its library, in a file that "
+            "the counts list for it (tests and config files are not counted), "
+            "passes as a definition line does."
         ),
     )
     p.add_argument(
