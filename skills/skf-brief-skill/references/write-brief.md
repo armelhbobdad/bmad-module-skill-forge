@@ -3,6 +3,7 @@ qmdRegistrationFile: 'references/qmd-collection-registration.md'
 nextStepFile: 'health-check.md'
 writeSkillBriefHelper: '{project-root}/_bmad/skf/scripts/skf-write-skill-brief.py'
 validateBriefSchemaHelper: '{project-root}/_bmad/skf/scripts/skf-validate-brief-schema.py'
+sourceTreeHelper: '{project-root}/_bmad/skf/scripts/skf-source-tree.py'
 ---
 
 # Step 5: Write Brief
@@ -114,6 +115,13 @@ uv run {writeSkillBriefHelper} write --target "{resolved-target-path}" --held-am
 ```
 
 Pass every key, `null` when unset: the writer decides what reaches the YAML.
+
+**A ratify run, before its write.** The writer takes the login out of the brief's `source_repo`, and an older brief is the one place that holds it. So first let Skill Forge's own clone of the repository on this machine keep it, for Create Skill, with `{sourceTreeHelper}` (SKF's `skf-source-tree.py` helper under the module root; skip this when it is missing). Then bind `{tree_timeout}` to `540` when your shell tool takes a 10-minute timeout, else `100`. Give the command the longest shell timeout. It reads nothing when the address holds no login. Show the user each entry of `warnings`, and go on whatever it prints:
+
+```bash
+uv run {sourceTreeHelper} keep-login --brief "{ratify_source_path}" --timeout "{tree_timeout}" > "{run_dir}/keep-login.json"; cat "{run_dir}/keep-login.json"
+uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/keep-login.json"
+```
 
 **Ratify run (`ratify_mode: true`):** write from the brief step 1 ratified, `{ratify_source_path}`, so nothing it holds is retyped. The writer keeps every field of that brief that it renders and the patch below does not name, such as its version, which step 2 never re-derives on a ratify run (an [R] pass analyzes the brief's ref but keeps the hydrated version), its git refs and its `scope.amendments` log, except a leading `v` of the version (`v2.0.3`, a tag pin's in a brief written before SKF 14.0), which it drops from `version` and `target_version` with a warning. Step 4 or a step 3 `[R]` pass can change `name`, `description`, `language`, `scripts_intent`, `assets_intent`, `doc_urls` and the `scope` fields `type`, `include`, `exclude`, `notes`, `rationale`, `tier_a_include`, `registry_path`, `ui_variants` and `demo_patterns`. The patch names only the ones that changed: compare each with the value step 1 hydrated, and leave out every field that still holds it, free text such as `description` and `scope.notes` included, so the writer keeps the brief's own text. Write a changed field as its new value in JSON, a scope field inside one `scope` object, and a field the pass unset as `null`, which removes the key (an `[R]` pass that moved `scope.type` off `component-library` unsets the three component-library fields: `{"scope": {"type": "public-api", "registry_path": null, "ui_variants": null, "demo_patterns": null}}`). Add any other field the user changed at step 4 under its brief key; a changed `version` sets `target_version` too when the brief holds one, because the writer keeps the two equal:
 

@@ -774,12 +774,22 @@ _SWIFT_PACKAGE = re.compile(
 )
 
 
+def _addresses():
+    """skf-source-root.py from this folder: its without_login gives the form of an address that a file holds."""
+    path = Path(__file__).resolve().parent / "skf-source-root.py"
+    spec = importlib.util.spec_from_file_location("skf_source_root", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def parse_package_swift(text: str) -> tuple[list[Dep], list[str]]:
     """Extract `.package(url:..., from:...)` entries from a Package.swift."""
     warnings: list[str] = []
     deps: list[Dep] = []
+    without_login = _addresses().without_login
     for m in _SWIFT_PACKAGE.finditer(text):
-        url = m.group("url")
+        url = without_login(m.group("url"), page=False)  # a key behind it would stand in the name
         # derive name from final path segment, trim trailing `.git`
         name = url.rstrip("/").rsplit("/", 1)[-1]
         if name.endswith(".git"):

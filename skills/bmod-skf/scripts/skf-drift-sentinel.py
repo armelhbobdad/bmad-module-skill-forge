@@ -1528,18 +1528,25 @@ class _Asking:
 def _ask(source: dict, run: _Run) -> dict:
     """What `upstream` answers for the pin, asked from an empty repository whose origin is the library's."""
     trees, asking = run.trees, run.folder / "asking"
-    url = trees._url(source["repo"], trees.parse_remote(source["repo"]))
     trees._start_clock(None)  # the last resolve's time limit is not for these
-    if not trees._ok(trees._git(run.folder, "init", "--quiet", "--template=", asking.name)) or not trees._ok(
-            trees._git(asking, "config", "remote.origin.url", url)):
-        run.go_on()
-        raise _CheckFailed("git could not make an empty repository to ask from")
+    remote = trees.remote_of(source["repo"])
+    made = trees._ok(trees._git(run.folder, "init", "--quiet", "--template=", asking.name))
     drift = _sibling("skf-check-workspace-drift.py")
     drift._SOURCE_TREE = _Asking(trees)
-    answer = drift.upstream(asking, baseline_commit=source["commit"], baseline_ref=source["ref"])
-    run.go_on()
-    if answer["status"] == "fetch-failed":
-        raise _CheckFailed(answer["fetch_error"])
+    first = None
+    while True:
+        _remember(remote.url)
+        made = made and trees._ok(trees._git(asking, "config", "remote.origin.url", remote.url))
+        run.go_on()
+        if not made:
+            raise _CheckFailed("git could not make an empty repository to ask from")
+        answer = drift.upstream(asking, baseline_commit=source["commit"], baseline_ref=source["ref"])
+        run.go_on()
+        first = first or answer
+        if answer["status"] != "fetch-failed":
+            break
+        if not trees.another_login_may_read(first["fetch_error"]) or not remote.next():
+            raise _CheckFailed(first["fetch_error"] + trees.login_remedy(first["fetch_error"], source["repo"]))
     if answer["status"] == "skipped":
         lost = answer["skip_reason"] == "baseline-ref-missing"
         raise _CheckFailed(f"the remote no longer has {source['ref']}" if lost

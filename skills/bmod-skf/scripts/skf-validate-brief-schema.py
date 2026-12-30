@@ -83,6 +83,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import functools
 import glob
 import importlib.util
 import json
@@ -422,13 +423,36 @@ def _envelope_invalid(brief: dict, errors: list[dict], warnings: list[dict]) -> 
     }
 
 
+def _addresses():
+    """skf-source-root.py from this folder: its without_login gives the form of an address that a file holds."""
+    path = Path(__file__).resolve().parent / "skf-source-root.py"
+    spec = importlib.util.spec_from_file_location("skf_source_root", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _shown(brief: dict) -> dict:
+    """`brief` as a step reads it, with no login of an address: a brief written by hand, or by 14.6.1 and older, can
+    hold one, and git gets it from the file (`--brief`)."""
+    rules, given, docs = _addresses(), brief.get("source_repo"), brief.get("doc_urls")
+    clean = rules.without_login(given, page=brief.get("source_type") == "docs-only")
+    shown = {**brief, **({"source_repo": clean} if given else {})}
+    if isinstance(brief.get("description"), str) and isinstance(given, str):
+        shown["description"] = rules.cut(brief["description"], (given, clean))
+    if isinstance(docs, list):
+        shown["doc_urls"] = [{**each, "url": rules.without_login(each.get("url"), page=True)}
+                             if isinstance(each, dict) else each for each in docs]
+    return shown
+
+
 def _envelope_valid(brief: dict, warnings: list[dict]) -> dict:
     return {
         "valid": True,
         "errors": [],
         "warnings": warnings,
         "halt_reason": None,
-        "brief": brief,
+        "brief": _shown(brief),
     }
 
 
@@ -487,8 +511,9 @@ def check_batch(contexts: list[tuple[str, dict]], existing_skills: list[str],
         raise BatchUsageError(
             f"--project-paths gives {len(project_paths)} path(s) and --scan-roots {len(scan_roots)}: "
             "give one scan root per project path, in the same order")
+    bare = functools.partial(_addresses().without_login, page=False)  # the report and a brief can differ in no more
     roots: dict[str, list[str]] = {}
-    for path, root in zip(project_paths, scan_roots):
+    for path, root in zip(map(bare, project_paths), scan_roots):
         roots.setdefault(path, []).append(root)
     reachable = {path for path, listed in roots.items() if any(_is_folder(root) for root in listed)}
     existing = set(existing_skills)
@@ -511,7 +536,7 @@ def check_batch(contexts: list[tuple[str, dict]], existing_skills: list[str],
                       f"`name` `{name}` in `{context}` is also the name of the brief in `{seen[name]}`. "
                       f"Rename one of the two units and re-run.")
             seen.setdefault(name, context)
-        source = data.get("source_repo")
+        source = bare(data.get("source_repo"))
         if _non_empty(source) and not _is_folder(source) and source not in reachable:
             if source in roots:
                 listed = ", ".join(f"`{root}`" for root in roots[source])

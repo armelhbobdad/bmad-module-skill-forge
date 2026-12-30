@@ -40,7 +40,7 @@ and display the line it prints verbatim. Write the payload as valid JSON: in the
 
 ### 0. URL Type Detection
 
-`{skillInventoryHelper}` is SKF's `skf-skill-inventory.py` helper under the module root. If it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:0`): "`skf-skill-inventory.py` is missing. Ask the bmad skill to run `bmad setup skf` from the project root." The helper classifies `{project_path}`, the one entry of `project_paths[]` (init halts an `[auto]` run given several):
+`{skillInventoryHelper}` is SKF's `skf-skill-inventory.py` helper under the module root. If it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:0`): "`skf-skill-inventory.py` is missing. Ask the bmad skill to run `bmad setup skf` from the project root." The helper classifies `{project_path}`, here the one entry as the user typed it, with its login (init halts an `[auto]` run given several):
 
 ```bash
 uv run {skillInventoryHelper} derive-name --target '{project_path}' --probe-git
@@ -52,7 +52,7 @@ uv run {skillInventoryHelper} derive-name --target '{project_path}' --probe-git
 | `local` | Local filesystem path | §1 |
 | `remote` | Repo URL, cloned from `clone_url` | §1 |
 
-Store `{kind}` and `{clone_url}`; every kind continues to §0b.
+Store `{kind}` and `{clone_url}` as printed. From here on `{project_path}` is the `source_repo` it printed, without a login. Every kind continues to §0b.
 
 ### 0b. Pin Resolution
 
@@ -114,7 +114,7 @@ Load `references/step-shape-detect.md`: it holds the two judgments §4 makes and
 
 ### 2. Manifest Scan
 
-Enumerate package manifests **deterministically** via `{scanManifestsHelper}` (the same helper the interactive `scan-project.md` uses): do not hand-scan. `{scanManifestsHelper}` is SKF's `skf-scan-manifests.py` helper under the module root; if it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:2`): "`skf-scan-manifests.py` is missing. Ask the bmad skill to run `bmad setup skf` from the project root." The scanner reads a **local directory**, so how you point it at the target depends on the `{kind}` §0 gave:
+Enumerate package manifests **deterministically** via `{scanManifestsHelper}`: do not hand-scan. `{scanManifestsHelper}` is SKF's `skf-scan-manifests.py` helper under the module root; if it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:2`): "`skf-scan-manifests.py` is missing. Ask the bmad skill to run `bmad setup skf` from the project root." The scanner reads a **local directory**, so how you point it at the target depends on the `{kind}` §0 gave:
 
 - **`kind` is `local`:** scan it directly. Its **scan root** is the path itself, with a leading `~` written as the home folder's full path: the commands below quote every path, and a quoted `~` does not expand.
 
@@ -122,7 +122,7 @@ Enumerate package manifests **deterministically** via `{scanManifestsHelper}` (t
   uv run {scanManifestsHelper} scan "<the path's scan root>" > "{run_dir}/manifests-1.json"
   ```
 
-- **`kind` is `remote`:** auto-scope has no working tree yet and the scanner cannot read a URL. Fetch **just the manifests** into the run folder (blobless + sparse + depth-1: no source blobs, typically KB to MB even for large monorepos); `{run_dir}/clone-1` is its **scan root**:
+- **`kind` is `remote`:** auto-scope has no working tree yet and the scanner cannot read a URL. Fetch **just the manifests** into the run folder (no source blobs, so KB to MB even for a large monorepo); `{run_dir}/clone-1` is its **scan root**:
 
   ```bash
   git clone --filter=blob:none --no-checkout --depth 1 {pinned_branch_flag} '{clone_url}' "{run_dir}/clone-1"
@@ -131,9 +131,9 @@ Enumerate package manifests **deterministically** via `{scanManifestsHelper}` (t
   uv run {scanManifestsHelper} scan "{run_dir}/clone-1" > "{run_dir}/manifests-1.json"
   ```
 
-  where `{pinned_branch_flag}` is `--branch='{pinned_ref}'` when a pin was resolved in §0b (so manifests match the target version), otherwise omitted. If a `git` command fails, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:2`, path `{project_path}`): "{project_path} could not be fetched: {the first stderr line}." The clone stays in the run folder until the run ends, so §3 and §5 read it in later commands.
+  where `{pinned_branch_flag}` is `--branch='{pinned_ref}'` when §0b resolved a pin (so manifests match it), otherwise omitted. If a `git` command fails, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:2`, path `{project_path}`): "{project_path} could not be fetched: {the first stderr line}."
 
-`{run_dir}/manifests-1.json` holds the scanner's JSON envelope: `{manifests: [{path, ecosystem, ...}], total_unique, monorepo, warnings?}`, each `path` relative to the scan root. The scanner discovers the project root plus monorepo workspace members (npm/pnpm/yarn `workspaces`, Cargo `[workspace]`, and other ecosystems) and sets the `monorepo` flag. Shape detection (§3) reads `{run_dir}/manifests-1.json` itself, so no manifest list passes through you. From the envelope, record:
+`{run_dir}/manifests-1.json` holds the scanner's JSON envelope: `{manifests: [{path, ecosystem, ...}], total_unique, monorepo, warnings?}`, each `path` relative to the scan root. The scanner reads the root and its workspace members, and sets the `monorepo` flag. Shape detection (§3) reads `{run_dir}/manifests-1.json` itself, so no manifest list passes through you. From the envelope, record:
 
 1. **The `monorepo` flag**, a signal for the decomposition decision in §3a.
 2. **The names and flags §3b, §6 and the split branch read:** the scan-root manifest's `name` and `private` (the `manifests[]` entry whose `path` has no folder), each member manifest's `name`, `private` and `internal_deps`, and `umbrella_candidates[]`. Read them from the envelope; never open a member manifest for them.
@@ -380,6 +380,8 @@ uv run {writeSkillBriefHelper} write --target "{forge_data_folder}/{skill_name}/
 ```
 
 Keep each `brief_path` it prints for §9. If it exits non-zero, HARD HALT (exit code 4, `halt_reason: "write-failed"`, phase `step-auto-scope:8`, path `{forge_data_folder}/{skill_name}/skill-brief.yaml`, with `unit_counts` and the `brief_paths` written so far): "The brief for {skill_name} could not be written: {its `message`}."
+
+After the last one, when `{kind}` is `remote`, read **Keep the Login** in `references/scan-root.md` and do it.
 
 ### 9. End the Run
 

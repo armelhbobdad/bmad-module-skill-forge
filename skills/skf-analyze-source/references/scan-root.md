@@ -1,5 +1,6 @@
 ---
 skillInventoryHelper: '{project-root}/_bmad/skf/scripts/skf-skill-inventory.py'
+sourceTreeHelper: '{project-root}/_bmad/skf/scripts/skf-source-tree.py'
 ---
 
 # The Scan Root of a Project Path
@@ -29,7 +30,17 @@ Its `kind` is `local` for a local path, `remote` for a repository and `docs` for
   rm -rf "{run_dir}/source-{i}" && git clone --quiet --depth 1 {ref_flag} '{clone_url}' "{run_dir}/source-{i}"
   ```
 
-  `{ref_flag}` is `--branch='{ref}'` when the path has a ref, else nothing. The project path stays as it was given everywhere else: in `project_paths[]`, the keys of `scan_roots` and `refs`, and each brief's `source_repo`.
+  `{ref_flag}` is `--branch='{ref}'` when the path has a ref, else nothing. derive-name and git take the entry as the user typed it. Everywhere else, in `project_paths[]`, the keys of `scan_roots` and `refs`, each brief and every message, `{project_path}` is the `source_repo` that derive-name printed.
 - **A documentation URL** (`kind` is `docs`): there is no repository to scan. Treat it as a command that failed with its `halt_message` as the first stderr line when it gives one (the message the [auto] path halts with), else with "{project_path} is a documentation URL: run the analysis with [auto] for a docs-only brief".
 
-When a command fails, the file that loaded this one says what happens, with the first line it printed on stderr.
+When a command fails, the file that loaded this one says what happens, with the first line it printed on stderr, written without what stands before the `@` of an address in it.
+
+## Keep the Login
+
+Once the briefs are written, Skill Forge's own clone of a repository can keep the login the user typed, for Create Skill. generate-briefs runs this once for each entry `{i}` of `project_paths[]`; step-auto-scope runs it once, with `clone-1` in place of `source-{i}`:
+
+```bash
+git config --file "{run_dir}/source-{i}/.git/config" --get remote.origin.url | uv run {sourceTreeHelper} keep-login --timeout "{tree_timeout}" > "{run_dir}/keep-login.json"; cat "{run_dir}/keep-login.json"; uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/keep-login.json"
+```
+
+`{sourceTreeHelper}` is SKF's `skf-source-tree.py` helper under the module root. `{tree_timeout}` is `540` when your shell tool takes a 10-minute timeout, else `100`: give the command the longest shell timeout. Show the user the `warnings` it prints, and go on whatever it prints.

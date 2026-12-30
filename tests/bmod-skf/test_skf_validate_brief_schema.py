@@ -426,6 +426,8 @@ class TestInstalledLayout:
         # The brief's YAML is read with the resolver's parse_brief_yaml, a sibling too.
         resolver = SCRIPT_PATH.parent / "skf-resolve-authoritative-files.py"
         shutil.copyfile(resolver, installed_scripts / resolver.name)
+        rules = SCRIPT_PATH.parent / "skf-source-root.py"  # the form of an address the printed brief holds
+        shutil.copyfile(rules, installed_scripts / rules.name)
 
         brief_path = tmp_path / "skill-brief.yaml"
         brief_path.write_text(_valid_yaml_text(), encoding="utf-8")

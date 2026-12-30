@@ -3283,7 +3283,8 @@ ANALYZE_REFS = REPO / "skills" / "skf-analyze-source" / "references"
 def test_cli_derive_name(tmp_path):
     code, out, _ = _run_inventory("derive-name", "--target", "https://github.com/vercel/next.js")
     assert (code, out) == (0, {"status": "ok", "command": "derive-name", "name": "next-js", "basis": "target",
-                               "kind": "remote", "clone_url": "https://github.com/vercel/next.js"})
+                               "kind": "remote", "clone_url": "https://github.com/vercel/next.js",
+                               "source_repo": "https://github.com/vercel/next.js"})
     code, out, _ = _run_inventory("derive-name", "--target", "https://github.com/vercel/next.js",
                                   "--manifest-name", "next")
     assert (code, out["name"], out["basis"]) == (0, "next", "manifest")
@@ -3586,7 +3587,8 @@ def test_cli_derive_name_probe_git(monkeypatch, capsys):
     target = "https://codeberg.org/forgejo/forgejo"
     code, out = run("--probe-git", "--target", target)
     assert (code, out) == (0, {"status": "ok", "command": "derive-name", "name": "codeberg-org",
-                               "basis": "docs-host", "kind": "docs", "clone_url": None, "git_probe": "repository",
+                               "basis": "docs-host", "kind": "docs", "clone_url": None, "source_repo": target,
+                               "git_probe": "repository",
                                "clone_hint": None, "halt_message": f"{target} is a git repository: {REMEDY}."})
     # git appends /info/refs to the address, so the probe drops a query and a fragment; the
     # message names the address as given.

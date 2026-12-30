@@ -1,0 +1,824 @@
+{
+  "recorded as source_repo": [
+    [
+      "\"<value>\"",
+      [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
+        35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67,
+        68, 69, 70, 71, 72, 75, 78, 79, 80, 81, 82, 83, 85, 86, 87
+      ]
+    ],
+    ["\"lib\"", [73]],
+    ["\"C#\"", [74]],
+    ["\"a?b\"", [76]],
+    ["\"\"", [77]],
+    ["\".\"", [84]]
+  ],
+  "matched": [
+    [
+      "[[\"url\", \"<value>\"]]",
+      [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
+        35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67,
+        68, 69, 70, 71, 72, 75, 78, 79, 80, 81, 82, 83, 85, 86, 87
+      ]
+    ],
+    ["[[\"url\", \"lib\"]]", [73]],
+    ["[[\"url\", \"C#\"]]", [74]],
+    ["[[\"url\", \"a?b\"]]", [76]],
+    ["[]", [77]],
+    ["[[\"url\", \".\"]]", [84]]
+  ],
+  "read by git": [
+    ["[[\"github.com\", [\"acme\"], \"widgets\"], \"<value>\", \"repos/github.com/acme/widgets\"]", [0, 1, 2, 39]],
+    ["[[\"github.com\", [\"acme\"], \"widgets#readme\"], \"<value>\", \"repos/github.com/acme/widgets#readme\"]", [3]],
+    [
+      "[[\"github.com\", [\"acme\"], \"widgets#readme-installation\"], \"<value>\", \"repos/github.com/acme/widgets#readme-installation\"]",
+      [4]
+    ],
+    [
+      "[[\"github.com\", [\"acme\"], \"widgets?tab=readme-ov-file\"], \"<value>\", \"repos/github.com/acme/widgets?tab=readme-ov-file\"]",
+      [5]
+    ],
+    [
+      "[[\"github.com\", [\"acme\"], \"widgets?tab=readme-ov-file#install\"], \"<value>\", \"repos/github.com/acme/widgets?tab=readme-ov-file#install\"]",
+      [6]
+    ],
+    ["[[\"github.com\", [\"acme\"], \"widgets.git#main\"], \"<value>\", \"repos/github.com/acme/widgets.git#main\"]", [7]],
+    [
+      "[[\"github.com\", [\"acme\", \"widgets\", \"tree\"], \"main?ref_type=heads\"], \"<value>\", \"repos/github.com/acme/widgets/tree/main?ref_type=heads\"]",
+      [8]
+    ],
+    [
+      "[[\"github.com\", [\"acme\", \"widgets\", \"blob\", \"main\"], \"a.md?plain=1#L10-L20\"], \"<value>\", \"repos/github.com/acme/widgets/blob/main/a.md?plain=1#L10-L20\"]",
+      [9]
+    ],
+    [
+      "[[\"github.com\", [\"acme\", \"widgets\", \"archive\"], \"main.zip?ref=v1&path=src\"], \"<value>\", \"repos/github.com/acme/widgets/archive/main.zip?ref=v1&path=src\"]",
+      [10]
+    ],
+    [
+      "[[\"github.com\", [\"acme\"], \"widgets#section_1_installing_the_library\"], \"<value>\", \"repos/github.com/acme/widgets#section_1_installing_the_library\"]",
+      [11]
+    ],
+    [
+      "[[\"github.com\", [\"acme\"], \"widgets#classwidget_1a5f3c0de5f3c0de5f3c0de5f3c0de5f3\"], \"<value>\", \"repos/github.com/acme/widgets#classwidget_1a5f3c0de5f3c0de5f3c0de5f3c0de5f3\"]",
+      [12]
+    ],
+    [
+      "[[\"github.com\", [\"acme\", \"widgets\", \"wiki\"], \"Guide#setup\"], \"<value>\", \"repos/github.com/acme/widgets/wiki/Guide#setup\"]",
+      [13]
+    ],
+    [
+      "[[\"github.com\", [\"acme\"], \"widgets#user-content-api-token\"], \"<value>\", \"repos/github.com/acme/widgets#user-content-api-token\"]",
+      [14]
+    ],
+    ["[[\"github.com\", [\"acme\"], \"widgets?\"], \"<value>\", \"repos/github.com/acme/widgets?\"]", [15]],
+    ["[[\"www.github.com\", [\"acme\"], \"widgets#readme\"], \"<value>\", \"repos/www.github.com/acme/widgets#readme\"]", [16]],
+    [
+      "[[\"gitlab.com\", [\"acme\", \"tools\"], \"widgets?ref_type=heads\"], \"<value>\", \"repos/gitlab.com/acme/tools/widgets?ref_type=heads\"]",
+      [17]
+    ],
+    [
+      "[[\"gitlab.com\", [\"acme\", \"widgets\", \"-\", \"tree\"], \"main?ref_type=heads\"], \"<value>\", \"repos/gitlab.com/acme/widgets/-/tree/main?ref_type=heads\"]",
+      [18]
+    ],
+    [
+      "[[\"bitbucket.org\", [\"acme\", \"widgets\", \"src\", \"main\"], \"?at=main\"], \"<value>\", \"repos/bitbucket.org/acme/widgets/src/main/?at=main\"]",
+      [19]
+    ],
+    [
+      "[[\"dev.azure.com\", [\"acme\", \"p\", \"_git\", \"widgets?path=\"], \"src&version=GBmain\"], \"<value>\", \"repos/dev.azure.com/acme/p/_git/widgets?path=/src&version=GBmain\"]",
+      [20]
+    ],
+    ["[[\"git.example.test\", [\"acme\"], \"widgets\"], \"<value>\", \"repos/git.example.test/acme/widgets\"]", [21, 35, 37]],
+    [
+      "[[\"git.example.test\", [\"cgit\", \"widgets.git\"], \"?h=main\"], \"<value>\", \"repos/git.example.test/cgit/widgets.git/?h=main\"]",
+      [22]
+    ],
+    [
+      "[[\"git.example.test\", [\"cgit\", \"widgets.git\", \"commit\"], \"?id=0123456789abcdef0123456789abcdef01234567\"], \"<value>\", \"repos/git.example.test/cgit/widgets.git/commit/?id=0123456789abcdef0123456789abcdef01234567\"]",
+      [23]
+    ],
+    ["null", [24, 34, 40, 41, 43, 44, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87]],
+    ["[[\"git.example.test\", [\"acme\"], \"widgets.git#v1.0\"], \"<value>\", \"repos/git.example.test/acme/widgets.git#v1.0\"]", [25]],
+    ["[[\"git.example.test\", [\"Acme.C#\"], \"Alpha\"], \"<value>\", \"repos/git.example.test/Acme.C#/Alpha\"]", [26]],
+    ["[[\"git.example.test\", [\"acme\"], \"C%23Lib\"], \"<value>\", \"repos/git.example.test/acme/C%23Lib\"]", [27]],
+    ["[[\"git.example.test\", [\"acme\"], \"R&D\"], \"<value>\", \"repos/git.example.test/acme/R&D\"]", [28]],
+    ["[[\"git.example.test\", [\"a;b\"], \"widgets\"], \"<value>\", \"repos/git.example.test/a;b/widgets\"]", [29]],
+    ["[[\"git.example.test\", [\"a%20b\"], \"widgets\"], \"<value>\", \"repos/git.example.test/a%20b/widgets\"]", [30]],
+    ["[[\"git.example.test\", [\"a@b\"], \"w\"], \"<value>\", \"repos/git.example.test/a@b/w\"]", [31]],
+    ["[[\"git.example.test\", [\"@acme\"], \"widgets\"], \"<value>\", \"repos/git.example.test/@acme/widgets\"]", [32]],
+    ["[[\"git.example.test\", [\"acme\"], \"widgets@v1.0\"], \"<value>\", \"repos/git.example.test/acme/widgets@v1.0\"]", [33]],
+    ["[[\"git.example.test\", [\"acme\"], \"widgets.git#main\"], \"<value>\", \"repos/git.example.test/acme/widgets.git#main\"]", [36]],
+    ["[[\"git.example.test\", [\"acme\"], \"widgets#readme\"], \"<value>\", \"repos/git.example.test/acme/widgets#readme\"]", [38]],
+    ["[[\"github.com\", [\"acme\"], \"widgets\"], \"https://github.com/<value>\", \"repos/github.com/<value>\"]", [42]],
+    ["[[\"github.com\", [\"acme\"], \"widgets\"], \"https://<value>\", \"repos/<value>\"]", [45]],
+    ["[[\"github.com\", [\"acme\"], \"widgets#readme\"], \"https://<value>\", \"repos/<value>\"]", [46]],
+    ["[[\"github.com\", [\"acme\"], \"widgets?tab=readme-ov-file\"], \"https://<value>\", \"repos/<value>\"]", [47]],
+    ["[[\"git.example.test\", [\"acme\"], \"widgets.git?h=main\"], \"https://<value>\", \"repos/<value>\"]", [48]],
+    ["[[\"git.example.test\", [\"acme\"], \"widgets#a\"], \"https://<value>\", \"repos/git.example.test/acme/widgets#a\"]", [49]],
+    ["[[\"localhost\", [\"3000\", \"acme\"], \"widgets?ref=a\"], \"<value>\", \"repos/localhost/3000/acme/widgets?ref=a\"]", [50]],
+    ["[[\"npm\", [\"@acme\"], \"widgets\"], \"<value>\", \"repos/npm/@acme/widgets\"]", [69]]
+  ],
+  "recorded as source_root": [
+    [
+      "\"<value>\"",
+      [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
+        35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67,
+        68, 69, 70, 71, 72, 75, 78, 81, 82, 83, 85, 86, 87
+      ]
+    ],
+    ["\"lib\"", [73, 79]],
+    ["\"C#\"", [74]],
+    ["\"a?b\"", [76]],
+    ["\"\"", [77]],
+    ["\"<above>/widgets\"", [80]],
+    ["\".\"", [84]]
+  ],
+  "kind": [
+    [
+      "\"remote\"",
+      [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 25, 27, 28, 29, 30, 31, 34, 35, 36, 37, 38,
+        39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 78, 87
+      ]
+    ],
+    ["\"docs\"", [23, 26, 32, 33, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65]],
+    ["null", [77]],
+    ["\"local\"", [79, 80, 81, 82, 83, 84, 85, 86]]
+  ],
+  "analyzed": [
+    [
+      "[\"<value>\", [\"w\"], [{\"name\": \"w\", \"path\": \".\"}], [\"w\", \"\"], true]",
+      [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
+        35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 69, 70, 71, 72, 75, 78, 79, 80, 81, 82, 83, 85, 86, 87
+      ]
+    ],
+    ["[\"lib\", [\"w\"], [{\"name\": \"w\", \"path\": \".\"}], [\"w\", \"\"], true]", [73]],
+    ["[\"C#\", [\"w\"], [{\"name\": \"w\", \"path\": \".\"}], [\"w\", \"\"], true]", [74]],
+    ["[\"a?b\", [\"w\"], [{\"name\": \"w\", \"path\": \".\"}], [\"w\", \"\"], true]", [76]],
+    ["[\"\", [\"w\"], [{\"name\": \"w\", \"path\": \".\"}], [\"w\", \"\"], true]", [77]],
+    ["[\".\", [\"w\"], [{\"name\": \"w\", \"path\": \".\"}], [\"w\", \"\"], true]", [84]]
+  ],
+  "name": [
+    ["[\"widgets\", \"target\"]", [0, 1, 2, 15, 21, 29, 30, 34, 35, 37, 39, 42, 45, 69, 71, 80]],
+    ["[\"widgets-readme\", \"target\"]", [3, 16, 38, 46]],
+    ["[\"widgets-readme-installation\", \"target\"]", [4]],
+    ["[\"widgets-tab-readme-ov-file\", \"target\"]", [5, 47]],
+    ["[\"widgets-tab-readme-ov-file-install\", \"target\"]", [6]],
+    ["[\"widgets-git-main\", \"target\"]", [7, 36]],
+    ["[\"main-ref-type-heads\", \"target\"]", [8, 18]],
+    ["[\"a-md-plain-1-l10-l20\", \"target\"]", [9]],
+    ["[\"main-zip-ref-v1-path-src\", \"target\"]", [10]],
+    ["[\"widgets-section-1-installing-the-library\", \"target\"]", [11]],
+    ["[\"widgets-classwidget-1a5f3c0de5f3c0de5f3c0de5f3c0de5f3\", \"target\"]", [12]],
+    ["[\"guide-setup\", \"target\"]", [13]],
+    ["[\"widgets-user-content-api-token\", \"target\"]", [14]],
+    ["[\"widgets-ref-type-heads\", \"target\"]", [17]],
+    ["[\"at-main\", \"target\"]", [19]],
+    ["[\"src-version-gbmain\", \"target\"]", [20]],
+    ["[\"h-main\", \"target\"]", [22]],
+    ["[\"git-example-test\", \"docs-host\"]", [23, 26, 32, 33]],
+    ["[\"w-git-v-2\", \"target\"]", [24]],
+    ["[\"widgets-git-v1-0\", \"target\"]", [25, 40]],
+    ["[\"c-23lib\", \"target\"]", [27]],
+    ["[\"r-d\", \"target\"]", [28]],
+    ["[\"w\", \"target\"]", [31]],
+    ["[\"widgets-git-semver-1-2\", \"target\"]", [41]],
+    ["[\"widgets-main\", \"target\"]", [43]],
+    ["[\"widgets-v1-0\", \"target\"]", [44]],
+    ["[\"widgets-git-h-main\", \"target\"]", [48]],
+    ["[\"widgets-a\", \"target\"]", [49]],
+    ["[\"widgets-ref-a\", \"target\"]", [50]],
+    ["[\"docs-example-test\", \"docs-host\"]", [51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65]],
+    ["[\"index-php-v-2\", \"target\"]", [66]],
+    ["[\"docs-example-test-a\", \"target\"]", [67]],
+    ["[\"docs-example-test\", \"target\"]", [68]],
+    ["[\"npm-lib-1-2-3\", \"target\"]", [70]],
+    ["[\"react-18-2-0\", \"target\"]", [72]],
+    ["[\"lib\", \"target\"]", [73, 79]],
+    ["[\"c\", \"target\"]", [74]],
+    ["[\"jane-corp-test\", \"target\"]", [75]],
+    ["[\"a-b\", \"target\"]", [76, 85]],
+    ["[\"\", null]", [77]],
+    ["[\"a-sentence-with-an-and-a-in-it\", \"target\"]", [78]],
+    ["[\"a-b-c\", \"target\"]", [81, 83, 87]],
+    ["[\"alpha\", \"target\"]", [82]],
+    ["[\"project\", \"target\"]", [84]],
+    ["[\"sdk\", \"target\"]", [86]]
+  ],
+  "clone_url": [
+    [
+      "\"<value>\"",
+      [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 25, 27, 28, 29, 30, 31, 34, 35, 36, 37, 38,
+        39, 40, 41, 87
+      ]
+    ],
+    ["null", [23, 26, 32, 33, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 77, 79, 80, 81, 82, 83, 84, 85, 86]],
+    ["\"https://github.com/<value>\"", [42, 43, 44, 71, 78]],
+    ["\"https://<value>\"", [45, 46, 47, 48, 49, 50, 66, 67, 68, 69, 70, 72, 75]],
+    ["\"https://github.com/lib\"", [73]],
+    ["\"https://github.com/C#\"", [74]],
+    ["\"https://github.com/a?b\"", [76]]
+  ],
+  "packaged": [
+    [
+      "[\"READY\", \"READY\", false, \"w\", \"<value>\", \"From <value>. Use when needed.\", \"<value>\", [\"<value>\"], \"---\\nname: w\\ndescription: From <value>. Use when needed.\\n---\\n# w\\n<value> <<value>> <value>-b\\n\", \"see <value>, [<value>](<value>).\\n\", \"|<value>\\n\"]",
+      [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
+        35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 69, 70, 71, 72, 75, 79, 80, 81, 82, 83, 85, 86, 87
+      ]
+    ],
+    [
+      "[\"READY\", \"READY\", false, \"w\", \"<value>\", \"From <value>. Use when needed.\", \"acme/w\", [\"<value>\"], \"---\\nname: w\\ndescription: From <value>. Use when needed.\\n---\\n# w\\n<value> <<value>> <value>-b\\n\", \"see <value>, [<value>](<value>).\\n\", \"|<value>\\n\"]",
+      [51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68]
+    ],
+    [
+      "[\"READY\", \"READY\", false, \"w\", \"lib\", \"From lib. Use when needed.\", \"lib\", [\"lib\"], \"---\\nname: w\\ndescription: From lib. Use when needed.\\n---\\n# w\\nlib <lib> lib-b\\n\", \"see lib, [lib](lib).\\n\", \"|lib\\n\"]",
+      [73]
+    ],
+    [
+      "[\"READY\", \"READY\", false, \"w\", \"C#\", \"From C#. Use when needed.\", \"C#\", [\"C#\"], \"---\\nname: w\\ndescription: From C#. Use when needed.\\n---\\n# w\\nC# <C#> C#-b\\n\", \"see C#, [C#](C#).\\n\", \"|C#\\n\"]",
+      [74]
+    ],
+    [
+      "[\"READY\", \"READY\", false, \"w\", \"a?b\", \"From a?b. Use when needed.\", \"a?b\", [\"a?b\"], \"---\\nname: w\\ndescription: From a?b. Use when needed.\\n---\\n# w\\na?b <a?b> a?b-b\\n\", \"see a?b, [a?b](a?b).\\n\", \"|a?b\\n\"]",
+      [76]
+    ],
+    [
+      "[\"WARNINGS\", \"WARNINGS\", false, \"w\", \"\", \"From . Use when needed.\", \"\", [\"\"], \"---\\nname: w\\ndescription: From . Use when needed.\\n---\\n# w\\n <> -b\\n\", \"see , []().\\n\", \"|\\n\"]",
+      [77]
+    ],
+    [
+      "[\"READY\", \"READY\", false, \"w\", \"<value>\", \"From a sentence, with an @ and a\", \"<value>\", [\"<value>\"], \"---\\nname: w\\ndescription: From <value>. Use when needed.\\n---\\n# w\\n<value> <<value>> <value>-b\\n\", \"see <value>, [<value>](<value>).\\n\", \"|<value>\\n\"]",
+      [78]
+    ],
+    [
+      "[\"READY\", \"READY\", false, \"w\", \".\", \"From .. Use when needed.\", \".\", [\".\"], \"---\\nname: w\\ndescription: From .. Use when needed.\\n---\\n# w\\n. <.> .-b\\n\", \"see ., [.](.).\\n\", \"|.\\n\"]",
+      [84]
+    ]
+  ],
+  "described": [
+    [
+      "\"The w skill, from <value>. Use when working with code or content from <value>.\"",
+      [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
+        35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67,
+        68, 69, 70, 71, 72, 75, 78, 79, 80, 81, 82, 83, 85, 86, 87
+      ]
+    ],
+    ["\"The w skill, from lib. Use when working with code or content from lib.\"", [73]],
+    ["\"The w skill, from C#. Use when working with code or content from C#.\"", [74]],
+    ["\"The w skill, from a?b. Use when working with code or content from a?b.\"", [76]],
+    ["\"The w skill, from . Use when working with code or content from .\"", [77]],
+    ["\"The w skill, from .. Use when working with code or content from ..\"", [84]]
+  ],
+  "source_repo of a brief": [
+    [
+      "[[\"w\", \"<value>\", \"From <value>. Use when needed.\", \"of <value>\", []], \"the same\", true, \"<value>\", false]",
+      [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
+        35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 69, 70, 71, 72, 75, 78, 79, 80, 81, 82, 83, 85, 86, 87
+      ]
+    ],
+    ["[[\"w\", \"lib\", \"From lib. Use when needed.\", \"of lib\", []], \"the same\", true, \"lib\", false]", [73]],
+    ["[[\"w\", \"C#\", \"From C#. Use when needed.\", \"of C#\", []], \"the same\", true, \"C#\", false]", [74]],
+    ["[[\"w\", \"a?b\", \"From a?b. Use when needed.\", \"of a?b\", []], \"the same\", true, \"a?b\", false]", [76]],
+    ["\"refused\"", [77]],
+    ["[[\"w\", \".\", \"From .. Use when needed.\", \"of .\", []], \"the same\", true, \".\", false]", [84]]
+  ],
+  "page of a brief": [
+    [
+      "[[\"w\", \"acme/w\", \"From acme/w. Use when needed.\", \"of acme/w\", [\"<value>\"]], \"the same\", true, \"acme/w\", false]",
+      [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
+        35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67,
+        68, 69, 70, 71, 72, 75, 78, 79, 80, 81, 82, 83, 85, 86, 87
+      ]
+    ],
+    ["[[\"w\", \"acme/w\", \"From acme/w. Use when needed.\", \"of acme/w\", [\"lib\"]], \"the same\", true, \"acme/w\", false]", [73]],
+    ["[[\"w\", \"acme/w\", \"From acme/w. Use when needed.\", \"of acme/w\", [\"C#\"]], \"the same\", true, \"acme/w\", false]", [74]],
+    ["[[\"w\", \"acme/w\", \"From acme/w. Use when needed.\", \"of acme/w\", [\"a?b\"]], \"the same\", true, \"acme/w\", false]", [76]],
+    ["\"refused\"", [77]],
+    ["[[\"w\", \"acme/w\", \"From acme/w. Use when needed.\", \"of acme/w\", [\".\"]], \"the same\", true, \"acme/w\", false]", [84]]
+  ],
+  "documentation brief": [
+    [
+      "[[\"w\", \"<value>\", \"From <value>. Use when needed.\", \"of <value>\", [\"<value>\"]], \"the same\", true, \"<value>\", false]",
+      [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
+        35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67,
+        68, 69, 70, 71, 72, 75, 78, 79, 80, 81, 82, 83, 85, 86, 87
+      ]
+    ],
+    ["[[\"w\", \"lib\", \"From lib. Use when needed.\", \"of lib\", [\"lib\"]], \"the same\", true, \"lib\", false]", [73]],
+    ["[[\"w\", \"C#\", \"From C#. Use when needed.\", \"of C#\", [\"C#\"]], \"the same\", true, \"C#\", false]", [74]],
+    ["[[\"w\", \"a?b\", \"From a?b. Use when needed.\", \"of a?b\", [\"a?b\"]], \"the same\", true, \"a?b\", false]", [76]],
+    ["\"refused\"", [77]],
+    ["[[\"w\", \".\", \"From .. Use when needed.\", \"of .\", [\".\"]], \"the same\", true, \".\", false]", [84]]
+  ],
+  "draft": [
+    ["\"github:acme/widgets\"", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 39, 44, 45, 46, 47]],
+    [
+      "\"<value>\"",
+      [
+        17, 18, 20, 21, 24, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 40, 41, 43, 50, 53, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 67, 68, 69,
+        70, 71, 72, 75, 78
+      ]
+    ],
+    ["\"https://bitbucket.org/acme/widgets/src/main?at=main\"", [19]],
+    ["\"https://git.example.test/cgit/widgets.git?h=main\"", [22]],
+    ["\"https://git.example.test/cgit/widgets.git/commit?id=0123456789abcdef0123456789abcdef01234567\"", [23]],
+    ["\"https://git.example.test:8443/acme/widgets.git\"", [25]],
+    ["\"https://git.example.test/Acme.C\"", [26]],
+    ["\"https://<value>\"", [37, 48, 66]],
+    ["\"https://git@git.example.test:acme/widgets\"", [38]],
+    ["\"github:<value>\"", [42]],
+    ["\"https://git.example.test:8443/acme/widgets\"", [49]],
+    ["\"https://docs.example.test\"", [51]],
+    ["\"https://docs.example.test/g\"", [52, 65]],
+    ["\"https://docs.example.test/index.php?title=Server&action=raw\"", [54]],
+    ["\"lib\"", [73]],
+    ["\"C#\"", [74]],
+    ["\"a?b\"", [76]],
+    ["null", [77]],
+    ["\"path:<folder>/lib\"", [79]],
+    ["\"path:<above>/widgets\"", [80]],
+    ["\"path:<value>\"", [81, 82]],
+    ["\"path:<home>/src/a@b#c\"", [83]],
+    ["\"path:<folder>\"", [84]],
+    ["\"path:<folder>/<value>\"", [85, 86]],
+    ["\"path:/srv/a@b?c\"", [87]]
+  ],
+  "document": [
+    [
+      "[\"<value>\"]",
+      [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
+        35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67,
+        68, 69, 70, 71, 72, 75, 78, 79, 80, 81, 82, 83, 85, 86, 87
+      ]
+    ],
+    ["[\"lib\"]", [73]],
+    ["[\"C#\"]", [74]],
+    ["[\"a?b\"]", [76]],
+    ["\"RecordSourcesError\"", [77]],
+    ["[\".\"]", [84]]
+  ],
+  "Swift package": [
+    ["[{\"name\": \"widgets\", \"version\": \"1.2.0\"}]", [0, 1, 2, 21, 29, 30, 32, 34, 35, 37, 39, 42, 45, 69, 71, 80]],
+    ["[{\"name\": \"widgets#readme\", \"version\": \"1.2.0\"}]", [3, 16, 38, 46]],
+    ["[{\"name\": \"widgets#readme-installation\", \"version\": \"1.2.0\"}]", [4]],
+    ["[{\"name\": \"widgets?tab=readme-ov-file\", \"version\": \"1.2.0\"}]", [5, 47]],
+    ["[{\"name\": \"widgets?tab=readme-ov-file#install\", \"version\": \"1.2.0\"}]", [6]],
+    ["[{\"name\": \"widgets.git#main\", \"version\": \"1.2.0\"}]", [7, 36]],
+    ["[{\"name\": \"main?ref_type=heads\", \"version\": \"1.2.0\"}]", [8, 18]],
+    ["[{\"name\": \"a.md?plain=1#L10-L20\", \"version\": \"1.2.0\"}]", [9]],
+    ["[{\"name\": \"main.zip?ref=v1&path=src\", \"version\": \"1.2.0\"}]", [10]],
+    ["[{\"name\": \"widgets#section_1_installing_the_library\", \"version\": \"1.2.0\"}]", [11]],
+    ["[{\"name\": \"widgets#classwidget_1a5f3c0de5f3c0de5f3c0de5f3c0de5f3\", \"version\": \"1.2.0\"}]", [12]],
+    ["[{\"name\": \"Guide#setup\", \"version\": \"1.2.0\"}]", [13]],
+    ["[{\"name\": \"widgets#user-content-api-token\", \"version\": \"1.2.0\"}]", [14]],
+    ["[{\"name\": \"widgets?\", \"version\": \"1.2.0\"}]", [15]],
+    ["[{\"name\": \"widgets?ref_type=heads\", \"version\": \"1.2.0\"}]", [17]],
+    ["[{\"name\": \"?at=main\", \"version\": \"1.2.0\"}]", [19]],
+    ["[{\"name\": \"src&version=GBmain\", \"version\": \"1.2.0\"}]", [20]],
+    ["[{\"name\": \"?h=main\", \"version\": \"1.2.0\"}]", [22]],
+    ["[{\"name\": \"?id=0123456789abcdef0123456789abcdef01234567\", \"version\": \"1.2.0\"}]", [23]],
+    ["[{\"name\": \"w.git?v=2\", \"version\": \"1.2.0\"}]", [24]],
+    ["[{\"name\": \"widgets.git#v1.0\", \"version\": \"1.2.0\"}]", [25, 40]],
+    ["[{\"name\": \"Alpha\", \"version\": \"1.2.0\"}]", [26, 82]],
+    ["[{\"name\": \"C%23Lib\", \"version\": \"1.2.0\"}]", [27]],
+    ["[{\"name\": \"R&D\", \"version\": \"1.2.0\"}]", [28]],
+    ["[{\"name\": \"w\", \"version\": \"1.2.0\"}]", [31]],
+    ["[{\"name\": \"widgets@v1.0\", \"version\": \"1.2.0\"}]", [33, 44]],
+    ["[{\"name\": \"widgets.git#semver:^1.2\", \"version\": \"1.2.0\"}]", [41]],
+    ["[{\"name\": \"widgets#main\", \"version\": \"1.2.0\"}]", [43]],
+    ["[{\"name\": \"widgets.git?h=main\", \"version\": \"1.2.0\"}]", [48]],
+    ["[{\"name\": \"widgets#a\", \"version\": \"1.2.0\"}]", [49]],
+    ["[{\"name\": \"widgets?ref=a\", \"version\": \"1.2.0\"}]", [50]],
+    ["[{\"name\": \"<value>\", \"version\": \"1.2.0\"}]", [70, 72, 75, 78, 85]],
+    ["[{\"name\": \"lib\", \"version\": \"1.2.0\"}]", [73, 79]],
+    ["[{\"name\": \"C#\", \"version\": \"1.2.0\"}]", [74]],
+    ["[{\"name\": \"a?b\", \"version\": \"1.2.0\"}]", [76]],
+    ["[]", [77]],
+    ["[{\"name\": \"a@b?c\", \"version\": \"1.2.0\"}]", [81, 87]],
+    ["[{\"name\": \"a@b#c\", \"version\": \"1.2.0\"}]", [83]],
+    ["[{\"name\": \".\", \"version\": \"1.2.0\"}]", [84]],
+    ["[{\"name\": \"sdk\", \"version\": \"1.2.0\"}]", [86]]
+  ],
+  "registered": [
+    [
+      "[\"<value>\", \"replaced\", [[\"<value>\", \"/w\"], [\"b\", \"/b\"]]]",
+      [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
+        35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 69, 70, 71, 72, 75, 78, 79, 80, 81, 82, 83, 85, 86, 87
+      ]
+    ],
+    ["[\"lib\", \"replaced\", [[\"lib\", \"/w\"], [\"b\", \"/b\"]]]", [73]],
+    ["[\"C#\", \"replaced\", [[\"C#\", \"/w\"], [\"b\", \"/b\"]]]", [74]],
+    ["[\"a?b\", \"replaced\", [[\"a?b\", \"/w\"], [\"b\", \"/b\"]]]", [76]],
+    ["\"KeyError\"", [77]],
+    ["[\".\", \"replaced\", [[\".\", \"/w\"], [\"b\", \"/b\"]]]", [84]]
+  ],
+  "library versions": [
+    [
+      "[[\"6e07f075d65d\", \"62cb701f2c40\", \"9c05da346ccb\", \"62cb701f2c40\", \"1a370c5963cb\"], [\"not_compared\", \"not_compared\"]]",
+      [0]
+    ],
+    [
+      "[[\"fb20cb396ca8\", \"42ed1520d2b6\", \"819b7f10a74a\", \"819b7f10a74a\", \"9ee7b53dade1\"], [\"not_compared\", \"not_compared\"]]",
+      [1]
+    ],
+    [
+      "[[\"aebd4fffcb28\", \"7b7d907c9dbc\", \"991cfaa32935\", \"991cfaa32935\", \"6571625df35e\"], [\"not_compared\", \"not_compared\"]]",
+      [2]
+    ],
+    [
+      "[[\"6e07f075d65d\", \"711a6108ba2c\", \"c05b7079afd4\", \"e82061ab90db\", \"c05b7079afd4\", \"54e6329baa8a\"], [\"not_compared\", \"not_compared\"]]",
+      [3]
+    ],
+    [
+      "[[\"6e07f075d65d\", \"e4620dab3c03\", \"04a4aef4f912\", \"a022ed68e537\", \"a022ed68e537\", \"ec00d505f545\"], [\"not_compared\", \"not_compared\"]]",
+      [4]
+    ],
+    [
+      "[[\"6e07f075d65d\", \"97923eb99048\", \"bdb632e550c1\", \"97923eb99048\", \"19fc729f6f97\"], [\"not_compared\", \"not_compared\"]]",
+      [5]
+    ],
+    [
+      "[[\"6e07f075d65d\", \"1e142e6277b1\", \"98f87152a958\", \"b592a6147343\", \"b592a6147343\", \"141b13832c80\"], [\"not_compared\", \"not_compared\"]]",
+      [6]
+    ],
+    [
+      "[[\"aebd4fffcb28\", \"0d6e4079e367\", \"1d97bc25ee91\", \"48766ecd35f3\", \"48766ecd35f3\", \"64442f4f5b45\"], [\"not_compared\", \"not_compared\"]]",
+      [7]
+    ],
+    [
+      "[[\"b1c2f9c7f935\", \"b7a671b2426a\", \"ec39eca4cf1f\", \"b7a671b2426a\", \"6faa8aa83670\"], [\"not_compared\", \"not_compared\"]]",
+      [8]
+    ],
+    [
+      "[[\"2e0a7f54e7ce\", \"03cec1840ae7\", \"bee30fee129f\", \"d105a93c7c98\", \"d105a93c7c98\", \"06a6ccadb817\"], [\"not_compared\", \"not_compared\"]]",
+      [9]
+    ],
+    [
+      "[[\"267a510462ed\", \"5270cfbeb8b7\", \"52d99e36ee62\", \"52d99e36ee62\", \"04f5bd73f2a4\"], [\"not_compared\", \"not_compared\"]]",
+      [10]
+    ],
+    [
+      "[[\"6e07f075d65d\", \"e63a50a0c844\", \"0b32542fd5ee\", \"21aed2d7f7b5\", \"0b32542fd5ee\", \"88fcfb827a28\"], [\"not_compared\", \"not_compared\"]]",
+      [11]
+    ],
+    [
+      "[[\"6e07f075d65d\", \"fa7619af52fe\", \"de0f132a4b22\", \"f6b95b0e6c6e\", \"de0f132a4b22\", \"6d65ea57b2de\"], [\"not_compared\", \"not_compared\"]]",
+      [12]
+    ],
+    [
+      "[[\"0a136950c546\", \"8fb6d5f37e80\", \"724bd3a2981b\", \"cd39fcd4cc3a\", \"cd39fcd4cc3a\", \"966bee7df854\"], [\"not_compared\", \"not_compared\"]]",
+      [13]
+    ],
+    [
+      "[[\"6e07f075d65d\", \"47567b4c4ddd\", \"00120e9e7ff8\", \"6eef16fce27d\", \"00120e9e7ff8\", \"328e24500a02\"], [\"not_compared\", \"not_compared\"]]",
+      [14]
+    ],
+    [
+      "[[\"6e07f075d65d\", \"498029cbe482\", \"e29bb80f0224\", \"498029cbe482\", \"eed2f4e1e541\"], [\"not_compared\", \"not_compared\"]]",
+      [15]
+    ],
+    [
+      "[[\"3a7dc66a821d\", \"711a6108ba2c\", \"308443929547\", \"310892b39ef4\", \"308443929547\", \"aecbc48ca3cb\"], [\"not_compared\", \"not_compared\"]]",
+      [16]
+    ],
+    [
+      "[[\"1f0601a18305\", \"704b28d1359d\", \"d6c64a64e23c\", \"704b28d1359d\", \"648c5d591154\"], [\"not_compared\", \"not_compared\"]]",
+      [17]
+    ],
+    [
+      "[[\"c7c54ae6ae5d\", \"07e0c73c62aa\", \"750cfd85ec2c\", \"750cfd85ec2c\", \"f510757ea347\"], [\"not_compared\", \"not_compared\"]]",
+      [18]
+    ],
+    [
+      "[[\"ab6185ca4350\", \"5340c364ad85\", \"6598de37177b\", \"6598de37177b\", \"043609a7a432\"], [\"not_compared\", \"not_compared\"]]",
+      [19]
+    ],
+    [
+      "[[\"0ea4150b3de1\", \"292ee960fd24\", \"cc54e4639f23\", \"292ee960fd24\", \"99e953638434\"], [\"not_compared\", \"not_compared\"]]",
+      [20]
+    ],
+    [
+      "[[\"dfaa579ed8be\", \"1157c1752aeb\", \"54ee7d49d788\", \"1157c1752aeb\", \"f052cd3668c4\"], [\"not_compared\", \"not_compared\"]]",
+      [21]
+    ],
+    [
+      "[[\"79b9706a9ce1\", \"08aebe8b4f44\", \"e72e2c7b2ac3\", \"08aebe8b4f44\", \"c492ac90e21b\"], [\"not_compared\", \"not_compared\"]]",
+      [22]
+    ],
+    [
+      "[[\"5407a7dcea28\", \"4af5427d1f74\", \"90bf48e07819\", \"4af5427d1f74\", \"a151c9d3f131\"], [\"not_compared\", \"not_compared\"]]",
+      [23]
+    ],
+    [
+      "[[\"2c6d8989a069\", \"2e6a1e08a0f8\", \"f76f17683348\", \"f76f17683348\", \"e313f67865a9\"], [\"not_compared\", \"not_compared\"]]",
+      [24]
+    ],
+    [
+      "[[\"71219cacaf49\", \"fecab53845d8\", \"f03cfb758f32\", \"71219cacaf49\", \"4684a8b28d3f\"], [\"not_compared\", \"not_compared\"]]",
+      [25]
+    ],
+    ["[[\"d37d3fdc428e\", \"71840da7371d\"], [\"not_compared\", \"not_compared\"]]", [26]],
+    ["[[\"6b753df722a1\", \"1527e99c3822\"], [\"not_compared\", \"not_compared\"]]", [27]],
+    [
+      "[[\"a289cf66902d\", \"2f89445d111d\", \"846edc0c3f6e\", \"2f89445d111d\", \"0672801675f5\"], [\"not_compared\", \"not_compared\"]]",
+      [28]
+    ],
+    [
+      "[[\"b5f70408516d\", \"648d96b94460\", \"affe5aaa1ce6\", \"affe5aaa1ce6\", \"6bfe7c6dfae8\"], [\"not_compared\", \"not_compared\"]]",
+      [29]
+    ],
+    [
+      "[[\"488af464aee1\", \"86eeaedf35c1\", \"dd9d5cecb3d0\", \"dd9d5cecb3d0\", \"db5382e54613\"], [\"not_compared\", \"not_compared\"]]",
+      [30]
+    ],
+    [
+      "[[\"d4770240d86f\", \"ca61d9671602\", \"e53866ae3d87\", \"e53866ae3d87\", \"dfb48f9a7dba\"], [\"not_compared\", \"not_compared\"]]",
+      [31]
+    ],
+    [
+      "[[\"633019ae5afe\", \"4f1177836752\", \"6a882294be7a\", \"6a882294be7a\", \"7bf81946816b\"], [\"not_compared\", \"not_compared\"]]",
+      [32]
+    ],
+    [
+      "[[\"5197f43d63fd\", \"82f2c9e304a2\", \"958b8d21d78e\", \"958b8d21d78e\", \"be58039234f6\"], [\"not_compared\", \"not_compared\"]]",
+      [33]
+    ],
+    [
+      "[[\"65cd05c7dc6a\", \"c51a4b7846a7\", \"d108f24fdc0e\", \"d108f24fdc0e\", \"bd618c3092d1\"], [\"not_compared\", \"not_compared\"]]",
+      [34]
+    ],
+    [
+      "[[\"ba995237e0b4\", \"49e1d81a1a8b\", \"660d93ee50fe\", \"660d93ee50fe\", \"6f13b5a7d3c3\"], [\"not_compared\", \"not_compared\"]]",
+      [35]
+    ],
+    [
+      "[[\"97e01b6f7cfe\", \"0d6e4079e367\", \"b8cec378b9d0\", \"e802515ee168\", \"e802515ee168\", \"0aaa0659a82c\"], [\"not_compared\", \"not_compared\"]]",
+      [36]
+    ],
+    [
+      "[[\"3f4a0dd2a5a9\", \"a90d1480f1b8\", \"ea9d328419a8\", \"a90d1480f1b8\", \"8521e8cfcedc\"], [\"not_compared\", \"not_compared\"]]",
+      [37]
+    ],
+    [
+      "[[\"a6bf1819677c\", \"711a6108ba2c\", \"4f1b0689250f\", \"50d6c68f9d6a\", \"4f1b0689250f\", \"420908190f42\"], [\"not_compared\", \"not_compared\"]]",
+      [38]
+    ],
+    [
+      "[[\"a4a7a30a653a\", \"018f3cb643e6\", \"bf4eef2d1434\", \"bf4eef2d1434\", \"ba882d7a5c8a\"], [\"not_compared\", \"not_compared\"]]",
+      [39]
+    ],
+    [
+      "[[\"2a0656c99015\", \"717adb3f422d\", \"e64f0fc3a620\", \"2a0656c99015\", \"818dbe7c57e6\"], [\"not_compared\", \"not_compared\"]]",
+      [40]
+    ],
+    [
+      "[[\"fa498c2a4164\", \"008d3129b17e\", \"97e1f3df2942\", \"97e1f3df2942\", \"1f1abdabff28\"], [\"not_compared\", \"not_compared\"]]",
+      [41]
+    ],
+    [
+      "[[\"d782c8744023\", \"55b1ba483cc5\", \"87d6266a39e0\", \"87d6266a39e0\", \"453df373e510\"], [\"not_compared\", \"not_compared\"]]",
+      [42]
+    ],
+    [
+      "[[\"d782c8744023\", \"0d6e4079e367\", \"1df32ae494d6\", \"6dc67fddb5cf\", \"1df32ae494d6\", \"6e0b32cbc925\"], [\"not_compared\", \"not_compared\"]]",
+      [43]
+    ],
+    [
+      "[[\"824bf5e17027\", \"a35559707c53\", \"f51da0e60eec\", \"a35559707c53\", \"34efe2cb30a8\"], [\"not_compared\", \"not_compared\"]]",
+      [44]
+    ],
+    [
+      "[[\"f60ecdb16e5e\", \"3ccf393dac0a\", \"8baea0820c82\", \"3ccf393dac0a\", \"e4a610458d94\"], [\"not_compared\", \"not_compared\"]]",
+      [45]
+    ],
+    [
+      "[[\"12f194c8807d\", \"5b572f3cbb5b\", \"f90b111dbd02\", \"5b572f3cbb5b\", \"7945993505ed\"], [\"not_compared\", \"not_compared\"]]",
+      [46]
+    ],
+    ["[[\"94a1243974da\", \"2d9f5e0a5e54\"], [\"not_compared\", \"not_compared\"]]", [47]],
+    ["[[\"d46a5285e8ba\", \"57e2aa76e361\"], [\"not_compared\", \"not_compared\"]]", [48]],
+    [
+      "[[\"d73a5cac4c0b\", \"3f991483171b\", \"c1c97d1f620b\", \"c1c97d1f620b\", \"bd8fd41c6718\"], [\"not_compared\", \"not_compared\"]]",
+      [49]
+    ],
+    ["[[\"17e5402b444e\", \"206bfe515023\"], [\"not_compared\", \"not_compared\"]]", [50]],
+    [
+      "[[\"9a40c0aa0701\", \"0c21df5a773a\", \"4055d18877d4\", \"0c21df5a773a\", \"76067d14c413\"], [\"not_compared\", \"not_compared\"]]",
+      [51]
+    ],
+    ["[[\"c39a998a2d90\", \"52d3ae0e85dc\"], [\"not_compared\", \"not_compared\"]]", [52]],
+    [
+      "[[\"cbe6df28fb8a\", \"18f8fc71608d\", \"72e345bcac78\", \"72e345bcac78\", \"6097302e3462\"], [\"not_compared\", \"not_compared\"]]",
+      [53]
+    ],
+    [
+      "[[\"21424d233b2d\", \"3b40ba44de68\", \"6a22c6718b60\", \"6a22c6718b60\", \"c0244f6af186\"], [\"not_compared\", \"not_compared\"]]",
+      [54]
+    ],
+    [
+      "[[\"512ab17cdd7f\", \"e4baeb7a69c3\", \"e4dd9da202c2\", \"e4baeb7a69c3\", \"094e24d2300c\"], [\"not_compared\", \"not_compared\"]]",
+      [55]
+    ],
+    [
+      "[[\"50dae1182cac\", \"9c7026124d4b\", \"dcd9a6ab8095\", \"dcd9a6ab8095\", \"57e10442e6da\"], [\"not_compared\", \"not_compared\"]]",
+      [56]
+    ],
+    ["[[\"d61df97ffb1f\", \"deaebe383f4b\"], [\"not_compared\", \"not_compared\"]]", [57]],
+    [
+      "[[\"50dae1182cac\", \"13c36c2dd52a\", \"9fff6a8a9de6\", \"9fff6a8a9de6\", \"1df61e356dbc\"], [\"not_compared\", \"not_compared\"]]",
+      [58]
+    ],
+    [
+      "[[\"573b983383c8\", \"7f7bd313b475\", \"d49f60897db5\", \"7f7bd313b475\", \"756008b35b17\"], [\"not_compared\", \"not_compared\"]]",
+      [59]
+    ],
+    [
+      "[[\"50dae1182cac\", \"ed56c89b9ff5\", \"fa139f531fb3\", \"fa139f531fb3\", \"a7f62c27f2ea\"], [\"not_compared\", \"not_compared\"]]",
+      [60]
+    ],
+    [
+      "[[\"50dae1182cac\", \"9e655bf179cc\", \"a200480117fc\", \"9e655bf179cc\", \"96991670cb20\"], [\"not_compared\", \"not_compared\"]]",
+      [61]
+    ],
+    [
+      "[[\"50dae1182cac\", \"2576447d4f98\", \"d61a1683716e\", \"2576447d4f98\", \"36a32f77f9a9\"], [\"not_compared\", \"not_compared\"]]",
+      [62]
+    ],
+    ["[[\"03b48ae8d33a\", \"f150e758c4a6\"], [\"not_compared\", \"not_compared\"]]", [63]],
+    [
+      "[[\"aa3590a9a80c\", \"587905faf302\", \"df060e8dc994\", \"587905faf302\", \"c0140dc059f2\"], [\"not_compared\", \"not_compared\"]]",
+      [64]
+    ],
+    [
+      "[[\"f771149c0b42\", \"6b11f1b1852a\", \"7fc41d550ed9\", \"7fc41d550ed9\", \"f561e856579a\"], [\"not_compared\", \"not_compared\"]]",
+      [65]
+    ],
+    ["[[\"4e5dd74a5687\", \"9cdd8b457c9b\"], [\"not_compared\", \"not_compared\"]]", [66]],
+    [
+      "[[\"9879a73900fe\", \"5256b193da78\", \"8a1acd02e253\", \"8a1acd02e253\", \"a58bc1573bb3\"], [\"not_compared\", \"not_compared\"]]",
+      [67]
+    ],
+    ["[[\"48bbb92f8130\", \"a6fb19c7fe6b\", \"a6fb19c7fe6b\", \"43d227072568\"], [\"not_compared\", \"not_compared\"]]", [68]],
+    ["[[\"a652c4e8bded\", \"ce30f6830d34\", \"a652c4e8bded\", \"955a595dc709\"], [\"not_compared\", \"not_compared\"]]", [69]],
+    ["[[\"65ee9470016d\", \"baed5bab9372\", \"65ee9470016d\", \"f78026795bc3\"], [\"not_compared\", \"not_compared\"]]", [70]],
+    [
+      "[[\"519d2b98fca7\", \"26866c72c7ac\", \"ade47cba4e75\", \"26866c72c7ac\", \"721cac2c7234\"], [\"not_compared\", \"not_compared\"]]",
+      [71]
+    ],
+    [
+      "[[\"6bb693d3b81c\", \"5a3813a211d7\", \"6c7df7ae4452\", \"6c7df7ae4452\", \"ac832ac087de\"], [\"not_compared\", \"not_compared\"]]",
+      [72]
+    ],
+    ["[[\"50f9950e8eb7\", \"c0a3f995a5bf\", \"c0a3f995a5bf\", \"f44c4dcc46d9\"], [\"not_compared\", \"not_compared\"]]", [73]],
+    [
+      "[[\"6b23c0d5f35d\", \"84ac98ed936c\", \"a2e2413f73d3\", \"a2e2413f73d3\", \"073c7eaf67a4\"], [\"not_compared\", \"not_compared\"]]",
+      [74]
+    ],
+    ["[[\"36d1935b0fa1\", \"be7d1dedbda2\"], [\"not_compared\", \"not_compared\"]]", [75]],
+    ["[[\"5b309b1b9b21\", \"53f5af415f32\"], [\"not_compared\", \"not_compared\"]]", [76]],
+    ["[[\"c881a39d0cb1\", \"d37d6b6770b2\", \"d37d6b6770b2\", \"ccc5c84805c6\"], [\"not_compared\", \"not_compared\"]]", [77]],
+    ["[[\"305dfb0ccf2a\", \"6b5717d9c30a\"], [\"not_compared\", \"not_compared\"]]", [78]],
+    [
+      "[[\"729b8ad05295\", \"066aae0c21d6\", \"dcb484a48ded\", \"066aae0c21d6\", \"b65a76928045\"], [\"not_compared\", \"not_compared\"]]",
+      [79]
+    ],
+    [
+      "[[\"6a423b11fd45\", \"543ec240bf06\", \"71bc6d18cc4d\", \"543ec240bf06\", \"716a82a157e4\"], [\"not_compared\", \"not_compared\"]]",
+      [80]
+    ],
+    ["[[\"28c5ea9b358d\", \"f78546731cd0\"], [\"not_compared\", \"not_compared\"]]", [81]],
+    [
+      "[[\"10082c8a5d4f\", \"204b08f652d4\", \"540948efad59\", \"204b08f652d4\", \"169f494654e0\"], [\"not_compared\", \"not_compared\"]]",
+      [82]
+    ],
+    ["[[\"9eb366d3413c\", \"3ce8dcac52aa\"], [\"not_compared\", \"not_compared\"]]", [83]],
+    ["[[\"124bc688197d\", \"7cc53913b4ed\", \"124bc688197d\", \"c00754a36bd3\"], [\"not_compared\", \"not_compared\"]]", [84]],
+    ["[[\"3b611020a406\", \"dcbc41a54fb8\"], [\"not_compared\", \"not_compared\"]]", [85]],
+    ["[[\"f7504622ce44\", \"95da7713d112\"], [\"not_compared\", \"not_compared\"]]", [86]],
+    ["[[\"a7c466d24466\", \"e8c9fadd50ac\"], [\"not_compared\", \"not_compared\"]]", [87]]
+  ],
+  "halt": [
+    [
+      "[[\"no <value>\", null, [\"no <value>\"]], [\"no <value>\", null, [\"no <value>\"]], [\"no <value>\", null, [\"no <value>\"]]]",
+      [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
+        35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67,
+        68, 69, 70, 71, 72, 75, 78, 79, 80, 81, 82, 83, 85, 86, 87
+      ]
+    ],
+    ["[[\"no lib\", null, [\"no lib\"]], [\"no lib\", null, [\"no lib\"]], [\"no lib\", null, [\"no lib\"]]]", [73]],
+    ["[[\"no C#\", null, [\"no C#\"]], [\"no C#\", null, [\"no C#\"]], [\"no C#\", null, [\"no C#\"]]]", [74]],
+    ["[[\"no a?b\", null, [\"no a?b\"]], [\"no a?b\", null, [\"no a?b\"]], [\"no a?b\", null, [\"no a?b\"]]]", [76]],
+    ["[[\"no \", null, [\"no\"]], [\"no \", null, [\"no\"]], [\"no \", null, [\"no\"]]]", [77]],
+    ["[[\"no .\", null, [\"no .\"]], [\"no .\", null, [\"no .\"]], [\"no .\", null, [\"no .\"]]]", [84]]
+  ],
+  "quick": [
+    [
+      "[\"<value>\", \"<value>\"]",
+      [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
+        35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 69, 70, 71, 72, 75, 78, 81, 82, 83, 85, 86, 87
+      ]
+    ],
+    ["[\"lib\", \"lib\"]", [73]],
+    ["[\"C#\", \"C#\"]", [74]],
+    ["[\"a?b\", \"a?b\"]", [76]],
+    ["[\"\", \"\"]", [77]],
+    ["[\"<value>\", \"lib\"]", [79]],
+    ["[\"<value>\", \"<above>/widgets\"]", [80]],
+    ["[\".\", \".\"]", [84]]
+  ],
+  "in a stack": [
+    ["[\"<value>\", \"widgets\"]", [0, 1, 2, 21, 29, 30, 32, 34, 35, 37, 39, 42, 45, 64, 69, 71, 80]],
+    ["[\"<value>\", \"widgets#readme\"]", [3, 16, 38, 46]],
+    ["[\"<value>\", \"widgets#readme-installation\"]", [4]],
+    ["[\"<value>\", \"widgets?tab=readme-ov-file\"]", [5, 47]],
+    ["[\"<value>\", \"widgets?tab=readme-ov-file#install\"]", [6]],
+    ["[\"<value>\", \"widgets.git#main\"]", [7, 36]],
+    ["[\"<value>\", \"main?ref_type=heads\"]", [8, 18]],
+    ["[\"<value>\", \"a.md?plain=1#l10-l20\"]", [9]],
+    ["[\"<value>\", \"main.zip?ref=v1&path=src\"]", [10]],
+    ["[\"<value>\", \"widgets#section_1_installing_the_library\"]", [11]],
+    ["[\"<value>\", \"widgets#classwidget_1a5f3c0de5f3c0de5f3c0de5f3c0de5f3\"]", [12]],
+    ["[\"<value>\", \"guide#setup\"]", [13]],
+    ["[\"<value>\", \"widgets#user-content-api-token\"]", [14]],
+    ["[\"<value>\", \"widgets?\"]", [15]],
+    ["[\"<value>\", \"widgets?ref_type=heads\"]", [17]],
+    ["[\"<value>\", \"?at=main\"]", [19]],
+    ["[\"<value>\", \"src&version=gbmain\"]", [20]],
+    ["[\"<value>\", \"?h=main\"]", [22]],
+    ["[\"<value>\", \"?id=0123456789abcdef0123456789abcdef01234567\"]", [23]],
+    ["[\"<value>\", \"w.git?v=2\"]", [24]],
+    ["[\"<value>\", \"widgets.git#v1.0\"]", [25, 40]],
+    ["[\"<value>\", \"alpha\"]", [26, 82]],
+    ["[\"<value>\", \"c%23lib\"]", [27]],
+    ["[\"<value>\", \"r&d\"]", [28]],
+    ["[\"<value>\", \"w\"]", [31]],
+    ["[\"<value>\", \"widgets@v1.0\"]", [33, 44]],
+    ["[\"<value>\", \"widgets.git#semver:^1.2\"]", [41]],
+    ["[\"<value>\", \"widgets#main\"]", [43]],
+    ["[\"<value>\", \"widgets.git?h=main\"]", [48]],
+    ["[\"<value>\", \"widgets#a\"]", [49]],
+    ["[\"<value>\", \"widgets?ref=a\"]", [50]],
+    ["[\"<value>\", \"docs.example.test\"]", [51]],
+    ["[\"<value>\", \"guide\"]", [52]],
+    ["[\"<value>\", \"index.php?title=client\"]", [53]],
+    ["[\"<value>\", \"index.php?title=server&action=raw#a\"]", [54]],
+    ["[\"<value>\", \"g?v=2&keyword=react\"]", [55]],
+    ["[\"<value>\", \"g?session=12\"]", [56]],
+    ["[\"<value>\", \"index.html?x=a@b.test\"]", [57]],
+    ["[\"<value>\", \"g?code=e100;page=2\"]", [58]],
+    ["[\"<value>\", \"g?rev=0123456789abcdef0123456789abcdef01234567\"]", [59]],
+    ["[\"<value>\", \"g?id=550e8400-e29b-41d4-a716-446655440000\"]", [60]],
+    ["[\"<value>\", \"g?next=https%3a%2f%2fgithub.com%2facme\"]", [61]],
+    ["[\"<value>\", \"g?design=1&author=a\"]", [62]],
+    ["[\"<value>\", \"d\"]", [63]],
+    ["[\"<value>\", \"g#token-lifetimes\"]", [65]],
+    ["[\"<value>\", \"index.php?v=2\"]", [66]],
+    ["[\"<value>\", null]", [67, 68, 70, 72, 75, 78]],
+    ["[\"lib\", null]", [73]],
+    ["[\"C#\", null]", [74]],
+    ["[\"a?b\", null]", [76]],
+    ["[null, null]", [77]],
+    ["[\"<value>\", \"lib\"]", [79]],
+    ["[\"<value>\", \"a@b?c\"]", [81, 87]],
+    ["[\"<value>\", \"a@b#c\"]", [83]],
+    ["[\".\", \"project\"]", [84]],
+    ["[\"<value>\", \"a@b\"]", [85]],
+    ["[\"<value>\", \"sdk\"]", [86]]
+  ],
+  "message": [
+    [
+      "[[\"<value>\", null, [\"<value>\"]], [\"<value>\", null, [\"<value>\"]], [\"<value>\", null, [\"<value>\"]]]",
+      [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]
+    ]
+  ],
+  "licence": [
+    [
+      "\"<value> at commit abc\"",
+      [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
+        35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67,
+        68, 69, 70, 71, 72, 75, 78, 79, 80, 81, 82, 83, 85, 86, 87
+      ]
+    ],
+    ["\"lib at commit abc\"", [73]],
+    ["\"C# at commit abc\"", [74]],
+    ["\"a?b at commit abc\"", [76]],
+    ["\"metadata.json names no source_repo at commit abc\"", [77]],
+    ["\". at commit abc\"", [84]]
+  ]
+}

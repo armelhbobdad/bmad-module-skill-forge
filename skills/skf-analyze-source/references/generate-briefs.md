@@ -165,6 +165,8 @@ uv run {writeSkillBriefHelper} write --target "{forge_data_folder}/{unit-name}/s
 
 Keep each `brief_path` it prints for §9. If it exits non-zero, HARD HALT (exit code 4, `halt_reason: "write-failed"`, phase `generate-briefs:5`, path `{forge_data_folder}/{unit-name}/skill-brief.yaml`, with `unit_counts` from step 5 and the `brief_paths` written so far): "The brief for {unit-name} could not be written: {its `message`}."
 
+After the last one, read **Keep the Login** in {scanRootFile} and do it.
+
 **IF user modifies (M):**
 - Ask which brief and what to change
 - Update `{run_dir}/brief-{unit-name}.json`, run §3a on it and §3b again (a rename can collide), present again

@@ -1823,10 +1823,11 @@ def _recorded_entries(entries: List[Any], stamp: str) -> List[Dict[str, Any]]:
         url = entry.get("url") if isinstance(entry, dict) else None
         if not isinstance(url, str) or not url.strip():
             raise RecordSourcesError("INVALID_INPUT", f"doc source entry {index} has no url string")
+        url = _source_root_helper().without_login(url, page=True)
         if url in seen:
             continue
         seen.add(url)
-        recorded = {key: entry.get(key) for key in DOC_SOURCE_KEYS}
+        recorded = {**{key: entry.get(key) for key in DOC_SOURCE_KEYS}, "url": url}
         if not recorded["recorded_at"]:
             recorded["recorded_at"] = stamp
         out.append(recorded)

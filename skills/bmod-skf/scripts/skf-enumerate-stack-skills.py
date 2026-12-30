@@ -795,8 +795,9 @@ def metadata_fields(metadata: dict) -> dict:
     if not isinstance(skill_type, str):
         skill_type = None
     stats = metadata.get("stats")
-    source_repo = _source_root_helper().record_repo(_text(metadata.get("source_repo")), os.getcwd())
-    source_root = _source_root_helper().resolve(_text(metadata.get("source_root")), os.getcwd())
+    rules = _source_root_helper()
+    source_repo = rules.record_repo(_text(metadata.get("source_repo")), os.getcwd(), page=rules.is_docs_only(metadata))
+    source_root = rules.resolve(_text(metadata.get("source_root")), os.getcwd())
     return {
         "skill_type": skill_type,
         "language": _language(metadata.get("language")),

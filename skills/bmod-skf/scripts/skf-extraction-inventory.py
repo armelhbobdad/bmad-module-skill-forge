@@ -1071,18 +1071,20 @@ SIGNATURE_FORMAT = 2
 def provenance_map(data: dict, header, project_root: Path | None = None) -> tuple[dict, list[str]]:
     """(the provenance map of the inventory, the functions with no params)."""
     entries, unsigned = provenance_entries(data)
+    docs_only = data.get("extraction_mode") == "docs-only"
     doc: dict = {}
     for key, value in map_header(data, header).items():
-        doc[key] = _recorded_repo(value, project_root) if key == "source_repo" else value
+        doc[key] = _recorded(value, project_root, docs_only) if key == "source_repo" else value
         if key == "provenance_version":
             doc["signature_format"] = SIGNATURE_FORMAT
     return {**doc, "entries": entries}, unsigned
 
 
-def _recorded_repo(source_repo, project_root: Path | None):
-    """source_repo as skf-source-root.py records one: a local path without the home folder's name."""
+def _recorded(source_repo, project_root: Path | None, docs_only: bool):
+    """source_repo as skf-source-root.py records one: a local path without the home folder's name, an address without
+    its login. That of a docs-only skill is the address of a page."""
     try:
-        return _sibling("skf-source-root.py").record_repo(source_repo, project_root)
+        return _sibling("skf-source-root.py").record_repo(source_repo, project_root, page=docs_only)
     except ImportError as exc:
         raise InventoryError(str(exc)) from exc
 
@@ -1281,14 +1283,15 @@ def build_metadata(data: dict, brief: dict, stats: object, given, skf_version: s
         raise InventoryError(f"a {scope_type} skill takes no stats_extra (only a component library or a "
                              "reference app adds stats)")
     ast_grep, node_count, warnings = _ast_grep_run(data, fields["ast_grep_version"])
+    docs_only = "docs-only" in (scope_type, brief.get("source_type"))
     metadata = {
         "name": brief.get("name") or data.get("skill_name"),
         "version": fields["version"],
         "skill_type": "single",
         "scope_type": scope_type,
         "source_authority": brief.get("source_authority") or "community",
-        "source_repo": _recorded_repo(brief.get("source_repo"), project_root),
-        "source_root": _sibling("skf-source-root.py").record(fields["source_root"], project_root),
+        "source_repo": _recorded(brief.get("source_repo"), project_root, docs_only),
+        "source_root": _sibling("skf-source-root.py").record(fields["source_root"], project_root, page=docs_only),
         "source_commit": fields["source_commit"],
         "source_ref": fields["source_ref"],
         "confidence_tier": data.get("tier"),

@@ -231,8 +231,14 @@ Output of `amend` (success):
     "excluded":   ["src/internal.py"],                  # paths appended to scope.exclude
     "appended":   <integer>,                            # amendment entries written
     "skipped_duplicates": <integer>,                    # amendment entries the brief held
-    "bytes":      <integer>
+    "bytes":      <integer>,
+    "warnings":   ["string", ...]                       # only when there is one to give
   }
+
+`write` and `amend` take the login of source_repo and of doc_urls out of
+every text of the brief, and out of the backup of an amended one: a brief
+is a file of the project. A warning says so, says when an address may still
+hold a login or a key, and never shows it.
 
 Errors emit `{"status": "error", "message": "...", "field": "..."|null}`
 to stderr and exit non-zero.
@@ -997,6 +1003,58 @@ def base_context(base_brief: Path, doc_urls_file: Path | None, patch_file: Path 
     return ctx
 
 
+def _addresses():
+    """skf-source-root.py from this folder: its without_login gives the form of an address that a file holds."""
+    path = Path(__file__).resolve().parent / "skf-source-root.py"
+    spec = importlib.util.spec_from_file_location("skf_source_root", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _drop_logins(brief: dict[str, Any]) -> tuple[list[tuple[str, str]], list[str]]:
+    """Take the login of an address, and the key of the repository's, out of `brief`: out of source_repo and doc_urls,
+    and out of every other text of it. Returns each address as it was given and as it is now, and what to tell the
+    user."""
+    rules, given, page = _addresses(), brief.get("source_repo"), brief.get("source_type") == "docs-only"
+    docs = brief.get("doc_urls") if isinstance(brief.get("doc_urls"), list) else []
+    links = [(entry["url"], rules.without_login(entry["url"], page=True)) for entry in docs
+             if isinstance(entry, dict) and isinstance(entry.get("url"), str)]
+    source = [(given, rules.without_login(given, page=page))] if isinstance(given, str) else []
+    known, notes = [*source, *links], []
+
+    def clean(value):
+        if isinstance(value, dict):
+            return {key: clean(each) for key, each in value.items()}
+        return [clean(each) for each in value] if isinstance(value, list) else (
+            rules.cut(value, *known) if isinstance(value, str) else value)
+
+    if any(was != now for was, now in known):
+        brief.update({key: clean(value) for key, value in brief.items() if key not in ("source_repo", "doc_urls")})
+        brief.update({"source_repo": source[0][1]} if source else {})
+        brief.update({"doc_urls": [{**clean(entry), "url": dict(links).get(entry.get("url"), entry.get("url"))}
+                                   if isinstance(entry, dict) else entry for entry in docs]} if docs else {})
+    def unsure(was: str, now: str) -> bool:
+        """Whether `now` has an `@` left that can end a password: the one of `https://<user>:p@ss/word@<host>/` is cut
+        at its first `@`, and what the address then starts with, `ss`, is no host."""
+        return rules.may_hold_login(now) or bool(rules._parts(was.strip())[1] and re.match(
+            r"(?:[\w.+-]+://)?(?!localhost[/?#])[^/?#.:\[]+[/?#].*@", now.strip()))
+
+    for field, pairs, pages in (("source_repo", source, page), ("doc_urls", links, True)):
+        if any(was != now for was, now in pairs):
+            notes.append(f"{field} is written without its login: a brief holds no login and no key of an address" + (
+                ", and Skill Forge reads no page behind one" if pages else
+                ". When the repository is private and Skill Forge's own clone does not keep the login, let git have it "
+                "from a credential helper or through the ssh address, before Create Skill reads it"))
+        if any(unsure(was, now) for was, now in pairs):
+            notes.append(f"{field} still holds an `@` that Skill Forge cannot tell from the end of a login: when a "
+                         "password or a token stands before it, take it out of the brief by hand")
+        if any(rules.holds_login(now) for _, now in pairs):
+            notes.append(f"{field}: an address looks to hold a key behind its `?`, `#` or `;`. It stays, since it can "
+                         "name the page, and the published skill shows it: take it out if it is one")
+    return known, notes
+
+
 def cmd_write(target: Path, from_flat: bool = False, base_brief: Path | None = None,
               doc_urls_file: Path | None = None, patch_file: Path | None = None,
               held_amendments_only: bool = False) -> int:
@@ -1037,6 +1095,7 @@ def cmd_write(target: Path, from_flat: bool = False, base_brief: Path | None = N
     warnings += dropped_v_warnings(picked, resolved_version, given.get("target_version"), ctx.get("target_version"))
 
     brief = assemble_brief(ctx, resolved_version)
+    warnings += _drop_logins(brief)[1]
     content = render_yaml(brief)
     bytes_written = atomic_write(target, content)
 
@@ -1197,6 +1256,12 @@ def cmd_amend(target: Path) -> int:
         _die(f"amend: the amendment breaks skill-brief.v1.json: {errors[0].get('message')}",
              field=errors[0].get("field"))
 
+    known, notes = _drop_logins(brief)
+    if any(was != clean for was, clean in known):  # the copy is a file of the project as the brief is
+        original = _addresses().cut(original.decode("utf-8-sig"), *known).encode("utf-8")
+        copy = _parse_brief_yaml(original.decode("utf-8"))
+        if any(was != clean for was, clean in _drop_logins(copy)[0]):  # an address that YAML writes with an escape
+            original = render_yaml(copy).encode("utf-8")
     backup = target.with_name(target.name + ".bak")
     try:
         _write_whole(backup, original)
@@ -1213,6 +1278,7 @@ def cmd_amend(target: Path) -> int:
         "appended": len(kept),
         "skipped_duplicates": len(entries) - len(kept),
         "bytes": bytes_written,
+        **({"warnings": notes} if notes else {}),
     }))
     return 0
 

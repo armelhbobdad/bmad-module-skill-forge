@@ -54,6 +54,7 @@ file only adds to what is known today, and a better comparison changes no record
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import importlib.util
 import json
@@ -69,6 +70,7 @@ from urllib.parse import unquote
 sys.dont_write_bytecode = True
 
 
+@functools.cache
 def _load(name: str):
     """Another script of this folder, as a module of its own."""
     path = Path(__file__).resolve().with_name(f"{name}.py")
@@ -181,6 +183,12 @@ KNOWN = re.compile(
     rf"(?:{RANGE}*@(?:stable|rc|beta|alpha|dev|aar|jar|zip|war|pom)(?![\w.-]))+{RANGE}*|[\w.+-]+ // indirect", re.I)
 # The fields of a query that name the source: words of uv and Cargo, and of the archives of GitLab, GitHub and Bitbucket.
 SOURCE_FIELDS = frozenset({"rev", "tag", "branch", "ref", "sha", "commit", "at", "path", "subdirectory", "version", "v"})
+# In a text that is not read: the login of an address, and its `?...`. Yarn escapes the whole address of an archive.
+# Each finds an address to its end, with a login or a `?...` or without, so that no part of a long text is read twice.
+LOGINS = re.compile(rb"(://|%3A%2F%2F|\b(?:github|gitlab|bitbucket|gist):(?!//))"
+                    rb"((?:(?!%2F|%3F|://|%3A%2F%2F)[^\s'\"/?#])*)", re.I)
+QUERIES = re.compile(rb"((?:://|%3A%2F%2F)[^\s'\"?#]*?)(?:(\?|%3F)([^\s'\"#,)\]}>]*)|(?=[\s'\"#]|\Z))", re.I)
+OLD_HASHES: set[str] = set()  # those of the record that is compared
 
 
 def _requirement(line: str) -> dict:
@@ -235,6 +243,27 @@ def _lets_in(declared: str, major: tuple, place: str) -> bool:
 
     options = re.sub(r"(\S+)\s+-\s+(\S+)", r">=\1 <=\2", declared).split("||")
     return any(not any(map(shuts, re.split(r"[\s,]+", re.sub(r"([<>=~^])\s+", r"\1", option)))) for option in options)
+
+
+def _whole(text: bytes) -> str:
+    """The hash of a text that is not read, without the login of each address in it and without each field of its `?...`
+    that holds a key, by its name or its start: a renewed one is no other text. One of SOURCE_FIELDS stays whatever its
+    value looks like, since it can name the version. A text with neither has the hash of its bytes, as in 14.6.0 and
+    14.6.1, whose records hold that of any text: `compare` still knows it (OLD_HASHES)."""
+    def bare(found: re.Match) -> bytes:
+        *login, host = re.split(b"@|%40", found[2])
+        ssh = found.string.endswith((b"ssh", b"SSH"), 0, found.start())  # its user is no login
+        return found[0] if ssh and b":" not in b"".join(login) else found[1] + host
+
+    def named(found: re.Match) -> bytes:
+        fields = re.split(b"(?i:[&;]|%26|%3B)", found[3]) if found[2] else []
+        kept = [field for field in fields if re.split("(?i:=|%3D)", (text := field.decode("latin-1")))[0].lower()
+                in SOURCE_FIELDS or not _load("skf-source-root").holds_login("?" + text)]
+        return found[0] if kept == fields else found[1] + (found[2] + b"&".join(kept) if kept else b"")
+
+    whole = f"sha256:{hashlib.sha256(text).hexdigest()}"
+    clean = QUERIES.sub(named, LOGINS.sub(bare, text))
+    return whole if whole in OLD_HASHES else f"sha256:{hashlib.sha256(clean).hexdigest()}"
 
 
 def _before_hash(text: str) -> str:
@@ -364,7 +393,7 @@ def _pnpm_workspace(text: str) -> dict:
         found[section] += [(name, value.strip(" '\"")) for _, name, value in rows]
         if re.match(r"(?!\{\s*\}|null\b|~)[^#]", inline) or any(re.match(r"[{[&|>]|\*\w", row[2]) for row in rows) or (
                 not rows and re.search(r"^[ \t]+[^\s#]", body, re.M)):
-            found[section].append(("*", _hashed(inline + body, UNREAD)))
+            found[section].append(("*", f"{UNREAD} {_whole((inline + body).encode())}"))
     return found
 
 
@@ -547,7 +576,7 @@ class _Files:
     def not_read(self, file: str) -> None:
         try:
             data = (self.top / file).read_bytes().replace(b"\r\n", b"\n")  # git writes either, as the machine asks
-            self.unread[file] = f"sha256:{hashlib.sha256(data).hexdigest()}"
+            self.unread[file] = _whole(data)
         except OSError:
             self.unread[file] = None
 
@@ -1086,7 +1115,11 @@ def compare(built: dict, top, names=()) -> tuple[list[dict], list[str], list[str
     cannot be read today, that could not be at the build only). Raises for what is no record."""
     if not isinstance(built["reader"], dict):
         raise ValueError("no record that this release of Skill Forge can compare")
-    rows, today = [], record(top, built["scan_root"] or ".", built["libraries"])
+    OLD_HASHES.update(re.findall("sha256:[0-9a-f]{64}", json.dumps(built)))
+    try:
+        rows, today = [], record(top, built["scan_root"] or ".", built["libraries"])
+    finally:
+        OLD_HASHES.clear()
     for library in sorted({*built["libraries"], *names}):
         try:
             rows.append(_row(library, built, today))

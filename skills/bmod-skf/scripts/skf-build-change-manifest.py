@@ -614,6 +614,17 @@ Metadata (update-skill write.md §3b):
   a component-library's Component Library stats of
   assembly-component-library.md, a reference-app's notes).
 
+  The login of an address leaves source_repo, the one of upstream_files and
+  doc_sources too. When --metadata holds one there, as SKF 14.6.1 and older
+  wrote it, it also leaves the Markdown beside --skill-md (SKILL.md,
+  context-snippet.md and references/) and the description read from it. The
+  warning "source-login: ..." names each file. "source-login-kept: ..."
+  names each .md and .json file beside --skill-md that still holds a login
+  in such an address, with its lines, by the rule skf-validate-output.py
+  has: a [MANUAL] block is the user's own, and a linked file stands
+  elsewhere. The Markdown and the doc_sources of a docs-only skill stay,
+  since the next update compares a document by the address the skill cites.
+
   tool_versions names the tools this run used: the old tool_versions
   ({"ast_grep": null, "qmd": null} when absent, or when it is not an
   object, which adds a warning), with skf set to the version
@@ -2934,7 +2945,8 @@ def apply_update(*, update_type: str, provenance: dict | None, skill_name: str, 
         if value is not None or metadata is not None:
             doc[key] = (value if value is not None else metadata.get(key)) or None
     warnings += _absolute_path_warning("provenance", _record_map_paths(
-        doc, project_root, (metadata or {}).get("source_root"), source_root))
+        doc, project_root, (metadata or {}).get("source_root"), source_root,
+        _source_root().is_docs_only(metadata) if metadata is not None else None))
     block = {
         "last_update": generation_date,
         "update_type": update_type,
@@ -4245,10 +4257,11 @@ def _source_root():
     return _beside("skf-source-root.py", "record_repo")
 
 
-def _record_source_paths(doc: dict, project_root: str | Path | None, old=None, new=None) -> None:
-    """Put the source_root and source_repo `doc` holds (metadata.json or the provenance map) in the recorded form.
-    With `new`, the folder this run read, a source_repo that named `old` (metadata.json's source_root) names it, and
-    so does the source_root beside it: a local source that moved. A repository names no folder, so it stays."""
+def _record_source_paths(doc: dict, project_root: str | Path | None, old=None, new=None, page=None) -> None:
+    """Put the source_root and source_repo `doc` holds (metadata.json or the provenance map) in the recorded form;
+    `page` says whether they are the address of one (without_login). With `new`, the folder this run read, a source_repo
+    that named `old` (metadata.json's source_root) names it, and so does the source_root beside it: a local source that
+    moved. A repository names no folder, so it stays."""
     try:
         if new and "source_repo" in doc:
             there = _source_root().moved(doc["source_repo"], old, new, project_root)
@@ -4256,7 +4269,7 @@ def _record_source_paths(doc: dict, project_root: str | Path | None, old=None, n
                 doc.update({"source_repo": there, **({"source_root": str(new)} if "source_root" in doc else {})})
         for key, write in (("source_root", _source_root().record), ("source_repo", _source_root().record_repo)):
             if key in doc:
-                doc[key] = write(doc[key], project_root)
+                doc[key] = write(doc[key], project_root, page=page)
     except ImportError as exc:
         raise ValueError(f"{exc}; {SETUP_REMEDY}") from exc
 
@@ -4264,26 +4277,32 @@ def _record_source_paths(doc: dict, project_root: str | Path | None, old=None, n
 def _record_metadata_paths(out: dict, project_root: str | Path | None, old=None, new=None) -> list[tuple]:
     """Put each source path metadata.json holds in the recorded form (`old` and `new` as _record_source_paths takes
     them), in `out`, whose nested values are replaced, never changed. The (name, value) pairs of what it then holds."""
-    _record_source_paths(out, project_root, old, new)
+    docs_only = _source_root().is_docs_only(out)
+    _record_source_paths(out, project_root, old, new, docs_only)
     paths = [(key, out.get(key)) for key in ("source_root", "source_repo")]
     if isinstance(out.get("upstream_files"), dict):  # the license step, which writes it, does not run under an override
         out["upstream_files"] = dict(out["upstream_files"])
-        _record_source_paths(out["upstream_files"], project_root, old, new)
+        _record_source_paths(out["upstream_files"], project_root, old, new, False)
         paths.append(("upstream_files.source_repo", out["upstream_files"].get("source_repo")))
     if isinstance(out.get("doc_sources"), list):
-        # a document of the brief (`brief_doc_urls`) keeps the URL the skill cites and the next comparison reads
-        out["doc_sources"] = [
-            {**entry, "url": _source_root().record(
-                _source_root().moved(entry.get("url"), old, new, project_root, files=True), project_root)}
-            if isinstance(entry, dict) and entry.get("detected_via") == "readme_always" else entry
-            for entry in out["doc_sources"]]
+        def written(entry):
+            if not isinstance(entry, dict):
+                return entry
+            url = entry.get("url")
+            if entry.get("detected_via") == "readme_always":
+                url = _source_root().record(_source_root().moved(url, old, new, project_root, files=True), project_root)
+            elif not docs_only:  # else the URL the skill cites, by which the next update compares the document
+                url = _source_root().without_login(url, page=True)
+            return {**entry, "url": url} if url != entry.get("url") else entry
+
+        out["doc_sources"] = [written(entry) for entry in out["doc_sources"]]
         paths += [("doc_sources[].url", entry.get("url")) for entry in out["doc_sources"] if isinstance(entry, dict)]
     return paths
 
 
-def _record_map_paths(out: dict, project_root: str | Path | None, old=None, new=None) -> list[tuple]:
-    """_record_metadata_paths for the provenance map."""
-    _record_source_paths(out, project_root, old, new)
+def _record_map_paths(out: dict, project_root: str | Path | None, old=None, new=None, page=None) -> list[tuple]:
+    """_record_metadata_paths for the provenance map, with the `page` of the metadata.json beside it."""
+    _record_source_paths(out, project_root, old, new, page)
     return [(key, out.get(key)) for key in ("source_root", "source_repo")]
 
 
@@ -4313,6 +4332,64 @@ def _skill_description(path: str) -> str:
     return description
 
 
+_MANUAL_RE = re.compile(r"<!--\s*\[(/?)MANUAL:((?:(?!<!--)[^\]])+)\]\s*-->")
+
+
+def _manual_blocks(text: str) -> list[tuple[int, int, str]]:
+    """(start, end, name) of each [MANUAL] block, its two markers in it: an opening one with the first closing one of
+    its name behind it, as find_manual_blocks of skf-hash-content.py pairs them."""
+    closed, blocks = {}, []
+    for mark in reversed(list(_MANUAL_RE.finditer(text))):
+        name = mark[2].strip()
+        if mark[1]:
+            closed[name] = mark.end()
+        elif name in closed:
+            blocks.append((mark.start(), closed[name], name))
+    return blocks[::-1]
+
+
+def _drop_login(package: Path, metadata: dict) -> list[str]:
+    """Take the login of each address that `metadata`, as the update found it, records out of the package's Markdown,
+    [MANUAL] blocks and links excepted. Returns the files it changed. The Markdown of a docs-only skill stays as it is:
+    the next update compares a document by the address the skill cites."""
+    rules, changed = _source_root(), []
+    known = [(each, rules.without_login(each, page=page)) for each, page in rules.recorded_addresses(metadata)]
+    files = (package / "SKILL.md", package / "context-snippet.md", *sorted(
+        (path for path in package.glob("references/**/*") if path.suffix.lower() == ".md"),
+        key=lambda path: path.parts))
+    for path in files if any(was != now for was, now in known) and not rules.is_docs_only(metadata) else ():
+        if not path.is_file() or path.is_symlink():
+            continue
+        text = path.read_bytes().decode("utf-8", "surrogateescape")
+        clean, end = "", 0
+        for start, stop, _ in _manual_blocks(text):
+            clean += rules.cut(text[end:start], *known) if start > end else ""
+            clean += text[max(start, end):stop]  # a block can start inside another one, and end behind it
+            end = max(end, stop)
+        clean += rules.cut(text[end:], *known)
+        if clean != text:
+            _write_atomic(path, clean.encode("utf-8", "surrogateescape"), keep_stat=True)
+            changed.append(path.relative_to(package).as_posix())
+    return changed
+
+
+def _login_warnings(package: Path, before: dict, after: dict, changed: list[str]) -> list[str]:
+    """What an update says of the logins `before`, the metadata.json it found, held: the files it took one out of, and
+    each file that holds one still, by the rule Export Skill has."""
+    rules, left = _source_root(), _source_root().files_with_login(package, after)
+    was, now = rules.recorded_addresses(before), rules.recorded_addresses(after)
+    cleaned = [*(() if "metadata.json" in left or was == now else ("metadata.json",)), *changed]
+    notes = [f"source-login: this update took the login of a source address out of {', '.join(cleaned)}. The skill's "
+             "forge data folder, its older version folders, the git history and each published copy can still hold it: "
+             "when it was a password or a token, renew it"] if cleaned and any(
+                 rules.without_login(each, page=page) != each for each, page in was) else []
+    lines = [f"{name} (line {', '.join(map(str, found[:5]))})" for name, found in left.items()]
+    return notes + ([f"source-login-kept: {', '.join(lines)} still hold{'s' if len(left) == 1 else ''} the login or "
+                     "the key of a source address. An update leaves your [MANUAL] blocks, linked files and the pages "
+                     "that a skill built from documentation alone cites as they are: take it out by hand, or build the "
+                     "skill again, and renew that password or token"] if left else [])
+
+
 def _runner_ast_grep(path: str | None) -> str | None:
     """The ast-grep version the recipe runner's output (--extraction) records: "unknown" when it records none but
     holds an export ast-grep matched, and None when ast-grep did not run (no export it matched, as in the
@@ -4335,14 +4412,19 @@ def _cmd_metadata(args: argparse.Namespace) -> int:
     target = Path(args.metadata)
     try:
         skf_version = _quick_metadata().probe_skf_version(args.skf_root) if args.skf_root else None
+        before = _load_json_file(target, "--metadata file")
         metadata, summary = update_metadata(
-            _load_json_file(target, "--metadata file"), _load_json_file(Path(args.lists), "--lists file"),
+            before, _load_json_file(Path(args.lists), "--lists file"),
             _load_json_file(Path(args.stats), "--stats file"), version=args.version,
             generation_date=args.generation_date, source_commit=args.source_commit, source_ref=args.source_ref,
             source_root=args.source_root, skf_version=skf_version, skf_root=args.skf_root,
             ast_grep_version=_runner_ast_grep(args.extraction), qmd_version=args.qmd_version,
             description=_skill_description(args.skill_md), project_root=args.project_root)
+        package = Path(args.skill_md).parent
+        if changed := _drop_login(package, before):
+            metadata["description"] = _skill_description(args.skill_md)
         _write_json_atomic(target, metadata)
+        summary["warnings"] += _login_warnings(package, before, metadata, changed)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

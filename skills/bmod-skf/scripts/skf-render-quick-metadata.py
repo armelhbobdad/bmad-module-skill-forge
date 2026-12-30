@@ -267,7 +267,8 @@ def _recorded(source_repo, source_root, project_root: str | None) -> tuple:
         spec = importlib.util.spec_from_file_location("skf_source_root", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        return module.record_repo(source_repo, project_root), module.record(source_root, project_root)
+        return tuple(record(value, project_root, page=False) for record, value in (
+            (module.record_repo, source_repo), (module.record, source_root)))
     except (ImportError, SyntaxError, OSError) as exc:
         raise ValueError(f"cannot load {path.name} beside {Path(__file__).name}: {exc}") from exc
 

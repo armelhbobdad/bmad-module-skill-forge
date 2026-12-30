@@ -20,6 +20,8 @@ uv run {emitEnvelopeHelper} emit-halt --workflow skf-analyze-source --run-dir "{
 
 and display the line it prints verbatim. Write the payload as valid JSON: in the halt message and `path`, replace each backslash with / and each double quote with a backtick. If the emitter exits non-zero or prints no line, display the halt message alone. An interactive HALT displays its message and emits nothing.
 
+`{url}` is the address: in a command as the user typed it, and in the report, the brief and every message the `source_repo` §0's `derive-name` printed.
+
 ### 1. Validate URL reachability
 
 When §0's `derive-name` call gave `git_probe` `no-git` (git is missing, so nothing asked whether `{url}` is a repository), write `git_probe_unanswered: {url} was not checked for a repository: git is missing` to `{run_dir}/warning.txt` with a file write and run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"` (if it fails, go on). Then check that the URL answers:
@@ -28,7 +30,7 @@ When §0's `derive-name` call gave `git_probe` `no-git` (git is missing, so noth
 curl -sI --max-time 5 '{url}'
 ```
 
-- On **2xx/3xx** response: URL is reachable. Continue.
+- On **2xx/3xx** response: URL is reachable. When the address the user typed has a login before its host and the printed `source_repo` has none, record a warning in the same way: `docs_login: Create Skill reads no page behind a login, so it stops there with exit code 3 unless the page opens without one`. Continue.
 - On **4xx/5xx**, DNS failure, or timeout: HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `auto-docs-only:1`, path `{url}`): "Documentation URL unreachable: {url}: {status or error}".
 
 ### 2. Derive skill name from URL domain

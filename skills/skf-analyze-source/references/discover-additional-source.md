@@ -128,9 +128,9 @@ Add to {outputFile} the rows §3's call printed last: the new units to the Ident
 Update its frontmatter:
 
 ```yaml
-project_paths: [append the new path]
-scan_roots: {add the new path: its scan root}
-refs: {add the new path: its ref, when §1 gave it one}
+project_paths: [append {project_path}]
+scan_roots: {add {project_path}: its scan root}
+refs: {add {project_path}: its ref, when §1 gave it one}
 ```
 
 Return to the menu that loaded this file with the new units, their records, their import graph, their composite proposals and their stack skill candidates: it presents them and takes the user's decisions.

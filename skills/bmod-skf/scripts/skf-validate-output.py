@@ -64,6 +64,13 @@ run:
     language and tool_versions for a single skill (plus ast_node_count when
     confidence_distribution.t1 is above 0), language and tool_versions for a
     stack;
+  - a login or a key in an address metadata.json records (source_repo,
+    upstream_files and doc_sources), as SKF 14.6.1 and older wrote it, as one
+    low issue under validation.metadata.issues for each .md and .json file of
+    the package that holds one, with its lines and never the login. The
+    address in the file counts, so a file is named after metadata.json was
+    cleaned too; a user name alone, an anchor or an example such as
+    `<user>:<token>@` is no login;
   - SKILL.md Section 7b (Scripts & Assets) cross-reference against on-disk
     scripts/ and assets/ files, under validation.crossref_7b.{missing,orphans}
     (a §7b-named file absent on disk is high; an on-disk file not named in §7b
@@ -517,6 +524,29 @@ def validate_metadata_export_gate(data):
             })
 
     return required_issues, enum_issues, recommended_missing
+
+
+def _address_rules():
+    """skf-source-root.py, beside this script, or None when it cannot be loaded: this gate is then as it was."""
+    path = Path(__file__).resolve().parent / "skf-source-root.py"
+    try:
+        spec = importlib.util.spec_from_file_location("skf_source_root_rules", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    except Exception:  # noqa: BLE001 - a warning may not stop an export
+        return None
+
+
+def login_issues(skill_dir, data):
+    """A low issue for each file of the package that holds a login in an address metadata.json records, as a release
+    before 14.6.2 wrote it: the file and its lines, never the login."""
+    rules = _address_rules()
+    return [{"severity": "low", "field": name, "message": (
+        f"{name} holds the login or the key of a source address (line {', '.join(map(str, lines[:5]))}): renew that "
+        "password or token, then update the skill, or build it again, before you publish it. An update leaves your "
+        "[MANUAL] blocks as they are")}
+        for name, lines in (rules.files_with_login(skill_dir, data) if rules else {}).items()]
 
 
 # The number of export names the export gate's `package.top_exports` lists.
@@ -1569,6 +1599,7 @@ def _validate_export_gate(skill_dir):
             if isinstance(meta, dict):
                 meta_object = meta
                 required_issues, enum_issues, recommended_missing = validate_metadata_export_gate(meta)
+                required_issues += login_issues(skill_dir, meta)
             else:
                 # Valid JSON that is not an object (e.g. `[]`) has no fields to read.
                 required_issues = [{"severity": "high", "field": "metadata.json", "message": "metadata.json is not a JSON object"}]
