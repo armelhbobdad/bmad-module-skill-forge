@@ -53,7 +53,7 @@ the project and the home folder the URL stays as written. Read back, it is
 a `file://` URL with the absolute path: no other program, git included,
 expands a `~` in one.
 
-An address. No file and no message of SKF holds the login of one:
+An address. No brief, skill or report of SKF gets the login of one:
 `without_login` turns `https://<user>:<password>@<host>/o/r.git?token=<key>`
 into `https://<host>/o/r.git`. What stands before the host goes, a user name
 alone too, as it can be a token, but the user that ssh logs in as (`git@`)
@@ -153,10 +153,11 @@ _ONE_PART_RE = re.compile(r"[^/?#@:]*(?::\d+)?(?:/[^/?#]*)?(?:[?#]|\Z)")
 _VIEW_FIELDS = frozenset("rev tag branch ref sha commit at path subdirectory version v tab ref_type plain h id".split())
 # Where the path of an address ends, and a key can stand: behind a `;` or a `&` alone too, or an escaped mark.
 _TAIL_RE = re.compile("[?#;&]|%(?:3F|23|3B|26)", re.IGNORECASE)
-# A login in a message: as git quotes one, behind a scheme or before a host that it could not look up; and
-# `<user>:<password>@` before a host whose `/` or `:` starts a path. Of that one, _WORD_RE reads the whole word before
-# the `@` and _USER_RE finds the user in it, so a long word is read once and not again from each of its characters.
-_SAID_RE = re.compile(r"(?P<front>(?P<scheme>\b(?:[a-z]+\+)?(?:https?|ssh|git|ftps?)://)|"
+# A login in a message: as git quotes one, behind a scheme or before a host that it could not look up; as Python does,
+# which takes a password for a port; and `<user>:<password>@` before a host whose `/` or `:` starts a path. Of that one,
+# _WORD_RE reads the whole word before the `@` and _USER_RE finds the user in it, so a long word is read once and not
+# again from each of its characters.
+_SAID_RE = re.compile(r"(?P<front>(?P<scheme>\b(?:[a-z]+\+)?(?:https?|ssh|git|ftps?)://)|\bnonnumeric port: '|"
                       rf"\blook up (?=[^\s@/]+@{_HOST}(?:[\s:]|\Z)))(?P<login>[^\s'\"`<>/?#]*@)", re.IGNORECASE)
 _WORD_RE = re.compile(rf"(?<![^\s'\"`<>@])[^\s'\"`<>/?#@]+@(?={_HOST}(?::\d+)?(?P<end>[/:]))", re.IGNORECASE)
 _USER_RE = re.compile(r"(?<![\w.%+/@:-])(?!mailto:)[\w.%+-]+:(?!@)")
@@ -165,7 +166,7 @@ _USER_RE = re.compile(r"(?<![\w.%+/@:-])(?!mailto:)[\w.%+-]+:(?!@)")
 _KEY_NAME_RE = re.compile("token|secret|passw|credential|signature|session[_-]?id|(?<![a-z])key(?![a-z])|"
                           "(?:api|access|private|deploy|auth|app)key", re.IGNORECASE)
 _KEY_NAMES = frozenset({"sig", "auth", "pass", "pwd", "pat", "jwt"})
-_KEY_RE = re.compile(r"glpat-[\w-]{20,}|\w*[A-Za-z0-9]{20}\w*", re.ASCII)
+_KEY_RE = re.compile(r"glpat-[\w-]{20,}|(?=\w*?[A-Za-z0-9]{20})\w+", re.ASCII)
 _EXAMPLE_RE = re.compile(r"[<${].*|(?:[a-z]+[_-])*(?:password|pass|token)|user(?:name)?|your[_-].*|[*.x]+",
                          re.IGNORECASE | re.DOTALL)
 _BREAK_RE = re.compile(r"[\s'\"`<>]+")  # where an address in a text ends

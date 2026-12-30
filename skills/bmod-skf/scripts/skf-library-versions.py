@@ -247,16 +247,18 @@ def _lets_in(declared: str, major: tuple, place: str) -> bool:
 
 def _whole(text: bytes) -> str:
     """The hash of a text that is not read, without the login of each address in it and without each field of its `?...`
-    that holds a key: a renewed one is no other text, and no hash can give one away. A text with neither has the hash of
-    its bytes, as in 14.6.0 and 14.6.1, whose records hold that of any text: `compare` still knows it (OLD_HASHES)."""
+    that holds a key: a renewed one is no other text, and no hash can give one away. One of SOURCE_FIELDS stays whatever
+    its value looks like, since it can name the version. A text with neither has the hash of its bytes, as in 14.6.0 and
+    14.6.1, whose records hold that of any text: `compare` still knows it (OLD_HASHES)."""
     def bare(found: re.Match) -> bytes:
         *login, host = re.split(b"@|%40", found[2])
         ssh = found.string.endswith((b"ssh", b"SSH"), 0, found.start())  # its user is no login
         return found[0] if ssh and b":" not in b"".join(login) else found[1] + host
 
     def named(found: re.Match) -> bytes:
-        fields = re.split(b"(?i:&|%26)", found[3]) if found[2] else []
-        kept = [field for field in fields if not _load("skf-source-root").holds_login("?" + field.decode("latin-1"))]
+        fields = re.split(b"(?i:[&;]|%26|%3B)", found[3]) if found[2] else []
+        kept = [field for field in fields if re.split("(?i:=|%3D)", (text := field.decode("latin-1")))[0].lower()
+                in SOURCE_FIELDS or not _load("skf-source-root").holds_login("?" + text)]
         return found[0] if kept == fields else found[1] + (found[2] + b"&".join(kept) if kept else b"")
 
     whole = f"sha256:{hashlib.sha256(text).hexdigest()}"
