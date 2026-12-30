@@ -130,7 +130,7 @@ LIBRARIES, WRITER, SWIFT, MANIFEST = (load(name) for name in (
 
 
 @pytest.mark.parametrize("read, start, unit, end", [
-    (ROOT.without_login, "https://", "a:", "/@h.test/a"), (ROOT.in_message, "", "+", "@"), (ROOT.in_message, "", "(a:", ""),
+    (ROOT.without_login, "https://", "a:", "/@h.test/a"), (ROOT.in_message, "", "+", "@h.test/a"), (ROOT.in_message, "", "(a:", ""),
     (ROOT.in_message, "", "https://u:p@", ""), (lambda text: LIBRARIES._whole(text.encode()), "", "github:", ""),
     (lambda text: LIBRARIES._whole(text.encode()), "", "://", ""), (WRITER._looks_to_hold_a_key, "", "?a", "!"),
     (WRITER._looks_to_hold_a_key, "?", "token", "!="), (WRITER._AT_RE.match, "https://", "/@", ""),
