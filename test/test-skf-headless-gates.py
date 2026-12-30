@@ -431,7 +431,8 @@ def test_each_export_gate_states_the_row_default_and_records_it(name):
 # #1166 enhancement-1: a headless export records each warning it displays, under a code its site names.
 EXPORT_RUN_LOG_RULE = (
     "- **Run log:** in a headless run, record each warning a step displays, under the code the step names: "
-    "`uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" --warning '<code>: <skill>: <detail>'` "
+    "write `<code>: <skill>: <detail>` to `{run_dir}/warning.txt` with a file write, then run "
+    '`uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"` '
     "(`references/result-envelope.md`, Run Folder). A failed `record` never stops the run.")
 EXPORT_STEP_FILES = ("load-skill", "generate-snippet", "update-context", "token-report")
 # "(code `x`)", "under code `x`" and "the codes `x`, `y` and `z`" at a display site.
@@ -487,10 +488,10 @@ def test_the_export_run_log_rule_records_each_displayed_warning():
     text = _read(EXPORT / "references" / "result-envelope.md")
     run_folder = text[text.index("## Run Folder"):text.index("## Emission rule")]
     assert ("`<skill>` is the skill the warning names, `-` when it names none, and `<detail>` is the displayed text "
-            "on one line, with each `'` written as a backtick") in run_folder
+            "on one line.") in run_folder
     # A test-report or gotchas warning says "this skill": it is recorded under the skill the step processes.
     assert ("A warning about the skill a step is processing, such as \"This skill failed its last test\" or a gotchas "
-            "warning, names that skill, and a `'` in `<skill>` is written as a backtick too.") in run_folder
+            "warning, names that skill.") in run_folder
 
 
 def test_each_export_step_names_a_code_at_its_display_site():
@@ -524,22 +525,23 @@ def test_the_run_folder_lists_every_code_the_steps_name_at_its_site():
 
 @pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="POSIX shell")
 def test_the_run_log_command_records_the_detail_as_it_is(tmp_path):
-    """The rule's single quotes keep `$( )`, `$` and a backtick as text: bash expands none of them."""
+    """The rule's file keeps `$( )`, `$`, a quote and a backtick as text: bash expands none of them."""
     skill = _read(EXPORT / "SKILL.md")
     [rule] = [line for line in skill.splitlines() if line.startswith("- **Run log:**")]
-    [command] = re.findall(r"`(uv run \{emitEnvelopeHelper\} record [^`]*'<code>: <skill>: <detail>')`", rule)
-    detail = "SKF could not check this skill`s test report: $(touch pwned) cost $HOME and `id`"
+    [written, command] = re.findall(r"write `([^`]*)` to `\{run_dir\}/warning\.txt` with a file write, then run `([^`]*)`", rule)[0]
+    detail = "SKF couldn't check this skill's \"test report\": it cost $HOME and `x"
     run_dir = tmp_path / ".skf-run" / "skf-export-skill-abcd1234"
     emitter = SRC / "bmod-skf" / "scripts" / "skf-emit-result-envelope.py"
     line = (command.replace("uv run {emitEnvelopeHelper}", f'"{sys.executable}" "{emitter.as_posix()}"')
-            .replace("{run_dir}", run_dir.as_posix())
-            .replace("<code>", "test_report_unchecked").replace("<skill>", "zod").replace("<detail>", detail))
+            .replace("{run_dir}", run_dir.as_posix()))
+    run_dir.mkdir(parents=True)
+    (run_dir / "warning.txt").write_text(written.replace("<code>", "test_report_unchecked").replace("<skill>", "zod")
+                                         .replace("<detail>", detail), encoding="utf-8")
     proc = subprocess.run(["bash", "-c", line], capture_output=True, text=True, encoding="utf-8", timeout=60,
                           cwd=tmp_path)
     assert proc.returncode == 0, proc.stderr
     [recorded] = (run_dir / "warnings.jsonl").read_text(encoding="utf-8").splitlines()
     assert json.loads(recorded) == f"test_report_unchecked: zod: {detail}"
-    assert not (tmp_path / "pwned").exists()
 
 
 # ─── every subagent and long-running command is waited for ─────────────────

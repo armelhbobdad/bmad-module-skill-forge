@@ -2230,7 +2230,7 @@ def test_audit_section_documents_upstream_the_baseline_and_label_differences():
                   "A stack built before SKF recorded these hashes stops with `no-baseline` (exit `3`)",
                   "A stack with a version 1 provenance map is still audited as before, its exports as one list, since that map names no "
                   "library: build it again with `@Ferris SS` to have its cited lines compared",
-                  "library versions or the files that show how two libraries work together (`co_import_files`)"):
+                  "signatures, new exports or the files that show how two libraries work together (`co_import_files`)"):
         assert token in stack, token
     report = _read(SRC / "skf-audit-skill" / "references" / "report.md")
     assert "The skill matches the source at `{audit_ref}`" in report
@@ -2241,7 +2241,7 @@ def test_audit_section_documents_upstream_the_baseline_and_label_differences():
     assert "`@Ferris US <name> --target-ref <upstream_ref>`" in output and "whatever the drift score" in output
     assert "CLEAN means the skill matches the source at the ref the audit read: the ref it was built from, or the " \
            "newer ref `[C]` audits" in output
-    assert "For a code-mode stack it means only that no cited export went missing among the lines that could be compared" in output
+    assert "For a code-mode stack it means only that no cited export went missing and no library moved to another major version, among those that could be compared" in output
     assert "the source it was built from;" not in output
     assert "ready to export" not in output
     [row] = [line for line in _read(WORKFLOWS).splitlines() if line.startswith("| AS | `SKF_AUDIT_RESULT_JSON`")]
@@ -3918,12 +3918,15 @@ _READS_A_COMMIT = re.compile(r"source_commit|(?<!pre-)\bcommits?\b(?!-dir)|rev-p
                              r"|commit_sha|branches/|git/refs?/|\b(?-i:HEAD)\b|\bgit\b[^\n`]*\b(?:log|show|describe)\b", re.I)
 _CHECKS_THE_TREE = re.compile(r"uncommitted|not (?:yet )?committed|local(?:ly)? modif|--porcelain|update-index|\bdirty\b|\bworking[- ]tree\b"
                               r"|\bgit\b[^\n`]*\b(?:status|diff|stash|ls-files)\b", re.I)
-# What Stack Skill and its render script say of a commit today, each once: a field that no step fills, and the folder swap.
+# What Stack Skill and its render script say of a commit today, each once: the map's field, what goes there and how the script
+# writes its keys, the folder swap, and the commit that a project's manifest pins a library to, which is none of the project's own.
 _STACK_COMMIT_WORDS = dict.fromkeys((
     '"source_commit": {"{repo_1}": "{hash_1}", "{repo_2}": "{hash_2}"}', '"source_commit": null', "(`source_repo` / `source_commit` / `source_ref`)",
-    "`source_repo` and `source_commit` capture the upstream anchor(s)", "(`source_repo`, `source_commit`, `source_ref`) are `null`",
+    "`source_repo` and `source_commit` capture the upstream anchor(s)", "and the commit that is checked out",
+    "each key of source_commit and", "the keys of its source_commit and source_ref", '("source_commit", "source_ref")',
+    "source_repo and source_commit in the form a map records", "(`source_repo`, `source_commit`, `source_ref`) are `null`",
     "`source_repo`, `source_commit` and `generated_at`", "source_commit, source_ref and generated_at)", "which §9 commits whole",
-    "### 9. Commit Staging Directory"), 1)
+    "### 9. Commit Staging Directory", "a second sha256 of its commit, its branch or what stands beside the version in its tag"), 1)
 # What Create Skill's extract step says of one, and how often: where the capture is described, the field of the run's record,
 # and the default branch.
 _EXTRACT_COMMIT_WORDS = {"source-commit capture, version reconciliation": 1, "Source Commit Capture and Version Reconciliation": 2,
@@ -3999,7 +4002,7 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
                         (unavailable, '"source_commit"'),
                         # A failed clone keeps the ref resolve picked, and the steps read the files at it.
                         (access, "bind `source_ref` ← `source_ref` when it is not null and as **The Ref Without Git** below says otherwise, and extract with the Quick tier strategy"),
-                        (access, "uv run {sourceTreeHelper} ref --source-repo='{source_repo}' --brief \"{brief_path}\""),
+                        (access, "uv run {sourceTreeHelper} ref --brief \"{brief_path}\""),
                         (access, "Keep `{source_root}` the remote URL and `source_commit` null"),
                         (resolve, "out.update(source_ref=ref, ref_kind=kind)"),
                         *((text, "'repos/{github_repo}/git/trees/{source_ref}?recursive=1'") for text in (
@@ -4016,7 +4019,7 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
     assert '"source_ref"' not in unavailable, "a failed clone keeps no ref: the docs say source_ref names it"
     assert _beyond({**create, **stack, "protocols": protocols, "render": render}, _CHECKS_THE_TREE) == [], _DOCS_FOLLOW
     assert _beyond({"extract": extract}, _READS_A_COMMIT, _EXTRACT_COMMIT_WORDS) == [], _DOCS_FOLLOW
-    # Stack Skill: the map's field, no field in metadata.json, no step that fills the map's, the two citation forms.
+    # Stack Skill: the map's field and what goes there, no field in metadata.json, the two citation forms.
     schema = stack["skills/skf-create-stack-skill/assets/provenance-map-schema.md"]
     assert '"source_commit": {"{repo_1}": "{hash_1}"' in schema and '"source_commit": null' in schema
     contract = _slice(stack["skills/skf-create-stack-skill/assets/metadata-contract.md"], "```json", "\n```\n")
@@ -4070,7 +4073,8 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
         "Create Skill, docs only": ("(`[EXT:...]`) | `null`",),
         "Stack Skill, from your project's code": (
             "in your own code or in a library's installed copy | Not in `metadata.json`.",
-            "no step of the workflow says which commit goes there, so do not rely on it"),
+            "names the commit that was checked out when the stack was built, or `null` outside git", "In a stack that an older release built, do not rely on "
+            "this field"),
         "Stack Skill, composed from other skills": ("(`[from skill: ...]`) | None",),
         "Quick Skill": ("Nothing for its exports, and it keeps no provenance map.", "Only the tag or ref Quick Skill read (empty for the default branch)"),
     }.items():
@@ -4754,7 +4758,7 @@ def test_no_page_or_skill_names_a_publish_command_the_skills_cli_lacks():
             assert stale not in flat, (name, stale)
     official = _slice(_read(SRC / "skf-export-skill" / "references" / "summary.md"), "**If `official`:**",
                       "**If `internal`:**")
-    assert re.search(r"^npx skills\S* add https://github\.com/<owner>/<repo>/tree/<ref>/\{package_path\}$", official, re.M)
+    assert re.search(r"^npx skills\S* add 'https://github\.com/<owner>/<repo>/tree/<ref>/\{package_path\}'$", official, re.M)
     first = "that short form installs only one of them: the one whose folder name sorts first, which may not be the newest"
     assert f"With several versions, {first}." in official
     assert "`<ref>` the branch or tag you pushed):" in official

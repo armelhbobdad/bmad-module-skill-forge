@@ -12,12 +12,11 @@ Produces a refined architecture document: gaps filled, issues flagged and improv
 ## Conventions
 
 - Bare paths (e.g. `references/<name>.md`) resolve from the skill root, inside a `references/` file too: only a stage's frontmatter `nextStepFile` names a file beside it.
-- `references/` holds the workflow stages, chained by frontmatter `nextStepFile`, and the files they load: `finding-storage.md` (steps 2 to 5), `refinement-rules.md` and `exit-codes.md`.
 - **Module-level path exception:** bare paths beginning with `knowledge/` or `shared/` resolve from the SKF module root ({project-root}/_bmad/skf/scripts/), not the skill root.
 - **Other SKF skills:** no stage reads another skill's folder: files several skills read sit in `shared/references/`.
 - `{skill-root}` resolves to this skill's installed directory (where `customize.toml` lives, if present).
 - `{project-root}`-prefixed paths resolve from the project working directory.
-- `{skill-name}` resolves to the skill directory's basename.
+- Commands need a POSIX shell. Keep the quotes they show, or a value's text may run: in single quotes write its `'` as `'\''`, in double quotes put `\` before its `"`, `$`, `` ` `` and `\`. Put double quotes around a bare path, a helper's too.
 
 ## Role
 

@@ -38,7 +38,7 @@ To publish the staged skill byte for byte: the deliverables to `{skill_package}`
 **Ownership check.** Run it before creating any directory, `{forge_version}` included. Use `{skillInventoryHelper}` (SKF's `skf-skill-inventory.py` helper under the module root) and run:
 
 ```bash
-uv run {skillInventoryHelper} {skills_output_folder} --skill {name} --write-check --write-version '{version}' --forge-data-folder {forge_data_folder}
+uv run {skillInventoryHelper} "{skills_output_folder}" --skill '{name}' --write-check --write-version '{version}' --forge-data-folder "{forge_data_folder}"
 ```
 
 `--forge-data-folder` only tells the helper whether both settings name one folder, so the brief and forge files there count as SKF output.
@@ -67,7 +67,7 @@ The promotion (§3) creates them. An existing `{skill_package}` is replaced whol
 `extraction-rules.yaml` records the language and the ast-grep rules this extraction used, for reproducibility, and it is the one file this step generates. `{extractionInventoryHelper}` writes it from the extraction inventory step 3 §5 wrote, `{extraction_inventory}` (`{project-root}/_bmad-output/.skf-stage/{skill-name}.inventory.json`): its `extraction_rules` (`recipe_set`, the `recipes` ids the runner ran, its `scope` and `ast_grep_version`), its `tier` and extraction mode, the brief's `language`, and `supplementary_patterns`: each `find_code` pattern, with its node kind, that an export step 3 added at T1 records as its `ast_recipe`, so the file names the patterns the extraction used beside its recipes (a recipe id, a rule label such as `rust-pub-items (inline rule: ...)` and a value ast-grep refuses as a pattern are left out). Use `{extractionInventoryHelper}` (SKF's `skf-extraction-inventory.py` helper under the module root) and `{atomicWriteHelper}` (SKF's `skf-atomic-write.py` helper under the module root, which §4's flip goes through); if either is missing, **HARD HALT** (exit code 3, `helper-missing`, phase `generate-artifacts`): "Cannot generate the artifacts: {the missing script} is missing. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run create-skill." From `{project-root}`, write it into the staging folder, so the promotion carries it with the rest:
 
 ```bash
-uv run {extractionInventoryHelper} rules --inventory "{extraction_inventory}" --language "{brief.language}" --target "<staging-skill-dir>/extraction-rules.yaml"
+uv run {extractionInventoryHelper} rules --inventory "{extraction_inventory}" --language='{brief.language}' --target "<staging-skill-dir>/extraction-rules.yaml"
 ```
 
 When it exits non-zero, **HARD HALT** (exit code 4, `write-failed`, phase `generate-artifacts`), with `"path"` the staged `extraction-rules.yaml`: "Cannot write extraction-rules.yaml: {the helper's message}. Check permissions and disk space." Nothing has been promoted yet.
@@ -112,7 +112,7 @@ Create or update the `active` symlink at `{skill_group}/active` pointing to `{ve
 
 ```bash
 uv run {atomicWriteHelper} flip-link \
-  --link {skill_group}/active \
+  --link "{skill_group}/active" \
   --target='{version}'
 ```
 
@@ -178,13 +178,13 @@ Index the generated skill artifacts into a QMD collection so that audit-skill an
 **Whose collection it is.** QMD's index is shared by every project and every checkout on the machine, and each one names a skill's collections alike, so first check whose folder `{name}-extraction` indexes, from `{project-root}`:
 
 ```bash
-uv run {qmdPortfolioSimilarityHelper} owner {name}-extraction --project-root "{project-root}" --own-folder "{skills_output_folder}" --own-folder "{forge_data_folder}"
+uv run {qmdPortfolioSimilarityHelper} owner '{name}-extraction' --project-root "{project-root}" --own-folder "{skills_output_folder}" --own-folder "{forge_data_folder}"
 ```
 
 When it prints `"state": "other"`, the collection indexes a folder in another checkout: one that exists in a git checkout outside this project's folders (`{project-root}`, `{skills_output_folder}` and `{forge_data_folder}`), or one in a git worktree nested in them. Replacing it would point that checkout's collection at this one. Leave it as it is: run nothing else in this section (no `remove`, `add`, embed or registration), and go on to §6b. Drop this project's registry entry of that name, so no later step reads the other checkout's files as this skill's, then record the warning: step 8 lists it with the run's other warnings:
 
 ```bash
-uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" --name {name}-extraction
+uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" --name '{name}-extraction'
 uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "QMD collection {name}-extraction indexes another checkout's folder, so this run left it as it is and indexed nothing for this skill. qmd collection show {name}-extraction names that folder: remove the collection once that checkout no longer needs it, then re-run Create Skill."
 ```
 
@@ -193,23 +193,23 @@ Any other answer (`absent`, `ours`, or `unknown`, a non-zero exit, no JSON or no
 **Collection creation:** Create (or replace) a QMD collection from the skill artifacts. When `qmd collection add` fails after the `remove`, the collection is gone from QMD, so its registry entry goes too:
 
 ```bash
-qmd collection remove {name}-extraction 2>/dev/null  # no-op if new
-if qmd collection add {skill_package} --name {name}-extraction --mask "**/*"; then
-  qmd embed --collection {name}-extraction > "{run_dir}/qmd-embed-extraction.log"
+qmd collection remove '{name}-extraction' 2>/dev/null  # no-op if new
+if qmd collection add "{skill_package}" --name '{name}-extraction' --mask "**/*"; then
+  qmd embed --collection '{name}-extraction' > "{run_dir}/qmd-embed-extraction.log"
 else
-  uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" --name {name}-extraction
+  uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierConfig}" --name '{name}-extraction'
 fi
 ```
 
-Scope the embed to this collection: an unscoped `qmd embed` re-embeds every collection. If the installed qmd CLI lacks `--collection`, before the block above run `uv run {forgeTierRwHelper} read --target "{forgeTierConfig}" --fresh-within-hours 24 --name {name}-extraction`, skip the embed when its `fresh` is true, and warn in evidence-report.
+Scope the embed to this collection: an unscoped `qmd embed` re-embeds every collection. If the installed qmd CLI lacks `--collection`, before the block above run `uv run {forgeTierRwHelper} read --target "{forgeTierConfig}" --fresh-within-hours 24 --name '{name}-extraction'`, skip the embed when its `fresh` is true, and warn in evidence-report.
 
-**Check that the embed ran.** When the freshness check skipped the embed, bind `{extraction_embed_pending}` ← false and skip this check. Otherwise use `{qmdPortfolioSimilarityHelper}` (SKF's `skf-qmd-portfolio-similarity.py` helper under the module root) and run `uv run {qmdPortfolioSimilarityHelper} verify-collection "{name}-extraction" --embed-log "{run_dir}/qmd-embed-extraction.log"`. It prints `{name, documents, embedded}`: `documents` is the file count QMD lists for the collection (null from a QMD that lists bare names), which `qmd collection add` sets before any vector is built, and `embedded` is false when the embed printed `Another embed process is already running. Skipping.`: another embed held QMD's index, so this one exited 0 and built no vector. Bind `{extraction_embed_pending}`:
+**Check that the embed ran.** When the freshness check skipped the embed, bind `{extraction_embed_pending}` ← false and skip this check. Otherwise use `{qmdPortfolioSimilarityHelper}` (SKF's `skf-qmd-portfolio-similarity.py` helper under the module root) and run `uv run {qmdPortfolioSimilarityHelper} verify-collection '{name}-extraction' --embed-log "{run_dir}/qmd-embed-extraction.log"`. It prints `{name, documents, embedded}`: `documents` is the file count QMD lists for the collection (null from a QMD that lists bare names), which `qmd collection add` sets before any vector is built, and `embedded` is false when the embed printed `Another embed process is already running. Skipping.`: another embed held QMD's index, so this one exited 0 and built no vector. Bind `{extraction_embed_pending}`:
 
 - `embedded` true and `documents` above 0 or null: false. Register the collection below with no `status`.
 - `embedded` false: true. Record the warning `QMD embed skipped for {name}-extraction: another qmd embed was running, so the collection has no vectors yet. Run qmd embed -c {name}-extraction once it ends`.
 - Anything else (`documents` 0, `embedded` null, a non-zero exit, no JSON, or no helper path): true. Record the warning `QMD embed verification failed for {name}-extraction: the collection may not be searchable yet. Run qmd embed -c {name}-extraction`.
 
-Record a warning with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "<the warning>"`: step 8 lists it with the run's other warnings.
+Record a warning with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '<the warning>'`: step 8 lists it with the run's other warnings.
 
 **Registry update:** only when `qmd collection add` succeeded, register the collection. The helper replaces the entry with the same `name`, or appends one, and stamps its `created_at` from the clock. Add `"status": "pending"` to the object when `{extraction_embed_pending}` is true, as Brief Skill marks a brief whose embed check failed:
 

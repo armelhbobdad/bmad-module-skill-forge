@@ -1,0 +1,7 @@
+type: added
+scope: skf-audit-skill
+summary: |
+  Audit Skill now also compares the library versions of a code-mode stack. When a stack is built, Create Stack Skill records in `provenance-map.json` (`library_versions`) which version of each library your project uses, and the audit compares it with your project. A library that moved to another major version (in npm and Cargo also another minor version of a 0.x) is MEDIUM drift, so the score is SIGNIFICANT, even when every cited line reads as before.
+  The version comes from the lock file, else from a declaration that lets in one major version only. A change inside one major version and a library that cannot be compared are listed and counted beside the score, not graded. A library that cannot be compared also adds a warning such as `library_versions_not_compared: 2 of 8`. Versions never stop an audit, and nothing is installed or run to read them. The Audit Skill section of the workflows page names the files that are read, and what is not compared.
+  When a version comes from a URL or from a git, path or registry source, only the version in it and hashes of the rest are recorded.
+prs: [1511]

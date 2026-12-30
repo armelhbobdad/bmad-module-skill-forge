@@ -33,7 +33,7 @@ A `run_dir` that holds a double quote, a backtick or a `$` names no run folder: 
   for f in headless-decisions.jsonl warnings.jsonl resolver-warning.txt; do if [ -f "{run_dir}/$f" ]; then cat "{run_dir}/$f" >> "{earlier_run_dir}/$f"; fi; done; rm -rf "{run_dir}"
   ```
 
-- **It exits non-zero** (the folder is gone, or the value names no run folder of this workflow): keep this session's `{run_dir}` and delete nothing. Run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning 'resumed-without-run-folder: <the run_dir the report names, or none>: the decisions and warnings recorded before this session are not in this result'`, a single quote in it written as a backtick (if it fails, go on).
+- **It exits non-zero** (the folder is gone, or the value names no run folder of this workflow): keep this session's `{run_dir}` and delete nothing. Write `resumed-without-run-folder: <the run_dir the report names, or none>: the decisions and warnings recorded before this session are not in this result` to `{run_dir}/warning.txt` with a file write and run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"` (if it fails, go on).
 
 ### 4. Determine Next Step
 

@@ -183,14 +183,14 @@ def test_an_old_qmd_skips_a_fresh_embed_and_logs_it():
     temporal = _section(_read(REFS / "fetch-temporal.md"), "**Scope the embed:**", "\n")
     assert ("If the installed `qmd` CLI does not accept `--collection`, before the block above run `uv run "
             "{forgeTierRwHelper} read --target \"{forgeTierConfig}\" --fresh-within-hours 24 --name "
-            "\"{skill-name}-temporal\"`, and when its `fresh` is true skip the embed and log the skip in the "
+            "'{skill-name}-temporal'`, and when its `fresh` is true skip the embed and log the skip in the "
             "evidence report.") in temporal
     rollback = _section(_read(REFS / "fetch-temporal.md"), "**Rollback rule:**", "\n")
     assert "warn in the evidence report and register nothing below" in rollback
     generate = _read(REFS / "generate-artifacts.md")
     assert ("Scope the embed to this collection: an unscoped `qmd embed` re-embeds every collection. If the installed "
             "qmd CLI lacks `--collection`, before the block above run `uv run {forgeTierRwHelper} read --target "
-            "\"{forgeTierConfig}\" --fresh-within-hours 24 --name {name}-extraction`, skip the embed when its "
+            "\"{forgeTierConfig}\" --fresh-within-hours 24 --name '{name}-extraction'`, skip the embed when its "
             "`fresh` is true, and warn in evidence-report.") in generate
 
 

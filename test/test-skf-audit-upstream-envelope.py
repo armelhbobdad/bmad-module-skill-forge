@@ -173,7 +173,7 @@ def test_the_upstream_check_is_one_helper_call():
 def test_c_reads_the_upstream_ref_into_a_private_tree():
     section = _checkout()
     resolve = _fenced(section, "{sourceTreeHelper} resolve")
-    assert resolve == ('uv run {sourceTreeHelper} resolve --source-repo=\'{source_repo}\' --source-root '
+    assert resolve == ('uv run {sourceTreeHelper} resolve --metadata "{resolved_skill_package}/metadata.json" --source-root '
                        '"{source_root}" --target-ref=\'{upstream_ref}\' --timeout "{tree_timeout}"')
     assert "--update-clone" not in resolve
     flow = _flow(section)
@@ -391,7 +391,7 @@ def upstream(tmp_path, monkeypatch):
         return json.loads(proc.stdout)
 
     baseline = _git(clone, "rev-parse", "HEAD")
-    values = {"{source_root}": str(clone), "{source_repo}": URL, "{tree_timeout}": "100"}
+    values = {"{source_root}": str(clone), "{tree_timeout}": "100"}
     return clone, baseline, release, run, values
 
 
@@ -401,7 +401,7 @@ def test_a_tag_pinned_clone_reads_unchanged_then_moved_and_c_leaves_it_alone(ups
     clone, baseline, release, run, values = upstream
     # the map records no commit, as an older one: the helper then takes metadata.json's
     check, files = _upstream_call(tmp_path / "pkg", {"source_commit": None, "source_ref": "v1.0.0"},
-                                  {"source_commit": baseline, "source_ref": "v1.0.0"})
+                                  {"source_commit": baseline, "source_ref": "v1.0.0", "source_repo": URL})
     values.update(files)
     result = run(check, values)
     assert (result["status"], result["upstream_ref"]) == ("unchanged", None)
@@ -491,7 +491,7 @@ def test_the_tier_override_input_wins():
     assert ("the helper reads `{sidecar_path}/forge-tier.yaml` and applies the override chain: the invocation's "
             "`tier_override` input wins, then `tier_override` in `{sidecar_path}/preferences.yaml`, then the detected "
             "tier, each only when it is one of Quick, Forge, Forge+ or Deep") in tier
-    assert '--tier-override="{tier_override}"' in _read(INIT)
+    assert "--tier-override='{tier_override}'" in _read(INIT)
     found = _flow(_slice(_read(INIT), "**If found** (exit 0 with `exists` true)", "\n"))
     assert "log the tier with its `tier_source` (`invocation`, `override` or `detected`)" in found
     headless = _slice(_read(SKILL), "| **Headless** |", "\n")

@@ -338,7 +338,7 @@ Gap-driven spot-checks read source at pinned line numbers: verifying
 against a drifted tree silently produces wrong results (symbols appear at
 unintended locations). Re-sync the workspace before re-running:
 
-  git -C "{source_root}" checkout {checkout_target}
+  git -C {typed_root} checkout {checkout_target}
 {record_hint}
 Or, to intentionally proceed against the current workspace HEAD (accepting
 that spot-checks will read bytes that differ from the pinned commit),
@@ -355,7 +355,7 @@ Workspace HEAD does not match the commit this skill was pinned against.
 Test-skill verifies against the source the skill was extracted from.
 Testing against a drifted tree produces false gaps and mismatches. Re-sync:
 
-  git -C "{source_root}" checkout {checkout_target}
+  git -C {typed_root} checkout {checkout_target}
 {record_hint}
 Or re-run test-skill with `--allow-workspace-drift` to test against the
 current workspace (accepts that findings reflect HEAD, not the pin)."""
@@ -383,14 +383,14 @@ UNSET_REFS = frozenset({"", "null", "none"})
 # The way back is `checkout -`, which returns to a branch or to a commit HEAD
 # was detached at (`git switch -` takes a branch only), run with `-C` in the
 # folder's own repository, as the checkout line is: a hint formatted with
-# source_root.
+# typed_root.
 RECORD_HINTS = {
     "update-skill": (
         "\nThat checkout moves the whole repository the folder is in: a skill\n"
         "committed to it after the pin leaves the disk, and update-skill cannot\n"
         "find it, until you return the repository to where it was:\n"
         "\n"
-        '  git -C "{source_root}" checkout -\n'
+        '  git -C {typed_root} checkout -\n'
         "\n"
         "Or run update-skill without `--from-test-report`, then re-run test-skill.\n"
         "An update that writes records the folder's current commit; one that\n"
@@ -402,7 +402,7 @@ RECORD_HINTS = {
         "committed to it after the pin leaves the disk, and test-skill cannot\n"
         "find it, until you return the repository to where it was:\n"
         "\n"
-        '  git -C "{source_root}" checkout -\n'
+        '  git -C {typed_root} checkout -\n'
         "\n"
         "Or run update-skill, then re-run test-skill. An update that writes\n"
         "records the folder's current commit; one that finds no change keeps\n"
@@ -427,9 +427,9 @@ FETCH_COMMIT = """
 If the remote still has it, this brings it here (git says `not our ref` when
 it does not); then re-run {workflow}:
 
-  git -C "{source_root}" fetch origin {pinned_commit}
+  git -C {typed_root} fetch origin {pinned_commit}
 """
-CHECKOUT_COMMIT = '  git -C "{source_root}" checkout {pinned_commit}\n'
+CHECKOUT_COMMIT = '  git -C {typed_root} checkout {pinned_commit}\n'
 UPDATE_INSTEAD = {
     "update-skill": """
 Or leave out `--from-test-report`: a normal update that writes records the
@@ -455,6 +455,14 @@ def missing_commit_text(source_root: Path, pinned_commit: str, workflow: str, lo
     if len(pinned_commit) == 40 and _git(["config", "remote.origin.url"], cwd=source_root)[0] == 0:
         text += FETCH_COMMIT + ("" if local else CHECKOUT_COMMIT)
     return text + (UPDATE_INSTEAD[workflow] if local else "") + "\n"
+
+
+def typed_folder(folder: Path) -> str:
+    """The folder as the commands of a halt message type it: in double quotes, as before. One whose name holds a
+    character a POSIX shell reads inside them (`!` in an interactive one) goes in single quotes; cmd.exe knows no others
+    than the double ones."""
+    text = str(folder)
+    return shlex.quote(text) if os.name != "nt" and re.search(r'["$`\\!]', text) else f'"{text}"'
 
 
 def is_local_folder(source_root: Path, ref: str) -> bool:
@@ -484,7 +492,7 @@ def build_halt_message(
     record_hint = ""
     local = is_local_folder(source_root, ref)
     if local:
-        record_hint = RECORD_HINTS[workflow].format(source_root=str(source_root))
+        record_hint = RECORD_HINTS[workflow].format(typed_root=typed_folder(source_root))
     missing = missing_commit_text(source_root, pinned_commit, workflow, local)
     template = RESYNC_RE.sub(missing, HALT_MESSAGES[workflow]) if missing else HALT_MESSAGES[workflow]
     return template.format(
@@ -492,6 +500,7 @@ def build_halt_message(
         pinned_commit=pinned_commit,
         source_ref=ref_display,
         source_root=str(source_root),
+        typed_root=typed_folder(source_root),
         head_sha=head_sha_full,
         checkout_target=checkout_target,
         record_hint=record_hint,

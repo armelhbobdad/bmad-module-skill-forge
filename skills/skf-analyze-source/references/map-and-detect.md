@@ -67,7 +67,7 @@ Which unit imports which, how many files import each unit, which units are impor
 Run this once per project path with a qualifying unit, the `{i}`-th entry of `project_paths[]` (`{project_path}`), with `{source_root}` its scan root. `units-from` writes the units JSON of that project path from {unitsFile}: each qualifying unit's name, path and own manifest's name and ecosystem, from which the import helper works out the names other code imports the unit by. Add `--module='<unit name>=<import name>'` to it (repeatable) only for a folder without a manifest that code imports by name: a Python package folder (`auth=acme`) or a Go package inside a module (`auth=example.com/svc/internal/auth`). `{run_dir}/manifests-{i}.json` is the manifest scan scan-project wrote; when it is missing, as in a session that resumed the report without its earlier run folder, run `uv run {scanManifestsHelper} scan "{source_root}" > "{run_dir}/manifests-{i}.json"` first.
 
 ```bash
-uv run {countImportsHelper} units-from --units-file "{unitsFile}" --project-path "{project_path}" > "{run_dir}/units-{i}.json"
+uv run {countImportsHelper} units-from --units-file "{unitsFile}" --project-path='{project_path}' > "{run_dir}/units-{i}.json"
 uv run {countImportsHelper} count "{source_root}" --units "{run_dir}/units-{i}.json" --deps "{run_dir}/manifests-{i}.json" > "{run_dir}/imports-{i}.json"
 uv run {countImportsHelper} summary "{run_dir}/imports-{i}.json" --manifests "{run_dir}/manifests-{i}.json"
 uv run {countImportsHelper} summary "{run_dir}/imports-{i}.json" --format markdown

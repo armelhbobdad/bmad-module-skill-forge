@@ -25,7 +25,7 @@ and display the line it prints verbatim. Write the payload as valid JSON: in the
 Each workspace package of the §2 manifest scan with its own manifest is a candidate boundary, the scan root's own package (boundary path `.`) too when its manifest is not `private` and the scan's `candidates[]` lists `.` (code of its own beside the workspace, as a Cargo root `[package]` holds), less a member outside the folders `scope_hint` focuses on or under a folder it skips. For candidate `{c}`, write its boundary path to `{run_dir}/boundary-{c}.txt` with a file write, never `echo` or a heredoc, and classify it from its own manifest and files, which the call lists in `{run_dir}/tree-{c}.txt` (every file for the scan root's package):
 
 ```bash
-uv run {shapeDetectHelper} --repo-url "{project_path}" --manifests-file "{run_dir}/manifests-1.json" --manifest-dir "{scan_root}" --member="$(cat "{run_dir}/boundary-{c}.txt")" --tree-file "{run_dir}/tree.txt" --member-tree-to "{run_dir}/tree-{c}.txt"
+uv run {shapeDetectHelper} --repo-url='{project_path}' --manifests-file "{run_dir}/manifests-1.json" --manifest-dir "{scan_root}" --member="$(cat "{run_dir}/boundary-{c}.txt")" --tree-file "{run_dir}/tree.txt" --member-tree-to "{run_dir}/tree-{c}.txt"
 ```
 
 - **Exit 2:** when `tree-{c}.txt` is empty (git tracks none of the member's files: an untracked or submodule folder), a trivial member; leave it out. Otherwise HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope-split:4a`): "Shape detection failed for <boundary path>: {the `error` its stderr JSON names}."
@@ -47,7 +47,7 @@ Each boundary's skill name is its `names[].name`: boundaries whose names would c
 uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning 'coexistence: {name} exists, forging {name}-wiki alongside'
 ```
 
-(a single quote in the name written as a backtick; if the command fails, go on). Then append `{coexistence_suffix}` to every name that does not already end with it, when it is non-empty.
+(if it fails, go on). Then append `{coexistence_suffix}` to every name that does not already end with it, when it is non-empty.
 
 ### 5a. Generate Multi-Scope Patterns
 
@@ -55,7 +55,7 @@ For boundary `{i}`, detect its language from `tree-{c}.txt`, the file list §4a 
 
 ```bash
 uv run {detectLanguageHelper} --tree-file "{run_dir}/tree-{c}.txt"
-uv run {detectLanguageHelper} scope-patterns --tree-file "{run_dir}/tree-{c}.txt" --language <its language>
+uv run {detectLanguageHelper} scope-patterns --tree-file "{run_dir}/tree-{c}.txt" --language='<its language>'
 ```
 
 ### 6a. Build Multi-Scope

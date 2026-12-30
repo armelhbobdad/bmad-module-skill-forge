@@ -34,7 +34,7 @@ Read the upstream brief path from `{brief_path}` (passed by the forger from AN's
 Validate the upstream brief against the schema:
 
 ```bash
-uv run {validateBriefSchemaHelper} {brief_path} > "{run_dir}/upstream-validation.json"
+uv run {validateBriefSchemaHelper} "{brief_path}" > "{run_dir}/upstream-validation.json"
 ```
 
 The script writes JSON `{valid, errors[], warnings[], halt_reason, brief}` to `{run_dir}/upstream-validation.json`.
@@ -63,10 +63,10 @@ Nothing the upstream brief carries is rebuilt or dropped: §4's writer starts fr
 Invoke doc detection to discover documentation URLs for the source repo, keeping its JSON in the run folder:
 
 ```bash
-uv run {detectDocsHelper} --repo-url='{source_repo}' [--ref='{target_ref}'] > "{run_dir}/detected.json"
+uv run {detectDocsHelper} --brief "{brief_path}" [--at-target-ref] > "{run_dir}/detected.json"
 ```
 
-Pass `--ref` when the brief holds a `target_ref` and the run's `tier`, which preflight.md bound with any `tier_override` applied, as Create Skill does, is not `Quick`: the helper then reads the README and the `docs/` folder at the version Create Skill reads, not at the default branch. Leave it out otherwise: at Quick tier Create Skill reads the default branch.
+Pass `--at-target-ref` when the brief holds a `target_ref` and the run's `tier`, which preflight.md bound with any `tier_override` applied, as Create Skill does, is not `Quick`: the helper then reads the README and the `docs/` folder at the version Create Skill reads, not at the default branch. Leave it out otherwise: at Quick tier Create Skill reads the default branch.
 
 **Handle exit codes:**
 
@@ -80,7 +80,7 @@ Pass `--ref` when the brief holds a `target_ref` and the run's `tier`, which pre
 **Merge via the canonical helper.** `{mergeDocUrlsHelper}` is SKF's `skf-merge-doc-urls.py` helper under the module root; HALT if it is missing. It maps each detected entry to the brief's `{url, label, source}`, reads the upstream brief's `doc_urls` itself and merges the two, so no entry is typed here:
 
 ```bash
-uv run {mergeDocUrlsHelper} --scope-type "{scope_type}" --detected-file "{run_dir}/detected.json" --existing-brief "{brief_path}" > "{run_dir}/doc-urls-merged.json"
+uv run {mergeDocUrlsHelper} --scope-type='{scope_type}' --detected-file "{run_dir}/detected.json" --existing-brief "{brief_path}" > "{run_dir}/doc-urls-merged.json"
 ```
 
 §4 hands the writer that file: its `doc_urls` are the merged list, every upstream entry kept with its `source`. On a non-zero exit, record the warning with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "Doc merge failed: proceeding without doc enrichment."` and proceed to §4 with no doc enrichment.
@@ -94,7 +94,7 @@ uv run {mergeDocUrlsHelper} --scope-type "{scope_type}" --detected-file "{run_di
 Write the enriched brief through the canonical writer. It starts from the upstream brief file (`--base-brief`), keeps every field and the version it holds (less one leading `v`, which it drops with a warning), replaces `doc_urls` with the merged list (`--doc-urls-file`), validates the result and writes it atomically:
 
 ```bash
-uv run {writeSkillBriefHelper} write --target {forge_data_folder}/{skill_name}/skill-brief.yaml --base-brief "{brief_path}" --doc-urls-file "{run_dir}/doc-urls-merged.json" > "{run_dir}/brief-write.json"
+uv run {writeSkillBriefHelper} write --target "{forge_data_folder}/{skill_name}/skill-brief.yaml" --base-brief "{brief_path}" --doc-urls-file "{run_dir}/doc-urls-merged.json" > "{run_dir}/brief-write.json"
 ```
 
 Leave `--doc-urls-file` out when §2 and §3 were skipped or found nothing, or the merge failed.

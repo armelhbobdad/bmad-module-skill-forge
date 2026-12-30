@@ -224,10 +224,10 @@ leading `v`. For JavaScript and TypeScript read
 with --repo at the default branch, a manifest pre-release (`-alpha`,
 `-beta`, `-rc`, `-next`, `-canary`) gives way to the newest release, with
 a warning. When nothing gives a version, a warning says so. A version the
-manifest or a version file states that holds a character no version has and
-a shell acts on (a space, a quote, a backtick, `$`, `\\`, `;`, `&`, `|`, `<`,
-`>`, a parenthesis or a control character, as in pom.xml's `${revision}`) is
-not used, and none is looked up in its place: `version` is null, with a
+manifest or a version file states that holds a character SKF does not take in
+a version (a space, a quote, a backtick, `$`, `\\`, `;`, `&`, `|`, `<`, `>`,
+a parenthesis or a control character, as in pom.xml's `${revision}`) is not
+used, and none is looked up in its place: `version` is null, with a
 warning. White space around a version is dropped first.
 
 --package-name <name> (with --resolve-version and --source-root, and no
@@ -1998,9 +1998,10 @@ def _detect_placeholder_version(version: str | None) -> str | None:
 
 
 # The repository writes its version, and the steps type it into commands and name folders after it. No release's
-# version holds one of these; pom.xml's `${revision}` does. A shell acts on each, on some inside quotes and on the
-# others outside them: the set for a value that stands between quotes. A bare position also needs the characters the
-# docstring of _can_be_typed in skf-skill-inventory.py names. White space around a version is no part of it.
+# version holds one of these characters, which SKF does not take in a version; pom.xml's `${revision}` does. A shell acts
+# on most of them, on some inside quotes and on others outside them; a curly quote and most control characters are plain
+# text to it. The set is for a value that stands between quotes: a bare position also needs the characters the docstring
+# of _can_be_typed in skf-skill-inventory.py names. White space around a version is no part of it.
 _VERSION_SHELL_RE = re.compile(r"[\"'`$\\;&|<>()\s\x00-\x1f\x7f\u2018-\u201f]")
 
 
@@ -2016,7 +2017,7 @@ def _literal_version(version: object, warnings: list[str]) -> str | None:
     `version = { workspace = true }`, which the workspace root's Cargo.toml
     holds) give None with a warning, so the output's `version` is a string
     or null, which --resolve-version looks up. So does a version with a
-    character a shell acts on (_unusable_version), in whose place nothing is
+    character SKF does not take (_unusable_version), in whose place nothing is
     looked up."""
     if version is None:
         return None
@@ -2038,7 +2039,7 @@ def _literal_version(version: object, warnings: list[str]) -> str | None:
         )
         return None
     if _unusable_version(version):
-        warnings.append(f"manifest version {version!r} holds a character that no version has and a shell acts on, "
+        warnings.append(f"manifest version {version!r} holds a character SKF does not take in a version, "
                         f"so it is not used")
         return None
     return version.strip()
@@ -7487,7 +7488,7 @@ def _version_reader(args: argparse.Namespace, tree: list[str] | None) -> Callabl
 
 
 class UnusableVersion(Exception):
-    """A version file states a version that holds a character a shell acts on (_unusable_version)."""
+    """A version file states a version that holds a character SKF does not take in one (_unusable_version)."""
 
 
 def _version_value(value: object, path: str) -> str | None:
@@ -7496,8 +7497,8 @@ def _version_value(value: object, path: str) -> str | None:
     if not isinstance(value, str) or not re.match(r"\d", value.strip()):
         return None
     if _unusable_version(value):
-        raise UnusableVersion(f"version {value!r} of {path} holds a character that no version has and a shell acts "
-                              f"on, so it is not used")
+        raise UnusableVersion(f"version {value!r} of {path} holds a character SKF does not take in a version, "
+                              f"so it is not used")
     return None if _detect_placeholder_version(value) else value.strip()
 
 

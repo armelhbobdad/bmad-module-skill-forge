@@ -42,7 +42,7 @@ and display the line it prints verbatim. Write the payload as valid JSON: in the
 Read every skill this drop can offer in one call:
 
 ```bash
-uv run {dropRosterHelper} skills "{skills_output_folder}" --forge-data-folder "{forge_data_folder}" [--skill "{skill_name}"]
+uv run {dropRosterHelper} skills "{skills_output_folder}" --forge-data-folder "{forge_data_folder}" [--skill='{skill_name}']
 ```
 
 Pass `--skill` when a `skill_name` argument was supplied: the roster then holds that skill only. Bind `{roster}` ← the result.
@@ -195,7 +195,7 @@ Set `drop_mode` to `"deprecate"` (on D) or `"purge"` (on P).
 **The purge check.** Run it at the scope §6 or §7 chose, once for a whole skill and once per `target_versions` entry for a version-level drop, and reuse its result wherever this step reads it (§8's menu, the guard below and §9). Use `{skillInventoryHelper}` (SKF's `skf-skill-inventory.py` helper under the module root):
 
 ```bash
-uv run {skillInventoryHelper} "{skills_output_folder}" --skill {target_skill} --purge-check [--purge-version '{version}'] --forge-data-folder "{forge_data_folder}"
+uv run {skillInventoryHelper} "{skills_output_folder}" --skill '{target_skill}' --purge-check [--purge-version '{version}'] --forge-data-folder "{forge_data_folder}"
 ```
 
 Pass `--purge-version '{version}'` with each version of a version-level drop (`is_skill_level = false`) and leave it out for a whole skill. From its `purge_check`, bind `{purge_verdict}` ← `verdict`, `{purge_reason}` ← `reason`, `{purge_detail}` ← `detail`, `{purge_entries}` ← `offending_entries`, `{affected_directories}` ← `affected_directories`, `{forge_left_in_place}` ← `forge_left_in_place` and `{forge_errors}` ← `forge_errors`. When §6 took [O] Older versions, merge the results in `target_versions` order, even a single one: the first whose `verdict` is not `"ok"` (else the first) gives `{purge_verdict}`, `{purge_reason}`, `{purge_detail}`, `{purge_entries}` and the `{version}` the guard's message names, `{affected_directories}` and `{forge_errors}` join every result's lists in order, and `{forge_left_in_place}` is the list of their non-null values, or null when every one is null. The helper alone decides what a purge may delete: `{purge_reason}` names the rule that refused, and `{forge_left_in_place}` the forge folder a purge leaves where it is because SKF did not generate it.
@@ -234,7 +234,7 @@ Compute the three scalars §10's `Scope:` line shows:
 - **`context_files_count`**: the number of context files step 2 rebuilds. Map the `ides` list of SKF's config (On Activation's `ides`) through the IDE mapping export-skill writes the section with, using `{rebuildManagedSectionsHelper}`:
 
   ```bash
-  uv run {rebuildManagedSectionsHelper} resolve-targets --ides "{ides}"
+  uv run {rebuildManagedSectionsHelper} resolve-targets --ides='{ides}'
   ```
 
   `{ides}` is the comma-joined list. Store `targets` as `target_context_files` (one `{context_file, skill_root, ides}` entry per file; an IDE the mapping does not list, and an empty list, resolve to AGENTS.md with `.agents/skills/`), set `context_files_count` to its length, and show each `warnings[]` and `notes[]` line. When the helper exits non-zero, HALT (exit code 4, `halt_reason: "context-rebuild-failed"`, phase `select:context-files`), with `skill: "{target_skill}"` and `drop_mode: "{drop_mode}"` in the halt envelope: "SKF cannot resolve the context files to rebuild: {the helper's `error`, or its stderr when stdout holds no JSON}. Nothing was changed. Ask the bmad skill to run `bmad setup skf` from the project root."

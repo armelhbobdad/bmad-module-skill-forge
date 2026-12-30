@@ -98,7 +98,7 @@ def test_each_step_that_runs_the_hook_points_at_both_sections(site):
     assert emits, site
     if site in HOOK_BEFORE_ENVELOPE:
         assert hook < record < emits[-1], f"{site}: the hook is named after it runs and before the envelope"
-        assert "uv run {emitEnvelopeHelper} emit --workflow skf-campaign < {resultContextFile}\n```" in text
+        assert "uv run {emitEnvelopeHelper} emit --workflow skf-campaign < \"{resultContextFile}\"\n```" in text
         assert 'add `--run-dir "{run_dir}"` to the emit command, whichever payload it reads' in text
         assert "_on-complete" not in text
         # a run folder of its own under .skf-run, never in the committed campaign workspace, removed either way

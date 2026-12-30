@@ -35,7 +35,7 @@ Bind the skill brief this run reads, then reconcile its scope before step 2 comp
 ```bash
 uv run {runStateHelper} halt --run-dir "{run_dir}" \
     [--tree "{source_tree}"] \
-    [--lock "{forge_data_folder}/{skill_name}/.skf-update.lock" --owner "{lock_owner}"] \
+    [--lock "{forge_data_folder}/{skill_name}/.skf-update.lock" --owner '{lock_owner}'] \
     [--emit] <<'SKF_JSON'
 {"status": "<status>", "phase": "<phase>", "path": "<path; leave the key out when the halt names none>", "reason": "<reason>", "skill_name": "{skill_name}", "version": "<the metadata.json version>", "previous_version": "<the same>", "update_mode": "<normal or degraded>"}
 SKF_JSON
@@ -147,8 +147,8 @@ The halt leaves `{run_dir}` in place, with the decisions the gates below recorde
 
    ```bash
    uv run {provenanceGapDispatchHelper} dispatch \
-       --skill-name "{skill_name}" \
-       --baseline-version "{baseline_version}" \
+       --skill-name '{skill_name}' \
+       --baseline-version='{baseline_version}' \
        --forge-data-folder "{forge_data_folder}" \
        --brief "{brief_path}" \
        --covered-amendments "{run_dir}/covered-amendments.json"

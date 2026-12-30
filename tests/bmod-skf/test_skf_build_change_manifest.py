@@ -3387,10 +3387,10 @@ def test_write_sets_metadata_through_the_helper() -> None:
     meta = three_b[three_b.index("uv run {buildChangeManifestHelper} metadata"):]
     meta = meta[:meta.index("```")]
     for flag in ('--metadata "{skill_package}/metadata.json"', '--lists "{run_dir}/metadata-lists.json"',
-                 '--stats "{run_dir}/stats.json"', '--version "{new_version}"',
+                 '--stats "{run_dir}/stats.json"', "--version='{new_version}'",
                  # #1252: the merged SKILL.md, whose frontmatter description metadata.json takes
                  '--skill-md "{skill_package}/SKILL.md"',
-                 '--generation-date "{generation_date}"',
+                 "--generation-date='{generation_date}'",
                  # #801: the toolchain this run used, the installed SKF's version always
                  '\n      --skf-root "{project-root}/_bmad/skf" \\\n',
                  '[--extraction "{run_dir}/extraction.json"]', '[--qmd-version "{qmd_version}"]'):

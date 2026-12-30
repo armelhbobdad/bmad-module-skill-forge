@@ -167,8 +167,8 @@ CLASSIFY_CMD = ('uv run {severityClassifyHelper} "{auditDataFolder}/findings.jso
                 '-o "{auditDataFolder}/severity.json"')
 CONSTITUENT_CMD = ('uv run {compareConstituentHashesHelper} compare-constituent-hashes "{provenanceMap}" '
                    '--skills-root "{project-root}" > "{auditDataFolder}/constituent-freshness.json"')
-NORMALIZE_CMD = "uv run {loadProvenanceHelper} normalize {provenanceMap} --age-from-last-update"
-RESOLVE_CMD = ('uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill {skill_name} '
+NORMALIZE_CMD = 'uv run {loadProvenanceHelper} normalize "{provenanceMap}" --age-from-last-update'
+RESOLVE_CMD = ("uv run {skillInventoryHelper} resolve \"{skills_output_folder}\" --skill '{skill_name}' "
                '--forge-data-folder "{forge_data_folder}"')
 BINDING_RE = re.compile(r"`(\{[A-Za-z_]+\})` ← `([a-z_.]+)`")
 # A table and its category in semantic-diff.md §4's mapping.
@@ -1277,7 +1277,7 @@ def test_init_binds_the_audited_version_from_the_helper():
     assert 'run the command above with `--version-of "{skill_path}/metadata.json"`' in flow
     assert "--version {version}" not in flow
     assert "run the `resolve` command above again and bind its values anew" in flow
-    assert 'Run `uv run {skillInventoryHelper} "{skills_output_folder}" --skill {skill_name}`' in flow
+    assert "Run `uv run {skillInventoryHelper} \"{skills_output_folder}\" --skill '{skill_name}'`" in flow
     for reason in ("`manifest-and-link`", "`manifest`", "`link`", "`manifest-lags-link`", "`flat-layout`",
                    "`missing`", "`newest-on-disk`", "`SKILL_NOT_FOUND`", "`DIR_NOT_FOUND`"):
         assert reason in section, reason
@@ -1767,11 +1767,11 @@ def test_a_missing_registry_takes_the_direct_content_fallback():
             "or `Files: 0` in `qmd status` whatever its `(updated ...)` text",
             "Do **not** proceed to querying",
             "and fall through to the **direct-content fallback** below instead of skipping outright",
-            "`qmd collection show {collection_name}` gives its folder",
-            "run `qmd collection remove {collection_name}`",
+            "`qmd collection show '{collection_name}'` gives its folder",
+            "run `qmd collection remove '{collection_name}'`",
             "a Create Skill run of `{skill_name}` then registers a fresh collection",
             "When the folder does hold such files, run `qmd update` (it re-indexes every collection on this "
-            "machine and empties any whose folder is gone), then `qmd embed -c {collection_name}`",
+            "machine and empties any whose folder is gone), then `qmd embed -c '{collection_name}'`",
             "(the CLI prints `Collection not found: {collection_name}` and exits 1)",
             "QMD holds no collection `{collection_name}`: its registry entry is stale, and the next Deep-tier "
             "setup cleans it. A Create Skill run of `{skill_name}` registers a fresh collection.\"",
@@ -2206,7 +2206,7 @@ def test_section_2_takes_the_tier_from_the_helper_and_records_an_ignored_overrid
     flow = _flow(section)
     assert _fenced_line(section, " effective ") == (
         'uv run {forgeTierRwHelper} effective --target "{sidecar_path}/forge-tier.yaml" --preferences '
-        '"{sidecar_path}/preferences.yaml" --tier-override="{tier_override}"')
+        "\"{sidecar_path}/preferences.yaml\" --tier-override='{tier_override}'")
     assert "with an unset `tier_override` input passed as an empty string" in flow
     assert ("display `warn: tier_override {value} ({where}) is not one of Quick, Forge, Forge+, Deep and was "
             "ignored`") in flow
@@ -2262,7 +2262,7 @@ def test_section_2_ignores_a_bad_input_override_and_the_envelope_names_it(tmp_pa
 
 
 def test_section_2_passes_an_override_that_starts_with_a_dash_as_its_value(tmp_path):
-    """`--tier-override="{tier_override}"` keeps a value such as `-Deep` the
+    """`--tier-override='{tier_override}'` keeps a value such as `-Deep` the
     flag's own, so it is ignored with the warning instead of failing the
     call as a missing argument, which §2 would read as an unreadable file."""
     sidecar = tmp_path / "sidecar"

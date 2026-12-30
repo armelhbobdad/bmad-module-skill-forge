@@ -47,7 +47,7 @@ A non-zero exit means the call is malformed: fix it and run it again. `{scopeFil
 **Layers.** When `architecture_doc_path` is set, use `{enumerateStackSkillsHelper}` and `{comentionHelper}` (SKF's `skf-enumerate-stack-skills.py` and `skf-comention-pairs.py` helpers under the module root). A document names a technology by its product (`Cognee`, `gh`), seldom by the skill's folder (`oms-cognee`, `gh-cli`), so match each skill by its terms: list the skills, write the terms of every `raw_dependencies` skill, so a skill the user adds at the gate has its layer too, and run the mentions helper on them:
 
 ```bash
-uv run {enumerateStackSkillsHelper} enumerate {skills_output_folder} > "{run_dir}/skill-roster.json"
+uv run {enumerateStackSkillsHelper} enumerate "{skills_output_folder}" > "{run_dir}/skill-roster.json"
 uv run {enumerateStackSkillsHelper} terms --inventory "{run_dir}/skill-roster.json" --only='<raw_dependencies names>' -o "{run_dir}/skill-terms.json"
 uv run {comentionHelper} mentions --doc "{architecture_doc_path}" --skills "{run_dir}/skill-terms.json"
 ```

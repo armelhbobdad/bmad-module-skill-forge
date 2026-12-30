@@ -56,16 +56,16 @@ Open with "**Rename summary**", then show, each from what step 2 recorded:
 - When `{forge_left_in_place}` is set: "Left in place (not SKF output): {forge_left_in_place}. SKF did not generate it, so it keeps its name."
 - Each entry of `package_warnings`, `missing_files` and `{run_warnings}`, as warnings, except a `{run_warnings}` entry that starts with `installed-copy-not-renamed:`, which the next steps name.
 - When `verification_warnings` is not empty, the SKILL.md files whose body text still names the old name (prose only, non-structural), with: "These are typically historical notes or changelog entries. Review and edit them by hand if you want them updated."
-- When `deletion_errors` is not empty, each one, with: "The new name is fully committed. Remove the remnants by hand with `rm -rf {path}`."
+- When `deletion_errors` is not empty, each one, with: "The new name is fully committed. Remove the remnants by hand with `rm -rf "{path}"`."
 - Each entry of `{headless_decisions}`, as "{gate}: took {taken_action} (default {default_action}): {reason}".
 - The result file: `{result_path}`, or "(not written)".
 
 Close with the next steps:
 
-- For each path in `installed_copies`: "`{path}` is the copy `npx skills add` installed under `{old_name}`, and the rebuilt rows point at the same folder under `{new_name}`. Remove it, run `npx skills@~1.13.1 add {new_skill_group}/{version}/{new_name}`, then reload the IDE." `{version}` is `target_version`, else the first of `renamed_versions` (newest first), and `{new_skill_group}` is absolute, as export requires.
+- For each path in `installed_copies`: "`{path}` is the copy `npx skills add` installed under `{old_name}`, and the rebuilt rows point at the same folder under `{new_name}`. Remove it, run `npx skills@~1.12.2 add "{new_skill_group}/{version}/{new_name}"`, then reload the IDE." `{version}` is `target_version`, else the first of `renamed_versions` (newest first), and `{new_skill_group}` is absolute, as export requires.
 - Run `@Ferris EX` if you want to re-verify the managed sections in platform context files.
 - If you had QMD collections or external tooling registered under `{old_name}`, re-run `@Ferris SF` (or your registration command) to re-index under `{new_name}`.
-- If you shared this skill from a repository, this rename is a LOCAL operation only: that repository keeps `{old_name}` until you push it. The push removes the folder an address you shared names, so share the new address (`@Ferris EX` prints it for an official skill). An address with a tag or a commit still installs `{old_name}`. People who installed the skill keep that copy: they run `npx skills@~1.13.1 remove {old_name}` (with `-g` for a global install), then add the skill from its new address. If they installed it from the branch you pushed, `npx skills@~1.13.1 update` in a terminal tells them `{old_name}` was deleted upstream and offers to remove their copy, but does not install `{new_name}`.
+- If you shared this skill from a repository, this rename is a LOCAL operation only: that repository keeps `{old_name}` until you push it. The push removes the folder an address you shared names, so share the new address (`@Ferris EX` prints it for an official skill). An address with a tag or a commit still installs `{old_name}`. People who installed the skill keep that copy: they run `npx skills@~1.12.2 remove '{old_name}'` (with `-g` for a global install), then add the skill from its new address. If they installed it from the branch you pushed, `npx skills@~1.12.2 update` in a terminal tells them `{old_name}` was deleted upstream and offers to remove their copy, but does not install `{new_name}`.
 
 When `{headless_mode}` is true, bind `{result_envelope_line}` ← `{result_line}` (empty when §1's emitter printed no line, never the word `null`) and do not display it here: the shared health check displays it verbatim as the run's last line, after the hook, the run-lock release and everything else.
 
@@ -94,7 +94,7 @@ Release the lock step 1 §4b took, naming it by its full path. From `{project-ro
 ```bash
 uv run {runLockHelper} release \
     --lock "{forge_data_folder}/.skf-rename-{old_name}.lock" \
-    --owner "{lock_owner}"
+    --owner '{lock_owner}'
 ```
 
 Never stop on the result:

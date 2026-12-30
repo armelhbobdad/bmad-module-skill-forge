@@ -34,11 +34,11 @@ uv run {emitEnvelopeHelper} emit-halt --workflow skf-refine-architecture --run-d
 
 Display the line it prints, then stop with the halt's exit code (`references/exit-codes.md` describes the envelope). If the emitter is missing, or it exits non-zero or prints no line, display the halt message alone. An interactive HALT displays its message and emits nothing.
 
-**Recording a decision or a warning.** A gate below that picks its default for a headless run records that decision in the run sink the moment it decides: stage the decision it shows as `{run_dir}/decision.json`, then run the first command. A warning goes in with the second:
+**Recording a decision or a warning.** A gate below that picks its default for a headless run records that decision in the run sink the moment it decides: stage the decision it shows as `{run_dir}/decision.json`, then run the first command. Write a warning to `{run_dir}/warning.txt` with a file write; it goes in with the second:
 
 ```bash
 uv run {emitEnvelopeHelper} record --workflow skf-refine-architecture --run-dir "{run_dir}" --decision < "{run_dir}/decision.json"
-uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '<the warning>'
+uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"
 ```
 
 ### 0. Pre-flight: Config, Write Probe and Run Folder
@@ -80,7 +80,7 @@ Every halting pre-flight check has now passed: run each entry in `workflow.activ
 Unless `--vs-report-path` was passed, run the probe (the first command) before asking anything: it reads the `-latest` report [VS] wrote for `{project_name}`, whose file name the helper builds. A path from `--vs-report-path`, or one typed at the prompt, goes through the path mode (the second), which checks and reads that file exactly as `--locate` does and prints the same JSON:
 
 ```bash
-uv run {validateFeasibilityReportHelper} --locate "{forge_data_folder}" --project-name "{project_name}"
+uv run {validateFeasibilityReportHelper} --locate "{forge_data_folder}" --project-name='{project_name}'
 uv run {validateFeasibilityReportHelper} "{vs_report_path}"
 ```
 

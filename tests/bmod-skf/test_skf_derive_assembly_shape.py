@@ -148,7 +148,7 @@ class TestDocUrls:
                                            "doc_urls": [{"url": "https://x.com/%24a"}]}
         step = (ROOT / "skills" / "skf-create-skill" / "references" / "fetch-docs.md").read_text(encoding="utf-8")
         assert "Take each `{url}` below from there, never from the brief" in step
-        assert step.index("uv run {deriveAssemblyShapeHelper} {brief_path}") < step.index("Take each `{url}` below")
+        assert step.index('uv run {deriveAssemblyShapeHelper} "{brief_path}"') < step.index("Take each `{url}` below")
         assert step.index("Take each `{url}` below") < step.index("### 2. Security Notice")
 
 

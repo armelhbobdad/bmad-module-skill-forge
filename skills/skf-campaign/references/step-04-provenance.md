@@ -18,7 +18,7 @@ Verify that all target repositories are accessible and record the exact commit S
 ## RULES
 
 - Write `campaign.current_stage` = 3 only in this stage's final state write, after every gate: step-resume resumes at `current_stage + 1`, so an early write skips unfinished work.
-- Write state and decision-log entries only through `{stateScript}`, and on a non-zero exit HALT with the same code (State Contract in `references/campaign-contracts.md`). A log entry is `uv run {stateScript} log --log-file {decisionLogFile} --type <decision|auto|event> --text '<entry>'`.
+- Write state and decision-log entries only through `{stateScript}`, and on a non-zero exit HALT with the same code (State Contract in `references/campaign-contracts.md`). A log entry is `uv run {stateScript} log --log-file "{decisionLogFile}" --type <decision|auto|event> --text '<entry>'`.
 - Any inaccessible repo halts the campaign: all targets must be reachable before skill processing begins. The brief holds each `repo_url` (the state schema has no place for it).
 - If `{headless_mode}` is true, emit this stage's progress events, and at any HARD HALT the error envelope, per `references/campaign-contracts.md`.
 
@@ -26,7 +26,7 @@ Verify that all target repositories are accessible and record the exact commit S
 
 ### §1: Read + Validate State
 
-Load `{stateFile}`. Run `uv run {validateScript} --state-file {stateFile}`; on non-zero, HALT (exit 3) with the script's `errors[]`.
+Load `{stateFile}`. Run `uv run {validateScript} --state-file "{stateFile}"`; on non-zero, HALT (exit 3) with the script's `errors[]`.
 
 ### §2: Read Brief
 
@@ -37,7 +37,7 @@ Load `{briefFile}` only to confirm it parses (the provenance script reads it dir
 Run the deterministic provenance check, keeping its JSON output in `{provenanceResultsFile}` for §5; do not parse repo URLs or call `gh` by hand:
 
 ```
-uv run {provenanceScript} --state-file {stateFile} --brief-file {briefFile} > {provenanceResultsFile}
+uv run {provenanceScript} --state-file "{stateFile}" --brief-file "{briefFile}" > "{provenanceResultsFile}"
 ```
 
 It writes `results[]`, one per skill with its `commit_sha` (of the skill's `resolved_ref`, the tag a Tier A pin resolved to, else its `pin`, else the default branch), `status`, `error` and `error_class` (`unauthenticated`, `not-found`, `rate-limited`, `forbidden`, `network`, or `other` for a target it could not look up), plus `all_accessible`, `inaccessible_count` and `systemic_hint`. Exit 0 = all accessible, 1 = one or more inaccessible, 2 = error (missing files, bad YAML, `gh` not installed, or `INVALID_BRIEF`: a brief that is no mapping or holds a target with no `name` or no `repo_url`). On script exit 2, HALT (exit code 2, `invalid-input`) surfacing the error; only when `gh` is what is missing, add that repo access cannot be verified without it.
@@ -51,7 +51,7 @@ If `all_accessible` is `false` (script exit 1), HALT (exit code 6, `inaccessible
 Write every commit SHA and the stage in one write:
 
 ```
-uv run {stateScript} apply-provenance --state-file {stateFile} --results-file {provenanceResultsFile} --stage 3
+uv run {stateScript} apply-provenance --state-file "{stateFile}" --results-file "{provenanceResultsFile}" --stage 3
 ```
 
 It sets each skill's `commit_sha` from `results[]` and refuses results that hold an inaccessible repo (exit 6, nothing written: HALT as in §4); on exit 3, HALT (exit code 3, `invalid-state`).

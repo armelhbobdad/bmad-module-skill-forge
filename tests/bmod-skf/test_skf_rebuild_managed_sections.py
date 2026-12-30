@@ -848,7 +848,7 @@ EXPORT_UPDATE = "skills/skf-export-skill/references/update-context.md"
 # Each rebuild section that runs check, assemble and replace itself, and the flag that tells assemble which rows
 # the operation removes. Drop's section 3 makes one `rebuild` call instead (#1158), which TestRebuild runs.
 REBUILD_STEPS = [
-    (RENAME_EXECUTE, "### 7. Rebuild Context Files", "### 8. ", "--renamed {old_name}:{new_name}"),
+    (RENAME_EXECUTE, "### 7. Rebuild Context Files", "### 8. ", "--renamed '{old_name}:{new_name}'"),
 ]
 BODY_CALL_RE = re.compile(r"\{rebuildManagedSectionsHelper\}\s+\S+\s+(replace|insert)\b")
 MARKER_LINE_RE = re.compile(r"^\s*<!--\s*SKF:(?:BEGIN|END)")
@@ -1591,6 +1591,85 @@ class TestAssemble:
         claude = forge.context("CLAUDE.md", "|[broken v2.0.0]|root: x/", "|[lost v1.0.0]|root: x/", "|[old v1.0.0]|root: x/")
         r, body = forge.assemble(claude)
         assert _rows(body) == [] and r["orphan_rows"] == []
+
+    def _include(self, forge, stated, *more, first=()):
+        """`assemble --include fresh@1.0.0`, after the skills of `first` and before those of `more`, over a package whose
+        metadata.json states `stated`: (exit code, result)."""
+        held = stated if isinstance(stated, bytes) else json.dumps({"name": "fresh", "skill_type": "single", "version": stated}).encode()
+        (forge.package("fresh", "1.0.0") / "metadata.json").write_bytes(held)
+        out = forge.root / "section.md"
+        proc = _run("assemble", str(forge.root / "CLAUDE.md"), "--skills-folder", str(forge.skills), "--skill-root",
+                    "skills/", "--include", ",".join([*first, "fresh@1.0.0", *more]), "--out", str(out))
+        assert out.exists() == (proc.returncode == 0)
+        return proc.returncode, json.loads(proc.stdout)
+
+    @pytest.mark.parametrize("stated", [
+        "1.0.0", "1.0.0+build.5", "v1.0.0", "1.0.0$HOME", "1.0.0@x", "1.0.0 rc", "-1.0.0", "it's 1.0.0",
+        "1.0.0,", "1.0.0, ", "1.0.0,,", "1.0.0,other@2.0.0", "1.0.0, other@2.0.0,",
+        "", None, 1.4, b"{", b"[]", b"{}", b"\xff"])
+    def test_include_takes_each_version_it_could_hold(self, forge, stated):
+        """--include names the folder, and the export then records the `version` of its metadata.json. Up to 14.6.0 the
+        --include held that version: what went through then goes through now, one that ends in a `,` or whose `,` starts
+        another NAME@VERSION too. The export gate answers for a package that states none."""
+        code, result = self._include(forge, stated)
+        assert (code, result["status"]) == (0, "ok"), result
+        assert [(i["skill_name"], i["active_version"]) for i in result["included"]] == [("fresh", "1.0.0")]
+
+    @pytest.mark.parametrize(("stated", "why"), [
+        *((stated, "which is not a plain folder name") for stated in (
+            "1/4", "1\\4", "1:1.0.0", ".", "..", "  ", ",", ".,", "..,", "1/4,", ",other@2.0.0", " , other@2.0.0", "..,other@2.0.0",
+            "1.0.0@x/y,", "1.0.0@x/y,other@2.0.0", "1\x004")),
+        *((stated, "whose `,` --include reads as the start of another NAME@VERSION") for stated in (
+            "1,4", "1.0.0,other", "1.0.0,other@", "1.0.0,@2.0.0", "1.0.0,other@2/0", "1.0.0,fresh@2.0.0", "1.0.0,a@1,a@2"))])
+    def test_include_refuses_each_version_it_could_not_hold(self, forge, stated, why):
+        """The same versions stopped the export here when the --include held them, before anything was written: one whose
+        text up to its first `,` no folder can have as its name, and one whose `,` starts an entry that is no NAME@VERSION
+        or names a skill again. The message says which of the two it is."""
+        code, result = self._include(forge, stated)
+        assert (code, result["status"]) == (1, "error")
+        path = forge.skills / "fresh" / "1.0.0" / "fresh" / "metadata.json"
+        assert result["error"] == f"{path} states the version {stated!r}, {why}: set `version` to '1.0.0' there. Nothing was written."
+
+    def test_include_refuses_a_version_that_names_another_skill_of_the_call(self, forge):
+        """`--include fresh@1.0.0,other@2.0.0,other@2.0.0` named a skill twice. Whichever of the two skills comes first, the
+        message names the file whose version holds the other's name."""
+        forge.package("other", "2.0.0")
+        path = forge.skills / "fresh" / "1.0.0" / "fresh" / "metadata.json"
+        for order in ({"first": ["other@2.0.0"]}, {"first": ["other@2.0.0", "third@3.0.0"]}, None):
+            code, result = self._include(forge, "1.0.0,other@2.0.0", *([] if order else ["other@2.0.0"]), **(order or {}))
+            assert code == 1 and result["error"].startswith(
+                f"{path} states the version '1.0.0,other@2.0.0', whose `,` --include reads"), result
+            assert "set `version` to '1.0.0' there" in result["error"]
+        code, result = self._include(forge, "1.0.0,", "other@2.0.0")
+        assert (code, len(result["included"])) == (0, 2)
+
+    @pytest.mark.parametrize(("listed", "package", "row", "gives"), [
+        ("active", True, False, {"rows": ["1.6.16"]}),
+        ("active", False, False, {"skipped_missing_snippet": ["1.6.16"]}),
+        ("deprecated", True, False, {"skipped_deprecated": ["1.6.16"]}),
+        (None, False, False, {}),
+        (None, True, True, {"rows": ["2.0.0"], "orphan_rows": ["2.0.0"]})])
+    def test_the_skill_a_version_names_after_its_comma_goes_by_the_manifest(self, forge, listed, package, row, gives):
+        """`fresh` states `1.0.0,other@2.0.0`. Up to 14.6.0 the --include held that, so `other` was one of the skills being
+        exported, at 2.0.0. Now the manifest answers for it: its row and the warnings are for the version active there, a
+        deprecated one is skipped, and for a skill the manifest does not list there is no warning, and the row a context
+        file has stays as it is."""
+        if listed:
+            folder = forge.export("other", "1.6.16", status=listed)
+        if package:
+            forge.package("other", "2.0.0")
+        elif listed:
+            shutil.rmtree(folder)
+        if row:
+            forge.context("CLAUDE.md", "|[other v2.0.0]|root: elsewhere/other/")
+        code, result = self._include(forge, "1.0.0,other@2.0.0")
+        body = (forge.root / "section.md").read_text(encoding="utf-8")
+        assert code == 0 and ("|[other v2.0.0]|root: elsewhere/other/" in body) == row
+        found = {"rows": [version for name, version in _rows(body) if name == "other"]}
+        for key in ("skipped_missing_snippet", "skipped_deprecated", "orphan_rows"):
+            assert {item["skill_name"] for item in result[key]} <= {"other"}
+            found[key] = [item["version"] for item in result[key]]
+        assert {key: versions for key, versions in found.items() if versions} == gives
 
     def test_include_adds_the_skills_being_exported(self, forge):
         forge.export("foo", "1.0.0")
@@ -2498,8 +2577,8 @@ class TestGotchasResolve:
 
 # Drop §3's documented call, with the override group as its last word.
 DROP_REBUILD = (
-    'uv run {rebuildManagedSectionsHelper} rebuild --project-root "{project-root}" --ides "{ides}" '
-    f'--skills-folder "{{skills_output_folder}}" --dropped {{target_skill}} {OVERRIDE_GROUP}'
+    'uv run {rebuildManagedSectionsHelper} rebuild --project-root "{project-root}" --ides=\'{ides}\' '
+    f'--skills-folder "{{skills_output_folder}}" --dropped=\'{{target_skill}}\' {OVERRIDE_GROUP}'
 )
 
 

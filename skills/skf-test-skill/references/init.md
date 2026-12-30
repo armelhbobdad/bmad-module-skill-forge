@@ -57,7 +57,7 @@ coverageInputsScript: 'scripts/load-coverage-inputs.py'
 
 Discover and validate the target skill, load forge tier state to determine analysis depth, create the test report document from template, and start the inventory reader.
 
-**Halt envelope.** Every HALT in this step names its `halt_reason` and phase and carries exit code 1. Once §6a took the run lock, it releases the lock first, whatever the release prints: from `{project-root}`, run `uv run {runLockHelper} release --lock "{forge_version}/.test-skill.lock" --owner "{run_owner}"`. In headless mode it prints its envelope through `{emitEnvelopeHelper}` (§0). Until §6b has created the run folder, pass the payload on stdin, adding `"skill_name": "{skill_name}"` once §1 named the skill and `"path"` when the halt names one:
+**Halt envelope.** Every HALT in this step names its `halt_reason` and phase and carries exit code 1. Once §6a took the run lock, it releases the lock first, whatever the release prints: from `{project-root}`, run `uv run {runLockHelper} release --lock "{forge_version}/.test-skill.lock" --owner '{run_owner}'`. In headless mode it prints its envelope through `{emitEnvelopeHelper}` (§0). Until §6b has created the run folder, pass the payload on stdin, adding `"skill_name": "{skill_name}"` once §1 named the skill and `"path"` when the halt names one:
 
 ```bash
 uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --target stderr <<'SKF_TS_HALT'
@@ -65,10 +65,10 @@ uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --target stderr 
 SKF_TS_HALT
 ```
 
-A halt whose message quotes a helper's text (its `error`, its `message` or its stderr, which can hold the backslashes of a Windows path) passes its fields as options instead, so no step types that text into JSON: add `--skill-name "{skill_name}"` once §1 named the skill and `--path "<path>"` when the halt names one, and pass the message on stdin in a quoted heredoc, on one line, each line break in it a space, so none of it can end the heredoc:
+A halt whose message quotes a helper's text (its `error`, its `message` or its stderr, which can hold the backslashes of a Windows path) passes its fields as options instead, so no step types that text into JSON: add `--skill-name '{skill_name}'` once §1 named the skill and `--path "<path>"` when the halt names one, and pass the message on stdin in a quoted heredoc, on one line, each line break in it a space, so none of it can end the heredoc:
 
 ```bash
-uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --target stderr --phase '<phase>' --halt-reason '<halt_reason>' --skill-name "{skill_name}" --reason - <<'SKF_REASON'
+uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --target stderr --phase '<phase>' --halt-reason '<halt_reason>' --skill-name '{skill_name}' --reason - <<'SKF_REASON'
 <the halt message, on one line>
 SKF_REASON
 ```
@@ -100,7 +100,7 @@ Bind `{skill_name}` from the workflow argument: a skill name, or a path inside `
 **No skill name given.** In `{headless_mode}` there is no one to ask: HALT (`halt_reason: "input-missing"`, phase `init:skill-name`, no `skill_name` in the payload): "**test-skill needs a skill name.** Re-run with the name of the skill to test." Interactively, list the skills there are to test, then ask. Use `{skillInventoryHelper}` (SKF's `skf-skill-inventory.py` helper under the module root) (§2 uses it too; if it is missing, HALT (`halt_reason: "helper-missing"`, phase `init:skill-name`) with §2's not-found message) and run:
 
 ```bash
-uv run {skillInventoryHelper} {skillsOutputFolder} --near ""
+uv run {skillInventoryHelper} "{skillsOutputFolder}" --near ""
 ```
 
 Show each `near[]` entry's `name` and `active_version` (`no active version` when it is null); when the helper exits non-zero, or `near[]` is absent or empty, show the create-skill line below instead. Then ask:
@@ -129,7 +129,7 @@ If `{pipeline_alias}` is set in the workflow data context (forwarded by the forg
 The inventory helper chooses the version to test and binds its paths by the Reading Workflows rules of the version-paths knowledge (the Manifest-lag guard included), so this step never walks the export manifest or the `active` link by hand. Use `{skillInventoryHelper}` (SKF's `skf-skill-inventory.py` helper under the module root) (unless §1 already did) and run:
 
 ```bash
-uv run {skillInventoryHelper} resolve {skillsOutputFolder} --skill {skill_name} --forge-data-folder {forge_data_folder}
+uv run {skillInventoryHelper} resolve "{skillsOutputFolder}" --skill '{skill_name}' --forge-data-folder "{forge_data_folder}"
 ```
 
 Bind from its `resolve` object:
@@ -144,8 +144,8 @@ Log each entry of `resolve.errors` (a broken `active` link, for example), and `r
 - `manifest-and-link`, `manifest` or `link`: the export manifest or the `active` link names the version, and its package is on disk. Continue.
 - `manifest-lags-link`: the `active` link names a version the manifest has not caught up with (the Manifest-lag guard). Continue, and emit the helper's `detail` as an Info note.
 - `flat-layout`: fall back to the flat path `{skillsOutputFolder}/{skill_name}/` (`SKILL.md` sits at the skill folder root, with no version folder yet). Check that SKF generated it before anything moves:
-  - Run `uv run {skillInventoryHelper} {skillsOutputFolder} --skill {skill_name}`, and bind `{group_flat_skf}` ← `skills[0].flat_skf` and `{group_errors}` ← `skills[0].errors`.
-  - **`{group_flat_skf}` is true:** run `uv run {skillInventoryHelper} migrate {skillsOutputFolder} --skill {skill_name} --forge-data-folder {forge_data_folder}` and show its `message` as an Info note, keeping `flat-skill-migrated: {its message}` as a warning §6b records, then run the `resolve` command above again and bind its values anew: they now name the version folder. When `migrate` exits 1, HALT as the any-other-error case says, with its `error`.
+  - Run `uv run {skillInventoryHelper} "{skillsOutputFolder}" --skill '{skill_name}'`, and bind `{group_flat_skf}` ← `skills[0].flat_skf` and `{group_errors}` ← `skills[0].errors`.
+  - **`{group_flat_skf}` is true:** run `uv run {skillInventoryHelper} migrate "{skillsOutputFolder}" --skill '{skill_name}' --forge-data-folder "{forge_data_folder}"` and show its `message` as an Info note, keeping `flat-skill-migrated: {its message}` as a warning §6b records, then run the `resolve` command above again and bind its values anew: they now name the version folder. When `migrate` exits 1, HALT as the any-other-error case says, with its `error`.
   - **Otherwise** (`{group_flat_skf}` is false, the status is not `ok`, `skills[]` has no entry, or the helper is missing): do not migrate. HALT before anything moves (`halt_reason: "not-skf-output"`, phase `init:ownership`) with this message: "**`{skill_name}` is not SKF output: nothing was moved.** `{skillsOutputFolder}/{skill_name}/SKILL.md` has no SKF marker in the `metadata.json` beside it, so SKF will not move or test it. A shared `{skillsOutputFolder}` is supported: SKF leaves the skills it did not generate alone, so manage `{skill_name}` yourself. Only if `{skillsOutputFolder}` holds a module's own source rather than skills, set `skills_output_folder` under `[modules.skf]` in `{project-root}/_bmad/custom/config.toml` to a folder of its own, move your SKF skills there and re-run `/skf-init-forge`." When there is another reason, show it in place of the marker sentence: `{group_errors}` when it is non-empty (for example, the folder is a link, which SKF never moves), the helper's `error` when the status is not `ok`, and, when the helper is missing, that SKF could not check the marker because `skf-skill-inventory.py` is missing, so ask the bmad skill to run `bmad setup skf` from the project root.
 - `missing`, or the helper stops with `SKILL_NOT_FOUND` or `DIR_NOT_FOUND`: no version of the skill is on disk, or the name names none. Take the not-found branch below.
 - `newest-on-disk`: version folders exist, but neither the export manifest nor a working `active` link names one. The Reading Workflows rules test only a version one of them names, so take the SKILL.md error below.
@@ -162,7 +162,7 @@ Check that the skill package contains required files:
 **Not found** (the `missing` case): the name may be mistyped or partial, so list the skills there are to test, closest to it first, rather than sending the user to create a skill that already exists:
 
 ```bash
-uv run {skillInventoryHelper} {skillsOutputFolder} --near "{skill_name}"
+uv run {skillInventoryHelper} "{skillsOutputFolder}" --near '{skill_name}'
 ```
 
 Its `near[]` lists every skill SKF generated that has a SKILL.md, the `close` names first (one name holds the other, or they are similar). Say "**No version of `{skill_name}` is on disk.** {the helper's `detail` or `error`}", then show each `close` entry's `name` and `active_version`, or, when none is close, every entry, adding "If `{skill_name}` is a new skill, run the **create-skill** workflow first." When the helper exits non-zero, or `near[]` is absent or empty (a `{skillsOutputFolder}` that does not exist, say), show no list, only that create-skill line. Interactively, ask for the skill name again and run this section anew with it. In `{headless_mode}`, HALT (`halt_reason: "target-inaccessible"`, phase `init:resolve`) with that message, the close names written as "Did you mean: {names}?".
@@ -181,7 +181,7 @@ This skill has not been created yet. Run the **create-skill** workflow first." I
 **3b. Run the validator (30s timeout: the deterministic validator should finish in under 1s, and the cap only guards against runaway python).**
 
 ```bash
-timeout 30s uv run {frontmatterScript} {resolved_skill_package}/SKILL.md --skill-dir-name {skill_name}
+timeout 30s uv run {frontmatterScript} "{resolved_skill_package}/SKILL.md" --skill-dir-name '{skill_name}'
 ```
 
 If the command trips the 30s wall-clock (exit code `124`), set
@@ -271,7 +271,7 @@ Log each call's `log_message`, then act on the statuses together:
 **6a. Take the run lock and the run id.** A run spans many tool calls and turns, so no process can hold a lock for it: the lock is a file, `{forge_version}/.test-skill.lock`, that names its owner and the time, and it keeps two test-skill runs against this version from writing the same result files. Use `{runLockHelper}` (SKF's `skf-run-lock.py` helper under the module root); it stays bound for the rest of the run. If it is missing, HALT (`halt_reason: "helper-missing"`, phase `init:run-lock`) with: "Error: cannot locate skf-run-lock.py at {project-root}/_bmad/skf/scripts/skf-run-lock.py. Ask the bmad skill to run `bmad setup skf` from the project root." From `{project-root}`, run:
 
 ```bash
-uv run {runLockHelper} acquire --lock "{forge_version}/.test-skill.lock" --owner "test-skill:{skill_name}"
+uv run {runLockHelper} acquire --lock "{forge_version}/.test-skill.lock" --owner 'test-skill:{skill_name}'
 ```
 
 The owner names no run id, so the helper adds one. Bind `{run_id}` ← `run_id` (the UTC time and a random suffix, safe in file names) and `{run_owner}` ← `owner`. Every per-run artifact of this and the later steps carries `{run_id}`, and every release names `{run_owner}` (SKILL.md Workflow Rules).
@@ -338,7 +338,7 @@ Reading the skill under test is the run's longest wait, and the subagent that do
 
 ```bash
 uv run {coverageInputsScript} floor --skill-dir "{resolved_skill_package}" --output "{run_dir}/inventory-floor.json" &&
-uv run {runLockHelper} acquire --lock "{forge_version}/.test-skill.lock" --owner "{run_owner}" --stale-after 180
+uv run {runLockHelper} acquire --lock "{forge_version}/.test-skill.lock" --owner '{run_owner}' --stale-after 180
 ```
 
 When `floor` exits 1, it printed its error on stderr: HALT with it (`halt_reason: "helper-failed"`, phase `init:inventory`). A renewal that fails HALTs as SKILL.md Workflow Rules say. Then start the reader with one Agent call, whose whole prompt is this line, each path absolute:

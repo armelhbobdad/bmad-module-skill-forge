@@ -696,6 +696,60 @@ class TestGracefulDegradation:
 # Tests: subprocess CLI wiring (subtask 2.11)
 # --------------------------------------------------------------------------
 
+class TestTheBriefInPlaceOfTheUrl:
+    """--brief stands for --repo-url with the brief's source_repo."""
+
+    def _main(self, monkeypatch, capsys, *argv: str):
+        seen = []
+        monkeypatch.setattr(mod, "_check_gh_available", lambda: True)
+        monkeypatch.setattr(mod, "detect", lambda *args: seen.append(args[:4]) or [{"url": "https://docs.lib.dev"}])
+        monkeypatch.setattr(sys, "argv", ["skf-detect-docs.py", *argv])
+        code = mod.main()
+        captured = capsys.readouterr()
+        return code, seen, captured.out, captured.err
+
+    def test_it_detects_what_the_url_detects(self, tmp_path, monkeypatch, capsys):
+        brief = tmp_path / "skill-brief.yaml"
+        url = "https://github.com/acme/lib.git"
+        brief.write_text(json.dumps({"name": "lib", "source_repo": url}), encoding="utf-8")
+        given = self._main(monkeypatch, capsys, "--brief", str(brief), "--ref", "v1", "--skip-pages-api")
+        typed = self._main(monkeypatch, capsys, "--repo-url", url, "--ref", "v1", "--skip-pages-api")
+        assert given == typed == (0, [(url, None, True, "v1")], '[{"url":"https://docs.lib.dev"}]\n', "")
+
+    def test_at_target_ref_reads_at_the_briefs_ref(self, tmp_path, monkeypatch, capsys):
+        brief = tmp_path / "skill-brief.yaml"
+        url = "https://github.com/acme/lib"
+        for target, ref in (("release/1.2", "release/1.2"), ("the user's $HOME", "the user's $HOME"), (None, None), (["v1"], None)):
+            brief.write_text(json.dumps({"source_repo": url, "target_ref": target}), encoding="utf-8")
+            given = self._main(monkeypatch, capsys, "--brief", str(brief), "--at-target-ref")
+            typed = self._main(monkeypatch, capsys, "--repo-url", url, *([] if ref is None else ["--ref", ref]))
+            assert given == typed and given[:2] == (0, [(url, None, False, ref)]), target
+            # Without the option the brief's ref is not read: at Quick tier Create Skill reads the default branch.
+            assert self._main(monkeypatch, capsys, "--brief", str(brief))[1] == [(url, None, False, None)]
+        for argv in (("--repo-url", url, "--at-target-ref"), ("--brief", str(brief), "--ref", "v1", "--at-target-ref")):
+            with pytest.raises(SystemExit) as stop:
+                self._main(monkeypatch, capsys, *argv)
+            assert stop.value.code == 2 and "--at-target-ref" in capsys.readouterr().err, argv
+
+    def test_a_source_that_is_no_github_repository_is_named(self, tmp_path, monkeypatch, capsys):
+        brief = tmp_path / "skill-brief.yaml"
+        repo = "it's a `$HOME` folder"
+        brief.write_text(json.dumps({"source_repo": repo}), encoding="utf-8")
+        given = self._main(monkeypatch, capsys, "--brief", str(brief))
+        assert given == self._main(monkeypatch, capsys, "--repo-url", repo)
+        assert given[:2] == (2, []) and json.loads(given[3]) == {"error": f"Not a GitHub URL: {repo}",
+                                                                 "code": "INVALID_URL"}
+
+    def test_a_brief_that_gives_no_repository_is_an_error(self, tmp_path, monkeypatch, capsys):
+        brief = tmp_path / "skill-brief.yaml"
+        for text in (None, "a: b: c", "[1]", "{}"):
+            if text is not None:
+                brief.write_text(text, encoding="utf-8")
+            code, seen, out, err = self._main(monkeypatch, capsys, "--brief", str(brief))
+            assert (code, seen, out) == (2, [], "") and json.loads(err)["code"] == "INVALID_BRIEF", text
+            assert brief.as_posix() in json.loads(err)["error"]
+
+
 class TestSubprocessCli:
     def test_missing_repo_url_exits_nonzero(self):
         result = subprocess.run(
@@ -1840,6 +1894,42 @@ class TestRecordSources:
         ]}
         assert meta.read_bytes() == _metadata_bytes(expected)
         assert [p.name for p in tmp_path.iterdir() if p.name.startswith(".")] == []
+
+    @pytest.mark.parametrize("repo", ["https://github.com/acme/lib", "https://gitlab.com/acme/it's `$HOME`"])
+    def test_a_brief_gives_the_repository(self, tmp_path, repo):
+        """--brief records what --source-repo with the brief's source_repo records."""
+        (tmp_path / "README.md").write_bytes(b"# lib\n")
+        brief = tmp_path / "skill-brief.yaml"
+        brief.write_text(f"---\n{json.dumps({'source_repo': repo})}\n---\n", encoding="utf-8")  # as SKF 1.x closed it
+        given = json.dumps([{"url": "https://raw.githubusercontent.com/acme/lib/v1/README.md", "content_hash": None}])
+        detected = tmp_path / "doc-detection.json"
+        detected.write_text(given if "github.com" in repo else "[]", encoding="utf-8")
+        outs = []
+        for source in (("--brief", str(brief)), (f"--source-repo={repo}",)):
+            meta = tmp_path / "metadata.json"
+            meta.write_bytes(_metadata_bytes(self.STAGED))
+            result = _record(str(meta), "--detected", str(detected), *source, "--ref", "v1",
+                             "--local-root", str(tmp_path))
+            assert result.returncode == 0, result.stderr
+            sources = json.loads(meta.read_bytes())["doc_sources"]
+            outs.append((result.stdout, [{**entry, "recorded_at": None} for entry in sources]))
+        assert outs[0] == outs[1]
+        assert json.loads(outs[0][0])["skip_reason"] == (None if "github.com" in repo else "not-github")
+
+    def test_a_brief_that_gives_no_repository_leaves_the_file(self, tmp_path):
+        meta, brief = tmp_path / "metadata.json", tmp_path / "skill-brief.yaml"
+        meta.write_bytes(_metadata_bytes(self.STAGED))
+        for text in (None, "a: b: c", "[1]", "{}", '{"source_repo": ""}', '{"source_repo": 3}'):
+            if text is not None:
+                brief.write_text(text, encoding="utf-8")
+            result = _record(str(meta), "--brief", str(brief), "--ref", "v1")
+            error = json.loads(result.stderr)
+            assert (result.returncode, error["code"]) == (2, "INVALID_INPUT"), text
+            assert brief.as_posix() in error["error"] and meta.read_bytes() == _metadata_bytes(self.STAGED)
+        brief.write_text('{"source_repo": "https://github.com/acme/lib"}', encoding="utf-8")
+        for argv in (("--brief", str(brief)), ("--brief", str(brief), "--source-repo", "x", "--ref", "v1")):
+            result = _record(str(meta), *argv)
+            assert result.returncode == 2 and "usage:" in result.stderr, argv
 
     def test_no_readme_appends_the_readme_entry(self, tmp_path, monkeypatch):
         tree = tmp_path / "tree"
@@ -3359,7 +3449,7 @@ class TestFetchDocsProse:
             'filter-urls --root=\'{url}\' --robots "{run_dir}/robots-{h}.txt" --from=\'{llms-url}\' '
             '"{run_dir}/llms-{n}-{i}.txt"',
             "fetch `{origin}/robots.txt` once per host",
-            "add `--user-agent \"{agent}\"` to this call and to every `filter-urls` call below",
+            "add `--user-agent='{agent}'` to this call and to every `filter-urls` call below",
             "When the ladder exits non-zero, try no llms file and read `{url}/sitemap.xml` in item 3.",
             "copy it to `{docs_staging}/subpage-{n}-1.md`, cite it `[EXT:{llms-url}]`, and fetch no other "
             "subpage for this root",

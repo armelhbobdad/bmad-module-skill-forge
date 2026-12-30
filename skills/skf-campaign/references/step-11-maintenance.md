@@ -19,14 +19,14 @@ Generate the campaign report from the accumulated state, record the campaign as 
 ## RULES
 
 - Write `campaign.current_stage` = 10 only in this stage's final state write (§3), after the report: step-resume resumes at `current_stage + 1`, capped at 10, so a report step cut short before §3 runs again. After §3 a resume reports the campaign complete and, in headless mode, prints its envelope again from `{resultContextFile}`; it does not run the §4 hook.
-- Write state and decision-log entries only through `{stateScript}`, and on a non-zero exit HALT with the same code (State Contract in `references/campaign-contracts.md`). A log entry is `uv run {stateScript} log --log-file {decisionLogFile} --type <decision|auto|event> --text '<entry>'`.
+- Write state and decision-log entries only through `{stateScript}`, and on a non-zero exit HALT with the same code (State Contract in `references/campaign-contracts.md`). A log entry is `uv run {stateScript} log --log-file "{decisionLogFile}" --type <decision|auto|event> --text '<entry>'`.
 - If `{headless_mode}` is true, emit this stage's progress events, and at any HARD HALT the error envelope, per `references/campaign-contracts.md`. The success envelope is built in §5 and displayed by the health check as the run's last line, never here.
 
 ## TASKS
 
 ### §1: Read + Validate State
 
-Load `{stateFile}`. Run `uv run {validateScript} --state-file {stateFile}`; on non-zero, HALT (exit 3) with the script's `errors[]`.
+Load `{stateFile}`. Run `uv run {validateScript} --state-file "{stateFile}"`; on non-zero, HALT (exit 3) with the script's `errors[]`.
 
 ### §2: Generate Campaign Report
 
@@ -34,11 +34,11 @@ Invoke the campaign report script:
 
 ```
 uv run {reportScript} \
-    --state-file {stateFile} \
-    --template-file {reportTemplate} \
-    --output-file {reportFile} \
-    --context-file {resultContextFile} \
-    --decision-log {decisionLogFile}
+    --state-file "{stateFile}" \
+    --template-file "{reportTemplate}" \
+    --output-file "{reportFile}" \
+    --context-file "{resultContextFile}" \
+    --decision-log "{decisionLogFile}"
 ```
 
 Its JSON result on stdout carries `skills_completed`, `skills_failed`, `duration` and `failed_run`, which §6 displays; §5 builds the envelope from `{resultContextFile}`, the payload the script also writes, on success and on failure alike. `failed_run` is true when the state records `--fail-on-skill-failure` (`campaign.fail_on_skill_failure`) and a skill failed: the script then writes the payload as the campaign's failed finish (`status` `completed-with-failures`, `halt_reason` `skills-failed`, exit code 14), the report written and every other field as on success. Without the flag a failed skill never fails the campaign.
@@ -50,7 +50,7 @@ Its JSON result on stdout carries `skills_completed`, `skills_failed`, `duration
 ### §3: Record the Finished Campaign
 
 ```
-uv run {stateScript} set-stage --state-file {stateFile} --stage 10
+uv run {stateScript} set-stage --state-file "{stateFile}" --stage 10
 ```
 
 On exit 3, HALT (exit code 3, `invalid-state`) with its `errors[]`.
@@ -66,7 +66,7 @@ Skip this section when `{onComplete}` (resolved in On Activation) is empty. Othe
 When `{headless_mode}` is true, build the campaign's result envelope from the payload §2 wrote:
 
 ```
-uv run {emitEnvelopeHelper} emit --workflow skf-campaign < {resultContextFile}
+uv run {emitEnvelopeHelper} emit --workflow skf-campaign < "{resultContextFile}"
 ```
 
 `{emitEnvelopeHelper}` is the shared emitter (its path is in the Result Contract of `references/campaign-contracts.md`). It checks the line against `schemas/skf-campaign-result-envelope.v1.json` (in the SKF module root: {project-root}/_bmad/skf/scripts/), the one definition of the envelope: the success line, the completed-with-failures line when §2's `failed_run` is true, or the degraded one when §2 failed. Bind `{result_envelope_line}` to the `SKF_CAMPAIGN_RESULT_JSON:` line it prints, and do not display it here: the health check displays it verbatim as the run's last line, the final message a `claude -p` caller reads. If `{resultContextFile}` is missing (the report script could not write it), give the same command `{"status": "error", "halt_reason": "report-failure", "decision_log": "{decisionLogFile}"}` on stdin instead. If the emitter exits non-zero, log its error (type `event`) and leave `{result_envelope_line}` empty.

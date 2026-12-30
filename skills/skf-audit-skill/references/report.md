@@ -57,7 +57,7 @@ Bind `{next_workflow}` ← its JSON's `next_workflow` (`update-skill`, or null).
 
 ### 2. Generate Remediation Suggestions
 
-For each classified drift finding (`findings[]` of `{auditDataFolder}/severity.json`; one remediation may cover a rollup row of step 5's tables), write one concrete remediation derived from the finding itself: **what** to change in the audited **SKILL.md** (or its `references/`), not the source code; **where** (the section plus the source `{file}:{line}` the finding cites); and **why**. Set effort (`low`/`medium`/`high`) by how much of the skill doc the change touches. A reviewer should be able to act on each row without re-deriving the finding.
+For each classified drift finding (`findings[]` of `{auditDataFolder}/severity.json`; one remediation may cover a rollup row of step 5's tables), write one concrete remediation derived from the finding itself: **what** to change in the audited **SKILL.md** (or its `references/`), not the source code; **where** (the section plus the source `{file}:{line}` the finding cites, or, for a library that moved to another major version, which has no line, the manifest or lock file its row of the **Library Versions** table names); and **why**. Set effort (`low`/`medium`/`high`) by how much of the skill doc the change touches. A reviewer should be able to act on each row without re-deriving the finding.
 
 Rows of step 3's **Provenance label differences (not drift)** table are not findings: they get no remediation row and do not count toward the Workflow Recommendation.
 
@@ -110,6 +110,9 @@ Append to {outputFile}:
 {IF the Out-of-Scope New Public API table above has rows:}
 **New public API outside the scope.** update-skill's scope reconciliation offers each path to bring into the brief's scope; review them there, or refine the scope with `skf-brief-skill` before running update-skill.
 
+{IF the **Library Versions** part of the Structural Drift section says that a manifest cannot be read, and not that it did not change since the stack was built:}
+**First:** Repair {each such manifest}. Until it can be read, neither an audit nor a new build can tell which versions it gives.
+
 {IF `{auditDataFolder}/stack-citations.json` exists (a code-mode stack), and there is a finding or a `beside_score`:}
 **Recommended:** Read the tables of the Structural Drift section. When a change there matters to the skill, run `[SS] Create Stack Skill` to build the stack again from the project as it is now: `[US] Update Skill` does not take a stack.
 
@@ -117,7 +120,7 @@ Append to {outputFile}:
 **Optional:** Minor drift detected. Manual updates sufficient, or run `[US] Update Skill` for automated remediation.
 
 {IF CLEAN, with `stack-citations.json`:}
-**No cited export went missing**, among the lines that could be compared. This audit compared only the text of the lines the stack cites: it does not say that the stack matches the libraries, or that the code around those lines is unchanged.
+**No cited export went missing and no library moved to another major version**, among those that could be compared. This audit compared only the text of the lines the stack cites and the versions the project's files give: it does not say that the stack matches the libraries, or that the code around those lines is unchanged.
 
 {IF CLEAN, with no `stack-citations.json`:}
 **No drift against `{audit_ref}`.** The skill matches the source at `{audit_ref}` (`{audit_commit_short}`){; upstream has not moved past `{baseline_ref}`, when `upstream_moved` is false; upstream was not checked ({upstream_fetch}), when it is null; and when it is true, the Upstream moved recommendation above applies}.{ The skill is ready for `[EX] Export Skill`, when `upstream_moved` is not true.}

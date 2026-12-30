@@ -56,11 +56,12 @@ def _files() -> dict[str, str]:
 # --------------------------------------------------------------------------
 
 # A helper that reads a repository's files or tags, and the default branch when it gets no ref: how a step names it (its
-# file name or the key it is bound to, less a subcommand that reads neither) and the option that gives it the repository.
+# file name or the key it is bound to, less a subcommand that reads neither) and the option that gives it the repository, or
+# the file that names it.
 READERS = {
     "skf-github-fetch.py": (r"\{githubFetch(?:Helper)?\}|skf-github-fetch\.py", r"--repo[= ]\S"),
-    "skf-github-probe.py": (r"(?:\{githubProbe(?:Helper)?\}|skf-github-probe\.py)(?! repo\b)", r"--repo[= ]\S"),
-    "skf-detect-docs.py": (r"\{detectDocsHelper\}|skf-detect-docs\.py", r"--(?:repo-url|source-repo)[= ]\S"),
+    "skf-github-probe.py": (r"(?:\{githubProbe(?:Helper)?\}|skf-github-probe\.py)(?! repo\b)", r"--(?:repo|metadata)[= ]\S"),
+    "skf-detect-docs.py": (r"\{detectDocsHelper\}|skf-detect-docs\.py", r"--(?:repo-url|source-repo|brief)[= ]\S"),
     "skf-extract-public-api.py": (r"\{extractPublicApiHelper\}|\{publicApiExtractor\}|skf-extract-public-api\.py", r"--repo[= ]\S"),
     "skf-fetch-temporal.py": (r"\{fetchTemporalHelper\} fetch|skf-fetch-temporal\.py fetch", r"--repo[= ]\S"),
 }
@@ -73,6 +74,8 @@ FORMS = {
     "read_file": r"\bread_file\((?:github_repo|owner, repo), path(?:, (\w+))?\)",
 }
 REF_FLAG = re.compile(r"--ref[= ](['\"]?)(\{[^}]+\}|[^'\"`\s\]]+)\1")
+# The options that have the helper take the ref from the file it reads the repository from.
+REF_OF_FILE = re.compile(r"--(at-target-ref)\b| tree --(metadata)\b")
 # A ref that is written out but names no version: the default branch, under any of its names.
 NO_REF = {None, "HEAD", "main", "master", "{branch}", "branch", "{default_branch}", "default_branch"}
 # The reads that are meant to name no version, by file and reader or form, with the reason. Each has to be there.
@@ -101,8 +104,9 @@ def _reads(files: dict[str, str]) -> list[dict]:
                     command, rest = _spans(line, m.start())
                     if re.search(option, command):
                         flag = REF_FLAG.search(command) or (None if re.search(name, rest) else REF_FLAG.search(rest))
+                        own = REF_OF_FILE.search(command)
                         reads.append({"rel": rel, "line": number, "at": m.start(), "by": reader, "command": command,
-                                      "ref": flag and flag.group(2)})
+                                      "ref": flag.group(2) if flag else own and (own.group(1) or own.group(2))})
             for form, pattern in FORMS.items():
                 for m in re.finditer(pattern, line):
                     reads.append({"rel": rel, "line": number, "at": m.start(), "by": form, "command": m.group(0),
@@ -169,7 +173,9 @@ NAMELESS = {  # reads that name no ref, in each form the scan knows
     "probe-tags": 'uv run {githubProbeHelper} tags --repo "{owner}/{repo}" --limit 1',
     "extractor": 'uv run {extractPublicApiHelper} --mode quick --tree-file t.json --follow --repo "{owner}/{repo}"',
     "docs": "uv run {detectDocsHelper} --repo-url '{source_repo}' > d.json",
+    "docs-of-a-brief": 'uv run {detectDocsHelper} --brief "{brief_path}" > "d.json"',
     "record-sources": "uv run {detectDocsHelper} record-sources m.json --source-repo='{source_repo}'",
+    "sources-of-a-brief": 'uv run {detectDocsHelper} record-sources m.json --brief "{brief_path}"',
     "list-at-head": LIST.replace("{source_ref}", "HEAD"),
     "list-unquoted": "gh api repos/{owner}/{repo}/git/trees/{branch}?recursive=1 --jq '.tree[] | .path'",
     "contents": "gh api 'repos/{owner}/{name}/contents/{path}'",
@@ -189,6 +195,8 @@ NAMED = {  # reads at a ref, and sentences that read nothing
     "a-space": f"{LIST} | {FETCH}".replace("--ref='", "--ref '"),
     "a-second-probe": "uv run {githubProbeHelper} tree --repo \"{owner}/{repo}\" --ref='{source_ref}' --out \"t2.json\"",
     "probe-repo": 'uv run {githubProbeHelper} repo --repo "{url}" --timeout 20',
+    "probe-tree-of-a-skill": 'uv run {githubProbeHelper} tree --metadata "{skill_package}/metadata.json" --out "t.json"',
+    "docs-of-a-brief": 'uv run {detectDocsHelper} --brief "{brief_path}" [--at-target-ref] > "d.json"',
     "contents": "gh api 'repos/{owner}/{repo}/contents/{path}?ref={source_ref}'",
     "raw": "curl -sL https://raw.githubusercontent.com/{owner}/{repo}/{source_ref}/{path}",
     "list-tree": "gh_bridge.list_tree(owner, repo, source_ref)",
@@ -287,12 +295,12 @@ PINS = {
                     "build the export inventory from scratch."),
     "test-fallback": (SHARED + "source-access-protocol.md",
                       "When neither `source_commit` nor `source_ref` names a ref (null, empty, `HEAD` or `local`), or it cannot be "
-                      "read there, read the default branch instead and say so on the **Impact** line of the report's Access Degradation Notice: its exports can be another "
+                      "read there, read the default branch instead (`--ref=HEAD` in both calls) and say so on the **Impact** line of the report's Access Degradation Notice: its exports can be another "
                       "version's. A tool that reads an index of the repository cannot choose a ref, so its read counts as one of the "
                       "default branch. Set `analysis_confidence: remote-only`."),
     # Brief Skill's auto path: the docs of the version the skill is built from
     "auto-docs-ref": ("skf-brief-skill/references/step-auto-brief.md",
-                      "Pass `--ref` when the brief holds a `target_ref` and the run's `tier`, which preflight.md bound with any "
+                      "Pass `--at-target-ref` when the brief holds a `target_ref` and the run's `tier`, which preflight.md bound with any "
                       "`tier_override` applied, as Create Skill does, is not `Quick`: the helper then reads the README and the `docs/` "
                       "folder at the version Create Skill reads, not at the default branch. Leave it out otherwise: at Quick tier "
                       "Create Skill reads the default branch.\n"),
@@ -465,11 +473,11 @@ def without_git(monkeypatch, tmp_path, capsys):
 
     def run(chosen: str | None = None, **fields) -> tuple[int, dict]:
         brief = tmp_path / "skill-brief.yaml"
-        brief.write_text(json.dumps({"name": "lib", "version": "3.0.0", **fields}), encoding="utf-8")
-        command = _ref_command().replace("{source_repo}", "https://github.com/acme/lib")
-        command = command.replace("{brief_path}", brief.as_posix())
+        brief.write_text(json.dumps({"name": "lib", "version": "3.0.0", "source_repo": "https://github.com/acme/lib", **fields}),
+                         encoding="utf-8")
+        command = _ref_command().replace("{brief_path}", brief.as_posix())
         if chosen:
-            command = re.sub(r'--brief "[^"]*"', f"--target-ref='{chosen}'", command)
+            command += f" --target-ref='{chosen}'"
         assert "{" not in command.replace("{sourceTreeHelper}", ""), command
         code = trees.main(shlex.split(command)[3:])
         return code, json.loads(capsys.readouterr().out)
@@ -514,7 +522,7 @@ def test_several_tags_leave_the_choice_to_the_rule_that_never_halts(without_git)
     assert "None of these outcomes halts the run." in section and "HALT" not in section
     # A choice made before resolve failed is not asked again, and what the command cannot answer still reads a ref.
     assert ("When this run made that choice already (**`ambiguous`** above), pass `--target-ref='{chosen}'` (`HEAD` for the default "
-            "branch) in place of `--brief`.") in section
+            "branch) too, which takes the place of the brief's ref and version.") in section
     assert ("\n- **`found`** (exit 0) **or `unavailable`** (exit 3: GitHub did not say, and its `source_ref` is `HEAD`): bind `source_ref` "
             "← `source_ref` and `tag_resolution` ← `tag_resolution`, display each entry of `warnings`, and `message` when it is not null, "
             "and report the outcome of `tag_resolution` as `{sourceResolutionData}` \"Tag Resolution\" says.\n") in section
@@ -536,15 +544,16 @@ def test_several_tags_leave_the_choice_to_the_rule_that_never_halts(without_git)
 
 
 @pytest.mark.parametrize("given", [True, False], ids=["target-ref", "no-target-ref"])
-def test_the_auto_brief_detects_the_docs_of_the_target_ref(given, monkeypatch, capsys):
-    """Brief Skill's auto path, its command typed with and without the optional `--ref`: the README and docs/ are those of
+def test_the_auto_brief_detects_the_docs_of_the_target_ref(given, tmp_path, monkeypatch, capsys):
+    """Brief Skill's auto path, its command typed with and without the optional `--at-target-ref`: the README and docs/ are those of
     the brief's target_ref, or of the default branch, and a ref with a `release` segment keeps its docs/ page."""
     [command] = [line for line in _read("skf-brief-skill/references/step-auto-brief.md").splitlines()
-                 if line.startswith("uv run {detectDocsHelper} --repo-url=")]
-    flag = "[--ref='{target_ref}'] "
+                 if line.startswith("uv run {detectDocsHelper} --brief ")]
+    flag = "[--at-target-ref] "
     assert command.count(flag) == 1
-    command = command.replace(flag, flag.strip("[] ") + " " if given else "").split(" > ")[0]
-    command = command.replace("{source_repo}", "https://github.com/acme/lib").replace("{target_ref}", "release/1.2")
+    brief = tmp_path / "skill-brief.yaml"
+    brief.write_text(json.dumps({"source_repo": "https://github.com/acme/lib", "target_ref": "release/1.2"}), encoding="utf-8")
+    command = command.replace(flag, flag.strip("[] ") + " " if given else "").split(" > ")[0].replace("{brief_path}", brief.as_posix())
     module = _load("skf-detect-docs.py")
     pages = {f"repos/acme/lib/contents/docs{query}": json.dumps(
         [{"name": "guide.md", "download_url": f"https://raw.githubusercontent.com/acme/lib/{ref}/docs/guide.md"}])

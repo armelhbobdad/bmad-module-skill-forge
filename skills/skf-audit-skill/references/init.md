@@ -49,7 +49,7 @@ A `skill_name` or `skill_path` the invocation supplied answers the question abov
 **If the user provides a skill name** (not a full path), run:
 
 ```bash
-uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill {skill_name} --forge-data-folder "{forge_data_folder}"
+uv run {skillInventoryHelper} resolve "{skills_output_folder}" --skill '{skill_name}' --forge-data-folder "{forge_data_folder}"
 ```
 
 Log each entry of `resolve.errors` (a broken `active` link, for example), and `resolve.manifest_error` when it is set (an export manifest that cannot be read), as an Info note, then act on `reason`:
@@ -76,8 +76,8 @@ Log each entry of `resolve.errors` (a broken `active` link, for example), and `r
 
    **[N]**, the default, binds the helper's values. **[M]** runs the command above again with `--version '{active_version}'` and binds that run's values (its `reason` is `requested`). **GATE [default: N]**: headless mode auto-selects **[N]**, logs `"headless: the manifest names {active_version} but the active link names {symlink_target}; auditing the link's version. Run export-skill to reconcile."` and records the decision in the run sink: stage `{run_dir}/decision.json` as `{"gate": "init.manifest-lags-link", "default_action": "N", "taken_action": "N", "reason": "<the log line>", "evidence": {"manifest_version": "{active_version}", "link_version": "{symlink_target}"}}` and run `uv run {emitEnvelopeHelper} record --workflow skf-audit-skill --run-dir "{run_dir}" --decision < "{run_dir}/decision.json"`.
 3. `flat-layout`: fall back to the flat path `{skills_output_folder}/{skill_name}/` (`SKILL.md` sits at the skill folder root, with no version folder yet). Check that SKF generated it before anything moves:
-   - Run `uv run {skillInventoryHelper} "{skills_output_folder}" --skill {skill_name}`, and bind `{group_flat_skf}` ← `skills[0].flat_skf` and `{group_errors}` ← `skills[0].errors`.
-   - **`{group_flat_skf}` is true:** run `uv run {skillInventoryHelper} migrate "{skills_output_folder}" --skill {skill_name} --forge-data-folder "{forge_data_folder}"` and show its `message` as an Info note, then run the `resolve` command above again and bind its values anew: they now name the version folder. When `migrate` exits 1, HALT as item 6 says, with its `error`.
+   - Run `uv run {skillInventoryHelper} "{skills_output_folder}" --skill '{skill_name}'`, and bind `{group_flat_skf}` ← `skills[0].flat_skf` and `{group_errors}` ← `skills[0].errors`.
+   - **`{group_flat_skf}` is true:** run `uv run {skillInventoryHelper} migrate "{skills_output_folder}" --skill '{skill_name}' --forge-data-folder "{forge_data_folder}"` and show its `message` as an Info note, then run the `resolve` command above again and bind its values anew: they now name the version folder. When `migrate` exits 1, HALT as item 6 says, with its `error`.
    - **Otherwise** (`{group_flat_skf}` is false, the status is not `ok`, `skills[]` has no entry, or the helper is missing): do not migrate. HALT before anything moves, with `halt_reason: "not-skf-output"` and this message: "**`{skill_name}` is not SKF output: nothing was moved.** `{skills_output_folder}/{skill_name}/SKILL.md` has no SKF marker in the `metadata.json` beside it, so SKF will not move or audit it. A shared `{skills_output_folder}` is supported: SKF leaves the skills it did not generate alone, so manage `{skill_name}` yourself. Only if `{skills_output_folder}` holds a module's own source rather than skills, set `skills_output_folder` under `[modules.skf]` in `{project-root}/_bmad/custom/config.toml` to a folder of its own, move your SKF skills there and re-run `/skf-init-forge`." When there is another reason, show it in place of the marker sentence: `{group_errors}` when it is non-empty (for example, the folder is a link, which SKF never moves), the helper's `error` when the status is not `ok`, and, when the helper is missing, that SKF could not check the marker because `skf-skill-inventory.py` is missing, so ask the bmad skill to run `bmad setup skf` from the project root. HALT with **exit 3**.
 4. `missing`, or the helper stops with `SKILL_NOT_FOUND` or `DIR_NOT_FOUND`: no version of the skill is on disk. Take the "Skill not found" halt below, naming the skill and adding the helper's `detail` or `error`.
 5. `newest-on-disk`: version folders exist, but neither the export manifest nor a working `active` link names one, and the Reading Workflows rules audit only a version one of them names. Take the "Skill not found" halt below with the helper's `detail`, and add: "Point `{skills_output_folder}/{skill_name}/active` at the version to audit, then re-run."
@@ -109,7 +109,7 @@ If `{skillInventoryHelper}` is missing, SKF can neither choose the version nor c
 `{forgeTierRwHelper}` is SKF's `skf-forge-tier-rw.py` helper under the module root (On Activation checked that one exists). From `{project-root}`, run it once, with an unset `tier_override` input passed as an empty string:
 
 ```bash
-uv run {forgeTierRwHelper} effective --target "{sidecar_path}/forge-tier.yaml" --preferences "{sidecar_path}/preferences.yaml" --tier-override="{tier_override}"
+uv run {forgeTierRwHelper} effective --target "{sidecar_path}/forge-tier.yaml" --preferences "{sidecar_path}/preferences.yaml" --tier-override='{tier_override}'
 ```
 
 **Apply tier override:** the helper reads `{sidecar_path}/forge-tier.yaml` and applies the override chain: the invocation's `tier_override` input wins, then `tier_override` in `{sidecar_path}/preferences.yaml`, then the detected tier, each only when it is one of Quick, Forge, Forge+ or Deep. Act on its result:
@@ -159,7 +159,7 @@ Load the provenance map at `{provenanceMap}`, the path §1 bound: the audited ve
 - Normalize the map's deterministic projections in one subprocess call, with the `{loadProvenanceHelper}` §3 resolved:
 
   ```bash
-  uv run {loadProvenanceHelper} normalize {provenanceMap} --age-from-last-update --project-root "{project-root}"
+  uv run {loadProvenanceHelper} normalize "{provenanceMap}" --age-from-last-update --project-root "{project-root}"
   ```
 
   Parse the emitted JSON and stash these fields in workflow context (downstream steps read them directly, no re-walk):
@@ -179,7 +179,7 @@ Load the provenance map at `{provenanceMap}`, the path §1 bound: the audited ve
 
 If `{compose_mode_stack}` is true (a stack whose map holds `constituents[]`: a compose-mode stack), the audit takes the compose route. Its provenance entries record the constituent skills it was composed from, not a source tree, so §5 and §5b skip, and §7 then loads `{composeStepFile}` (step 1c), which checks each constituent's freshness in place of steps 2 to 4. Comparing hashes is analysis, which this step does not do.
 
-If `{code_mode_stack}` is true (a v2 stack built from this project), its provenance entries mostly cite the lines of the project that use each library, not the library's definitions, so §7 loads `{codeStackStepFile}` (step 1d), which compares the text of those lines with the hashes the map recorded of them, in place of steps 2 to 4.
+If `{code_mode_stack}` is true (a v2 stack built from this project), its provenance entries mostly cite the lines of the project that use each library, not the library's definitions, so §7 loads `{codeStackStepFile}` (step 1d), which compares the text of those lines with the hashes the map recorded of them, and the versions of the stack's libraries with those it recorded, in place of steps 2 to 4.
 
 If `{legacy_stack_provenance}` is true: log a note that this stack uses the v1 provenance format, whose entries name no library, so step 3 diffs its exports as one list; re-compose it with `[SS]` for per-library results.
 
@@ -245,7 +245,7 @@ Show `n/a` for a value the run does not have (a docs-only skill reads no provena
 - {Forge+: AST structural comparison + CCC-assisted rename detection → the same labels as Forge}
 - {Deep: AST structural + a semantic comparison → the same labels as Forge, plus `T2` from QMD or `T1-low-fallback` from the skill's files}
 - {Compose-mode stack, at any tier: constituent freshness by metadata hash (step 1c), with no source re-index}
-- {Code-mode stack, at any tier: the project lines the stack cites, compared as text with what they held when the stack was built (step 1d), with no source re-index}
+- {Code-mode stack, at any tier: the project lines the stack cites, compared as text with what they held when the stack was built, and the versions of its libraries (step 1d), with no source re-index}
 - {Docs-only skill, at any tier: each tracked document's content hash against the one recorded at compile time (step 5a), each changed document graded by step 5, with no source re-index}"
 
 Display the summary and the plan. When neither doubt below holds, go straight on: load, read the entire file, and execute `{nextStepFile}`, or `{composeStepFile}` when `{compose_mode_stack}` is true, or `{codeStackStepFile}` when `{code_mode_stack}` is true, or `{docsOnlyStepFile}` when `{docs_only_skill}` is true (§6 already wrote the baseline and `stepsCompleted`). Read the three flags from {outputFile}'s frontmatter, not from memory, so a session compacted at the question below still takes the right route. Either of these doubts stops the run here:

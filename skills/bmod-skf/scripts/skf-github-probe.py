@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = []
+# dependencies = ["pyyaml"]
 # ///
 """SKF GitHub Probe: can this GitHub repository be read, and if not, why.
 
@@ -13,11 +13,12 @@ helper runs the probes in order, stops at the first that reads the
 repository, and otherwise names the cause.
 
 CLI:
-  uv run skf-github-probe.py repo --repo <repo> [--timeout <seconds>]
+  uv run skf-github-probe.py repo --brief <skill-brief.yaml> | --repo <repo> \\
+      [--timeout <seconds>]
   uv run skf-github-probe.py tags --repo <repo> [--want <tag>]... \\
       [--version <version> [--name <name>]] [--limit <n>] [--ref <ref>] \\
       [--timeout <seconds>]
-  uv run skf-github-probe.py tree --repo <repo> \\
+  uv run skf-github-probe.py tree --metadata <metadata.json> | --repo <repo> \\
       [--ref <ref> | --ref-from <file>] [--out <file>] [--timeout <seconds>]
 
 --repo takes a github.com repository as skf-resolve-package.py (the
@@ -26,6 +27,12 @@ sibling in this folder, which must sit beside this script) reads one:
 http, git, ssh or git+ URL or `git@github.com:owner/repo`, with or
 without `.git`, a query, a fragment and a `/tree/<ref>/...` tail. Only
 github.com repositories are probed.
+
+A caller passes the file that records the repository, so no command holds
+it: --brief gives the `source_repo` of a skill brief, and --metadata that of
+a skill's metadata.json. With --metadata and neither --ref nor --ref-from,
+the ref is the metadata.json's `source_commit`, else its `source_ref`
+(`local`, the mark of a source on disk, is none).
 
 Probes, in order:
   repo  `gh api repos/{owner}/{repo}`; the unauthenticated REST API
@@ -117,7 +124,8 @@ cause:
   ref-not-found       tree: the repository was read, the ref was not found
   unreachable         the probes failed on the network, a time limit or
                       the API rate limit
-  invalid-repo        --repo names no github.com repository
+  invalid-repo        --repo, or the file in its place, names no github.com
+                      repository
 
 The whole call finishes within about --timeout seconds (60 by default);
 one probe gets at most 20 of them, so a slow probe leaves time for the
@@ -690,6 +698,23 @@ def _brief_ref(path: str) -> str | None:
     return ref if isinstance(ref, str) else None
 
 
+def _recorded(brief: str | None, metadata: str | None) -> tuple[str, str | None]:
+    """The `source_repo` a skill brief or a metadata.json records (empty when it names none), and the metadata.json's
+    ref: its `source_commit`, else its `source_ref`, else None. Raises ValueError for a file it cannot read."""
+    path = Path(brief or metadata)
+    try:
+        raw = path.read_bytes()
+        data = _sibling()._parse_brief(raw) if brief else json.loads(raw)
+    except (OSError, ValueError, RecursionError) as exc:
+        raise ValueError(f"cannot read {path.as_posix()}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{path.as_posix()} holds no object of fields")
+    repo, *refs = (value.strip() if isinstance(value, str) else ""
+                   for value in map(data.get, ("source_repo", "source_commit", "source_ref")))
+    refs = [] if brief else [ref for ref in refs if ref.lower() != "local" and _tree_ref(ref) != "HEAD"]
+    return repo, refs[0] if refs else None
+
+
 def probe_tree(owner: str, repo: str, ref: str | None, recursive: bool = True) -> dict:
     """The files at `ref`; without `recursive`, only whether `ref` can be read (the top folder's files)."""
     p = Probe(owner, repo)
@@ -746,12 +771,17 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    def common(p: argparse.ArgumentParser) -> None:
-        p.add_argument("--repo", required=True, help="owner/repo or a github.com URL")
+    def common(p: argparse.ArgumentParser, recorded: str | None = None, what: str = "") -> None:
+        """--repo and --timeout; `recorded` is the option of the file that can stand for --repo."""
+        source = p.add_mutually_exclusive_group(required=True)
+        source.add_argument("--repo", help="owner/repo or a github.com URL")
+        if recorded:
+            source.add_argument(recorded, metavar="FILE", help=what)
         p.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_SEC,
                        help="seconds the whole call may take (default 60)")
 
-    common(sub.add_parser("repo", help="can the repository be read"))
+    common(sub.add_parser("repo", help="can the repository be read"), "--brief",
+           "the skill brief, whose source_repo is read in place of --repo")
     p_tags = sub.add_parser("tags", help="list the repository's tags")
     common(p_tags)
     p_tags.add_argument("--want", action="append", default=[], help="a tag to look for (repeatable)")
@@ -762,9 +792,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p_tags.add_argument("--ref", default="HEAD",
                         help="the ref `release` reads a version at (default HEAD: the newest release tag)")
     p_tree = sub.add_parser("tree", help="list the repository's files at a ref")
-    common(p_tree)
+    common(p_tree, "--metadata", "the skill's metadata.json, in place of --repo, and of --ref when it is not given")
     p_ref = p_tree.add_mutually_exclusive_group()
-    p_ref.add_argument("--ref", default="HEAD", help="branch, tag or commit (default: the default branch)")
+    p_ref.add_argument("--ref", help="branch, tag or commit (default: the default branch)")
     p_ref.add_argument("--ref-from", metavar="FILE",
                        help="the JSON skf-validate-brief-schema.py printed: its brief's target_ref is the ref")
     p_tree.add_argument("--out", metavar="FILE",
@@ -776,20 +806,24 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
         _start_clock(args.timeout)
-        parsed = parse_repo(args.repo)
+        repo, ref = args.repo, getattr(args, "ref", None)
+        if repo is None:
+            repo, recorded_ref = _recorded(getattr(args, "brief", None), getattr(args, "metadata", None))
+            ref = recorded_ref if ref is None else ref
+        parsed = parse_repo(repo)
         if parsed is None:
             out = {"status": "unavailable", "cause": "invalid-repo",
-                   "message": f"{args.repo} is not a github.com repository (expected owner/repo or a URL).",
+                   "message": f"{repo} is not a github.com repository (expected owner/repo or a URL).",
                    "repo": None, "gh": "not-run", "account": None, "via": None, "probes": [],
                    **_EMPTY[args.cmd]}
             if args.cmd == "tree":
-                out["ref"] = _tree_ref(args.ref)
+                out["ref"] = _tree_ref(ref)
         elif args.cmd == "repo":
             out = probe_repo(*parsed)
         elif args.cmd == "tags":
             out = probe_tags(*parsed, args.want, args.limit, args.version, args.name, args.ref)
         else:
-            out = probe_tree(*parsed, _brief_ref(args.ref_from) if args.ref_from else args.ref)
+            out = probe_tree(*parsed, _brief_ref(args.ref_from) if args.ref_from else ref)
         if args.cmd == "tree" and args.out:
             Path(args.out).write_bytes((json.dumps(out) + "\n").encode("utf-8"))
             out = {key: value for key, value in out.items() if key != "tree"}

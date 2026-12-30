@@ -59,18 +59,18 @@ Display the line it prints and stop with the halt's exit code (`references/invoc
   ```
 
 - **Compose mode, new stack** (`{prior_stack_version}` unset): `1.0.0`; the constituent versions stay in `dependencies[]`, which §6 writes from the helper.
-- **Compose mode, re-composition:** bind `{version}` ← `version`, with this run's libraries, comma-separated, as `{stack_libraries}` (the helper reads the prior version and libraries from the published stack's metadata.json):
+- **Compose mode, re-composition:** bind `{version}` ← `version` (the helper reads this run's libraries from `{bundleFile}`, and the prior version and libraries from the published stack's metadata.json):
 
   ```bash
-  uv run {skillInventoryHelper} version bump --prior-metadata "{skill_group}"/'{prior_active_version}'/"{stack_name}/metadata.json" --libraries '{stack_libraries}'
+  uv run {skillInventoryHelper} version bump --prior-metadata "{skill_group}"/'{prior_active_version}'/"{stack_name}/metadata.json" --bundle "{bundleFile}"
   ```
 
-Narrate the version and the helper's `reason` or `bump`. On `BAD_INPUT` or `USAGE` the call, or in code mode the bundle field its `error` names, is malformed: fix it and run it again. Start a new release line at `1.0.0` only when the helper is missing, the call prints no JSON, or the prior `version` names none (`NOT_A_VERSION`), and append a `workflow_warnings[]` entry (`code: "stack-version-default"`, `message`: the helper's `error`, or why it did not run).
+Narrate the version and the helper's `reason` or `bump`. On `BAD_INPUT` or `USAGE` the call, or the bundle field its `error` names, is malformed: fix it and run it again. Start a new release line at `1.0.0` only when the helper is missing, the call prints no JSON, or the prior `version` names none (`NOT_A_VERSION`), and append a `workflow_warnings[]` entry (`code: "stack-version-default"`, `message`: the helper's `error`, or why it did not run).
 
 **Pre-flight: ownership, phase 2.** Before the first write below, check the version folder this run writes: run the call below, bind `{write_verdict}` ← `write_check.verdict`, `{write_folder}` ← `write_check.folder` and `{write_detail}` ← `write_check.detail`, and apply the ownership refusals below:
 
 ```bash
-uv run {skillInventoryHelper} {skills_output_folder} --skill {stack_name} --write-check --write-version '{version}' --forge-data-folder {forge_data_folder}
+uv run {skillInventoryHelper} "{skills_output_folder}" --skill '{stack_name}' --write-check --write-version '{version}' --forge-data-folder "{forge_data_folder}"
 ```
 
 **Ownership refusals.** Continue only when the status is `ok` and `{write_verdict}` is `"ok"`, or, when the helper is missing, only when nothing exists at `{skill_group}` (no folder, no file, not even a broken link). Otherwise create nothing and refuse with "**`{stack_name}`: nothing was written.** {clause}", taking the clause of the first case that applies:
@@ -87,14 +87,14 @@ Each refusal is a HARD HALT (exit 5, `halt_reason: "not-skf-output"`, or `halt_r
 **Stage**, in write order: the staging folder `{skill_package}.skf-tmp/` (`{skill_staging}` below), its subfolders, then the workspace folder:
 
 ```bash
-uv run {atomicWriteHelper} stage-dir --target {skill_package}
-mkdir -p {skill_staging}/references/integrations
-mkdir -p {forge_version}
+uv run {atomicWriteHelper} stage-dir --target "{skill_package}"
+mkdir -p "{skill_staging}/references/integrations"
+mkdir -p "{forge_version}"
 ```
 
 The provenance map of the stack this run replaces stays in place: §7 and §8 write the new one beside it, `{forge_version}/provenance-map.skf-tmp`, and §9 publishes it together with the package. So a run that fails or is killed before that leaves the earlier map beside the package it describes.
 
-**Rollback contract.** If a write of §2 to §9 fails, run `uv run {atomicWriteHelper} commit-dir --rollback --target {skill_package}`, purge any `{forge_version}/*-tmp` staging artifacts, `provenance-map.skf-tmp` only once §7 of this run has written it (one found at the start may be the only map of the published package), and HALT (exit 4, `halt_reason: "write-failure"`, phase `generate-output:write`, unless the section names another halt), keeping the run folder.
+**Rollback contract.** If a write of §2 to §9 fails, run `uv run {atomicWriteHelper} commit-dir --rollback --target "{skill_package}"`, purge any `{forge_version}/*-tmp` staging artifacts, `provenance-map.skf-tmp` only once §7 of this run has written it (one found at the start may be the only map of the published package), and HALT (exit 4, `halt_reason: "write-failure"`, phase `generate-output:write`, unless the section names another halt), keeping the run folder.
 
 ### 2. Stage SKILL.md
 
@@ -128,8 +128,8 @@ If step 6 extracted the catalog, copy `{draftFolder}/stack-catalog.md` to `{skil
 Write the snippet's gotchas, the one or two most critical integration pitfalls on one line separated by `; ` (an empty file when there is none), to `{run_dir}/snippet-gotchas.txt` with a file write, never an `echo` (a pitfall can quote backticks or `$( )`, which a shell runs), then run the call of the run's mode with the helper §3 resolved:
 
 ```bash
-uv run {renderStackMetadataHelper} snippet --bundle "{bundleFile}" --pairs "{pairsFile}" --stack-name "{stack_name}" --version "{version}" --gotchas - --budget 120 --target "{skill_staging}/context-snippet.md" < "{run_dir}/snippet-gotchas.txt"
-uv run {renderStackMetadataHelper} snippet --bundle "{bundleFile}" --stack-name "{stack_name}" --version "{version}" --gotchas - --budget 120 --target "{skill_staging}/context-snippet.md" < "{run_dir}/snippet-gotchas.txt"
+uv run {renderStackMetadataHelper} snippet --bundle "{bundleFile}" --pairs "{pairsFile}" --stack-name '{stack_name}' --version='{version}' --gotchas - --budget 120 --target "{skill_staging}/context-snippet.md" < "{run_dir}/snippet-gotchas.txt"
+uv run {renderStackMetadataHelper} snippet --bundle "{bundleFile}" --stack-name '{stack_name}' --version='{version}' --gotchas - --budget 120 --target "{skill_staging}/context-snippet.md" < "{run_dir}/snippet-gotchas.txt"
 ```
 
 It writes the snippet lines of the bundled `assets/stack-skill-template.md` from `{bundleFile}`, with the `{version}` §1 resolved, and trims them while the snippet's tokens, as step 8's validator counts them, exceed the budget, never the `IMPORTANT:` line. Bind `{token_estimate}` ← its `tokens`; when its `over_budget` is true, append a `workflow_warnings[]` entry (`code: "snippet-over-budget"`, `message`: the `{token_estimate}` and its `trims_applied`). On exit `2` its stderr `error:` line names the input it refused (fix it and run the call again) or the write that failed (invoke the rollback contract from §1), unless it reads `invalid choice: 'snippet'`: the installed helper has no `snippet`. Only then, or when the call cannot run or prints no JSON otherwise, write the snippet yourself in the context-snippet format of `{stackSkillTemplatePath}`, untrimmed, and append a `workflow_warnings[]` entry (`code: "snippet-unmeasured"`, `message`: why the call did not run).
@@ -148,10 +148,10 @@ It reads every library of `{bundleFile}`, with its `per_library_extractions[].co
 
 Write the stack's `provenance-map.json`, the variant of the run's mode in `assets/provenance-map-schema.md`, under its staging name `{forge_version}/provenance-map.skf-tmp`; if the write fails, invoke the rollback contract from §1.
 
-- **In code-mode:** `entries[]` is the `entries` of `{exportRecordsFile}`, the records step 4 checked, and `integrations[]` holds the pairs of `{bundleFile}`, each with its co-import files from `{pairsFile}`: the call below writes both from those files as they stand. Pipe it only the map's `provenance_version`, `skill_name`, `skill_type`, `source_repo`, `source_commit` and `generated_at`. On exit `2` its stderr names the input it refused (fix it and run it again) or the write that failed.
+- **In code-mode:** `entries[]` is the `entries` of `{exportRecordsFile}`, the records step 4 checked, and `integrations[]` holds the pairs of `{bundleFile}`, each with its co-import files from `{pairsFile}`: the call below writes both from those files as they stand. Pipe it only the map's `provenance_version`, `skill_name`, `skill_type`, `source_repo`, `source_commit` and `generated_at`, a repository with no remote by its path: the call writes the form the schema gives. On exit `0`, append a `workflow_warnings[]` entry (`severity: "warn"`, `code: "provenance-map-repository"`, `message`: the line) for each `warning:` line on its stderr. On exit `2` its stderr names the input it refused (fix it and run it again) or the write that failed.
 
   ```bash
-  <the other map fields as JSON> | uv run {renderStackMetadataHelper} provenance --records "{exportRecordsFile}" --bundle "{bundleFile}" --pairs "{pairsFile}" --input - --target "{forge_version}/provenance-map.skf-tmp"
+  <the other map fields as JSON> | uv run {renderStackMetadataHelper} provenance --records "{exportRecordsFile}" --bundle "{bundleFile}" --pairs "{pairsFile}" --project-root "{project_root}" --input - --target "{forge_version}/provenance-map.skf-tmp"
   ```
 
 - **In compose-mode:** write only the entries, as `{"entries": [...]}`, to `{composeEntriesFile}`, each with its `source_library` and cited fields, its `export_name` the literal identifier of the cited contract as the staged `SKILL.md` or a file directly in `references/` writes it, never a descriptive label (§8 checks it). The call below sets each entry's `confidence`, `signature_source` and `extraction_method` from its constituent's `per_library_extractions[].confidence` and adds `integrations[]` and `constituents[]`, each `metadata_hash` copied from `{stackInventoryFile}`, never a fresh hash. Pipe it the code-mode fields and `source_ref`, the `source_*` fields null; exit `2` as in code mode.
@@ -160,32 +160,34 @@ Write the stack's `provenance-map.json`, the variant of the run's mode in `asset
   <the other map fields as JSON> | uv run {renderStackMetadataHelper} provenance --records "{composeEntriesFile}" --bundle "{bundleFile}" --inventory "{stackInventoryFile}" --skills-root "{skills_output_folder}" --project-root "{project-root}" --input - --target "{forge_version}/provenance-map.skf-tmp"
   ```
 
-**Source lines (code mode only).** Check that each entry's `source_line` defines its export: use `{verifyProvenanceCompletenessHelper}` (SKF's `skf-verify-provenance-completeness.py` helper under the module root) and run `verify`, `fix`, then `verify` again, with `{project_root}` the project root, `project_root` from step 1, that each `source_file` is relative to (never `{scan_root}`):
+**Source lines (code mode only).** Check that each entry's `source_line` defines its export or, in a file that the import counts list for the library, imports the library or names the export (of a dotted name, its last part): use `{verifyProvenanceCompletenessHelper}` (SKF's `skf-verify-provenance-completeness.py` helper under the module root) and run `verify`, `fix`, then `verify` again, with `{project_root}` the project root, `project_root` from step 1, that each `source_file` is relative to (never `{scan_root}`):
 
 ```bash
 uv run {verifyProvenanceCompletenessHelper} verify \
-    --metadata {skill_staging}/metadata.json \
-    --provenance {forge_version}/provenance-map.skf-tmp \
-    --source-root {project_root} \
-    -o {forge_version}/provenance-verify.skf-tmp
+    --metadata "{skill_staging}/metadata.json" \
+    --provenance "{forge_version}/provenance-map.skf-tmp" \
+    --source-root "{project_root}" \
+    --imports "{importCountsFile}" \
+    -o "{forge_version}/provenance-verify.skf-tmp"
 uv run {verifyProvenanceCompletenessHelper} fix \
-    --verify {forge_version}/provenance-verify.skf-tmp \
-    --provenance {forge_version}/provenance-map.skf-tmp \
-    --skill-dir {skill_staging}
+    --verify "{forge_version}/provenance-verify.skf-tmp" \
+    --provenance "{forge_version}/provenance-map.skf-tmp" \
+    --skill-dir "{skill_staging}"
 ```
 
-Read the JSON, not the exit code, ignoring `missing` and `orphaned` (a stack's `exports` is `[]`). Record a `workflow_warnings[]` entry (`severity: "info"`, `code: "provenance-lines-fixed"`) naming the lines `fix` moved, and one (`code: "provenance-line-unverified"`, `message`: the item's `export_name`, `source_file`, `source_line`, `reason` and `definition_lines`, and, when it carries `folded_to`, that its line was checked against that base name) per `stale[]` item of the last `verify`. The check is advisory (`provenance-lines-unchecked`) and ends at a `summary.stale_check` of `skipped-no-source-root`. Delete `{forge_version}/provenance-verify.skf-tmp` at the end.
+Read the JSON, not the exit code, ignoring `missing` and `orphaned` (a stack's `exports` is `[]`). Record a `workflow_warnings[]` entry (`severity: "info"`, `code: "provenance-lines-fixed"`) naming the lines `fix` moved, and one (`code: "provenance-line-unverified"`, `message`: the item's `export_name`, `source_file`, `source_line`, `reason` and `definition_lines`, and, when it carries `folded_to`, that its line was checked against that base name, and a `summary.use_check` that starts with `skipped`, since a line that only uses its export is then listed too) per `stale[]` item of the last `verify`. The check is advisory (`provenance-lines-unchecked`) and ends at a `summary.stale_check` of `skipped-no-source-root`. Delete `{forge_version}/provenance-verify.skf-tmp` at the end.
 
-**Cited text (code mode only).** Once the map's lines are final (after the last `verify`, or after the write above when that check did not run), record in the map a hash of each cited line and of each cited file inside the project, which Audit Skill compares with the project later. They are the hashes of the project at this moment, not when step 4 read it. `{stackCitationsHelper}` is SKF's `skf-stack-citations.py` helper under the module root. If it is missing, invoke the rollback contract from §1, with exit 3, `halt_reason: "helper-missing"` and phase `generate-output:cited-text` for its HALT. Otherwise run:
+**Cited text (code mode only).** Once the map's lines are final (after the last `verify`, or after the write above when that check did not run), record in the map a hash of each cited line and of each cited file inside the project, which Audit Skill compares with the project later. They are the hashes of the project at this moment, not when step 4 read it. The call also copies the library versions step 4 §4 recorded into the map, as `library_versions`. `{stackCitationsHelper}` is SKF's `skf-stack-citations.py` helper under the module root. If it is missing, invoke the rollback contract from §1, with exit 3, `halt_reason: "helper-missing"` and phase `generate-output:cited-text` for its HALT. Otherwise run:
 
 ```bash
-uv run {stackCitationsHelper} stamp "{forge_version}/provenance-map.skf-tmp" --project-root "{project_root}"
+uv run {stackCitationsHelper} stamp "{forge_version}/provenance-map.skf-tmp" --project-root "{project_root}" --versions-file "{run_dir}/library-versions.json"
 ```
 
 Read the line it prints:
 
 - **`recorded` is 0 and `entries` is not:** check `{project_root}` and that each entry's `source_file` is relative to it, correct what is wrong and run the call again.
 - **`recorded` is lower than `entries`, also when it is still 0:** record a `workflow_warnings[]` entry (`code: "cited-text-not-recorded"`, `message`: "{recorded} of {entries} citations have their text recorded; an audit lists the others as not compared.", and at 0 also "No audit can compare this stack until it is built again with files that can be read.") and go on.
+- **`library_versions` is false:** the map holds no library versions (step 4 could not record them, or ran under an SKF release that did not record them). Run the `versions` command that `references/parallel-extract.md` §4 gives under **Library versions**, then this call again. When it is still false, record a `workflow_warnings[]` entry (`code: "library-versions-not-recorded"`, `message`: "an audit of this stack will not compare its library versions"), unless step 4 did, and go on.
 - **Exit `1`:** its `error` says that the project root is not a folder (fill in `{project_root}` and run it again), names the map it could not read (write the map again with the call above, then run this one again) or the write that failed (invoke the rollback contract from §1).
 - **Any other exit, or no JSON:** the helper crashed or could not run. Invoke the rollback contract from §1, with exit 3, `halt_reason: "helper-missing"` and phase `generate-output:cited-text` for its HALT, showing its first stderr line.
 
@@ -196,7 +198,7 @@ Never write a hash by hand, and run it again after any later change to the map: 
 Catch in staging what step 8's SKF Skill Check `--fix` cannot correct, a `description` over 1024 characters or a body over 500 lines: resolve `{frontmatterValidator}` from `{frontmatterValidatorHelper}` and run it on the staged `SKILL.md` under the real skill name:
 
 ```bash
-uv run {frontmatterValidator} {skill_staging}/SKILL.md --skill-dir-name {stack_name} --max-body-lines 500 --max-body-tokens 5000
+uv run {frontmatterValidator} "{skill_staging}/SKILL.md" --skill-dir-name '{stack_name}' --max-body-lines 500 --max-body-tokens 5000
 ```
 
 Act on its `issues[]` severities, not its exit code (an over-long `description` is `medium` and exits `0`):
@@ -209,7 +211,7 @@ If the validator does not resolve or cannot run, the gate is advisory (`pre-comm
 **Compose-mode export names (compose mode only).** `skf-test-skill` counts an entry toward Export Coverage only when the package writes its `export_name`: use `{namesPresentHelper}` (SKF's `skf-names-present.py` helper under the module root) and run:
 
 ```bash
-uv run {namesPresentHelper} --provenance {forge_version}/provenance-map.skf-tmp --skill-dir {skill_staging}
+uv run {namesPresentHelper} --provenance "{forge_version}/provenance-map.skf-tmp" --skill-dir "{skill_staging}"
 ```
 
 When its `absent[]` is empty, go on to §8b. Otherwise rename each absent entry whose contract a staged file names by a literal identifier to that identifier in `{composeEntriesFile}` and run the §7 compose-mode `provenance` call again; then run the call above with `--drop-absent` to drop every entry still absent. Record a `workflow_warnings[]` entry (`message`: its `source_library` and `export_name`, old and new for a rename) per renamed entry (`code: "compose-export-name-renamed"`) and per `dropped[]` entry (`code: "compose-export-name-dropped"`). The check is advisory (`compose-export-names-unchecked`).
@@ -230,7 +232,7 @@ uv run {renderStackMetadataHelper} evidence-report --bundle "{bundleFile}" --run
 With §2 to §8b staged, swap the staging dir into place and, in the same command, publish the map that describes it:
 
 ```bash
-uv run {atomicWriteHelper} commit-dir --target {skill_package} && mv -f "{forge_version}/provenance-map.skf-tmp" "{forge_version}/provenance-map.json"
+uv run {atomicWriteHelper} commit-dir --target "{skill_package}" && mv -f "{forge_version}/provenance-map.skf-tmp" "{forge_version}/provenance-map.json"
 ```
 
 When `commit-dir` fails, invoke the rollback contract from §1. When it printed `committed` and only the `mv` failed, the new package stands, so never invoke that contract, which would purge its map: run the `mv` alone again and, when it still fails, HALT (exit 4, `halt_reason: "write-failure"`, phase `generate-output:write`, `path` `{forge_version}/provenance-map.skf-tmp`), saying that the stack is published and that this file has to be renamed to `provenance-map.json`. Then delete the working files no later step reads: `rm -rf "{draftFolder}" "{bundleFile}" "{exportRecordsFile}" "{importCountsFile}" "{pairsFile}" "{stackInventoryFile}" "{composeEntriesFile}"`; the run folder keeps its warnings and decisions for step 9's envelope.
@@ -240,7 +242,7 @@ When `commit-dir` fails, invoke the rollback contract from §1. When it printed 
 Only after `commit-dir` succeeds, point `{skill_group}/active` at the committed `{version}`:
 
 ```bash
-uv run {atomicWriteHelper} flip-link --link {skill_group}/active --target='{version}'
+uv run {atomicWriteHelper} flip-link --link "{skill_group}/active" --target='{version}'
 ```
 
 If it fails, append a `workflow_warnings[]` entry (`code: "flip-link-failed"`, `message`: the helper's error) and continue: the committed package is valid.

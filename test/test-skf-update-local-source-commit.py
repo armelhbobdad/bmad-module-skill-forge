@@ -253,9 +253,9 @@ def test_a_remote_skill_outside_the_clone_keeps_its_commit(tmp_path):
     folder = repo / "libs" / "tinylib"
     package = tmp_path / "pkg"
     package.mkdir()
-    (package / "metadata.json").write_bytes(json.dumps({"source_commit": pin, "source_ref": "main"}).encode("utf-8"))
-    values = {"source_repo": "https://github.com/acme/tinylib", "source_root": str(folder),
-              "skill_package": str(package), "tree_timeout": "30"}
+    (package / "metadata.json").write_bytes(json.dumps(
+        {"source_repo": "https://github.com/acme/tinylib", "source_commit": pin, "source_ref": "main"}).encode("utf-8"))
+    values = {"source_root": str(folder), "skill_package": str(package), "tree_timeout": "30"}
     argv = _argv(_open_call(), "sourceTreeHelper", values)
     proc = subprocess.run([sys.executable, str(SOURCE_TREE), *argv], capture_output=True, encoding="utf-8",
                           cwd=repo, timeout=60)

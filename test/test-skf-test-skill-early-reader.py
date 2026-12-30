@@ -37,7 +37,7 @@ PROMPT = ("Read {skill-root}/references/inventory-contract.md and follow it. Ski
           "return that path.")
 FLOOR = ('uv run {coverageInputsScript} floor --skill-dir "{resolved_skill_package}" '
          '--output "{run_dir}/inventory-floor.json"')
-RENEW_180 = ('uv run {runLockHelper} acquire --lock "{forge_version}/.test-skill.lock" --owner "{run_owner}" '
+RENEW_180 = ("uv run {runLockHelper} acquire --lock \"{forge_version}/.test-skill.lock\" --owner '{run_owner}' "
              '--stale-after 180')
 # The reader's paragraph as coverage-check.md §1 held it when it dispatched the reader itself.
 READER_RULES = (
@@ -396,7 +396,7 @@ def test_the_first_halt_phase_of_the_reader_is_documented():
 MUTANTS = {
     "a failed floor is hidden by the renewal": (dispatch_findings, "init", "floor.json\" &&\n", "floor.json\"\n"),
     "the dispatch is not covered for 180 minutes": (
-        dispatch_findings, "init", '"{run_owner}" --stale-after 180\n', '"{run_owner}"\n'),
+        dispatch_findings, "init", "'{run_owner}' --stale-after 180\n", "'{run_owner}'\n"),
     "the prompt names no run folder": (dispatch_findings, "init", "Run folder: {run_dir}. ", ""),
     "the prompt names no contract": (
         dispatch_findings, "init", "Read {skill-root}/references/inventory-contract.md and follow it. ", ""),

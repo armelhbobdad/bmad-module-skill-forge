@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.11"
+# dependencies = ["pyyaml"]
 # ///
 """Doc-rot correction-candidate scan (step-doc-rot.md §2).
 
@@ -89,7 +90,7 @@ Nothing is silently destroyed: a collapsed record carries `occurrences` and
 so the step can log them.
 
 CLI usage:
-  uv run scan-doc-rot.py --skill-md <staged SKILL.md> [--provenance <map>] [FEEDER ...]
+  uv run scan-doc-rot.py --skill-md <staged SKILL.md> [--provenance <map>] [--brief <skill-brief.yaml>] [FEEDER ...]
   uv run scan-doc-rot.py --feeder evidence-report.md --feeder provenance-map.json
 
   --skill-md         the compiled/staged SKILL.md feeder (feeder #4); matches
@@ -126,6 +127,10 @@ CLI usage:
                      (`lib@2.3.0`, `@scope/lib@2.3.0`, `lib-v2.3.0`) is
                      dated for --version. Without it, or under another name
                      (`typescript@5.0`), such a heading dates nothing.
+  --brief            the skill brief: its source_repo counts as one more
+                     --package, as the brief writes it (`.`, the project itself,
+                     names none), so no command holds it. A brief that names
+                     no repository adds nothing.
 
   Missing or empty files are skipped silently (not an error), matching §1's
   "attempt to load; if it does not exist or is empty, skip it."
@@ -161,18 +166,26 @@ Output (stdout, one object):
 
 Exit codes:
   0: scan emitted successfully (including the zero-match case)
-  1: invalid arguments (no feeders supplied)
+  1: invalid arguments (no feeders supplied), or a --brief that cannot be read
+     or parsed
 """
 
 from __future__ import annotations
 
 import argparse
 import bisect
+import importlib.util
 import itertools
 import json
 import re
 import sys
 from pathlib import Path
+
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
+# SKF's shared scripts: this skill's folder and bmod-skf/ sit side by side, in an agent skills folder as in the repository.
+SHARED_SCRIPTS = Path(__file__).resolve().parent.parent.parent / "bmod-skf" / "scripts"
 
 # Fixed keyword table: (pattern, candidate_category). A hit makes the line a
 # candidate for step-doc-rot.md §2's judgment pass, never a correction by itself.
@@ -779,6 +792,24 @@ def load_exports(path: str | None) -> frozenset[str]:
     return frozenset(n for n in names if isinstance(n, str) and n and n not in IGNORED_EXPORT_NAMES)
 
 
+def brief_source_repo(path: str) -> str:
+    """The source_repo of the skill brief at `path`, as the brief writes it, empty when it names none, read by
+    skf-resolve-authoritative-files.py's parse_brief_yaml, as skf-source-tree.py reads a brief. Raises ValueError for a
+    file that cannot be read or parsed."""
+    label, helper = Path(path).as_posix(), SHARED_SCRIPTS / "skf-resolve-authoritative-files.py"
+    if not helper.is_file():
+        raise ValueError(f"cannot read --brief {label}: {helper.name} not found in {SHARED_SCRIPTS.as_posix()}")
+    spec = importlib.util.spec_from_file_location("skf_resolve_authoritative_files", helper)
+    resolver = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(resolver)
+    try:
+        brief = resolver.parse_brief_yaml(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, resolver.yaml.YAMLError) as exc:
+        raise ValueError(f"cannot read --brief {label}: {' '.join(str(exc).split())}") from exc
+    value = brief.get("source_repo") if isinstance(brief, dict) else None
+    return value if isinstance(value, str) else ""
+
+
 def scan_files(
     feeders: list[str],
     skill_md: str | None,
@@ -896,6 +927,12 @@ def _build_parser() -> argparse.ArgumentParser:
         "for --version. Another name before a version dates nothing.",
     )
     parser.add_argument(
+        "--brief",
+        dest="brief",
+        default=None,
+        help="The skill brief, whose source_repo counts as one more --package.",
+    )
+    parser.add_argument(
         "--max-candidates",
         dest="max_candidates",
         type=int,
@@ -916,8 +953,13 @@ def main(argv=None) -> int:
         parser.print_usage(file=sys.stderr)
         print("error: supply at least one feeder path or --skill-md", file=sys.stderr)
         return 1
+    try:
+        packages = [*args.packages, brief_source_repo(args.brief)] if args.brief else args.packages
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     result = scan_files(feeders, args.skill_md, max_candidates=args.max_candidates, provenance=args.provenance,
-                        version=args.version, packages=args.packages)
+                        version=args.version, packages=packages)
     print(json.dumps(result, indent=2))
     return 0
 

@@ -83,7 +83,7 @@ A gate appends its decision the moment it decides, and a step appends a warning 
 
 ```bash
 uv run {emitEnvelopeHelper} record --workflow <workflow> --run-dir "{run_dir}" --decision < "{run_dir}/decision.json"
-uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "<warning>" [--warning "<another>"]
+uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '<warning>' [--warning '<another>']
 uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/<helper output>.json"
 ```
 

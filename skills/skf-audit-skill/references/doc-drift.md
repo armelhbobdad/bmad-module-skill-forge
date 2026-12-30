@@ -40,6 +40,8 @@ Check the skill metadata loaded at init (step 1 §3, Load Skill Artifacts) for a
 Doc drift check skipped: this skill's `metadata.json` records no `doc_sources`, so there is no document hash to compare. `[CS] Create Skill` records them; `[US] Update Skill` does not add them to a skill built from source.
 ```
 
+For a stack skill (the frontmatter's `is_stack_skill` is true), end the section with this sentence in place of its last one: "`[SS] Create Stack Skill` records none, so the audit of a stack compares no documents."
+
 **If `doc_sources` is an empty array:** do the same with this section:
 
 ```markdown

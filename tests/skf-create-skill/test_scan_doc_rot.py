@@ -1135,10 +1135,77 @@ def test_older_release_reads_a_package_name_only_when_it_is_given():
     (["C:\\src\\consola"], {"consola"}),
     (["@Scope/Lib"], {"@scope/lib", "lib"}),
     (["", "  "], set()),
+    ([".", "./"], {"."}),
     (None, set()),
 ])
 def test_package_names(values, names):
     assert mod.package_names(values) == names
+
+
+def _scan(work: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, str(SCRIPT_PATH), *args], cwd=work, capture_output=True, text=True,
+                          encoding="utf-8", timeout=60)
+
+
+@pytest.mark.parametrize("form, named", [
+    (".", False), ("./", False), ("{project}", True), ("{project}/", True), ("{url}", True), ("../myproj", True),
+    ("./sub", False), ("..", False), ("sub/..", False), ("{project}/sub/..", False), ("o/myproj", True), ("o/lib", False), ("https://github.com/o/myproj.git", True),
+    ("https://docs.example.com/myproj/", True), ("C:\\src\\myproj", True),
+])
+def test_the_brief_names_the_package_as_its_source_repo_typed_did(tmp_path, form, named):
+    """A folder `myproj`, a release headed `myproj@1.0.0` and one place: the line of that old release gives it up only
+    when the brief's source_repo names `myproj`. --brief gives what --package gives for the same text, whatever folder
+    the scan runs in and whatever the provenance map records for it."""
+    project, elsewhere = tmp_path / "myproj", tmp_path / "elsewhere"
+    for folder in (project / "sub", elsewhere):
+        folder.mkdir(parents=True)
+    releases, brief, provenance = project / "releases.md", project / "skill-brief.yaml", project / "provenance-map.json"
+    releases.write_text("## myproj@1.0.0\n- `a` was renamed to `x`.\n\n## 4.1.0\n- `b` was renamed to `y`.\n", encoding="utf-8")
+    source_repo = form.replace("{project}", project.as_posix()).replace("{url}", project.as_uri())
+    # The map records `.` for each form of the project's own path, and a folder's name for `..`.
+    provenance.write_text(json.dumps({"source_repo": "/src/myproj" if form == ".." else ".", "entries": []}), encoding="utf-8")
+    call = ["--provenance", str(provenance), "--version=4.1.0", "--package=demo", "--max-candidates", "1", str(releases)]
+    for text in (f"---\nname: demo\nsource_repo: '{source_repo}'\n---\n", f"\ufeffsource_repo: '{source_repo}'\n"):
+        brief.write_text(text, encoding="utf-8")
+        for work in (project, elsewhere):
+            read, typed = _scan(work, "--brief", str(brief), *call), _scan(work, f"--package={source_repo}", *call)
+            assert (read.returncode, read.stderr, read.stdout) == (0, "", typed.stdout), read.stderr
+            [match] = json.loads(read.stdout)["matches"]
+            assert match["context_line"] == ("- `b` was renamed to `y`." if named else "- `a` was renamed to `x`."), work
+
+
+def test_the_brief_and_each_package_flag_name_the_package_together(tmp_path):
+    releases, brief = tmp_path / "releases.md", tmp_path / "skill-brief.yaml"
+    releases.write_text("## one@1.0.0\n- `a` was renamed to `x`.\n\n## two@1.0.0\n- `b` was renamed to `y`.\n\n## 4.1.0\n"
+                        "- `c` was renamed to `z`.\n", encoding="utf-8")
+    brief.write_text("source_repo: o/two\n", encoding="utf-8")
+    done = _scan(tmp_path, "--version=4.1.0", "--package=one", "--brief", str(brief), "--max-candidates", "1", str(releases))
+    assert [match["line_number"] for match in json.loads(done.stdout)["matches"]] == [8], done.stderr
+
+
+@pytest.mark.parametrize("text", ["name: demo\n", "source_repo:\n", "source_repo: 3\n", "source_repo: [o/lib]\n", "", "- a\n"])
+def test_a_brief_that_names_no_repository_adds_no_name(tmp_path, text):
+    brief = tmp_path / "skill-brief.yaml"
+    brief.write_text(text, encoding="utf-8")
+    assert mod.brief_source_repo(str(brief)) == ""
+
+
+def test_a_brief_that_cannot_be_read_is_one_error_line(tmp_path):
+    changelog = tmp_path / "changelog.md"
+    changelog.write_text("- `a` was renamed to `x`.\n", encoding="utf-8")
+    (tmp_path / "bytes.yaml").write_bytes(b"source_repo: \xff\n")
+    (tmp_path / "broken.yaml").write_text("source_repo: [\n", encoding="utf-8")
+    for name in ("missing.yaml", "bytes.yaml", "broken.yaml"):
+        done = _scan(tmp_path, "--brief", name, str(changelog))
+        assert (done.returncode, done.stdout) == (1, ""), name
+        [line] = done.stderr.splitlines()
+        assert line.startswith(f"error: cannot read --brief {name}: ")
+
+
+def test_a_brief_without_the_shared_reader_names_the_missing_script(tmp_path, monkeypatch):
+    monkeypatch.setattr(mod, "SHARED_SCRIPTS", tmp_path)
+    with pytest.raises(ValueError, match="skf-resolve-authoritative-files.py not found in "):
+        mod.brief_source_repo(str(tmp_path / "skill-brief.yaml"))
 
 
 def test_cli_package_flag_dates_a_release_under_the_package_name(tmp_path):

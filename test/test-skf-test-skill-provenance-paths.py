@@ -185,8 +185,8 @@ PROVENANCE = "provenance-map.json"
 EVIDENCE = "evidence-report.md"
 BINDING = {PROVENANCE: "{forge_provenance_map}", EVIDENCE: "{forge_evidence_report}"}
 BOUND_AT_INIT = "init.md §2 bound"
-RESOLVE_CMD = ("uv run {skillInventoryHelper} resolve {skillsOutputFolder} --skill {skill_name} "
-               "--forge-data-folder {forge_data_folder}")
+RESOLVE_CMD = ("uv run {skillInventoryHelper} resolve \"{skillsOutputFolder}\" --skill '{skill_name}' "
+               '--forge-data-folder "{forge_data_folder}"')
 # The only file test-skill may read from the flat group folder: the brief
 # stays there in the versioned layout (knowledge/version-paths.md).
 GROUP_LEVEL = {"skill-brief.yaml"}
@@ -291,7 +291,7 @@ def test_producers_write_both_files_to_the_version_folder():
         assert _versioned(name) in create
     assert f'--target "{{forge_version}}/{EVIDENCE}"' in stack
     # Create Stack Skill writes its map under a staging name, which its publish command moves here (#1496).
-    assert f'commit-dir --target {{skill_package}} && mv -f "{{forge_version}}/provenance-map.skf-tmp" "{{forge_version}}/{PROVENANCE}"' in stack
+    assert f'commit-dir --target "{{skill_package}}" && mv -f "{{forge_version}}/provenance-map.skf-tmp" "{{forge_version}}/{PROVENANCE}"' in stack
     migration = _slice(_read(VERSION_PATHS), "## Migration: Flat to Versioned", "**Migration preserves all content**")
     assert "Move provenance-map.json, evidence-report.md, extraction-rules.yaml, test-report into `{forge_version}`" \
         in migration
@@ -380,7 +380,7 @@ def test_only_the_line_check_names_the_version_folders_map():
                 sites.append((path.name, name))
     assert sites == [("coverage-check.md", PROVENANCE)]
     section = _slice(_read(COVERAGE), "### 4c. Provenance Line Check", "### 5. Write the Coverage Analysis Section")
-    assert "--provenance {forge_version}/provenance-map.json" in section
+    assert '--provenance "{forge_version}/provenance-map.json"' in section
     assert "{forge_data_folder}" not in section
 
 
@@ -519,7 +519,7 @@ def test_the_coherence_formats_take_their_counts_and_rows_from_a_render():
 
 def _awk_program() -> str:
     block = _fence(_read(MIGRATION), "awk '")
-    match = re.search(r"awk '([^']+)' \\\n\s*\{forge_evidence_report\}", block)
+    match = re.search(r"awk '([^']+)' \\\n\s*\"\{forge_evidence_report\}\"", block)
     assert match, f"awk command shape changed: {block!r}"
     return match.group(1)
 
@@ -558,8 +558,8 @@ def test_init_migrates_through_the_helper_not_the_version_paths_knowledge():
     assert not [key for key in frontmatter if key.startswith("versionPathsKnowledge")], frontmatter
     text = _read(INIT)
     assert "{versionPathsKnowledge}" not in text and "migration rules" not in text
-    migrate = ("`uv run {skillInventoryHelper} migrate {skillsOutputFolder} --skill {skill_name} "
-               "--forge-data-folder {forge_data_folder}`")
+    migrate = ("`uv run {skillInventoryHelper} migrate \"{skillsOutputFolder}\" --skill '{skill_name}' "
+               '--forge-data-folder "{forge_data_folder}"`')
     assert migrate in _init_2()
     assert "## Migration: Flat to Versioned" in _read(VERSION_PATHS)
 
@@ -626,9 +626,9 @@ def _write_tree(root: Path, files: dict[str, str]) -> Path:
 
 
 LOCK_ARGS = '--lock "{forge_version}/.test-skill.lock"'
-ACQUIRE = f'uv run {{runLockHelper}} acquire {LOCK_ARGS} --owner "test-skill:{{skill_name}}"'
-RENEW = f'uv run {{runLockHelper}} acquire {LOCK_ARGS} --owner "{{run_owner}}"'
-RELEASE = f'uv run {{runLockHelper}} release {LOCK_ARGS} --owner "{{run_owner}}"'
+ACQUIRE = f'uv run {{runLockHelper}} acquire {LOCK_ARGS} --owner \'test-skill:{{skill_name}}\''
+RENEW = f'uv run {{runLockHelper}} acquire {LOCK_ARGS} --owner \'{{run_owner}}\''
+RELEASE = f'uv run {{runLockHelper}} release {LOCK_ARGS} --owner \'{{run_owner}}\''
 # Each step after the lock writes the release command out before its first HALT.
 STEP_RELEASE = f"It releases the run lock first, whatever the release prints: from `{{project-root}}`, run `{RELEASE}`"
 # ... and, headless, prints its envelope through the shared emitter.
@@ -1015,7 +1015,7 @@ ACTIVATION_HALT = ("uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-sk
                    "SKF_REASON")
 # The same form in init.md, for a halt before §6b whose message quotes a helper's text.
 INIT_OPTION_HALT = ("uv run {emitEnvelopeHelper} emit-halt --workflow skf-test-skill --target stderr --phase '<phase>' "
-                    "--halt-reason '<halt_reason>' --skill-name \"{skill_name}\" --reason - <<'SKF_REASON'\n"
+                    "--halt-reason '<halt_reason>' --skill-name '{skill_name}' --reason - <<'SKF_REASON'\n"
                     "<the halt message, on one line>\n"
                     "SKF_REASON")
 FORGE_TIER_MISSING = ('HALT (`halt_reason: "forge-tier-missing"`, phase `init:forge-tier`, `"path": "{sidecarFile}"`) '
@@ -1466,7 +1466,7 @@ def test_the_drift_guard_checks_the_tree_the_producer_records(tmp_path, producer
 # --------------------------------------------------------------------------
 
 
-QUICK_CMD = ('uv run {extractPublicApiHelper} --mode quick --language <language> --source-root "{source_path}" '
+QUICK_CMD = ("uv run {extractPublicApiHelper} --mode quick --language='<language>' --source-root \"{source_path}\" "
              '--entries-file "{run_dir}/package-<n>.json"')
 # #780: the brief's scope.exclude leaves its paths out of the tree, so a workspace whose members it drops is
 # no workspace; the flag is left out when the skill has no brief.
@@ -4699,7 +4699,7 @@ WARNING_CODES = ("run-lock-replaced", "flat-skill-migrated", "metadata-missing",
                  "test-mode-defaulted-naive", "skill-check-unavailable", "tessl-review", "claim-check", "claims-ledger",
                  "signature-judge")
 SKILL_CHECK_RUN = ('uv run {skillCheckHelper} check "{skillDir}" --format json --profile parity --skill-dir-name '
-                   '{skill_name} > "{run_dir}/skill-check.json" 2> "{run_dir}/skill-check.stderr"; '
+                   "'{skill_name}' > \"{run_dir}/skill-check.json\" 2> \"{run_dir}/skill-check.stderr\"; "
                    'echo "skill-check exited $?"')
 NO_POSIX_BASH = sys.platform == "win32" or shutil.which("bash") is None
 

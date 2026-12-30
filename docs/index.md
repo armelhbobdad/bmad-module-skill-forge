@@ -60,8 +60,8 @@ When SKF reads a definition by eye instead, the receipt says so: `[SRC:...]`, wi
 Requires [Node.js](https://nodejs.org/) >= 22, [Python](https://www.python.org/) >= 3.11, and [uv](https://docs.astral.sh/uv/), the tool SKF uses to run its Python scripts. The skills CLI that installs it needs Node.js 22.20 or later. Skill Forge is a BMAD v7 module: install it with the skills CLI at a release tag, adding BMAD v7's `bmad` skill first when your project does not have it:
 
 ```bash
-npx skills@~1.13.1 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.3.0" --skill "*"
-npx skills@~1.13.1 add "armelhbobdad/bmad-module-skill-forge#v14.5.1" --skill "*"
+npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.3.0" --skill "*"
+npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.6.1" --skill "*"
 ```
 
 Run both commands yourself, in your own terminal, not through your AI coding tool. Use a terminal that no coding agent opened, or the skills CLI asks nothing. When it could fetch findings from third-party scanners, each shows them in a table, then asks "Security findings flagged above. Proceed with installation anyway?", with No as the default. Read the findings before you answer; with no table, read the skills' pages on skills.sh yourself, [Skill Forge's](https://skills.sh/armelhbobdad/bmad-module-skill-forge) and [BMAD's core tools'](https://skills.sh/bmad-code-org/BMAD-METHOD) ([what the skills CLI asks](/docs/getting-started.md#what-the-skills-cli-asks)).

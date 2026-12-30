@@ -15,16 +15,16 @@ Index the skill brief into a QMD collection so portfolio-level searches can find
 Create a QMD collection targeting only the brief file, then embed that collection alone (`-c`: a bare `qmd embed` embeds every collection on the machine), saving what the embed prints in the run folder for the check below:
 
 ```bash
-qmd collection add {forge_data_folder}/{skill-name} --name {skill-name}-brief --mask "skill-brief.yaml"
-qmd embed -c {skill-name}-brief > "{run_dir}/qmd-embed.log"
+qmd collection add "{forge_data_folder}/{skill-name}" --name '{skill-name}-brief' --mask "skill-brief.yaml"
+qmd embed -c '{skill-name}-brief' > "{run_dir}/qmd-embed.log"
 ```
 
 If the collection already exists (re-briefing): remove and recreate for atomic replace:
 
 ```bash
-qmd collection remove {skill-name}-brief
-qmd collection add {forge_data_folder}/{skill-name} --name {skill-name}-brief --mask "skill-brief.yaml"
-qmd embed -c {skill-name}-brief > "{run_dir}/qmd-embed.log"
+qmd collection remove '{skill-name}-brief'
+qmd collection add "{forge_data_folder}/{skill-name}" --name '{skill-name}-brief' --mask "skill-brief.yaml"
+qmd embed -c '{skill-name}-brief' > "{run_dir}/qmd-embed.log"
 ```
 
 ## Embed Verification
@@ -32,7 +32,7 @@ qmd embed -c {skill-name}-brief > "{run_dir}/qmd-embed.log"
 After `qmd embed` completes, check that the collection holds the brief and that its embed ran: use `{qmdPortfolioSimilarityHelper}` (SKF's `skf-qmd-portfolio-similarity.py` helper under the module root) and run
 
 ```bash
-uv run {qmdPortfolioSimilarityHelper} verify-collection "{skill-name}-brief" --embed-log "{run_dir}/qmd-embed.log"
+uv run {qmdPortfolioSimilarityHelper} verify-collection '{skill-name}-brief' --embed-log "{run_dir}/qmd-embed.log"
 ```
 
 It prints `{name, documents, embedded}`: `documents` is the number of files QMD lists for the collection (0 when it is not listed, null when QMD gives no count), which `qmd collection add` sets before any vector is built, and `embedded` is false when the embed printed `Another embed process is already running. Skipping.`: another embed held QMD's index, so this one exited 0 without building the brief's vectors. `embedded` is true only when the log holds a line qmd ends a finished embed on, and null when it holds neither, as when the embed stopped on an error, which qmd prints on stderr, outside the log.
@@ -49,7 +49,7 @@ It prints `{name, documents, embedded}`: `documents` is the number of files QMD 
 cat > "{run_dir}/qmd-entry.json" <<'SKF_JSON'
 {"name": "{skill-name}-brief", "type": "brief", "source_workflow": "brief-skill", "skill_name": "{skill-name}", "created_at": "{current ISO date}"}
 SKF_JSON
-uv run {forgeTierRwHelper} register-qmd-collection --target {forgeTierFile} < "{run_dir}/qmd-entry.json"
+uv run {forgeTierRwHelper} register-qmd-collection --target "{forgeTierFile}" < "{run_dir}/qmd-entry.json"
 ```
 
 The script upserts the entry by `name`.

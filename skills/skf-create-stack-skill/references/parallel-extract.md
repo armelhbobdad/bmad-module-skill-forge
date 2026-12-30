@@ -5,6 +5,8 @@ emitEnvelopeHelper: '{project-root}/_bmad/skf/scripts/skf-emit-result-envelope.p
 bundleFile: '{run_dir}/extraction-bundle.json'
 exportRecordsFile: '{run_dir}/export-records.json'
 importCountsFile: '{run_dir}/import-counts.json'
+stackCitationsHelper: '{project-root}/_bmad/skf/scripts/skf-stack-citations.py'
+libraryVersionsFile: '{run_dir}/library-versions.json'
 ---
 
 # Step 4: Parallel Library Extraction
@@ -49,7 +51,7 @@ Display the line it prints, then stop with the halt's exit code (`references/inv
 }
 ```
 
-`scope` is step 3's `confirmed_dependencies`; step 5 fills `integrations` and `cross_cutting`. Each entry also holds `file_count`, the library's step 3 import count, and keeps its record's `temporal` (§2), `{}` below Deep tier, which step 7 writes into the library's reference file; its export records sit beside the bundle in `{exportRecordsFile}` (§3a).
+`scope` is step 3's `confirmed_dependencies`; step 5 fills `integrations` and `cross_cutting`. An entry's `version` is its manifest's text, without the login and the `?...` query of an address (the helpers of steps 6 and 7 cut them too, and write any other text that can hold a login, a key or an absolute path as the version it names, else as none). Each entry also holds `file_count`, the library's step 3 import count, and keeps its record's `temporal` (§2), `{}` below Deep tier, which step 7 writes into the library's reference file; its export records sit beside the bundle in `{exportRecordsFile}` (§3a).
 
 ### 1. Prepare Extraction Plan
 
@@ -147,13 +149,13 @@ uv run {renderStackMetadataHelper} relabel --records "{exportRecordsFile}" --imp
 
 Keep its `confidence_distribution` (one count per record, never `metadata.json`'s) as §4's export label counts. When its `relabeled[]` is not empty, append one `workflow_warnings[]` entry (`step: "step-04"`, `severity: "info"`, `code: "export-labels-relabeled"`) naming each relabeled export and its library. When it exits `1` (a violation it could not fix, in its `coherence.violations[]`) or `2` (no JSON: its stderr says why), or prints an `importer_check` (the check of the files that import each library did not run), append a `workflow_warnings[]` entry (`step: "step-04"`, `severity: "warn"`, `code: "label-check-skipped"`, `message`: those violations, its stderr or that value) and go on. With the import counts, it also sets to `source_reading` an ast-grep match in a project file that imports the library, unless the match is the library's definition, in a package of this project or in a Python copy installed inside it.
 
-**Library tiers.** Run the same helper on the checked records, with every library of the bundle's `per_library_extractions[]`, comma-separated:
+**Library tiers.** Run the same helper on the checked records and the bundle, whose `per_library_extractions[]` names the libraries:
 
 ```bash
-uv run {renderStackMetadataHelper} library-tiers --records "{exportRecordsFile}" --libraries='<names>'
+uv run {renderStackMetadataHelper} library-tiers --records "{exportRecordsFile}" --bundle "{bundleFile}"
 ```
 
-Set each library's `per_library_extractions[].confidence` in `{bundleFile}` to its `tier`, the helper's one rule for a code-mode library. On exit `2` its stderr names the input it refused, such as a record whose `source_library` is not a stack library: fix the record or the list and run it again. Step 5 takes each integration's tier from these tiers, and step 7 bins each library once by them.
+Set each library's `per_library_extractions[].confidence` in `{bundleFile}` to its `tier`, the helper's one rule for a code-mode library. On exit `2` its stderr names the input it refused, such as a record whose `source_library` is not a stack library: fix the record or the bundle and run it again. Step 5 takes each integration's tier from these tiers, and step 7 bins each library once by them.
 
 ### 4. Display Extraction Summary
 
@@ -162,6 +164,14 @@ Count the libraries at each tier with the `{renderStackMetadataHelper}` §3a res
 ```bash
 uv run {renderStackMetadataHelper} metadata --bundle "{bundleFile}"
 ```
+
+**Library versions.** Once that call has read the bundle, record which version of each library the project uses today. Step 7 copies it into the provenance map, and Audit Skill compares it with the project later. `{stackCitationsHelper}` is SKF's `skf-stack-citations.py` helper under the module root:
+
+```bash
+uv run {stackCitationsHelper} versions "{bundleFile}" --scan-root "{scan_root}" --project-root "{project_root}" -o "{libraryVersionsFile}"
+```
+
+It reads the project's manifests and lock files, never the versions the subprocesses returned. This never stops the run: on any exit but `0`, append a `workflow_warnings[]` entry (`step: "step-04"`, `severity: "warn"`, `code: "library-versions-not-recorded"`, `message`: its `error`, else its first stderr line, and that an audit of this stack will not compare its library versions) and go on. When `unread_manifests` in the line it prints is not empty, append the same entry with those files as the ones an audit cannot compare. Never write the file by hand.
 
 Report the extraction results from `{bundleFile}`: per library the export count, pattern count, confidence tier, and success/partial status; the overall `{success_count}/{total_count}` extracted; the number of libraries at each tier, the call's `confidence_distribution` (the unit of `metadata.json`'s); and the export label counts §3a kept. At Deep tier, add the T2-enrichment count (`{enriched_count}/{total_count}` libraries with temporal collections available); and if any library lacked a temporal collection, add the tip: run **[CS] Create Skill** at Deep tier for those libraries to generate temporal collections, then re-run **[SS]** for full T2 enrichment. Note any warning count.
 

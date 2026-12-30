@@ -7484,7 +7484,7 @@ class TestResolveVersion:
         root = _stage(tmp_path / "files", {manifest: content, entry: '__version__ = "9.9.9"\n'})
         out = self._resolve(capsys, root, language, manifest, [entry], "--repo", "acme/lib")
         assert (out["version"], out["version_source"], probe.asked) == (None, None, [])
-        assert len([w for w in out["warnings"] if w.endswith("and a shell acts on, so it is not used")]) == 1
+        assert len([w for w in out["warnings"] if w.endswith("holds a character SKF does not take in a version, so it is not used")]) == 1
         assert out["warnings"].count("a version is stated and cannot be used, so none is looked up in its place; "
                                      "version is null") == 1
         # The same manifest with no version at all still takes the release tag.
@@ -7507,7 +7507,7 @@ class TestResolveVersion:
         root = _stage(tmp_path / "src", {"pyproject.toml": self.PYPROJECT, **files})
         out = self._resolve(capsys, root, "python", "pyproject.toml", ["src/pkg/__init__.py"], "--repo", "acme/pkg")
         assert (out["version"], out["version_source"], probe.asked) == (None, None, [])
-        assert len([w for w in out["warnings"] if f" of {named} holds a character that no version has" in w]) == 1
+        assert len([w for w in out["warnings"] if f" of {named} holds a character SKF does not take in a version" in w]) == 1
 
     def test_a_cargo_workspace_version_that_cannot_be_used_ends_the_lookup_too(self, tmp_path, capsys, probe):
         probe.answer["release"] = {"tag": "v1.0.0", "version": "1.0.0"}

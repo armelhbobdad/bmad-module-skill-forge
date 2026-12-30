@@ -39,7 +39,7 @@ The helpers below pass their JSON to steps 4 and 5 through `{run_dir}`, the run 
 
 ```bash
 uv run {runStateHelper} halt --run-dir "{run_dir}" \
-    [--lock "{forge_data_folder}/{skill_name}/.skf-update.lock" --owner "{lock_owner}"] \
+    [--lock "{forge_data_folder}/{skill_name}/.skf-update.lock" --owner '{lock_owner}'] \
     [--emit] <<'SKF_JSON'
 {"status": "<status>", "phase": "<phase>", "path": "<path; leave the key out when the halt names none>", "reason": "<reason>", "skill_name": "{skill_name}", "version": "<the metadata.json version>", "previous_version": "<the same>", "update_mode": "gap-driven"}
 SKF_JSON
@@ -72,8 +72,8 @@ Gaps that need the pinned tree:
   {for each entry: - {name} ({change_category}, {severity or "no severity"}): {a public API recount from the tree (rule R1) | a line from the tree (rule R3) | a line and a signature from the tree | a signature from the tree}}
 
 Fix one of the following, then re-run update-skill:
-  a) Check out the pinned commit: git -C "{source_root}" checkout {source_commit}
-     If git lacks it and the remote still has it, first run: git -C "{source_root}" fetch origin {source_commit}
+  a) Check out the pinned commit: git -C "{source_root}" checkout '{source_commit}'
+     If git lacks it and the remote still has it, first run: git -C "{source_root}" fetch origin '{source_commit}'
      (git fetches only a full 40-digit commit id.)
      Then re-run --from-test-report without --allow-workspace-drift.
   b) Run a normal update (without --from-test-report), which records the commit
@@ -91,7 +91,7 @@ Spot-check each gap's citation instead of re-extracting the files: confirm each 
 ```bash
 uv run {extractPublicApiHelper} --mode full --source-root "{source_root}" \
     [--brief "{forge_data_folder}/{skill_name}/skill-brief.yaml"] \
-    [--language "{language}"] [--scope-type "{scope_type}"] \
+    [--language='{language}'] [--scope-type='{scope_type}'] \
     --head-cap 0 -o "{run_dir}/public-api.json"
 ```
 
@@ -198,7 +198,7 @@ Runs only for the entries §4 bullet 1's plan lists in `reextract.entries` and `
    uv run {extractPublicApiHelper} --mode full \
        --source-root "{source_root}" \
        --files-from "{run_dir}/remediation-files.json" \
-       [--scope-type "{scope_type}"] \
+       [--scope-type='{scope_type}'] \
        --head-cap 0 \
        -o "{run_dir}/remediation-exports.json"
    ```

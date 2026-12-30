@@ -8,14 +8,16 @@ parse_brief_yaml reads the stream, skips a document that holds no value
 (empty, or an explicit null) and refuses more than one document that holds
 a value.
 
-The parser's rows first, then twelve scripts that read a brief with it, by
-the constants below, each given a 1.x brief (accepted) and a brief of two
-documents (refused through the script's own YAML error, the text naming "a
-single document"). A script that is not among them is not checked here.
+The parser's rows first, then the scripts that read a brief with it, each
+given a 1.x brief (accepted) and a brief of two documents (refused through
+the script's own error, the text naming "a single document"). The last test
+finds those scripts by the functions they call (READ_NAMES), so one that
+parses a brief in another way is not checked here.
 """
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
 import subprocess
@@ -139,7 +141,7 @@ def test_load_brief_reads_a_legacy_brief(tmp_path):
 
 
 # --------------------------------------------------------------------------
-# Twelve scripts that read a skill brief
+# Scripts that read a skill brief
 # --------------------------------------------------------------------------
 
 
@@ -340,3 +342,94 @@ def test_detect_registry_demo(brief, tmp_path):
         assert (out["files_listed"], out["files_scanned"]) == (2, 1)
     else:
         _refused(proc, 2, "is not valid YAML")
+
+
+# --------------------------------------------------------------------------
+# The other scripts that read one, by the function they call for it
+# --------------------------------------------------------------------------
+
+# The functions that read a skill brief, by the names the scripts give them: parse_brief_yaml, and each one that calls it
+# for another script.
+READ_NAMES = {"parse_brief_yaml", "load_brief", "load_brief_text", "load_scope", "read_brief", "_parse_brief"}
+TEST_SKILL = REPO / "skills" / "skf-test-skill" / "scripts"
+UPDATE_SKILL = REPO / "skills" / "skf-update-skill" / "scripts"
+CREATE_SKILL = REPO / "skills" / "skf-create-skill" / "scripts"
+ENTRY = {"export_name": "hello", "export_type": "function", "source_file": "src/pkg/__init__.py", "source_line": 1,
+         "confidence": "T1", "signature_source": "T1"}
+# (script, its arguments, its stdin, the exit code of a brief of two documents). `{t}` is the test's folder, whose files
+# the test writes, `{b}` the brief.
+READS = [
+    (SHARED / "skf-load-provenance.py", "baseline --metadata {t}/metadata.json --current-tier Forge --brief {b}", "", 0),
+    (SHARED / "skf-merge-doc-urls.py", "--existing-brief {b}", "", 2),
+    (SHARED / "skf-extraction-inventory.py", "metadata --inventory {t}/inventory.json --brief {b} --stats {t}/stats.json "
+     "--skf-root {t} --target {t}/written.json", '{"language": "python", "qmd_version": null, "version": "1.0.0", '
+     '"source_root": null, "source_commit": null, "source_ref": null}', 1),
+    (SHARED / "skf-verify-provenance-completeness.py", "classify-stale --names {t}/names.json --provenance {t}/map.json "
+     "--source-root {t}/source --brief {b}", "", 2),
+    (SHARED / "skf-fetch-temporal.py", "repo --brief {b}", "", 2),
+    (SHARED / "skf-detect-scripts-assets.py", "detect {t}/source --brief {b}", "", 1),
+    (SHARED / "skf-compare-file-hashes.py", "compare {t}/map.json {t}/source --brief {b}", "", 0),
+    (SHARED / "skf-build-change-manifest.py", "gap-records --plan --manifest {t}/changes.json --provenance-map {t}/map.json "
+     "--source-root {t}/source --brief {b}", "", 1),
+    (UPDATE_SKILL / "skf-new-file-diff.py", "{t}/map.json --brief {b}", '{"scripts": [], "assets": []}', 2),
+    (CREATE_SKILL / "scan-doc-rot.py", "--brief {b} {t}/SKILL.md", "", 1),
+    (TEST_SKILL / "stage-helper-payload.py", "detect-workspaces --source-root {t}/source --brief {b}", "", 1),
+    (TEST_SKILL / "read-command-surface.py", "read --source-root {t}/source --brief {b} --output {t}/surface.json", "", 1),
+]
+
+
+@pytest.mark.parametrize(("script", "arguments", "stdin", "code"), READS, ids=[row[0].stem for row in READS])
+def test_each_other_reader(brief, tmp_path, script, arguments, stdin, code):
+    """A 1.x brief is read, and one of two documents is refused by the parser's own message."""
+    kind, path = brief
+    _source(tmp_path)
+    _write(tmp_path / "SKILL.md", "---\nname: my-skill\ndescription: Compiles things.\n---\n# my-skill\n")
+    for name, content in (("metadata.json", {"name": "my-skill", "version": "1.0.0"}), ("map.json", {"entries": [ENTRY]}),
+                          ("names.json", ["hello"]), ("inventory.json", {"exports": []}), ("stats.json", {"stats": {}, "confidence_distribution": {}}),
+                          ("changes.json", {"entries": []})):
+        _write(tmp_path / name, json.dumps(content))
+    argv = [word.replace("{t}", tmp_path.as_posix()).replace("{b}", path.as_posix()) for word in arguments.split()]
+    proc = _run(script, *argv, stdin=stdin)
+    said = proc.stdout + proc.stderr
+    assert proc.returncode == (0 if kind == "legacy" else code), said
+    assert (SINGLE in said) is (kind != "legacy"), said
+
+
+def test_the_drafts_script_finds_a_legacy_brief(brief, tmp_path):
+    """`briefs` lists the finished briefs of a target, and leaves out a file it cannot read as one."""
+    kind, path = brief
+    _write(tmp_path / "forge" / "my-skill" / "skill-brief.yaml", path.read_text(encoding="utf-8"))
+    proc = _run(SHARED / "skf-brief-drafts.py", "briefs", "--forge-data", str(tmp_path / "forge"), stdin=BRIEF["source_repo"])
+    assert proc.returncode == 0, proc.stderr
+    assert [found["name"] for found in json.loads(proc.stdout)] == (["my-skill"] if kind == "legacy" else [])
+
+
+def test_the_repository_probe_reads_the_source_repo_of_a_legacy_brief(brief):
+    """In this process: the script itself goes on to ask GitHub."""
+    kind, path = brief
+    module = _load(SHARED / "skf-github-probe.py", "skf_github_probe_legacy_brief")
+    if kind == "legacy":
+        assert module._recorded(str(path), None) == (BRIEF["source_repo"], None)
+    else:
+        with pytest.raises(ValueError, match=SINGLE):
+            module._recorded(str(path), None)
+
+
+def test_the_documentation_detector_reads_the_source_repo_of_a_legacy_brief(brief):
+    """In this process: the script itself goes on to ask GitHub."""
+    kind, path = brief
+    module = _load(SHARED / "skf-detect-docs.py", "skf_detect_docs_legacy_brief")
+    if kind == "legacy":
+        assert module.brief_source_repo(str(path)) == BRIEF["source_repo"]
+    else:
+        with pytest.raises(ValueError, match=SINGLE):
+            module.brief_source_repo(str(path))
+
+
+def test_every_script_that_calls_one_of_these_functions_is_in_this_file():
+    """Built from the scripts under skills/: a new reader needs a row here."""
+    calling = {path for path in (REPO / "skills").rglob("*.py") for node in ast.walk(ast.parse(path.read_bytes()))
+               if (node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", None)) in READ_NAMES}
+    assert calling == {RESOLVER, VALIDATOR, QUICK_BATCH, GAP_DISPATCH, ASSEMBLY_SHAPE, WRITER, EXTRACTOR, CLASSIFIER, REGISTRY,
+                       SOURCE_TREE, COUNT_IMPORTS, COVERAGE_INPUTS, SHARED / "skf-brief-drafts.py",
+                       SHARED / "skf-detect-docs.py", SHARED / "skf-github-probe.py", *(row[0] for row in READS)}
