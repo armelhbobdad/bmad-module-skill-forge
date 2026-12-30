@@ -4313,6 +4313,40 @@ def _skill_description(path: str) -> str:
     return description
 
 
+_MANUAL_RE = re.compile(r"<!--\s*\[MANUAL:\s*([^\]]+?)\s*\]\s*-->.*?<!--\s*\[/MANUAL:\s*\1\s*\]\s*-->", re.DOTALL)
+
+
+def _drop_login(package: Path, metadata: dict) -> list[str]:
+    """Take the login of the source address that `metadata`, as the update found it, holds out of the package's
+    Markdown, [MANUAL] blocks excepted. Returns a warning that names each file. A docs-only skill stays as it is: the
+    next update compares a document by the address the skill cites."""
+    rules, given = _source_root(), metadata.get("source_repo")
+    if not isinstance(given, str) or "docs-only" in (metadata.get("scope_type"), metadata.get("source_type")):
+        return []
+    known = (given, rules.without_login(given))
+    if known[0] == known[1]:
+        return []
+    changed, kept = ["metadata.json"], []
+    for path in (package / "SKILL.md", package / "context-snippet.md", *sorted(package.glob("references/**/*.md"))):
+        if not path.is_file():
+            continue
+        name, text = path.relative_to(package).as_posix(), path.read_bytes().decode("utf-8", "surrogateescape")
+        clean, end = "", 0
+        for block in _MANUAL_RE.finditer(text):
+            clean += rules.cut(text[end:block.start()], known) + block[0]
+            end = block.end()
+            if rules.cut(block[0], known) != block[0]:
+                kept.append(f"[MANUAL:{block[1]}] of {name}")
+        clean += rules.cut(text[end:], known)
+        if clean != text:
+            _write_atomic(path, clean.encode("utf-8", "surrogateescape"), keep_stat=True)
+            changed.append(name)
+    return [f"source-login: this update took the login of the source address out of {', '.join(changed)}. The older "
+            f"version folders, the git history and each published copy still hold it: renew that password or token",
+            *([f"source-login-kept: {', '.join(kept)} still holds it, since a [MANUAL] block is yours to edit"]
+              if kept else [])]
+
+
 def _runner_ast_grep(path: str | None) -> str | None:
     """The ast-grep version the recipe runner's output (--extraction) records: "unknown" when it records none but
     holds an export ast-grep matched, and None when ast-grep did not run (no export it matched, as in the
@@ -4335,13 +4369,17 @@ def _cmd_metadata(args: argparse.Namespace) -> int:
     target = Path(args.metadata)
     try:
         skf_version = _quick_metadata().probe_skf_version(args.skf_root) if args.skf_root else None
+        before = _load_json_file(target, "--metadata file")
         metadata, summary = update_metadata(
-            _load_json_file(target, "--metadata file"), _load_json_file(Path(args.lists), "--lists file"),
+            before, _load_json_file(Path(args.lists), "--lists file"),
             _load_json_file(Path(args.stats), "--stats file"), version=args.version,
             generation_date=args.generation_date, source_commit=args.source_commit, source_ref=args.source_ref,
             source_root=args.source_root, skf_version=skf_version, skf_root=args.skf_root,
             ast_grep_version=_runner_ast_grep(args.extraction), qmd_version=args.qmd_version,
             description=_skill_description(args.skill_md), project_root=args.project_root)
+        if notes := _drop_login(Path(args.skill_md).parent, before):
+            summary["warnings"] += notes
+            metadata["description"] = _skill_description(args.skill_md)
         _write_json_atomic(target, metadata)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)

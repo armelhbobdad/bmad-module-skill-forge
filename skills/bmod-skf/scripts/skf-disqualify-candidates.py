@@ -1185,6 +1185,17 @@ def bare_path(value: str) -> str:
     return text.rstrip("/") or text
 
 
+def project_address(value: str) -> str:
+    """A project path as the report, the units and the briefs hold it: an address without its login, its `?...` and its
+    `#...` (skf-source-root.py)."""
+    trees = _source_tree_module()
+    return trees._addresses().without_login(value, page=False) if trees else value
+
+
+def _project_key(value: str) -> str:
+    return bare_path(project_address(value))
+
+
 def _text(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
@@ -1247,7 +1258,7 @@ def _read_judgments(judgments: object, problems: list[str]) -> tuple[dict[tuple[
             problems.append(f"{project_path}: {exc}")
             continue
         label = f"{project_path} {path}"
-        key = (bare_path(project_path), path)
+        key = (_project_key(project_path), path)
         if key in judged:
             problems.append(f"{label}: the record is judged twice")
             continue
@@ -1286,9 +1297,9 @@ def _name_entries(names: object, problems: list[str]) -> list[dict]:
 def _matched_name(entries: list[dict], project_path: str, path: str, manifest: object) -> tuple[str | None, str]:
     """(the name of the one names[] entry for this record, or None, and why
     there is none)."""
-    target = bare_path(project_path if path == "." else path)
+    read, target = (_project_key, _project_key(project_path)) if path == "." else (bare_path, bare_path(path))
     manifest_name = manifest.get("name") if isinstance(manifest, dict) else None
-    hits = [e for e in entries if bare_path(e["target"]) == target and e.get("manifest_name") == manifest_name]
+    hits = [e for e in entries if read(e["target"]) == target and e.get("manifest_name") == manifest_name]
     if len(hits) == 1 and _text(hits[0].get("name")):
         return hits[0]["name"], ""
     if not hits:
@@ -1356,7 +1367,7 @@ def merge_units(
         group = _filter_records(source, envelope, problems)
         if group is None:
             continue
-        key = bare_path(group["project_path"])
+        key = _project_key(group["project_path"])
         if key in keys:
             problems.append(f"{group['project_path']}: two --filter files give this project path")
             continue
@@ -1368,7 +1379,7 @@ def merge_units(
     units: list[dict] = []
     drops: list[dict] = []
     for group in groups:
-        project_path, key = group["project_path"], bare_path(group["project_path"])
+        project_path, key = group["project_path"], _project_key(group["project_path"])
         kept_units, restored, judged_drops, script_drops = [], [], [], []
         for item in group["records"]:
             rec, path, kind = item["record"], item["path"], item["kind"]
@@ -1421,7 +1432,7 @@ def merge_units(
             problems.append("the --out file holds no `units` and `dropped` lists to add to")
         else:
             def other(entry: object) -> bool:
-                return isinstance(entry, dict) and bare_path(str(entry.get("project_path") or "")) not in keys
+                return isinstance(entry, dict) and _project_key(str(entry.get("project_path") or "")) not in keys
             other_units = [u for u in existing["units"] if other(u)]
             other_drops = [d for d in existing["dropped"] if other(d)]
     taken = {u.get("name"): f"{u.get('project_path')} {u.get('path')}" for u in other_units}
@@ -1619,7 +1630,7 @@ def _cmd_filter(args: argparse.Namespace) -> int:
         print(f"error: cannot write a tree file under {tree_dir}: {exc}", file=sys.stderr)
         return 1
     if args.project_path is not None:
-        result = {"project_path": args.project_path, **result}
+        result = {"project_path": project_address(args.project_path), **result}
     json.dump(result, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 0

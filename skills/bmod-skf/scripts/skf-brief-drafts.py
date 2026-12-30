@@ -114,6 +114,7 @@ def target_key(text) -> str | None:
     """The key a target is compared on (see the module docstring), or None for an empty or non-text value."""
     if not isinstance(text, str) or not text.strip():
         return None
+    text = _load(HERE / "skf-source-root.py").without_login(text)  # an old brief can hold a login
     parsed = _load(RESOLVE_PACKAGE).parse_target(text, local_first=True)
     if parsed["kind"] == "github":
         return f"github:{parsed['owner'].lower()}/{parsed['repo'].lower()}"

@@ -536,8 +536,8 @@ def test_a_remote_shorthand_is_cloned_over_https(target):
     assert "path}' \"{run_dir}/source-{i}\"" not in text and "{url}" not in text
     assert "skillInventoryHelper:" in _frontmatter(text)
     [call] = [line for line in _bash_lines(text) if "{skillInventoryHelper}" in line]
-    assert call == "uv run {skillInventoryHelper} derive-name --target '{project_path}' --probe-git"
-    proc = _run(call, {"skillInventoryHelper": str(INVENTORY), "project_path": target})
+    assert call == "uv run {skillInventoryHelper} derive-name --target '{given_path}' --probe-git"
+    proc = _run(call, {"skillInventoryHelper": str(INVENTORY), "given_path": target})
     assert proc.returncode == 0, proc.stderr
     out = json.loads(proc.stdout)
     # A remote target is never probed: only a docs one runs git (gate run 7 determinism-1).
@@ -546,7 +546,7 @@ def test_a_remote_shorthand_is_cloned_over_https(target):
     # The rule lives in the helper: neither path restates it.
     for path in (SCAN_ROOT, AUTO):
         assert "for the `owner/repo` shorthand" not in _read(path), path.name
-    assert "The project path stays as it was given everywhere else" in text
+    assert "Everywhere else stands the project path" in text
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -805,7 +805,7 @@ def test_the_discover_file_leaves_map_and_detect_sections_to_its_section_7():
     by_recommend = next(line for line in merge.splitlines() if line.startswith("- **Loaded by recommend:**"))
     assert "write nothing more" in by_map and "§7 writes both sections" in by_map
     assert "Export Map" in by_recommend and "Integration Points" in by_recommend
-    assert "refs: {add the new path: its ref, when §1 gave it one}" in merge
+    assert "refs: {add {project_path}: its ref, when §1 gave it one}" in merge
     handler = next(line for line in _read(MAP).splitlines() if line.startswith("- IF D:"))
     assert "§7 writes the Export Map and Integration Points with them" in handler
 

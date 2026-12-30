@@ -415,6 +415,15 @@ def expand_briefs(paths: list[str]) -> list[str]:
     return found
 
 
+def _addresses():
+    """skf-source-root.py from this folder: its without_login gives the form of an address that a file holds."""
+    path = Path(__file__).resolve().parent / "skf-source-root.py"
+    spec = importlib.util.spec_from_file_location("skf_source_root", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def _validator():
     """skf-validate-brief-schema.py, the sibling that checks a brief."""
     try:
@@ -723,6 +732,7 @@ def cmd_summarize(run_dir: Path, output_dir: Path) -> dict:
     status = "success" if not failed else ("partial" if succeeded else "failed")
     exit_code = max((r["exit_code"] for r in failed), default=0)
     timestamp, stamp = _utc(time.time())
+    bare = _addresses().without_login
     record = {
         "skill": name,
         "mode": "batch",
@@ -735,8 +745,9 @@ def cmd_summarize(run_dir: Path, output_dir: Path) -> dict:
         "failed": len(failed),
         "fail_fast_triggered": stopped and bool(left),
         "exit_code": exit_code,
-        "results": [{key: r.get(key) for key in ("batch", "target", "status", "exit_code", "skill_package",
-                                                 "error_code", "quality_score")} for r in results],
+        "results": [{**{key: r.get(key) for key in ("batch", "target", "status", "exit_code", "skill_package",
+                                                    "error_code", "quality_score")},
+                     "target": bare(r.get("target"))} for r in results],
     }
     warnings, summary_path = [], None
     try:

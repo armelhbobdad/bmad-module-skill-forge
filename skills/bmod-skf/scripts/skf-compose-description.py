@@ -646,6 +646,7 @@ def compose(skill_name: str, target: str, root: Path | None, language: str | Non
                     continue
                 return {"seed": seed, "seed_source": source, "description": description,
                         "length": length, "skipped": skipped}
+    target = _load("skf-source-root.py").without_login(target)
     description = FALLBACK.format(name=skill_name, target=target)
     return {"seed": "fallback", "seed_source": None, "description": description,
             "length": utf16_length(description), "skipped": skipped}

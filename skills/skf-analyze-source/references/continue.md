@@ -27,10 +27,10 @@ case "{earlier_run_dir}" in "{project-root}/_bmad-output/.skf-run/skf-analyze-so
 
 A `run_dir` that holds a double quote, a backtick or a `$` names no run folder: skip the check and go on as when it exits non-zero.
 
-- **It exits 0:** take that folder over. Append this session's sink files to it and delete this session's folder (`{run_dir}`, made at SKILL.md On Activation), then bind `{run_dir}` ← `{earlier_run_dir}`, so the result keeps the decisions and warnings recorded before this session, and the step that ends the run deletes the one folder:
+- **It exits 0:** take that folder over. Append this session's sink files to it, move over the addresses the user gave this time, and delete this session's folder (`{run_dir}`, made at SKILL.md On Activation), then bind `{run_dir}` ← `{earlier_run_dir}`, so the result keeps the decisions and warnings recorded before this session, and the step that ends the run deletes the one folder:
 
   ```bash
-  for f in headless-decisions.jsonl warnings.jsonl resolver-warning.txt; do if [ -f "{run_dir}/$f" ]; then cat "{run_dir}/$f" >> "{earlier_run_dir}/$f"; fi; done; rm -rf "{run_dir}"
+  for f in headless-decisions.jsonl warnings.jsonl resolver-warning.txt; do if [ -f "{run_dir}/$f" ]; then cat "{run_dir}/$f" >> "{earlier_run_dir}/$f"; fi; done; for f in "{run_dir}"/given-*.json; do if [ -f "$f" ]; then mv -f "$f" "{earlier_run_dir}/"; fi; done; rm -rf "{run_dir}"
   ```
 
 - **It exits non-zero** (the folder is gone, or the value names no run folder of this workflow): keep this session's `{run_dir}` and delete nothing. Write `resumed-without-run-folder: <the run_dir the report names, or none>: the decisions and warnings recorded before this session are not in this result` to `{run_dir}/warning.txt` with a file write and run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"` (if it fails, go on).

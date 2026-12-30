@@ -1528,8 +1528,12 @@ class _Asking:
 def _ask(source: dict, run: _Run) -> dict:
     """What `upstream` answers for the pin, asked from an empty repository whose origin is the library's."""
     trees, asking = run.trees, run.folder / "asking"
-    url = trees._url(source["repo"], trees.parse_remote(source["repo"]))
     trees._start_clock(None)  # the last resolve's time limit is not for these
+    parsed = trees.parse_remote(source["repo"])
+    own = trees.classify(source["repo"], str(trees.clone_path(parsed)))  # its address can hold the login
+    url = trees._fetch_url(source["repo"], parsed, own["clone"] if own["usable"] else None)
+    _remember(url)
+    run.go_on()
     if not trees._ok(trees._git(run.folder, "init", "--quiet", "--template=", asking.name)) or not trees._ok(
             trees._git(asking, "config", "remote.origin.url", url)):
         run.go_on()
@@ -1539,7 +1543,7 @@ def _ask(source: dict, run: _Run) -> dict:
     answer = drift.upstream(asking, baseline_commit=source["commit"], baseline_ref=source["ref"])
     run.go_on()
     if answer["status"] == "fetch-failed":
-        raise _CheckFailed(answer["fetch_error"])
+        raise _CheckFailed(answer["fetch_error"] + trees.login_remedy(answer["fetch_error"], source["repo"]))
     if answer["status"] == "skipped":
         lost = answer["skip_reason"] == "baseline-ref-missing"
         raise _CheckFailed(f"the remote no longer has {source['ref']}" if lost

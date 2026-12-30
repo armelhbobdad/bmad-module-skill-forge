@@ -108,10 +108,103 @@ _URL_RE = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.-]+://|[^/\\:\s]+@[^/\\:\s]+:)")
 # the `file://C:/p` SKF writes on Windows. `file://server/share` gives `//server/share`, a shared folder on Windows.
 _FILE_URL_RE = re.compile(r"file:(?://(?:localhost(?=/))?(?=/|[A-Za-z]:[/\\])|(?=/))", re.IGNORECASE)
 _FILE = "file://"
+# A value that can only be a path: `/srv`, `~/src`, `./lib`, `C:/src`. An `@` or a `#` in one is part of a name.
+_PATH_RE = re.compile(r"[/\\~]|\.{1,2}(?:[/\\]|\Z)|[A-Za-z]:[/\\]|file:", re.IGNORECASE)
+_SCHEME_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
+# The login before the host of an address: all up to the last `@` before its first `/`, `?` or `#`; and where a password
+# holds one of these, up to the last `@` that no `/` stands before, for `/@acme` is a scope. `<host>:8443/` is a port.
+_LOGIN_RE = re.compile(r"[^/?#]*@|[^/?#@]*:(?!\d*(?:[/?#]|\Z)).*(?<!/)@", re.DOTALL)
+# What follows the login of an address that has no scheme: any host behind `<user>:<password>@`; behind a token alone,
+# or a password with a `/` in it, only what cannot be a folder; `<host>:<path>` is the scp form.
+_ANY_HOST_RE = re.compile(r"(?:\[[^\]/]*\]|[^/@:]+)(?::\d+)?/")
+_HOST = r"(?:(?:[\w-]+\.)+[A-Za-z][\w-]*|\d+(?:\.\d+){3}|localhost|\[[^\]/]*\])"
+_SURE_HOST_RE, _TOKEN_HOST_RE = re.compile(rf"{_HOST}(?::\d+)?/"), re.compile(rf"{_HOST}/[^/]+/")
+_SCP_HOST_RE = re.compile(r"[^/@:]+:")
+# The rest of an http(s) address that names a repository, as _docs_host of skf-skill-inventory.py tells one from a page.
+_REPOSITORY_RE = re.compile(r"(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org)(?::\d+)?(?:[/?#]|\Z)|"
+                            r"[^?#]*(?:\.git/*(?:[?#]|\Z)|/_git/)", re.IGNORECASE)
+# A login in a message: as git quotes one, behind a scheme or before a host that it could not look up; and
+# `<user>:<password>@` before a host whose `/` or `:` starts a path.
+_SAID_RE = re.compile(r"(?P<front>(?P<scheme>\b(?:git\+)?(?:https?|ssh|git|ftps?)://)|\blook up )"
+                      r"(?P<login>[^\s'\"`<>/?#]*@)|"
+                      rf"(?<![\w./@:-])(?P<bare>[\w.%+-]+:[^\s'\"`<>/?#@]+@)(?={_HOST}(?::\d+)?(?P<end>[/:]))", re.IGNORECASE)
 
 
 def is_url(value: str) -> bool:
     return bool(_URL_RE.match(value))
+
+
+def _user(login: str) -> str:
+    """The `<user>@` of a login, less its password."""
+    return login[:-1].partition(":")[0] + "@"
+
+
+def _parts(address: str) -> tuple[str, str, str]:
+    """(the scheme with its `://` or "", the login with its `@` or "", all that follows) of an address. The user that
+    ssh logs in as (`git@`) is no part of its login: without it, ssh logs in as somebody else."""
+    scheme = _SCHEME_RE.match(address)
+    front = scheme[0] if scheme else ""
+    rest = address[len(front):]
+    found = _LOGIN_RE.match(rest)
+    if found is None:
+        return front, "", rest
+    login, after, secret = found[0], rest[found.end():], ":" in found[0].removesuffix(":@")  # `npm:@acme/lib`
+    if scheme and "ssh" not in re.split(r"[+:]", front.lower()):
+        return front, login, after
+    if scheme:
+        return (front, login, _user(login) + after) if secret else (front, "", rest)
+    if login.endswith(":@"):
+        return front, "", rest
+    if secret and "/" not in login and _SCP_HOST_RE.match(after) and not _ANY_HOST_RE.match(after):
+        return front, login, _user(login) + after
+    host = _TOKEN_HOST_RE if not secret else _SURE_HOST_RE if "/" in login else _ANY_HOST_RE
+    return (front, login, after) if host.match(after) else (front, "", rest)
+
+
+def without_login(value, page=None, folder=None):
+    """The address `value` as a file or a message holds it: without its login, and without the `?...` and the `#...` of
+    a repository's, which name nothing in it and can hold a key. A page keeps those two. `page` says which it is; with
+    None the address does, as Skill Forge names a skill: any http(s) one is a page but for github.com, gitlab.com,
+    bitbucket.org and a path that ends in `.git`. Any other value stays as it is, a path among them; `folder` is where
+    a relative one stands (default: the current folder). git gets the address as the user typed it, never this one."""
+    text = value.strip() if isinstance(value, str) else ""
+    if not re.search("[@?#]", text) or _PATH_RE.match(text):
+        return value
+    if not _SCHEME_RE.match(text) and (re.search(r"\s", text) or os.path.exists(os.path.join(folder or "", text))):
+        return value
+    front, _, rest = _parts(text)
+    if page is None:
+        page = front.lower() in ("https://", "http://") and not _REPOSITORY_RE.match(rest)
+    if not page and (front or re.match(r"[^/?#]*[.:]", rest)):  # `c#/lib` can be a folder
+        rest = re.split("[?#]", rest)[0]
+    return in_message(front + rest)
+
+
+def cut(text: str, *known) -> str:
+    """`text` with the logins of the addresses in `known` taken out, each a pair (as it was written, without_login of
+    it): wherever the address stands, and its login before the same host. Every other address stays, such as
+    `https://user:password@host` in the examples of a document."""
+    for written, clean in known:
+        if not isinstance(written, str) or written.strip() in ("", clean.strip()):
+            continue
+        text = text.replace(written.strip(), clean.strip())
+        front, login, rest = _parts(written.strip())
+        if front and login:
+            host = re.split("[/?#]", rest.removeprefix(_user(login)), maxsplit=1)[0]
+            text = text.replace(f"://{login}{host}", f"://{host}")
+    return text
+
+
+def in_message(text: str, *known) -> str:
+    """`text`, a message or a warning, `cut`, and with no login in any address of git or of the web that it quotes."""
+    def shown(found: re.Match) -> str:
+        if found["bare"]:
+            return _user(found["bare"]) if found["end"] == ":" else ""
+        if "ssh" in (found["scheme"] or "").lower():
+            return found["front"] + (_user(found["login"]) if ":" in found["login"] else found["login"])
+        return found["front"]
+
+    return _SAID_RE.sub(shown, cut(text, *known))
 
 
 def _slashes(text: str, pathmod) -> str:
@@ -201,6 +294,8 @@ def record(value, project_root=None, pathmod=os.path):
     if not isinstance(value, str) or not value.strip():
         return value
     value, home = value.strip(), home_folder(pathmod)
+    if is_url(value):
+        value = without_login(value)
     if home is not None and pathmod.dirname(home) == home:
         home = None
     if home is None and value.split("/", 1)[0] == "~":
@@ -255,7 +350,8 @@ def record_repo(value, project_root=None, pathmod=os.path):
         return [record_repo(item, project_root, pathmod) for item in value]
     if not isinstance(value, str) or not value.strip():
         return value
-    text = value.strip()
+    text = without_login(value.strip(), folder=project_root)
+    value = value if text == value.strip() else text
     if is_url(text) or _file_path(text, pathmod) is not None:
         recorded = record(text, project_root, pathmod)
         return value if recorded == text else recorded

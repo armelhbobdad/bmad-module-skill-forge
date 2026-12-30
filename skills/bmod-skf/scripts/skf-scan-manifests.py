@@ -780,8 +780,10 @@ def parse_package_swift(text: str) -> tuple[list[Dep], list[str]]:
     deps: list[Dep] = []
     for m in _SWIFT_PACKAGE.finditer(text):
         url = m.group("url")
-        # derive name from final path segment, trim trailing `.git`
-        name = url.rstrip("/").rsplit("/", 1)[-1]
+        # derive name from final path segment, trim trailing `.git`; what follows a `?`, `#`, `;` or `&` can be a key,
+        # and what stands before the `:` of `<user>:<password>@<host>:<name>` a login
+        name = re.split(r"(?i:[?#]|%3F|%23)|[;&](?!.*@)", url, maxsplit=1)[0].rstrip("/")
+        name = re.split("[/:]", name)[-1]
         if name.endswith(".git"):
             name = name[: -len(".git")]
         version = m.group("version")

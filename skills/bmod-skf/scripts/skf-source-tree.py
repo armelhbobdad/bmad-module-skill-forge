@@ -353,6 +353,7 @@ import argparse
 import bisect
 import contextlib
 import errno
+import functools
 import importlib.util
 import json
 import os
@@ -790,8 +791,8 @@ def _out(res: tuple[int, bytes, str] | None) -> str:
 
 
 def _last_error(stderr: str | None) -> str:
-    """The last `fatal:`/`error:` line of git's stderr, else its last line."""
-    lines = [line.strip() for line in (stderr or "").splitlines() if line.strip()]
+    """The last `fatal:`/`error:` line of git's stderr, else its last line, with no login of an address in it."""
+    lines = [_addresses().in_message(line.strip()) for line in (stderr or "").splitlines() if line.strip()]
     for line in reversed(lines):
         if line.startswith(("fatal:", "error:")):
             return line
@@ -813,6 +814,17 @@ def _rev(cwd: str | Path, rev: str, limited: bool = True) -> str | None:
 # --------------------------------------------------------------------------
 # Which sources this helper takes
 # --------------------------------------------------------------------------
+
+
+@functools.cache
+def _addresses():
+    """skf-source-root.py from this folder: its without_login gives the form of an address that files and messages
+    hold."""
+    path = Path(__file__).resolve().parent / "skf-source-root.py"
+    spec = importlib.util.spec_from_file_location("skf_source_root_for_source_tree", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def _one_name(part: str) -> bool:
@@ -852,6 +864,9 @@ def parse_remote(value: str | None) -> tuple[str, tuple[str, ...], str] | None:
     if not value:
         return None
     value = value.strip()
+    if re.search("[@?#]", value):  # neither a login nor a `?token=...` is a part of a folder's name
+        bare = _addresses().without_login(value, page=False)
+        value = bare if "://" in value or not _SCP_RE.match(bare) else value  # ssh takes no password in `git:pw@host:`
     if (
         not value
         or value.startswith(("-", "/", "./", "../", "~"))
@@ -893,6 +908,27 @@ def _url(source_repo: str, parsed: tuple[str, tuple[str, ...], str]) -> str:
         return value
     host, owner, repo = parsed
     return f"https://{host}/{'/'.join(owner)}/{repo}"
+
+
+def _one_address(url: str) -> str:
+    """`url` without its login, as two spellings of one address compare: scheme, host, port and path must be the same,
+    for another port or scheme can be another server."""
+    scheme, _, rest = _addresses().without_login(url, page=False).partition("://")
+    host, _, path = rest.partition("/")
+    return f"{scheme.lower()}://{host.lower()}/{path.rstrip('/').removesuffix('.git')}"
+
+
+def _fetch_url(source_repo: str, parsed: tuple[str, tuple[str, ...], str], clone: str | None) -> str:
+    """The URL git reads source_repo at: _url's, or the one SKF's clone was made with when that is the same address with
+    a login, and source_repo holds none. No file of SKF's keeps a login, so a skill whose metadata.json held one is read
+    this way as before; a login the server no longer takes leaves git its credential helper."""
+    url, bare = _url(source_repo, parsed), _addresses().without_login
+    origin = _out(_git(clone, "config", "--get", "remote.origin.url")) if clone else ""
+    if "://" not in origin or bare(origin, page=False) == origin or bare(url, page=False) != url or (
+            _one_address(origin) != _one_address(url)):
+        return url
+    answer = _git(tempfile.gettempdir(), "ls-remote", "--", origin, "HEAD", timeout=LS_REMOTE_TIMEOUT_SEC, network=True)
+    return url if answer is not None and answer[0] > 0 else origin  # git's own time limit is no refusal of the login
 
 
 def workspace_root() -> Path:
@@ -1286,7 +1322,7 @@ def _make_tree(source_repo: str, repo: str, sha: str, clone: str | None, usable:
         return None, None, None
     tree = run / repo
     record = {"tool": TOOL, "created": datetime.now(timezone.utc).strftime(STAMP_FORMAT), "tree": str(tree),
-              "source_repo": source_repo, "clone": clone}
+              "source_repo": _addresses().without_login(source_repo, page=False), "clone": clone}
     _write_run_file(run, RUN_FILE, record)
     init = _git(run, "init", "--quiet", "--template=", repo)
     if _ok(init) and _seed(tree, sha, "target", clone, usable, url, remote_ref):
@@ -1389,7 +1425,7 @@ def open_tree(args: argparse.Namespace) -> tuple[int, dict]:
     if pin_full is None and SHA40_RE.match(pin):
         pin_full = pin
 
-    url = _url(source_repo, parsed)
+    url = _fetch_url(source_repo, parsed, clone if usable else None)
     state, kind, sha, remote_ref, error = resolve_ref(url, ref)
     offline_message = None
     if state == "ref-not-found":
@@ -1542,7 +1578,7 @@ def resolve(args: argparse.Namespace) -> tuple[int, dict]:
     out["clone"] = clone
     if _resolve_outside_cwd("git") is None:
         return _unavailable(out, "git-unavailable", f"git is not installed; it is needed to read {source_repo}")
-    url = _url(source_repo, parsed)
+    url = _fetch_url(source_repo, parsed, clone if usable else None)
 
     kind = sha = remote_ref = None
     if target_ref:
@@ -1760,6 +1796,14 @@ def _helper_file(path: str) -> str | None:
         return None
 
 
+def _keep_login(clone: Path, url: str) -> None:
+    """Let SKF's clone hold the login of `url`, the address this run read: no file of a project does, and _fetch_url
+    looks for it there. The clone may have been made without one, or with one that the server no longer takes."""
+    origin = _out(_git(clone, "config", "--get", "remote.origin.url"))
+    if origin != url and _addresses().without_login(url, page=False) != url and _one_address(origin) == _one_address(url):
+        _git(clone, "config", "remote.origin.url", url)
+
+
 def _clone_new(clone: Path, url: str, branch: list[str], warnings: list[str]) -> tuple[int, bytes, str] | None:
     """Clone url to the missing folder clone, through a folder of this call's own.
 
@@ -1815,6 +1859,8 @@ def _advance(args: argparse.Namespace, verify: bool = True) -> dict:
             out["warnings"].append(f"the {args.timeout:g}-second time limit ran out before the clone was moved")
         head = _rev(clone, "HEAD", limited=False) if clone is not None and _stat_dir(clone) is True else None
         out.update(status=status, skip_reason=reason, head_sha=head)
+        if status != "skipped":
+            _keep_login(clone, url)
         short = head[:7] if head else "no commit"
         if status == "advanced":
             out["log_message"] = f"source_tree_advance: advanced {out.pop('_old', 'none')} -> {short}"
@@ -1924,7 +1970,8 @@ def _advance(args: argparse.Namespace, verify: bool = True) -> dict:
                                f"+{target}:{ADVANCE_REF}")
                 _clear_lock(clone, fetched, "shallow.lock", out["warnings"])
             if not _ok(_git(clone, "cat-file", "-e", f"{target}^{{commit}}")):
-                fetched = _git(clone, "fetch", "--quiet", "--no-tags", "--depth", "1", "--", url,
+                fetched = _git(clone, "fetch", "--quiet", "--no-tags", "--depth", "1", "--",
+                               _fetch_url(args.source_repo, parsed, str(clone)),
                                f"+{target}:{ADVANCE_REF}", timeout=NETWORK_TIMEOUT_SEC, network=True)
                 _clear_lock(clone, fetched, "shallow.lock", out["warnings"])
             if not _ok(_git(clone, "cat-file", "-e", f"{target}^{{commit}}")):
@@ -2138,6 +2185,33 @@ def _read_recorded(args: argparse.Namespace) -> None:
             args.version, args.implicit = _text(data.get("version")), True
 
 
+# What git prints, in the C locale, for a repository that asks for a login git does not have or no longer may use.
+_ASKS_LOGIN_RE = re.compile(r"could not read (?:Username|Password)|Authentication failed")
+LOGIN_REMEDY = (". The repository asks for a login, and Skill Forge keeps none in its files: let git have it, from a "
+                "credential helper (on github.com, `gh auth setup-git`) or through the ssh address as source_repo, "
+                "until `git ls-remote {address}` works in a terminal without asking")
+
+
+def login_remedy(message: str, source_repo: str) -> str:
+    """What to add to a message that says git could not read source_repo: how to give git the login it asks for, or ""."""
+    if not _ASKS_LOGIN_RE.search(message):
+        return ""
+    return LOGIN_REMEDY.format(address=_addresses().without_login(source_repo.strip(), page=False))
+
+
+def _shown(out: dict, source_repo: str) -> dict:
+    """`out` as it is printed: no message holds a login, and one about a login git lacks says how to give it one."""
+    rules = _addresses()
+    known = (source_repo, rules.without_login(source_repo, page=False))
+    if out.get("message"):
+        out["message"] = rules.in_message(out["message"], known)
+        if out["message"].startswith("Could not"):  # in any other message git's error is a detail beside an answer
+            out["message"] += login_remedy(out["message"], source_repo)
+    if out.get("warnings"):
+        out["warnings"] = [rules.in_message(text, known) for text in out["warnings"]]
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -2158,6 +2232,7 @@ def main(argv: list[str] | None = None) -> int:
             code, out = 0, classify_source(args)
         else:
             code, out = 0, close(args)
+        out = _shown(out, getattr(args, "source_repo", "") or "")
     except Exception as e:  # noqa: BLE001 - one JSON error line, never a traceback
         print(json.dumps({"status": "error", "message": f"{type(e).__name__}: {e}"}), file=sys.stderr)
         return 1

@@ -253,6 +253,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import functools
 import importlib.util
 import itertools
 import json
@@ -1899,8 +1900,10 @@ def _load_active_symlink():
     return module
 
 
-def _record_repo():
-    """skf-source-root.py's record_repo, from the same folder: the one form of a source_repo that is a local path."""
+@functools.cache
+def _source_root():
+    """skf-source-root.py, from the same folder: its record_repo writes the one form of a source_repo that is a local
+    path, its without_login that of an address."""
     try:
         spec = importlib.util.spec_from_file_location("skf_source_root", SOURCE_ROOT_HELPER)
         if spec is None or spec.loader is None:
@@ -1909,7 +1912,7 @@ def _record_repo():
         spec.loader.exec_module(module)
     except (OSError, ImportError, SyntaxError) as e:
         raise OSError(f"cannot load the source path helper {SOURCE_ROOT_HELPER}: {e}") from e
-    return module.record_repo
+    return module
 
 
 def _move(src, dst):
@@ -2297,7 +2300,7 @@ def _docs_host(target):
     s = str(target).strip()
     if not s.lower().startswith(("https://", "http://")):
         return None
-    parts = urlsplit(s)
+    parts = urlsplit(_source_root().without_login(s))
     host = (parts.hostname or "").lower()
     if not host:
         return None
@@ -2311,9 +2314,9 @@ def _docs_host(target):
 def _target_segments(target):
     """The path segments of a repository URL or a local path: scheme, a
     Windows drive, ``.git`` and trailing slashes stripped, ``\\`` read as
-    ``/``.
+    ``/``. A login, a ``?...`` and a ``#...`` name no folder.
     """
-    s = str(target).strip()
+    s = _source_root().without_login(str(target).strip(), page=False)
     for scheme in ("https://", "http://"):
         if s.lower().startswith(scheme):
             s = s[len(scheme):]
@@ -2622,7 +2625,7 @@ def _match_entry(entry, reason):
     return {
         "name": entry.get("name"),
         "active_version": entry.get("active_version"),
-        "source_repo": meta.get("source_repo") if meta else None,
+        "source_repo": _source_root().without_login(meta.get("source_repo")) if meta else None,
         "active_path": entry.get("active_path"),
         "match_reason": reason,
         "skf_skill": bool(entry.get("skf_skill")),
@@ -2643,7 +2646,7 @@ def compute_matches(skills, target):
     ``skf_skill`` says whether SKF generated the matched skill (only those can
     be merged into through update-skill).
     """
-    record_repo = _record_repo()
+    record_repo = _source_root().record_repo
     norm_target = normalize_url(target)
     same_folder = normalize_url(record_repo(target, os.getcwd()))
     derived = derive_name(target)
@@ -3339,7 +3342,9 @@ def _main_derive_name(argv):
 
     if source is None:
         result = named({"target": target, "manifest_name": manifest_name})
-        result.update(kind=target_kind(target), clone_url=clone_url(target))
+        kind = target_kind(target)
+        result.update(kind=kind, clone_url=clone_url(target),
+                      source_repo=_source_root().without_login(target, page=kind == "docs"))
         if not result["name"]:
             print(json.dumps({"status": "error", "code": "NO_NAME", "command": "derive-name",
                               "error": "no skill name can be derived from the target or manifest name"},
@@ -3348,7 +3353,8 @@ def _main_derive_name(argv):
         del result["target"], result["manifest_name"]
         if probe:
             verdict, hint = probe_git(target) if result["kind"] == "docs" else (None, None)
-            result.update(git_probe=verdict, clone_hint=hint, halt_message=git_probe_halt(target, verdict, hint))
+            shown, hint = (_source_root().without_login(address, page=True) for address in (target, hint))
+            result.update(git_probe=verdict, clone_hint=hint, halt_message=git_probe_halt(shown, verdict, hint))
         print(json.dumps({"status": "ok", "command": "derive-name", **with_existing(result)}, indent=2))
         return 0
     try:

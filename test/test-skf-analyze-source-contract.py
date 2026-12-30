@@ -2133,8 +2133,8 @@ def test_both_call_sites_probe_the_page_address_with_git(path, exit_code, stderr
     unanswered stops the run instead of going docs-only (fix round 8)."""
     [call] = [line for block in _fenced(_read(path), "bash") for line in block.split("\n")
               if " derive-name --target " in line]
-    assert call.endswith("derive-name --target '{project_path}' --probe-git"), call
-    argv = _argv(call, {"skillInventoryHelper": INVENTORY.as_posix(), "project_path": PAGE_ADDRESS,
+    assert call.endswith("derive-name --target '{given_path}' --probe-git"), call
+    argv = _argv(call, {"skillInventoryHelper": INVENTORY.as_posix(), "given_path": PAGE_ADDRESS,
                         "path": PAGE_ADDRESS})
     assert argv[2] == "derive-name", argv
     inventory, calls = _inventory(), []
@@ -2162,7 +2162,7 @@ def test_both_call_sites_name_the_repository_behind_a_browser_page(path, monkeyp
     run stops with names it; before, the page went docs-only and an [auto] run reported success."""
     [call] = [line for block in _fenced(_read(path), "bash") for line in block.split("\n")
               if " derive-name --target " in line]
-    argv = _argv(call, {"skillInventoryHelper": INVENTORY.as_posix(), "project_path": BROWSER_PAGE,
+    argv = _argv(call, {"skillInventoryHelper": INVENTORY.as_posix(), "given_path": BROWSER_PAGE,
                         "path": BROWSER_PAGE})
     inventory, calls = _inventory(), []
 

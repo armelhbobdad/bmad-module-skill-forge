@@ -276,7 +276,7 @@ def test_update_skill_runs_it_after_the_metadata_write():
             "old tier sum to the new sum, and changes nothing else") in metadata_step
     assert "or an item total beside rewritten counts that did not equal their old sum)" in metadata_step
     write = (REPO / "skills/skf-update-skill/references/write.md").read_text(encoding="utf-8")
-    assert "§3b's tier count sync (outside `[MANUAL]` blocks) and verify-publish.md §6 and §7 make the only " \
-           "edits after the merge" in write
+    assert "§3b's `metadata` call (it takes the login of an old source address out) and its tier count sync, both " \
+           "outside `[MANUAL]` blocks, and verify-publish.md §6 and §7 make the only edits after the merge" in write
     assert "- Tier counts rewritten in SKILL.md:" in write
     assert '"scripts/skf-sync-tier-counts.py"' in (REPO / "skills/bmod-skf/bmod.toml").read_text(encoding="utf-8")

@@ -519,6 +519,44 @@ def validate_metadata_export_gate(data):
     return required_issues, enum_issues, recommended_missing
 
 
+def _address_rules():
+    """skf-source-root.py, beside this script, or None when it cannot be loaded: this gate is then as it was."""
+    path = Path(__file__).resolve().parent / "skf-source-root.py"
+    try:
+        spec = importlib.util.spec_from_file_location("skf_source_root_rules", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    except Exception:  # noqa: BLE001 - a warning may not stop an export
+        return None
+
+
+def login_issues(skill_dir, data):
+    """A low issue for each file of the package that holds the login of an address metadata.json records, as a release
+    before 14.6.2 wrote it: the file and its lines, never the login."""
+    rules, upstream, docs = _address_rules(), data.get("upstream_files"), data.get("doc_sources")
+    if rules is None:
+        return []
+    repos = data.get("source_repo") if isinstance(data.get("source_repo"), list) else [data.get("source_repo")]
+    repos += [upstream.get("source_repo")] if isinstance(upstream, dict) else []
+    pages = [entry.get("url") for entry in docs if isinstance(entry, dict)] if isinstance(docs, list) else []
+    known = [pair for pair in [*((each, rules.without_login(each)) for each in repos),
+                               *((each, rules.without_login(each, page=True)) for each in pages)]
+             if isinstance(pair[0], str) and pair[0] != pair[1]]
+    issues = []
+    for path in sorted(Path(skill_dir).rglob("*")) if known else ():
+        if path.suffix not in (".md", ".json") or not path.is_file():
+            continue
+        lines = [number for number, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1)
+                 if rules.cut(line, *known) != line]
+        if lines:
+            name = path.relative_to(skill_dir).as_posix()
+            issues.append({"severity": "low", "field": name, "message": (
+                f"{name} holds the login or the key of a source address (line {', '.join(map(str, lines[:5]))}): renew "
+                "that password or token, then update the skill or build it again before you publish it")})
+    return issues
+
+
 # The number of export names the export gate's `package.top_exports` lists.
 _EXPORT_GATE_TOP_EXPORTS = 5
 
@@ -1569,6 +1607,7 @@ def _validate_export_gate(skill_dir):
             if isinstance(meta, dict):
                 meta_object = meta
                 required_issues, enum_issues, recommended_missing = validate_metadata_export_gate(meta)
+                required_issues += login_issues(skill_dir, meta)
             else:
                 # Valid JSON that is not an object (e.g. `[]`) has no fields to read.
                 required_issues = [{"severity": "high", "field": "metadata.json", "message": "metadata.json is not a JSON object"}]

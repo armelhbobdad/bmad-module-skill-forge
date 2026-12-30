@@ -383,7 +383,7 @@ def test_every_script_a_check_loads_is_in_the_hash_or_only_asks(project, monkeyp
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         assert fresh.main(["check", "--project-root", str(project.root)]) == 0
     assert sorted(loaded - {"skf-preflight.py", "skf-skill-inventory.py", "skf-check-workspace-drift.py",
-                            "skf-source-tree.py", "skf-skill-check.py"}) == list(fresh.ANSWER_SCRIPTS)
+                            "skf-source-tree.py", "skf-skill-check.py", "skf-source-root.py"}) == list(fresh.ANSWER_SCRIPTS)
 
 
 @needs_ast_grep

@@ -43,7 +43,7 @@ and display the line it prints verbatim. Write the payload as valid JSON: in the
 `{skillInventoryHelper}` is SKF's `skf-skill-inventory.py` helper under the module root. If it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:0`): "`skf-skill-inventory.py` is missing. Ask the bmad skill to run `bmad setup skf` from the project root." The helper classifies `{project_path}`, the one entry of `project_paths[]` (init halts an `[auto]` run given several):
 
 ```bash
-uv run {skillInventoryHelper} derive-name --target '{project_path}' --probe-git
+uv run {skillInventoryHelper} derive-name --target '{given_path}' --probe-git
 ```
 
 | `kind` | Classification | Route |

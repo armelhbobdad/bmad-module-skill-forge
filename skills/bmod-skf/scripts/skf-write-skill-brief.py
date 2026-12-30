@@ -997,6 +997,55 @@ def base_context(base_brief: Path, doc_urls_file: Path | None, patch_file: Path 
     return ctx
 
 
+def _addresses():
+    """skf-source-root.py from this folder: its without_login gives the form of an address that a file holds."""
+    path = Path(__file__).resolve().parent / "skf-source-root.py"
+    spec = importlib.util.spec_from_file_location("skf_source_root", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# What looks like a key behind the `?`, `#` or `;` of an address: a field by its name, or a long word with a digit.
+_KEY_RE = re.compile(r"[?#;](?:.*[&?#;/])?(?:[\w.-]*(?:token|secret|passw|credential|signature|key|session)[\w.-]*"
+                     r"|sig|auth|pass|pwd|pat|jwt|code)=|[?#;](?:.*[&?#;=])?(?=\w*\d)(?=\w*[a-z])\w{24,}(?:[&#;]|\Z)",
+                     re.IGNORECASE | re.DOTALL)
+# What can still be a login once without_login has read an address: an `@`, or an escaped one, that starts no scope, and
+# what stands before `@<host>:<port>/` in an address with no scheme, where only `git@` is known to be a user of ssh.
+_AT_RE = re.compile(r"https?://.*(?:(?<!/)@|%40)|(?!git@)[^@/:]+@[^@/:]+:\d+/", re.IGNORECASE | re.DOTALL)
+
+
+def _drop_logins(brief: dict[str, Any]) -> tuple[list[tuple[str, str]], list[str]]:
+    """Take the login of an address, and the `?...` and `#...` of the repository's, out of `brief`. Returns each address
+    as it was given and as it is now, and what to tell the user."""
+    rules, given, page = _addresses(), brief.get("source_repo"), brief.get("source_type") == "docs-only"
+    known, notes = [], []
+    if isinstance(given, str):
+        brief["source_repo"] = clean = rules.without_login(given, page=page)
+        known.append((given, clean))
+        if clean != given:
+            notes.append(f"source_repo is written as {clean}: a brief holds no login of an address" + (
+                "" if page else ", no `?...` and no `#...`. When the repository is private, let git have its login, "
+                                "from a credential helper or through the ssh address, before Create Skill reads it"))
+        if not page and _AT_RE.match(clean):
+            notes.append("source_repo still holds an `@` that Skill Forge cannot tell from a login: when a password or a "
+                         "token stands before it, take it out of the brief by hand")
+    docs = brief.get("doc_urls") if isinstance(brief.get("doc_urls"), list) else []
+    pages = [entry for entry in docs if isinstance(entry, dict) and isinstance(entry.get("url"), str)]
+    links = [(entry["url"], rules.without_login(entry["url"], page=True)) for entry in pages]
+    for entry, (_, clean) in zip(pages, links):
+        entry["url"] = clean
+    if any(was != clean for was, clean in links):
+        notes.append("doc_urls: a brief holds no login of an address, and Skill Forge reads no page behind one")
+    if any(_KEY_RE.search(clean) for _, clean in links):
+        notes.append("doc_urls: an address looks to hold a key behind its `?`, `#` or `;`. It stays, since it can name "
+                     "the page, and the published skill shows it: take it out if it is one")
+    known += links
+    if isinstance(brief.get("description"), str):
+        brief["description"] = rules.cut(brief["description"], *known)
+    return known, notes
+
+
 def cmd_write(target: Path, from_flat: bool = False, base_brief: Path | None = None,
               doc_urls_file: Path | None = None, patch_file: Path | None = None,
               held_amendments_only: bool = False) -> int:
@@ -1037,6 +1086,7 @@ def cmd_write(target: Path, from_flat: bool = False, base_brief: Path | None = N
     warnings += dropped_v_warnings(picked, resolved_version, given.get("target_version"), ctx.get("target_version"))
 
     brief = assemble_brief(ctx, resolved_version)
+    warnings += _drop_logins(brief)[1]
     content = render_yaml(brief)
     bytes_written = atomic_write(target, content)
 
@@ -1197,6 +1247,9 @@ def cmd_amend(target: Path) -> int:
         _die(f"amend: the amendment breaks skill-brief.v1.json: {errors[0].get('message')}",
              field=errors[0].get("field"))
 
+    known, notes = _drop_logins(brief)
+    if any(was != clean for was, clean in known):  # the copy is a file of the project as the brief is
+        original = _addresses().cut(original.decode("utf-8-sig"), *known).encode("utf-8")
     backup = target.with_name(target.name + ".bak")
     try:
         _write_whole(backup, original)
@@ -1213,6 +1266,7 @@ def cmd_amend(target: Path) -> int:
         "appended": len(kept),
         "skipped_duplicates": len(entries) - len(kept),
         "bytes": bytes_written,
+        **({"warnings": notes} if notes else {}),
     }))
     return 0
 

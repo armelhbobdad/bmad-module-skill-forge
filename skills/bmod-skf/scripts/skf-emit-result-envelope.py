@@ -582,6 +582,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import importlib.util
 import json
 import os
 import re
@@ -591,6 +592,8 @@ import sys
 import time
 from pathlib import Path
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
 
 ENVELOPE_PREFIX = "SKF_SETUP_RESULT_JSON: "
 SCHEMA_FILE = Path(__file__).parent / "schemas" / "skf-setup-result-envelope.v1.json"
@@ -2530,6 +2533,29 @@ def fold_rename_record(payload: dict, run_dir: Path | None, label: str) -> dict:
 # ─── subcommands ────────────────────────────────────────────────────────────
 
 
+def _without_logins(value, address=None):
+    """`value`, a payload or its warnings, with no login in any text of it, and with `address`, the halt's `path`, as
+    skf-source-root.py writes it. A halt can report a missing or broken helper, and it must be printed all the same:
+    where that one cannot be used, the texts stay as they are."""
+    try:
+        path = Path(__file__).resolve().parent / "skf-source-root.py"
+        spec = importlib.util.spec_from_file_location("skf_source_root", path)
+        rules = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rules)
+        known = [(address, rules.without_login(address))] if isinstance(address, str) else []
+
+        def clean(part):
+            if isinstance(part, str):
+                return rules.in_message(part, *known)
+            if isinstance(part, (list, tuple)):
+                return type(part)(clean(item) for item in part)
+            return {key: clean(item) for key, item in part.items()} if isinstance(part, dict) else part
+
+        return clean(value)
+    except Exception:  # noqa: BLE001 - see above
+        return value
+
+
 def run_emit(workflow: str | None, *, halt: bool, label: str, run_dir: str | None = None,
              result_dir: str | None = None, target: str = "stdout", tolerant: bool = False,
              payload: dict | None = None, project_root: str | None = None,
@@ -2615,7 +2641,8 @@ def run_emit(workflow: str | None, *, halt: bool, label: str, run_dir: str | Non
             file_stamp = run_id
     cost = run_cost(run_id, now)
 
-    sink_decisions, sink_warnings, problems = read_sink(run_path)
+    payload, *sink = _without_logins([payload, *read_sink(run_path)], payload.get("path"))
+    sink_decisions, sink_warnings, problems = sink
     item_schema = _decision_schema(schema)
     valid = []
     for where, decision in sink_decisions:
