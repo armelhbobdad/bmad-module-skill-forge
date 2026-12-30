@@ -316,94 +316,6 @@ def _metadata(tmp_path, source_repo, sha):
     return path
 
 
-def test_a_skill_is_read_again_once_its_login_is_gone(tmp_path, server):
-    """Built with the login in its address, updated (which cleans metadata.json), then read again on that machine."""
-    old = _metadata(tmp_path, LOGIN, server)
-    built = json.loads(_run("skf-source-tree.py", "resolve", "--metadata", old, "--target-ref", "v1.0.0",
-                            "--update-clone").stdout)
-    assert built["status"] == "ready" and built["clone_created"]
-    assert "cr3t" not in (Path(built["tree"]).parent / "run.json").read_text(encoding="utf-8")
-    now = _metadata(tmp_path, ROOT.record_repo(LOGIN, tmp_path), server)
-    assert "cr3t" not in now.read_text(encoding="utf-8")
-    for ref in ([], ["--target-ref", "v1.0.0"]):
-        ran = _run("skf-source-tree.py", "open", "--metadata", now, "--source-root",
-                   json.loads(now.read_text(encoding="utf-8"))["source_root"], *ref)
-        assert json.loads(ran.stdout)["status"] == "ready", ran.stdout
-
-
-def test_a_clone_with_no_login_changes_no_address(tmp_path, server):
-    calls = []
-    TREE._git, kept = (lambda *args, **kw: calls.append(args) or (0, b"https://git.example.test/acme/widgets.git\n", "")), TREE._git
-    try:
-        assert TREE._fetch_url(CLEAN, TREE.parse_remote(CLEAN), "/clone") == CLEAN
-        assert TREE._fetch_url(LOGIN, TREE.parse_remote(LOGIN), None) == LOGIN  # what a file still holds goes to git
-    finally:
-        TREE._git = kept
-    assert len(calls) == 1  # no call to the network
-
-
-@pytest.mark.parametrize("origin, used", [
-    (LOGIN, True), (LOGIN.removesuffix(".git"), True), (LOGIN.replace(HOST, HOST.upper()) + "/", True),
-    (LOGIN.replace("https", "http", 1), False), (LOGIN.replace(HOST, f"{HOST}:8443"), False),
-    (LOGIN.replace("acme", "ACME"), False), (f"ssh://git:s3cr3t@{HOST}/acme/widgets.git", False)])
-def test_the_clones_login_goes_to_the_same_address_alone(origin, used, monkeypatch):
-    asked = []
-    monkeypatch.setattr(TREE, "_git", lambda *args, **kw: asked.append(args) or (0, origin.encode() + b"\n", b""))
-    assert TREE._fetch_url(CLEAN, TREE.parse_remote(CLEAN), "/clone") == (origin if used else CLEAN)
-    assert len(asked) == 1 + used
-
-
-@pytest.mark.parametrize("answer, used", [((0, b"", b""), True), ((128, b"", b"fatal: Authentication failed"), False),
-                                          (None, True)])
-def test_a_login_the_server_refuses_is_not_used(answer, used, monkeypatch):
-    """git's credential helper is asked then; a time limit is no refusal."""
-    monkeypatch.setattr(TREE, "_git", lambda folder, command, *args, **kw: (
-        (0, LOGIN.encode(), b"") if command == "config" else answer))
-    assert TREE._fetch_url(CLEAN, TREE.parse_remote(CLEAN), "/clone") == (LOGIN if used else CLEAN)
-
-
-@pytest.mark.parametrize("staged", [{"source_repo": LOGIN}, _context(LOGIN)], ids=["given", "context"])
-@pytest.mark.parametrize("origin", [None, CLEAN, LOGIN.replace("s3cr3t", "0ld")])
-def test_a_brief_without_its_login_is_read_where_the_typed_address_was(origin, staged, tmp_path, server):
-    """What Analyze Source and Brief Skill run on an address with a login, then what Create Skill runs on their brief."""
-    clone = tmp_path / "ws" / "repos" / HOST / "acme" / "widgets"
-    if origin:  # a clone that was made without a login, or with an older one
-        subprocess.run(["git", "clone", "-q", LOGIN, str(clone)], check=True)
-        subprocess.run(["git", "-C", str(clone), "config", "remote.origin.url", origin], check=True)
-    brief = tmp_path / "skill-brief.yaml"
-    assert _run("skf-write-skill-brief.py", "write", "--target", brief, "--from-flat",
-                stdin=json.dumps(_context(LOGIN))).returncode == 0
-    create = ("skf-source-tree.py", "resolve", "--brief", brief, "--update-clone")
-    assert json.loads(_run(*create).stdout)["reason"] == "upstream-unreachable"
-    (tmp_path / "staged.json").write_text(json.dumps(staged), encoding="utf-8")
-    first = json.loads(_run("skf-source-tree.py", "resolve", "--brief", tmp_path / "staged.json", "--update-clone").stdout)
-    assert first["status"] == "ready" and first["clone_created"] == (origin is None)
-    assert json.loads(_run("skf-source-tree.py", "close", "--tree", first["tree"]).stdout)["status"] == "removed"
-    assert json.loads(_run(*create).stdout)["status"] == "ready"
-
-
-@pytest.mark.parametrize("origin, read, kept", [
-    (CLEAN, LOGIN, LOGIN), (LOGIN, CLEAN, LOGIN), (LOGIN.replace(HOST, f"{HOST}:8443"), LOGIN, None),
-    (f"ssh://git@{HOST}/acme/widgets.git", LOGIN, None)])
-def test_a_clone_takes_the_login_of_its_own_address_alone(origin, read, kept, tmp_path):
-    git = lambda *args: subprocess.run(["git", "-C", str(tmp_path), *args], check=True, capture_output=True, text=True).stdout
-    git("init", "-q")
-    git("config", "remote.origin.url", origin)
-    TREE._keep_login(tmp_path, read)
-    assert git("config", "--get", "remote.origin.url").strip() == (kept or origin)
-
-
-def test_a_clone_that_a_run_leaves_alone_keeps_its_address(tmp_path, server):
-    """Another run may still be writing a clone whose HEAD names no commit."""
-    clone = tmp_path / "ws" / "repos" / HOST / "acme" / "widgets"
-    for args in (["init", "-q", str(clone)], ["-C", str(clone), "config", "remote.origin.url", CLEAN]):
-        subprocess.run(["git", *args], check=True)
-    (tmp_path / "given.json").write_text(json.dumps({"source_repo": LOGIN}), encoding="utf-8")
-    ran = json.loads(_run("skf-source-tree.py", "resolve", "--brief", tmp_path / "given.json", "--update-clone").stdout)
-    assert (ran["status"], ran["clone_status"], ran["clone_skip_reason"]) == ("ready", "skipped", "head-unverified")
-    assert "s3cr3t" not in (clone / ".git" / "config").read_text(encoding="utf-8")
-
-
 def test_two_servers_on_one_host_are_two_sources(tmp_path, server, monkeypatch):
     """The folder of SKF's clone names neither the port nor the scheme: what `open` reads is what the file names."""
     other = tmp_path / "other"
@@ -422,19 +334,6 @@ def test_two_servers_on_one_host_are_two_sources(tmp_path, server, monkeypatch):
     ran = json.loads(_run("skf-source-tree.py", "open", "--metadata", path, "--source-root", clone,
                           "--target-ref", "main").stdout)
     assert ran["status"] == "ready" and commit in json.dumps(ran) and server not in json.dumps(ran)
-
-
-def test_the_scheduled_check_reads_through_the_clones_login(tmp_path, server):
-    sentinel = load("skf-drift-sentinel")
-    trees = sentinel._sibling("skf-source-tree.py")
-    asked = lambda name: types.SimpleNamespace(trees=trees, folder=Path(shutil.copytree(tmp_path / "asks", tmp_path / name)),
-                                               go_on=lambda: None)
-    source = {"repo": CLEAN, "ref": "v1.0.0", "commit": server}
-    with pytest.raises(sentinel._CheckFailed) as stop:
-        sentinel._ask(source, asked("one"))
-    assert "cr3t" not in str(stop.value)
-    subprocess.run(["git", "clone", "-q", LOGIN, str(tmp_path / "ws" / "repos" / HOST / "acme" / "widgets")], check=True)
-    assert sentinel._ask(source, asked("two"))["status"] == "unchanged"
 
 
 def test_the_scheduled_check_says_how_to_give_git_the_login(tmp_path, server, monkeypatch):

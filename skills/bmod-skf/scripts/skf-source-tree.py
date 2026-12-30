@@ -76,11 +76,14 @@ open
   must name the same repository (read with `git config`, so `insteadOf`
   does not apply). Anything else is `skipped`.
 
-  No file of SKF's keeps the login of an address, but its clone does. When
-  --source-repo holds none and the clone was made with one for the same
-  address (scheme, host, port and path), open, resolve and advance let git
-  read the remote with that one, unless the server refuses it. run.json and
-  every message hold the address without a login.
+  git reads the remote at --source-repo as it is. When the server then asks
+  for a login, or refuses the one it got, open, resolve and advance try the
+  address without its login, which git's credential helper answers, and then
+  the login of SKF's clone, when that was made at the same address (scheme,
+  host, port and path). A password from --source-repo or the clone never
+  reaches that helper before the server took it, and the clone's never does.
+  No file of SKF's holds a login: run.json and every message have the address
+  without it.
 
   The target ref is --target-ref when given, else --source-ref; an empty,
   `null`, `none` or `HEAD` ref means the remote's default branch. `git
@@ -124,7 +127,8 @@ open
   Run folder: `skf-tree-<UTC stamp>-<8 characters>/` under
   `{SKF_WORKSPACE or ~/.skf/workspace}/trees/`, or under the system temp
   folder when that folder cannot be created. It holds:
-    run.json            {tool, created, tree, source_repo, clone, target_commit}
+    run.json            {tool, created, tree, source_repo, clone, target_commit,
+                         login_worked}: whether git read --source-repo as it is
     <repo>/             the tree: a private repository whose refs/skf/target
                         (and refs/skf/base) hold the commits it fetched
     changed-files.json  {"base": sha, "target": sha,
@@ -183,8 +187,8 @@ resolve
   HEAD does not resolve (`head-unverified`): that may be another run's
   clone still being written, since create-skill clones before it locks.
   The tree is read either way, so a clone that could not be moved never
-  changes what the run reads. The clone then keeps the login of
-  --source-repo, as advance says below.
+  changes what the run reads. Whatever the outcome, the clone then keeps
+  the login of --source-repo, as advance says below.
 
   Output (one ASCII line; every key is always present):
     status             "ready" | "ambiguous" | "skipped" | "unavailable"
@@ -281,9 +285,11 @@ advance
   into a folder beside it that is renamed to --clone once the clone is
   complete: no other run sees it half made, and when another run made
   --clone meanwhile, this call removes only its own folder
-  (`clone-failed`). A clone that ends at --target (`advanced` or `ok`)
-  takes the login of --source-repo into its `remote.origin.url` when both
-  name the same address, so a later run whose file holds none can use it.
+  (`clone-failed`). Moved or not, a clone made at the address of
+  --source-repo takes its login into `remote.origin.url` when git read the
+  remote with it in this run, so a later run whose file holds none can use
+  it. Another login that the server still takes stays. A warning says when
+  the clone could not take it.
 
   refs/skf/advance, the ref a fetch into the clone writes, is always
   deleted again. When the time limit stops a fetch or the checkout in the
@@ -566,16 +572,16 @@ def _resolve_outside_cwd(command: str) -> str | None:
 # _sibling() for _run, _resolve_outside_cwd and REF_RE), skf-fetch-temporal.py
 # for parse_remote, _run, _resolve_outside_cwd, _rmtree and
 # _is_link_or_junction, skf-source-root.py for parse_remote,
-# skf-detect-registry.py and skf-disqualify-candidates.py for _git (the
-# second for _addresses too),
+# skf-detect-registry.py and skf-disqualify-candidates.py for _git, the
+# second for _addresses too,
 # skf-extract-public-api.py for _git and _resolve_outside_cwd,
 # skf-extraction-inventory.py for _resolve_outside_cwd,
 # skf-health-check-seen.py for _run and _resolve_outside_cwd,
 # skf-extraction-snapshot.py for parse_remote, skf-drift-sentinel.py for
-# resolve, close, classify, parse_remote, clone_path, login_remedy,
-# _build_parser, _fetch_url, _git, _ok, _start_clock, _new_run_dir, _rmtree
-# and, with skf-check-workspace-drift.py,
-# _run stopping the call on a subprocess.TimeoutExpired, and skf-campaign's
+# resolve, close, parse_remote, clone_path, asks_login, login_remedy, _Remote,
+# _build_parser, _git, _ok, _start_clock, _new_run_dir, _rmtree and, with
+# skf-check-workspace-drift.py, _run stopping the call on a
+# subprocess.TimeoutExpired, and skf-campaign's
 # campaign-validate-pins.py for match_tags: keep those names and what they take
 # and return.
 # tests/bmod-skf/test_skf_source_tree.py checks that this comment names every
@@ -929,17 +935,78 @@ def _one_address(url: str) -> str:
     return f"{scheme.lower()}://{host.lower()}/{path.rstrip('/').removesuffix('.git')}"
 
 
-def _fetch_url(source_repo: str, parsed: tuple[str, tuple[str, ...], str], clone: str | None) -> str:
-    """The URL git reads source_repo at: _url's, or the one SKF's clone was made with when that is the same address with
-    a login, and source_repo holds none. No file of SKF's keeps a login, so a skill whose metadata.json held one is read
-    this way as before; a login the server no longer takes leaves git its credential helper."""
-    url, bare = _url(source_repo, parsed), _addresses().without_login
-    origin = _out(_git(clone, "config", "--get", "remote.origin.url")) if clone else ""
-    if "://" not in origin or bare(origin, page=False) == origin or bare(url, page=False) != url or (
-            _one_address(origin) != _one_address(url)):
-        return url
-    answer = _git(tempfile.gettempdir(), "ls-remote", "--", origin, "HEAD", timeout=LS_REMOTE_TIMEOUT_SEC, network=True)
-    return url if answer is not None and answer[0] > 0 else origin  # git's own time limit is no refusal of the login
+def _login(url: str) -> str:
+    """The login before the host of an address, with its `@`, or ""."""
+    return _addresses()._parts(url)[1]
+
+
+def asks_login(message: str) -> bool:
+    """True when git says that the server wants a login git does not have, or refused the one it got."""
+    return bool(_ASKS_LOGIN_RE.search(message))
+
+
+def _refused(answer: tuple[int, bytes, str] | None) -> bool:
+    return answer is not None and answer[0] > 0 and asks_login(answer[2])
+
+
+def _login_options(url: str) -> list[str]:
+    """git's options for a call with a password out of a file or of the clone, which stays away from the user's helper:
+    git would store it there, and has it forget the user's own login when the server refuses this one."""
+    return ["-c", "credential.helper="] if ":" in _login(url) else []
+
+
+class _Remote:
+    """The remote a run reads, and the login git reads it with.
+
+    git is asked at the address as given, as if there were no other. Only when the server then wants a login, or
+    refuses the one it got, come the same address without its login, for which git asks the user's credential helper,
+    and the one SKF's clone was made with. The first that works serves the rest of the run."""
+
+    def __init__(self, source_repo: str, parsed: tuple[str, tuple[str, ...], str], clone: str | None) -> None:
+        self.given = self.url = _url(source_repo, parsed)
+        self.clone = clone
+        self.worked = self.refused = False  # what git answered at `url`, and at `given`
+        self._left = self._others()
+
+    def _others(self):
+        bare = _addresses().without_login(self.given, page=False)
+        if bare != self.given:
+            yield bare
+        origin = _out(_git(self.clone, "config", "--get", "remote.origin.url")) if self.clone else ""
+        if _login(origin) and _login(origin) != _login(self.given) and _one_address(origin) == _one_address(bare):
+            # An `insteadOf` of the user can send this address to another server, the login in its path.
+            sent = _out(_git(tempfile.gettempdir(), "ls-remote", "--get-url", "--", origin))
+            if _one_address(sent) == _one_address(origin):
+                yield origin
+
+    def next(self) -> bool:
+        """Turn to the next address, after the server asked for a login; False, and back to the first, when none is
+        left."""
+        self.refused, self.worked = True, False
+        self.url = next(self._left, self.given)
+        return self.url != self.given
+
+    def options(self) -> list[str]:
+        """git's options for a call at `url`. A password that was given and works is stored, as git does for any
+        command."""
+        return [] if self.worked and self.url == self.given else _login_options(self.url)
+
+    def git(self, cwd: str | Path, *args, timeout: float) -> tuple[int, bytes, str] | None:
+        """git's answer to a call on the network; this remote among `args` stands for its address. The first error when
+        no address works."""
+        def ask():
+            return _git(cwd, *self.options(), *(self.url if arg is self else arg for arg in args), timeout=timeout,
+                        network=True)
+        first = answer = ask()
+        if _refused(first):
+            while self.next():
+                answer = ask()
+                if answer is None or answer[0] <= 0:  # it worked, or the time limit ended it
+                    break
+            else:
+                answer = first
+        self.worked |= _ok(answer)
+        return answer
 
 
 def workspace_root() -> Path:
@@ -1056,8 +1123,8 @@ def _ref_ok_without_git(ref: str) -> bool:
             and all(part and not part.startswith(".") and not part.endswith(".lock") for part in ref.split("/")))
 
 
-def resolve_ref(url: str, ref: str) -> tuple[str, str | None, str | None, str | None, str | None]:
-    """(state, kind, sha, remote_ref, error) for ref on the remote at url.
+def resolve_ref(remote: _Remote, ref: str) -> tuple[str, str | None, str | None, str | None, str | None]:
+    """(state, kind, sha, remote_ref, error) for ref on the remote.
 
     state is "ok", "ref-not-found" or "unreachable" (error then holds git's
     last error line). A full commit needs no network.
@@ -1068,8 +1135,7 @@ def resolve_ref(url: str, ref: str) -> tuple[str, str | None, str | None, str | 
         patterns = ["HEAD"]
     else:
         patterns = [f"refs/tags/{ref}", f"refs/tags/{ref}^{{}}", f"refs/heads/{ref}"]
-    res = _git(tempfile.gettempdir(), "ls-remote", "--", url, *patterns, timeout=LS_REMOTE_TIMEOUT_SEC,
-               network=True)
+    res = remote.git(tempfile.gettempdir(), "ls-remote", "--", remote, *patterns, timeout=LS_REMOTE_TIMEOUT_SEC)
     if not _ok(res):
         return "unreachable", None, None, None, _err(res)
     refs = {}
@@ -1088,13 +1154,12 @@ def resolve_ref(url: str, ref: str) -> tuple[str, str | None, str | None, str | 
     return "ref-not-found", None, None, None, None
 
 
-def list_tags(url: str) -> tuple[dict | None, str | None]:
-    """({tag: commit}, None) for the remote at url, or (None, git's last error line).
+def list_tags(remote: _Remote) -> tuple[dict | None, str | None]:
+    """({tag: commit}, None) for the remote, or (None, git's last error line).
 
     An annotated tag maps to the commit it names (its peeled `^{}` line).
     """
-    res = _git(tempfile.gettempdir(), "ls-remote", "--tags", "--", url, timeout=LS_REMOTE_TIMEOUT_SEC,
-               network=True)
+    res = remote.git(tempfile.gettempdir(), "ls-remote", "--tags", "--", remote, timeout=LS_REMOTE_TIMEOUT_SEC)
     if not _ok(res):
         return None, _err(res)
     tags = {}
@@ -1302,7 +1367,7 @@ def _locate_run(given: Path) -> tuple[Path, Path | None]:
     return given.parent, given
 
 
-def _seed(tree: Path, sha: str, name: str, clone: str | None, usable: bool, url: str,
+def _seed(tree: Path, sha: str, name: str, clone: str | None, usable: bool, remote: _Remote,
           remote_ref: str | None) -> bool:
     """Fetch one commit into refs/skf/<name> of the tree.
 
@@ -1315,12 +1380,12 @@ def _seed(tree: Path, sha: str, name: str, clone: str | None, usable: bool, url:
         if _rev(tree, dest):
             return True
     if remote_ref:
-        _git(tree, "fetch", "--quiet", "--no-tags", "--depth", "1", "--", url, f"+{remote_ref}:{dest}",
-             timeout=NETWORK_TIMEOUT_SEC, network=True)
+        remote.git(tree, "fetch", "--quiet", "--no-tags", "--depth", "1", "--", remote, f"+{remote_ref}:{dest}",
+                   timeout=NETWORK_TIMEOUT_SEC)
     return _rev(tree, dest) is not None
 
 
-def _make_tree(source_repo: str, repo: str, sha: str, clone: str | None, usable: bool, url: str,
+def _make_tree(source_repo: str, repo: str, sha: str, clone: str | None, usable: bool, remote: _Remote,
                remote_ref: str | None, warnings: list[str]) -> tuple[Path | None, dict | None, str | None]:
     """A new run folder whose tree holds sha in refs/skf/target: (tree, run.json record, None).
 
@@ -1336,7 +1401,7 @@ def _make_tree(source_repo: str, repo: str, sha: str, clone: str | None, usable:
               "source_repo": _addresses().without_login(source_repo, page=False), "clone": clone}
     _write_run_file(run, RUN_FILE, record)
     init = _git(run, "init", "--quiet", "--template=", repo)
-    if _ok(init) and _seed(tree, sha, "target", clone, usable, url, remote_ref):
+    if _ok(init) and _seed(tree, sha, "target", clone, usable, remote, remote_ref):
         return tree, record, None
     _rmtree(run)
     return None, None, _err(init) if not _ok(init) else "the commit could not be fetched"
@@ -1436,8 +1501,8 @@ def open_tree(args: argparse.Namespace) -> tuple[int, dict]:
     if pin_full is None and SHA40_RE.match(pin):
         pin_full = pin
 
-    url = _fetch_url(source_repo, parsed, clone if usable else None)
-    state, kind, sha, remote_ref, error = resolve_ref(url, ref)
+    remote = _Remote(source_repo, parsed, clone if usable else None)
+    state, kind, sha, remote_ref, error = resolve_ref(remote, ref)
     offline_message = None
     if state == "ref-not-found":
         return _unavailable(out, "ref-not-found",
@@ -1457,7 +1522,7 @@ def open_tree(args: argparse.Namespace) -> tuple[int, dict]:
                            f"{pin_full[:12]} from the local copy, so upstream changes were not checked")
 
     while True:
-        tree, record, fetch_error = _make_tree(source_repo, parsed[2], sha, clone, usable, url, remote_ref,
+        tree, record, fetch_error = _make_tree(source_repo, parsed[2], sha, clone, usable, remote, remote_ref,
                                                out["warnings"])
         if tree is not None:
             break
@@ -1483,7 +1548,7 @@ def open_tree(args: argparse.Namespace) -> tuple[int, dict]:
     base = None
     if moved is False:
         base = target_commit
-    elif pin_full and _seed(tree, pin_full, "base", clone, usable, url,
+    elif pin_full and _seed(tree, pin_full, "base", clone, usable, remote,
                             pin_full if SHA40_RE.match(pin_full) else None):
         base = _rev(tree, "refs/skf/base")
 
@@ -1501,6 +1566,7 @@ def open_tree(args: argparse.Namespace) -> tuple[int, dict]:
         out.update(diff_status="ok", changed_files=str(run / CHANGED_FILE), changed_counts=counts)
 
     record["target_commit"] = target_commit
+    record["login_worked"] = remote.worked and not remote.refused  # for advance, which makes no request of its own
     _write_run_file(run, RUN_FILE, record)
     out.update(status="offline" if offline_message else "ready", message=offline_message,
                tree=str(tree), ref_kind=kind, target_commit=target_commit, moved=moved)
@@ -1553,6 +1619,14 @@ def _pick_tag(out: dict, tags, source_repo: str, version: str, name: str, args: 
 
 
 def resolve(args: argparse.Namespace) -> tuple[int, dict]:
+    args.remote = None
+    code, out = _resolve(args)
+    if args.update_clone and args.remote is not None:
+        _keep_login(args.remote, out["clone"], out["warnings"])
+    return code, out
+
+
+def _resolve(args: argparse.Namespace) -> tuple[int, dict]:
     out = {
         "status": None, "skip_reason": None, "reason": None, "message": None, "workspace_path": None,
         "clone": None, "source_ref": None, "ref_kind": None, "source_commit": None, "tree": None,
@@ -1589,7 +1663,7 @@ def resolve(args: argparse.Namespace) -> tuple[int, dict]:
     out["clone"] = clone
     if _resolve_outside_cwd("git") is None:
         return _unavailable(out, "git-unavailable", f"git is not installed; it is needed to read {source_repo}")
-    url = _fetch_url(source_repo, parsed, clone if usable else None)
+    args.remote = remote = _Remote(source_repo, parsed, clone if usable else None)
 
     kind = sha = remote_ref = None
     if target_ref:
@@ -1598,7 +1672,7 @@ def resolve(args: argparse.Namespace) -> tuple[int, dict]:
         wanted = wanted.lower() if re.fullmatch(r"[0-9A-Fa-f]{40}", wanted) else wanted
         state = "ref-not-found"
         if wanted == "HEAD" or SHA40_RE.match(wanted) or _ref_ok(wanted):
-            state, kind, sha, remote_ref, error = resolve_ref(url, wanted)
+            state, kind, sha, remote_ref, error = resolve_ref(remote, wanted)
         if state == "unreachable":
             return _unavailable_or_late("upstream-unreachable", f"Could not reach {source_repo} ({error}), "
                                                                 f"so {target_ref} could not be read")
@@ -1611,7 +1685,7 @@ def resolve(args: argparse.Namespace) -> tuple[int, dict]:
     if ref is None and version:
         mode = "implicit" if args.implicit else "explicit"
         tags_out.update(mode=mode, requested=version, reason=None)
-        tags, error = list_tags(url)
+        tags, error = list_tags(remote)
         if tags is None:
             return _unavailable_or_late("upstream-unreachable",
                                         f"Could not list the tags of {source_repo} ({error})")
@@ -1622,7 +1696,7 @@ def resolve(args: argparse.Namespace) -> tuple[int, dict]:
             kind, sha, remote_ref = "tag", tags[ref], f"refs/tags/{ref}"
 
     if ref is None:
-        state, kind, sha, remote_ref, error = resolve_ref(url, "HEAD")
+        state, kind, sha, remote_ref, error = resolve_ref(remote, "HEAD")
         if state == "unreachable":
             return _unavailable_or_late("upstream-unreachable",
                                         f"Could not reach {source_repo} ({error}), so HEAD could not be read")
@@ -1632,7 +1706,7 @@ def resolve(args: argparse.Namespace) -> tuple[int, dict]:
     out.update(source_ref=ref, ref_kind=kind)
 
     sweep(out["warnings"])
-    tree, record, fetch_error = _make_tree(source_repo, parsed[2], sha, clone, usable, url, remote_ref,
+    tree, record, fetch_error = _make_tree(source_repo, parsed[2], sha, clone, usable, remote, remote_ref,
                                            out["warnings"])
     if tree is None and fetch_error is None:
         return _unavailable(out, "tree-folder-failed",
@@ -1654,8 +1728,8 @@ def resolve(args: argparse.Namespace) -> tuple[int, dict]:
             out.update(clone_status="skipped", clone_skip_reason="not-a-clone")
         else:
             moved = _advance(argparse.Namespace(
-                clone=clone, source_repo=source_repo, target=source_commit, expect_commit="", target_ref=ref,
-                tree=str(tree), hygiene_helper=args.hygiene_helper, drift_helper="",
+                clone=clone, source_repo=source_repo, remote=remote, target=source_commit, expect_commit="",
+                target_ref=ref, tree=str(tree), hygiene_helper=args.hygiene_helper, drift_helper="",
                 lock_timeout=args.lock_timeout, timeout=args.timeout), verify=False)
             out.update(clone_status=moved["status"], clone_skip_reason=moved["skip_reason"],
                        clone_created=moved["created"])
@@ -1807,16 +1881,30 @@ def _helper_file(path: str) -> str | None:
         return None
 
 
-def _keep_login(clone: Path, url: str) -> None:
-    """Let SKF's clone hold the login of `url`, the address this run read: no file of a project does, and _fetch_url
-    looks for it there. The clone may have been made without one, or with one that the server no longer takes."""
-    origin = _out(_git(clone, "config", "--get", "remote.origin.url"))
-    if origin != url and _addresses().without_login(url, page=False) != url and _one_address(origin) == _one_address(url):
-        _git(clone, "config", "remote.origin.url", url)
+def _keep_login(remote: _Remote, clone: str | None, warnings: list[str]) -> None:
+    """Let SKF's clone hold the login of the address as given: no file of a project does, and a later run looks for it
+    there. Only one that worked in this run, and in the place of another only when the server refuses that one: two
+    projects may share the clone. A user alone, which can be a token, takes the place of no password."""
+    login = _login(remote.given)
+    if not login or remote.refused:
+        return
+    config = functools.partial(_git, clone, "config", limited=False)
+    origin = _out(config("--get", "remote.origin.url")) if clone and _rev(clone, "HEAD", limited=False) else ""
+    here = _one_address(origin) == _one_address(remote.given)
+    held = _login(origin) if here else ""
+    if held and (held == login or not remote.worked or not _refused(
+            _git(tempfile.gettempdir(), *_login_options(origin), "ls-remote", "--", origin, "HEAD",
+                 timeout=LS_REMOTE_TIMEOUT_SEC, network=True))):
+        return
+    if here and remote.worked and (":" in login or ":" not in held) and _ok(config("remote.origin.url", remote.given)):
+        return
+    warnings.append("SKF's clone of the repository did not take the login of its address, which no file of a skill "
+                    "holds: when the server asks a later run for a login, that run needs it from git's credential "
+                    "helper, or the ssh address as source_repo")
 
 
-def _clone_new(clone: Path, url: str, branch: list[str], warnings: list[str]) -> tuple[int, bytes, str] | None:
-    """Clone url to the missing folder clone, through a folder of this call's own.
+def _clone_new(clone: Path, remote: _Remote, branch: list[str], warnings: list[str]) -> tuple[int, bytes, str] | None:
+    """Clone the remote to the missing folder clone, through a folder of this call's own.
 
     git writes the clone to `.<repo>.skf-clone-*/<repo>` beside clone, and
     that folder is renamed to clone once the clone is complete: no other
@@ -1831,8 +1919,8 @@ def _clone_new(clone: Path, url: str, branch: list[str], warnings: list[str]) ->
         return 1, b"", f"error: {e}"
     try:
         made = holder / clone.name
-        res = _git(holder, *CHECKOUT_OPTS, "clone", "--quiet", "--depth", "1", *branch, "--", url, str(made),
-                   timeout=NETWORK_TIMEOUT_SEC, network=True)
+        res = remote.git(holder, *CHECKOUT_OPTS, "clone", "--quiet", "--depth", "1", *branch, "--", remote, str(made),
+                         timeout=NETWORK_TIMEOUT_SEC)
         if not _ok(res):
             return res
         # On POSIX os.rename replaces an empty folder: never take the place of a clone another run just began.
@@ -1851,7 +1939,14 @@ def _clone_new(clone: Path, url: str, branch: list[str], warnings: list[str]) ->
 
 def advance(args: argparse.Namespace) -> dict:
     _start_clock(args.timeout)
-    return _advance(args)
+    args.remote = None
+    out = _advance(args)
+    if args.remote is not None:
+        tree = args.tree.strip()
+        record = _read_record(_locate_run(Path(os.path.expanduser(tree)))[0]) if tree else None
+        args.remote.worked |= bool(record and record.get("login_worked"))  # open read the remote with it
+        _keep_login(args.remote, os.path.expanduser(args.clone.strip()), out["warnings"])
+    return out
 
 
 def _advance(args: argparse.Namespace, verify: bool = True) -> dict:
@@ -1870,8 +1965,6 @@ def _advance(args: argparse.Namespace, verify: bool = True) -> dict:
             out["warnings"].append(f"the {args.timeout:g}-second time limit ran out before the clone was moved")
         head = _rev(clone, "HEAD", limited=False) if clone is not None and _stat_dir(clone) is True else None
         out.update(status=status, skip_reason=reason, head_sha=head)
-        if status != "skipped":
-            _keep_login(clone, url)
         short = head[:7] if head else "no commit"
         if status == "advanced":
             out["log_message"] = f"source_tree_advance: advanced {out.pop('_old', 'none')} -> {short}"
@@ -1887,16 +1980,16 @@ def _advance(args: argparse.Namespace, verify: bool = True) -> dict:
     parsed = parse_remote(args.source_repo)
     if parsed is None or clone is None or not _stays_inside(parsed):
         return finish("skipped", "not-a-clone")
-    url = _url(args.source_repo, parsed)
-
     state = _stat_dir(clone)
+    remote = args.remote = args.remote or _Remote(args.source_repo, parsed, str(clone) if state else None)
+
     clone_head = None
     if state is False:
         target_ref = (args.target_ref or "").strip()
         branch = []
         if target_ref.lower() not in HEAD_ALIASES and not SHA40_RE.match(target_ref.lower()):
             branch = [f"--branch={target_ref}"]
-        res = _clone_new(clone, url, branch, out["warnings"])
+        res = _clone_new(clone, remote, branch, out["warnings"])
         if not _ok(res):
             out["warnings"].append(_err(res))
             return finish("skipped", "clone-failed")
@@ -1981,9 +2074,8 @@ def _advance(args: argparse.Namespace, verify: bool = True) -> dict:
                                f"+{target}:{ADVANCE_REF}")
                 _clear_lock(clone, fetched, "shallow.lock", out["warnings"])
             if not _ok(_git(clone, "cat-file", "-e", f"{target}^{{commit}}")):
-                fetched = _git(clone, "fetch", "--quiet", "--no-tags", "--depth", "1", "--",
-                               _fetch_url(args.source_repo, parsed, str(clone)),
-                               f"+{target}:{ADVANCE_REF}", timeout=NETWORK_TIMEOUT_SEC, network=True)
+                fetched = remote.git(clone, "fetch", "--quiet", "--no-tags", "--depth", "1", "--", remote,
+                                     f"+{target}:{ADVANCE_REF}", timeout=NETWORK_TIMEOUT_SEC)
                 _clear_lock(clone, fetched, "shallow.lock", out["warnings"])
             if not _ok(_git(clone, "cat-file", "-e", f"{target}^{{commit}}")):
                 _git(clone, "update-ref", "-d", ADVANCE_REF, limited=False)
@@ -2198,16 +2290,22 @@ def _read_recorded(args: argparse.Namespace) -> None:
 
 # What git prints, in the C locale, for a repository that asks for a login git does not have or no longer may use.
 _ASKS_LOGIN_RE = re.compile(r"could not read (?:Username|Password)|Authentication failed")
-LOGIN_REMEDY = (". The repository asks for a login, and Skill Forge keeps none in its files: let git have it, from a "
-                "credential helper (on github.com, `gh auth setup-git`) or through the ssh address as source_repo, "
-                "until `git ls-remote {address}` works in a terminal without asking")
+LOGIN_REMEDY = (". {why} Skill Forge takes the login out of its files, so let git have it, from a credential helper (on "
+                "github.com, `gh auth setup-git`) or through the ssh address as source_repo, until `git ls-remote "
+                "{address}` works in a terminal without asking")
 
 
 def login_remedy(message: str, source_repo: str) -> str:
-    """What to add to a message that says git could not read source_repo: how to give git the login it asks for, or ""."""
-    if not _ASKS_LOGIN_RE.search(message):
+    """What to add to a message that says git could not read source_repo: how to give git the login the server asks for,
+    or ""."""
+    parsed = parse_remote(source_repo)
+    if parsed is None or not asks_login(message):
         return ""
-    return LOGIN_REMEDY.format(address=_addresses().without_login(source_repo.strip(), page=False))
+    url = _url(source_repo, parsed)
+    why = ("The server did not take the login in the address: it is wrong, no longer valid, or a name without its "
+           "password." if _login(url) else
+           "The server asks for a login: the repository is private, or there is none at this address.")
+    return LOGIN_REMEDY.format(why=why, address=_addresses().without_login(url, page=False))
 
 
 def _shown(out: dict, source_repo: str) -> dict:

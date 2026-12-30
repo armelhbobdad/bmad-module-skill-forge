@@ -1513,8 +1513,8 @@ class _Asking:
     """skf-source-tree.py as upstream() runs git through it, which reads no time limit: a call that _stop's clock
     leaves no time for does not start, and upstream() takes it for one its own limit stopped."""
 
-    def __init__(self, trees: ModuleType) -> None:
-        self.trees = trees
+    def __init__(self, trees: ModuleType, remote: object) -> None:
+        self.trees, self.remote = trees, remote
 
     def __getattr__(self, name: str) -> object:
         return getattr(self.trees, name)
@@ -1522,7 +1522,7 @@ class _Asking:
     def _run(self, argv: list[str], timeout: float) -> tuple[int | None, bytes, bytes, bool]:
         if self.trees._cap(timeout) is None:
             return None, b"", b"", False
-        return self.trees._run(argv, timeout)
+        return self.trees._run([argv[0], *self.remote.options(), *argv[1:]], timeout)
 
 
 def _ask(source: dict, run: _Run) -> dict:
@@ -1530,20 +1530,24 @@ def _ask(source: dict, run: _Run) -> dict:
     trees, asking = run.trees, run.folder / "asking"
     trees._start_clock(None)  # the last resolve's time limit is not for these
     parsed = trees.parse_remote(source["repo"])
-    own = trees.classify(source["repo"], str(trees.clone_path(parsed)))  # its address can hold the login
-    url = trees._fetch_url(source["repo"], parsed, own["clone"] if own["usable"] else None)
-    _remember(url)
-    run.go_on()
-    if not trees._ok(trees._git(run.folder, "init", "--quiet", "--template=", asking.name)) or not trees._ok(
-            trees._git(asking, "config", "remote.origin.url", url)):
-        run.go_on()
-        raise _CheckFailed("git could not make an empty repository to ask from")
+    remote = trees._Remote(source["repo"], parsed, str(trees.clone_path(parsed)))
+    made = trees._ok(trees._git(run.folder, "init", "--quiet", "--template=", asking.name))
     drift = _sibling("skf-check-workspace-drift.py")
-    drift._SOURCE_TREE = _Asking(trees)
-    answer = drift.upstream(asking, baseline_commit=source["commit"], baseline_ref=source["ref"])
-    run.go_on()
-    if answer["status"] == "fetch-failed":
-        raise _CheckFailed(answer["fetch_error"] + trees.login_remedy(answer["fetch_error"], source["repo"]))
+    drift._SOURCE_TREE = _Asking(trees, remote)
+    first = None
+    while True:
+        _remember(remote.url)
+        made = made and trees._ok(trees._git(asking, "config", "remote.origin.url", remote.url))
+        run.go_on()
+        if not made:
+            raise _CheckFailed("git could not make an empty repository to ask from")
+        answer = drift.upstream(asking, baseline_commit=source["commit"], baseline_ref=source["ref"])
+        run.go_on()
+        first = first or answer
+        if answer["status"] != "fetch-failed":
+            break
+        if not trees.asks_login(first["fetch_error"]) or not remote.next():
+            raise _CheckFailed(first["fetch_error"] + trees.login_remedy(first["fetch_error"], source["repo"]))
     if answer["status"] == "skipped":
         lost = answer["skip_reason"] == "baseline-ref-missing"
         raise _CheckFailed(f"the remote no longer has {source['ref']}" if lost
