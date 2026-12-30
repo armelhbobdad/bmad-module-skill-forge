@@ -670,6 +670,17 @@ def test_the_first_address_is_asked_as_in_14_6_1_when_no_other_works(machine, se
     assert "Authentication failed" in failed["message"] and server.asked().count("alice:older") == 1
 
 
+@pytest.mark.parametrize("ended", [(-1, b"", "timeout"), None])
+def test_the_end_of_the_time_limit_opens_no_other_address(ended, monkeypatch):
+    trees, asked = _trees(), []
+    refused = (128, b"", "fatal: Authentication failed for 'https://h.test/a/b.git/'")
+    remote = trees._Remote("https://alice:old@h.test/a/b", ("h.test", ("a",), "b"), None)
+    remote._left = ["https://h.test/a/b.git", "https://alice:s3cr-3t@h.test/a/b.git"]
+    monkeypatch.setattr(trees, "_git", lambda cwd, *args, **_: asked.append(args[-1]) or [refused, ended][len(asked) - 1])
+    assert remote.git(".", "ls-remote", remote, timeout=1) == refused
+    assert len(asked) == 2 and remote._left == ["https://alice:s3cr-3t@h.test/a/b.git"]
+
+
 def test_a_login_no_request_used_changes_no_clone(machine, server):
     """A commit that the clone holds is read without a request, so nobody knows whether the login typed is right."""
     head = git(machine.work, "rev-parse", "HEAD")

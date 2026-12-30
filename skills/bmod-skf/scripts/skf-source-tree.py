@@ -979,7 +979,7 @@ class _Remote:
     def __init__(self, source_repo: str, parsed: tuple[str, tuple[str, ...], str], clone: str | None) -> None:
         self.given = self.url = _url(source_repo, parsed)
         self.clone = clone
-        self.worked = self.refused = False  # what git answered at `url`, and at `given`
+        self.worked = self.refused = False  # what git answered at `url`, and at `given` while it asked nobody
 
     @functools.cached_property
     def _left(self) -> list[str]:
@@ -1023,7 +1023,6 @@ class _Remote:
             else:
                 if silent and not self.options():  # git asks nobody for a password it was given
                     answer = ask()
-                    self.refused = not _ok(answer)
             if not _ok(answer):
                 answer = first
         self.worked |= _ok(answer)
