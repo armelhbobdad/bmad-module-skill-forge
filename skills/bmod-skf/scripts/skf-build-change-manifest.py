@@ -620,7 +620,8 @@ Metadata (update-skill write.md §3b):
   description read from it. The warning "source-login: ..." names each file,
   and "source-login-kept: ..." each [MANUAL] block that still holds the
   login, since a block is the user's own. The Markdown of a docs-only skill
-  stays: the next update compares a document by the address the skill cites.
+  stays, since the next update compares a document by the address the skill
+  cites, and "source-login-kept: ..." names its files.
 
   tool_versions names the tools this run used: the old tool_versions
   ({"ast_grep": null, "qmd": null} when absent, or when it is not an
@@ -4339,10 +4340,11 @@ def _manual_blocks(text: str) -> list[tuple[int, int, str]]:
 
 def _drop_login(package: Path, metadata: dict) -> list[str]:
     """Take the login of the source address that `metadata`, as the update found it, holds out of the package's
-    Markdown, [MANUAL] blocks excepted. Returns a warning that names each file. A docs-only skill stays as it is: the
-    next update compares a document by the address the skill cites."""
+    Markdown, [MANUAL] blocks excepted. Returns a warning that names each file. The Markdown of a docs-only skill stays
+    as it is, for the next update compares a document by the address the skill cites, and the warning says so."""
     rules, given = _source_root(), metadata.get("source_repo")
-    if not isinstance(given, str) or "docs-only" in (metadata.get("scope_type"), metadata.get("source_type")):
+    docs = "docs-only" in (metadata.get("scope_type"), metadata.get("source_type"))
+    if not isinstance(given, str):
         return []
     known = (given, rules.without_login(given))
     if known[0] == known[1]:
@@ -4352,6 +4354,9 @@ def _drop_login(package: Path, metadata: dict) -> list[str]:
         if not path.is_file():
             continue
         name, text = path.relative_to(package).as_posix(), path.read_bytes().decode("utf-8", "surrogateescape")
+        if docs:
+            kept += [name] if rules.cut(text, known) != text else []
+            continue
         clean, end = "", 0
         for start, stop, block in _manual_blocks(text):
             if start < end:
@@ -4366,8 +4371,9 @@ def _drop_login(package: Path, metadata: dict) -> list[str]:
             changed.append(name)
     return [f"source-login: this update took the login of the source address out of {', '.join(changed)}. The older "
             f"version folders, the git history and each published copy still hold it: renew that password or token",
-            *([f"source-login-kept: {', '.join(kept)} still holds it, since a [MANUAL] block is yours to edit"]
-              if kept else [])]
+            *([f"source-login-kept: {', '.join(kept)} still hold{'s' if len(kept) == 1 else ''} it, since " + (
+                "a skill built from documentation alone cites its pages by their address: build it again" if docs else
+                "a [MANUAL] block is yours to edit")] if kept else [])]
 
 
 def _runner_ast_grep(path: str | None) -> str | None:

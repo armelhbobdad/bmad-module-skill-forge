@@ -593,7 +593,11 @@ def test_a_block_inside_a_block_is_kept_once(tmp_path):
 def test_an_updated_documentation_skill_keeps_what_the_next_update_compares(tmp_path):
     package = _package(tmp_path / "widgets", "https://user:s3cr3t@docs.example.test/g", scope_type="docs-only")
     was = (package / "references" / "a.md").read_bytes()
-    assert _updated(package).returncode == 0 and (package / "references" / "a.md").read_bytes() == was
+    ran = _updated(package)
+    assert ran.returncode == 0 and (package / "references" / "a.md").read_bytes() == was
+    said = " ".join(json.loads(ran.stdout)["warnings"])  # metadata.json is clean now, so Export has no address to look for
+    assert "out of metadata.json. " in said and "s3cr3t" not in ran.stdout
+    assert "source-login-kept: SKILL.md, context-snippet.md, references/a.md still hold it" in said and "build it" in said
 
 
 def test_export_names_each_file_that_holds_a_login_and_goes_on(tmp_path):
