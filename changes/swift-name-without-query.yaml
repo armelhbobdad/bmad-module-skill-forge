@@ -1,5 +1,6 @@
 type: fixed
 scope: skf-create-stack-skill, skf-verify-stack, skf-analyze-source
 summary: |
-  A Swift package whose address in `Package.swift` ends in a `?...`, a `#...` or a field for a key behind a `;` or `&` is now named by its repository alone. `https://<host>/<owner>/Lib.git?private_token=...` was read as the library `Lib.git?private_token=...`, so the key stood in every file that lists the library. It is now `Lib`, and so is `<user>@<host>:Lib.git`, an address with no owner. Any other address keeps its name. If a stack of yours lists such a name, renew the key when you committed or published it, and build the stack again.
-prs: [1517]
+  A Swift package whose address in `Package.swift` holds a key behind its `?`, `#`, `;` or `&` is now named by its repository alone. `https://<host>/<owner>/Lib.git?private_token=...` was read as the library `Lib.git?private_token=...`, so the key stood in every file that lists the library. It is now `Lib`. An address with a field in its `?...` that Skill Forge does not know is named that way too. Any other address keeps its name. If a stack of yours lists such a name, renew the key when you committed or published it, and build the stack again.
+
+# prs: [<pull request number>]

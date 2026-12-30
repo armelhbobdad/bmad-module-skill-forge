@@ -123,20 +123,25 @@ Skill Forge reads a repository on another host than github.com (GitLab, Bitbucke
 
 - **SSH address** (`git@host:owner/name` or `ssh://`): check that your SSH key has access to the host.
 - **`https://` address:** if the GitHub CLI is signed in to the host, as with GitHub Enterprise, `gh auth setup-git --hostname <host>` lets git use that login. It has no effect on an SSH address: write the `https://` form in the brief to use it.
-- **An address with a login in it** (`https://<user>:<password>@<host>/...` or `https://<token>@<host>/...`): Skill Forge writes no login into a file, so the brief holds the address without it, and git needs the login from somewhere else. Skill Forge's own clone of the repository keeps one that worked, on this machine alone. Everywhere else, set up a [git credential helper](https://git-scm.com/docs/gitcredentials) and run `git ls-remote <address with the login>` once: git hands a user and a password that worked to the helper. It does not hand over a token that stands alone before the `@`: put it in the place of the password for that one command, with the user name your host asks for. With two accounts on one host, name yours with `git config --global credential.https://<host>.username <user>`.
+- **An address with a login in it** (`https://<user>:<password>@<host>/...` or `https://<token>@<host>/...`): Skill Forge writes no login into a file of your project, so the brief holds the address without it. Its own clone of the repository keeps one that worked, on this machine alone, in plain text as git does: `~/.skf/workspace/repos/<host>/<owner>/<repo>/.git/config`. Everywhere else, git needs the login from somewhere else: set up a [git credential helper](https://git-scm.com/docs/gitcredentials) and run `git ls-remote <address with the login>` once: git hands a user and a password that worked to the helper. It does not hand over a token that stands alone before the `@`: put it in the place of the password for that one command, with the user name your host asks for. With two accounts on one host, name yours with `git config --global credential.https://<host>.username <user>`. When you renew a password, the old one can stand in two places on this machine: in git's credential helper, and in that clone. To take it out of the clone, delete its `<repo>` folder: the next run makes it again.
 - **Neither works:** clone the repository yourself and set `source_repo` in the brief to the folder.
 
 Brief Skill reads GitHub repositories and local folders only, so give it the folder too. Two of its runs stop with exit code 3 (`target-inaccessible`) for a repository on another host: a headless run that gets it as `target_repo`, and `[R] Revise Scope` on a brief that names it. Opening such a brief and approving it without `[R] Revise Scope` works, whether you give its path, pick `[U] Revise` or pass `from_brief` in a headless run. An SSH alias of your own, such as `git@github-work:owner/name`, counts as another host in Brief Skill: write `https://github.com/owner/name` instead.
 
 ### A skill holds the login of its source address
 
-Export Skill warns that a file `holds the login or the key of a source address` when a package still has the password, the token or the `?token=...` of the address it was built from. Skill Forge 14.6.1 and older wrote that address into the skill's files as you gave it; since 14.6.2 no file holds the login.
+Export Skill warns that a file `holds the login or the key of a source address` when a package still has the password, the token or the `?token=...` of the address it was built from. Skill Forge 14.6.1 and older wrote that address into the skill's files as you gave it; since 14.6.2 the address stands there without its login.
 
-**Fix:** renew the password or the token first when the skill was committed or published. Then update the skill (`@Ferris US <name>`), which takes the login out of its files. Build it again with `@Ferris CS <name>` when the update finds no change, or when the skill was built from documentation alone, since such a run leaves the files as they are. Three places stay for you: a `[MANUAL]` block, which each update and export names until the login is out of it, an older version folder, which `@Ferris DS <name>` removes, and the git history.
+**Fix:** renew the password or the token first when the skill was committed or published. Then update the skill (`@Ferris US <name>`), which takes the login out of its files. Build it again with `@Ferris CS <name>` when the update finds no change, or when the skill was built from documentation alone, since an update leaves the pages such a skill cites as they are and only names them. These places stay for you:
+
+- a `[MANUAL]` block, which each update and export names until the login is out of it;
+- `skill-brief.yaml` and `evidence-report.md` in the skill's forge data folder. The brief loses the login when Brief Skill writes it next, too: open it with `@Ferris BS` and approve it;
+- an older version folder, which `@Ferris DS <name>` removes;
+- the git history, and each copy you published.
 
 After that, git needs a login of its own on every machine but the one whose Skill Forge clone has it: see [An address with a login in it](#could-not-read-address-for-a-repository-outside-github). A scheduled `skf-drift-sentinel.py check` needs the credential helper in its job, and without it exits 1. Audit Skill does not stop there: it warns and compares the skill with the version it was built from.
 
-The address of a page keeps its `?...` and its `#...`, which can name the page. When one looks like a key, Brief Skill says so and leaves it to you.
+The address of a page keeps its `?...` and its `#...`, which can name the page. When one looks like a key, Brief Skill says so and leaves it to you. A repository's address keeps them only when they show a view of the repository (`?tab=readme`, `#readme`) or name a version of it (`?ref=v2`).
 
 ### "Ecosystem match found"
 
