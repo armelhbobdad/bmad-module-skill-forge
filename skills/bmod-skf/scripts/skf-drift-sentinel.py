@@ -1529,8 +1529,7 @@ def _ask(source: dict, run: _Run) -> dict:
     """What `upstream` answers for the pin, asked from an empty repository whose origin is the library's."""
     trees, asking = run.trees, run.folder / "asking"
     trees._start_clock(None)  # the last resolve's time limit is not for these
-    parsed = trees.parse_remote(source["repo"])
-    remote = trees._Remote(source["repo"], parsed, str(trees.clone_path(parsed)))
+    remote = trees.remote_of(source["repo"])
     made = trees._ok(trees._git(run.folder, "init", "--quiet", "--template=", asking.name))
     drift = _sibling("skf-check-workspace-drift.py")
     drift._SOURCE_TREE = _Asking(trees, remote)
@@ -1546,7 +1545,7 @@ def _ask(source: dict, run: _Run) -> dict:
         first = first or answer
         if answer["status"] != "fetch-failed":
             break
-        if not trees.asks_login(first["fetch_error"]) or not remote.next():
+        if not trees.another_login_may_read(first["fetch_error"]) or not remote.next():
             raise _CheckFailed(first["fetch_error"] + trees.login_remedy(first["fetch_error"], source["repo"]))
     if answer["status"] == "skipped":
         lost = answer["skip_reason"] == "baseline-ref-missing"

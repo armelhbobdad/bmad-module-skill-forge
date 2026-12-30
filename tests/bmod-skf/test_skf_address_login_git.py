@@ -1,8 +1,8 @@
 """Which login git reads a private repository with, asked of a real server that wants one.
 
-git is asked at the address as given. Only when the server then asks for a login, or refuses the one it got, come the
-address without its login (the user's credential helper answers that) and the one Skill Forge's clone was made with. The
-comment beside a row says what 14.6.1 did, whose files still held the login.
+git is asked at the address as given. Only when the server then asks for a login, refuses the one it got or shows that
+account no repository, come the address without its login (the user's credential helper answers that) and the one Skill
+Forge's clone was made with. The comment beside a row says what 14.6.1 did, whose files still held the login.
 """
 import base64
 import gzip
@@ -10,6 +10,7 @@ import http.server
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -43,6 +44,7 @@ class Server(http.server.ThreadingHTTPServer):
 
     def __init__(self, folder):
         self.folder, self.logins, self.seen, self.paths, self.silent = folder, {"alice": "pw"}, [], [], False
+        self.codes = {}  # {user: what the server answers that account, though its password is right}
         self.over = threading.Event()
         super().__init__(("127.0.0.1", 0), Handler)
         threading.Thread(target=self.serve_forever, daemon=True).start()
@@ -82,6 +84,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if server.logins and (not login or server.logins.get(login.split(":")[0]) != login.split(":", 1)[1]):
             self._send(401, b"", ("WWW-Authenticate", 'Basic realm="x"'))
+            return
+        if login and login.split(":")[0] in server.codes:
+            self._send(server.codes[login.split(":")[0]], b"", ("X-Hidden", "1"))
             return
         repository = server.folder / self.path.partition("?")[0].strip("/").removesuffix("/info/refs").removesuffix(
             "/git-upload-pack").strip("/").removesuffix(".git")
@@ -318,11 +323,143 @@ def test_a_server_that_does_not_answer_is_asked_once(machine, server):
 NOT_KEPT = "did not take the login of its address"
 
 
+@pytest.mark.parametrize("code", [404, 403])
+@pytest.mark.parametrize("given", ["bob:pw", ""])
+def test_an_account_that_sees_no_repository_gives_way(code, given, machine, server):
+    """14.6.1: Create ended on `not found`. A host does not say that the account is the wrong one."""
+    head = git(machine.work, "rev-parse", "HEAD")
+    machine.create(server.url("alice:pw"))
+    server.logins["bob"], server.codes["bob"] = "pw", code
+    if not given:
+        machine.helper("bob:pw")
+    assert _reads(machine, server.url(given), head) == READ
+    assert machine.origin() == server.url("alice:pw")
+
+
+@pytest.mark.parametrize("code, said", [(404, "not found"), (403, "error: 403")])
+def test_a_repository_nobody_may_see_is_answered_as_before(code, said, machine, server):
+    """No request more than git makes, and the first error when another address has no better answer."""
+    head = git(machine.work, "rev-parse", "HEAD")
+    server.codes["alice"] = code
+    subprocess.run(["git", "ls-remote", server.url("alice:pw")], capture_output=True)
+    one = len(server.asked())
+    machine.helper("alice:pw")
+    failed = machine.create(server.url())
+    assert (failed["reason"], len(server.asked())) == ("upstream-unreachable", one) and said in failed["message"]
+    machine.helper()
+    for message in (machine.create(server.url("alice:pw"))["message"], machine.check(server.url("alice:pw"), head)):
+        assert said in message and "asks for a login" not in message and "pw" not in message
+
+
+def test_no_other_error_asks_at_another_address(machine, server, monkeypatch):
+    """Nor does git's time limit: another login changes neither."""
+    machine.create(server.url("alice:pw"))
+    server.logins["bob"], server.codes["bob"] = "pw", 500
+    server.asked()
+    assert "error: 500" in machine.create(server.url("bob:pw"))["message"]
+    assert set(server.asked()) == {None, "bob:pw"}
+    spec = importlib.util.spec_from_file_location("trees_login", SCRIPTS / "skf-source-tree.py")
+    trees = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(trees)
+    monkeypatch.setattr(trees, "LS_REMOTE_TIMEOUT_SEC", 2)
+    server.silent = True
+    assert trees.list_tags(trees.remote_of(server.url("bob:pw")))[0] is None
+    assert len(server.asked()) == 1
+
+
+def test_an_address_as_typed_gives_its_login_to_the_clone(machine, server):
+    """What Analyze Source and Brief Skill run before any file takes the address."""
+    typed = machine.run("resolve", "--source-repo", server.url("alice:pw"), "--keep-login")
+    assert typed == {"status": "ready", "source_repo": server.url(), "warnings": []}
+    assert machine.origin() == server.url("alice:pw") and not list((machine.folder / "ws").glob("runs/*/*"))
+    assert _reads(machine, server.url(), git(machine.work, "rev-parse", "HEAD")) == READ
+
+
+STEPS = SCRIPTS.parents[1]
+
+
+def _step(file, start):
+    """The shell line of a step that starts so; a line that ends in a heredoc comes with it."""
+    text = (STEPS / file).read_text(encoding="utf-8")
+    [found] = re.findall(rf"(?m)^ *({re.escape(start)}.*?{'^SKF_JSON$.*?' if start.startswith('cat >') else ''})$", text, re.S)
+    return found
+
+
+@pytest.mark.skipif(os.name == "nt", reason="runs the steps' commands through a POSIX shell")
+def test_analyze_source_writes_the_login_into_no_file_of_the_project(machine, server, tmp_path):
+    """The commands of its steps as they stand, from the address as typed to both of its copies of the repository."""
+    run = tmp_path / "project" / "run"
+    run.mkdir(parents=True)
+
+    def shell(line, **values):
+        values = {"run_dir": run, "tree_timeout": 60, "clone_url": server.url(), "i": 1, "project_path": server.url(),
+                  "sourceTreeHelper": SCRIPTS / "skf-source-tree.py", "ref_flag": "", "pinned_branch_flag": "",
+                  "skillInventoryHelper": SCRIPTS / "skf-skill-inventory.py", **values}
+        line = re.sub(r"\{(\w+)\}", lambda name: str(values[name[1]]), line.replace("uv run", f"'{sys.executable}'"))
+        return subprocess.run(["bash", "-c", line], capture_output=True, text=True, cwd=run.parent)
+
+    init = "skf-analyze-source/references/init.md"
+    typed = _step(init, 'cat > "{run_dir}/typed.json"').replace("<the entry as typed>", server.url("alice:pw"))
+    shell(typed)
+    assert (run / "typed.json").exists()
+    said = json.loads(shell(_step(init, "uv run {sourceTreeHelper} resolve")).stdout)
+    assert said == {"status": "ready", "source_repo": server.url(), "warnings": []}
+    scan, auto = "skf-analyze-source/references/scan-root.md", "skf-analyze-source/references/step-auto-scope.md"
+    for file in (scan, auto):
+        named = shell(_step(file, "uv run {skillInventoryHelper} derive-name --target '"))
+        assert json.loads(named.stdout)["clone_url"] == server.url()
+    for line, copy in ((_step(scan, 'rm -rf "{run_dir}/source-{i}" && { git clone'), "source-1"),
+                       (_step(auto, "git clone --filter"), "clone-1")):
+        assert shell(line).returncode == 0
+        server.silent = True  # nothing is left to fetch
+        assert git(run / copy, "show", "HEAD:a.txt") == "a"
+        server.silent = False
+    assert not [path for path in run.rglob("*") if path.is_file() and b"alice" in path.read_bytes()]
+
+
+@pytest.mark.parametrize("address", ["acme/widgets", "./lib", "https://github.com/acme/widgets#readme", "git@h.test:a/b"])
+def test_an_address_without_a_login_is_not_read(address, machine, server):
+    path = machine.folder / "typed.json"
+    path.write_text(json.dumps({"source_repo": address}), encoding="utf-8")
+    assert machine.run("resolve", "--metadata", path, "--keep-login") == {
+        "status": "no-login", "source_repo": address, "warnings": []}
+    assert not (machine.folder / "ws").exists()
+
+
+def test_a_login_the_clone_could_not_take_is_said_once(machine, server):
+    server.codes["alice"] = 404
+    typed = machine.run("resolve", "--source-repo", server.url("alice:old"), "--keep-login")
+    assert (typed["status"], typed["source_repo"]) == ("unavailable", server.url()) and "old" not in json.dumps(typed)
+    assert "did not take the login in the address" in typed["warnings"][0]
+    page = machine.run("resolve", "--source-repo", server.url("alice:old", ""), "--keep-login")
+    assert (page["status"], page["source_repo"]) == ("skipped", server.url(path="")) and "old" not in json.dumps(page)
+    assert "it reads no documentation behind one" in page["warnings"][0] and len(page["warnings"]) == 1
+
+
+def test_a_plain_git_clone_that_failed_has_a_second_try(machine, server):
+    """Analyze Source copies a repository with `git clone`, which does not know the login in Skill Forge's clone."""
+    def clone(folder):
+        ran = subprocess.run([sys.executable, str(SCRIPTS / "skf-source-tree.py"), "clone", f"--repo-url={server.url()}",
+                              "--to", str(folder), "--branch=v1.0.0"], capture_output=True, text=True)
+        assert "pw" not in ran.stdout + ran.stderr
+        return ran.returncode
+
+    copy = machine.folder / "copy"
+    assert clone(copy) == 1 and not copy.exists()  # no clone of Skill Forge's yet
+    machine.run("resolve", "--source-repo", server.url("alice:pw"), "--keep-login")
+    machine.commit("v2.0.0")
+    assert subprocess.run(["git", "clone", "-q", server.url(), str(copy)], capture_output=True).returncode
+    assert clone(copy) == 0 and git(copy, "describe", "--tags") == "v1.0.0"
+    assert "pw" not in (copy / ".git" / "config").read_text(encoding="utf-8")
+    server.logins["alice"] = "new"
+    assert clone(machine.folder / "other") == 1
+
+
 def test_a_login_no_request_used_changes_no_clone(machine, server):
     """A commit that the clone holds is read without a request, so nobody knows whether the login typed is right."""
     head = git(machine.work, "rev-parse", "HEAD")
     machine.create(server.url("alice:pw"))
-    for address in (server.url("alice:wrong"), server.url("alice"), server.url() + "#readme", server.url() + "?token=x"):
+    for address in (server.url("alice:wrong"), server.url("alice"), server.url() + "?token=x"):
         assert machine.create(address, target_ref=head)["warnings"] == []
         assert machine.update(address, head, "--target-ref", head)[1]["status"] == "ok"
         assert machine.origin() == server.url("alice:pw")

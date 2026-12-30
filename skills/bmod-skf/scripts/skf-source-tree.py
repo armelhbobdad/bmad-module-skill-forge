@@ -27,7 +27,7 @@ CLI:
       --brief <skill-brief.yaml> | --metadata <metadata.json> | --source-repo <repo> \\
       [--source-root <path>] [--target-ref <ref>] \\
       [--version <version> [--name <name>] [--implicit]] \\
-      [--update-clone] [--hygiene-helper <path>] \\
+      [--update-clone] [--keep-login] [--hygiene-helper <path>] \\
       [--lock-timeout <seconds>] [--timeout <seconds>]
   uv run skf-source-tree.py ref --brief <skill-brief.yaml> | --source-repo <repo> \\
       [--target-ref <ref>] \\
@@ -37,6 +37,7 @@ CLI:
       [--target-ref <ref>] [--tree <path>] [--hygiene-helper <path>] [--drift-helper <path>] \\
       [--lock-timeout <seconds>] [--timeout <seconds>]
   uv run skf-source-tree.py close --tree <path>
+  uv run skf-source-tree.py clone --repo-url=<repo> --to <folder> [--branch=<ref>] [--no-checkout] [--timeout <seconds>]
   uv run skf-source-tree.py classify --metadata <metadata.json> | --source-repo <repo> --source-root <path>
 
 --tree (advance and close) takes the `tree` path open or resolve printed,
@@ -77,13 +78,14 @@ open
   does not apply). Anything else is `skipped`.
 
   git reads the remote at --source-repo as it is. When the server then asks
-  for a login, or refuses the one it got, open, resolve and advance try the
-  address without its login, which git's credential helper answers, and then
-  the login of SKF's clone, when that was made at the same address (scheme,
-  host, port and path). A password from --source-repo or the clone never
-  reaches that helper before the server took it, and the clone's never does.
-  No file of SKF's holds a login: run.json and every message have the address
-  without it.
+  for a login, refuses the one it got or shows that account no repository
+  (`not found`, 403), open, resolve and advance try the address without its
+  login, which git's credential helper answers, and then the login of SKF's
+  clone, when that was made at the same address (scheme, host, port and
+  path). When none works, the first error is reported. A password from
+  --source-repo or the clone never reaches that helper before the server
+  took it, and the clone's never does. No other file of SKF's holds a login:
+  run.json and every message have the address without it.
 
   The target ref is --target-ref when given, else --source-ref; an empty,
   `null`, `none` or `HEAD` ref means the remote's default branch. `git
@@ -190,6 +192,14 @@ resolve
   changes what the run reads. Whatever the outcome, the clone then keeps
   the login of --source-repo, as advance says below.
 
+  --keep-login is for an address as a user typed it, or as an older release
+  wrote it, before a file of the project takes it. It prints
+  {"status", "source_repo", "warnings"} alone: `source_repo` is the address
+  without its login, the form for every file, message and later command. When
+  the address held one, SKF's clone is made or moved at the default branch
+  and keeps it, no tree is left, `status` is resolve's and `warnings` holds
+  its message too. Any other address is not read: `status` is "no-login".
+
   Output (one ASCII line; every key is always present):
     status             "ready" | "ambiguous" | "skipped" | "unavailable"
     skip_reason        null | "not-remote"
@@ -219,6 +229,14 @@ resolve
     warnings           list of strings
 
   Remove the tree with close once the run no longer reads it.
+
+clone
+
+  `git clone` into the folder --to, for a repository that git just failed
+  to clone at --repo-url as it is: at the address without its login, then
+  with the login of SKF's clone, as open tries them. The copy is shallow
+  (`--depth 1`) and does not hold the login, so nothing is left to fetch
+  later. Exit 1 when there is no other address, or none works.
 
 ref
 
@@ -578,10 +596,10 @@ def _resolve_outside_cwd(command: str) -> str | None:
 # skf-extraction-inventory.py for _resolve_outside_cwd,
 # skf-health-check-seen.py for _run and _resolve_outside_cwd,
 # skf-extraction-snapshot.py for parse_remote, skf-drift-sentinel.py for
-# resolve, close, parse_remote, clone_path, asks_login, login_remedy, _Remote,
-# _build_parser, _git, _ok, _start_clock, _new_run_dir, _rmtree and, with
-# skf-check-workspace-drift.py, _run stopping the call on a
-# subprocess.TimeoutExpired, and skf-campaign's
+# resolve, close, parse_remote, clone_path, another_login_may_read,
+# login_remedy, remote_of, _build_parser, _git, _ok, _start_clock,
+# _new_run_dir, _rmtree and, with skf-check-workspace-drift.py, _run
+# stopping the call on a subprocess.TimeoutExpired, and skf-campaign's
 # campaign-validate-pins.py for match_tags: keep those names and what they take
 # and return.
 # tests/bmod-skf/test_skf_source_tree.py checks that this comment names every
@@ -919,8 +937,9 @@ def _key(parsed: tuple[str, tuple[str, ...], str]) -> tuple:
 def _url(source_repo: str, parsed: tuple[str, tuple[str, ...], str]) -> str:
     """The URL git reads: source_repo itself, or https for the shorthand and an address without its scheme."""
     value = source_repo.strip()
-    if _host_path(value):
-        return f"https://{value.rstrip('/')}"
+    front, login, rest = _addresses()._parts(value)
+    if _host_path(value if front else rest):  # `<user>:<password>@<host>/<owner>/<repo>` is no address of ssh
+        return f"https://{login}{rest.rstrip('/')}"
     if "://" in value or (_SCP_RE.match(value) and not _SHORTHAND_RE.match(value)):
         return value
     host, owner, repo = parsed
@@ -931,7 +950,7 @@ def _one_address(url: str) -> str:
     """`url` without its login, as two spellings of one address compare: scheme, host, port and path must be the same,
     for another port or scheme can be another server."""
     scheme, _, rest = _addresses().without_login(url, page=False).partition("://")
-    host, _, path = rest.partition("/")
+    host, _, path = re.split("[?#]", rest)[0].partition("/")
     return f"{scheme.lower()}://{host.lower()}/{path.rstrip('/').removesuffix('.git')}"
 
 
@@ -940,13 +959,14 @@ def _login(url: str) -> str:
     return _addresses()._parts(url)[1]
 
 
-def asks_login(message: str) -> bool:
-    """True when git says that the server wants a login git does not have, or refused the one it got."""
-    return bool(_ASKS_LOGIN_RE.search(message))
+def another_login_may_read(message: str) -> bool:
+    """True when git says that the server wants a login git does not have, refused the one it got, or answers as it does
+    to an account that may not see the repository."""
+    return bool(_ASKS_LOGIN_RE.search(message) or _NOT_SEEN_RE.search(message))
 
 
 def _refused(answer: tuple[int, bytes, str] | None) -> bool:
-    return answer is not None and answer[0] > 0 and asks_login(answer[2])
+    return answer is not None and answer[0] > 0 and another_login_may_read(answer[2])
 
 
 def _login_options(url: str) -> list[str]:
@@ -958,9 +978,9 @@ def _login_options(url: str) -> list[str]:
 class _Remote:
     """The remote a run reads, and the login git reads it with.
 
-    git is asked at the address as given, as if there were no other. Only when the server then wants a login, or
-    refuses the one it got, come the same address without its login, for which git asks the user's credential helper,
-    and the one SKF's clone was made with. The first that works serves the rest of the run."""
+    git is asked at the address as given, as if there were no other. Only when the server then wants another login come
+    the same address without its login, for which git asks the user's credential helper, and the one SKF's clone was
+    made with. The first that works serves the rest of the run."""
 
     def __init__(self, source_repo: str, parsed: tuple[str, tuple[str, ...], str], clone: str | None) -> None:
         self.given = self.url = _url(source_repo, parsed)
@@ -980,7 +1000,7 @@ class _Remote:
                 yield origin
 
     def next(self) -> bool:
-        """Turn to the next address, after the server asked for a login; False, and back to the first, when none is
+        """Turn to the next address, once the server refused this one; False, and back to the first, when none is
         left."""
         self.refused, self.worked = True, False
         self.url = next(self._left, self.given)
@@ -1007,6 +1027,12 @@ class _Remote:
                 answer = first
         self.worked |= _ok(answer)
         return answer
+
+
+def remote_of(source_repo: str) -> _Remote | None:
+    """The remote with the login of SKF's clone of it, for a helper that asks git itself."""
+    parsed = parse_remote(source_repo)
+    return _Remote(source_repo, parsed, str(clone_path(parsed))) if parsed else None
 
 
 def workspace_root() -> Path:
@@ -1626,6 +1652,38 @@ def resolve(args: argparse.Namespace) -> tuple[int, dict]:
     return code, out
 
 
+def keep_login(args: argparse.Namespace) -> dict:
+    """What resolve --keep-login prints: the address without its login, once SKF's clone was given that login."""
+    clean = _addresses().without_login(args.source_repo)
+    if clean == args.source_repo or not _login(args.source_repo):
+        return {"status": "no-login", "source_repo": clean, "warnings": []}
+    args.update_clone, args.target_ref, args.version, args.source_root = True, "HEAD", "", ""
+    read = _shown(resolve(args)[1], args.source_repo)
+    said = read["message"] or (f"Skill Forge took the login out of {clean}: it reads no documentation behind one"
+                               if read["status"] == "skipped" else "")
+    left = close(argparse.Namespace(tree=read["tree"]))["warnings"] if read["tree"] else []
+    warnings = [*filter(None, [said]), *read["warnings"], *left]
+    return {"status": read["status"], "source_repo": clean, "warnings": warnings}
+
+
+def clone(args: argparse.Namespace) -> int:
+    """The exit code of `git clone` at an address other than the one git just failed to read. The copy can stand in the
+    project, so its origin is the address without a login, and nothing is left to fetch from it."""
+    remote = remote_of(args.source_repo)
+    if remote is None or not remote.next():
+        return 1
+    _start_clock(args.timeout)
+    to = os.path.abspath(os.path.expanduser(args.to))
+    options = [*([f"--branch={args.branch}"] if args.branch else []), *(["--no-checkout"] if args.no_checkout else [])]
+    answer = remote.git(tempfile.gettempdir(), "clone", "--quiet", "--depth", "1", *options, "--", remote, to,
+                        timeout=args.timeout)
+    if _ok(answer):
+        answer = _git(to, "config", "remote.origin.url", _addresses().without_login(remote.url, page=False))
+    if not _ok(answer):
+        print(_err(answer), file=sys.stderr)
+    return 0 if _ok(answer) else 1
+
+
 def _resolve(args: argparse.Namespace) -> tuple[int, dict]:
     out = {
         "status": None, "skip_reason": None, "reason": None, "message": None, "workspace_path": None,
@@ -2186,6 +2244,8 @@ def _build_parser() -> argparse.ArgumentParser:
                            help="--version is only a hint: try the version and v<version> alone")
     p_resolve.add_argument("--update-clone", action="store_true",
                            help="also move SKF's clone to the commit read (clone it when missing)")
+    p_resolve.add_argument("--keep-login", action="store_true",
+                           help="let SKF's clone keep the login of the address, and print the address without it")
     p_resolve.add_argument("--hygiene-helper", default="", help="path of skf-ccc-git-hygiene.py")
     p_resolve.add_argument("--lock-timeout", type=float, default=LOCK_WAIT_SEC,
                            help="seconds to wait for the workspace lock")
@@ -2224,6 +2284,14 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_close = sub.add_parser("close", help="remove this run's private source tree")
     p_close.add_argument("--tree", required=True, help="the tree open reported, or its run folder")
+
+    p_clone = sub.add_parser("clone", help="git clone with another login than the address has, once that one failed")
+    p_clone.add_argument("--repo-url", required=True, dest="source_repo", help="the address git clone was given")
+    p_clone.add_argument("--to", required=True, help="the folder to make")
+    p_clone.add_argument("--timeout", type=float, default=540, help="seconds clone may take (default 540)")
+    p_clone.add_argument("--branch", default="", help="the tag or branch to copy (default: the default branch)")
+    p_clone.add_argument("--no-checkout", action="store_true",
+                         help="write none of the repository's files, as `git clone --no-checkout`")
 
     p_classify = sub.add_parser("classify",
                                 help="say whether the source is a remote repository, and SKF's clone of it, "
@@ -2290,16 +2358,18 @@ def _read_recorded(args: argparse.Namespace) -> None:
 
 # What git prints, in the C locale, for a repository that asks for a login git does not have or no longer may use.
 _ASKS_LOGIN_RE = re.compile(r"could not read (?:Username|Password)|Authentication failed")
-LOGIN_REMEDY = (". {why} Skill Forge takes the login out of its files, so let git have it, from a credential helper (on "
-                "github.com, `gh auth setup-git`) or through the ssh address as source_repo, until `git ls-remote "
-                "{address}` works in a terminal without asking")
+# And for one that this account may not see, or that is not there: a host does not say which.
+_NOT_SEEN_RE = re.compile(r"repository '.*' not found|returned error: 40[34]\b")
+LOGIN_REMEDY = (". {why} Skill Forge takes the login out of the files of your project, so let git have it, from a "
+                "credential helper (on github.com, `gh auth setup-git`) or through the ssh address as source_repo, "
+                "until `git ls-remote {address}` works in a terminal without asking")
 
 
 def login_remedy(message: str, source_repo: str) -> str:
     """What to add to a message that says git could not read source_repo: how to give git the login the server asks for,
     or ""."""
     parsed = parse_remote(source_repo)
-    if parsed is None or not asks_login(message):
+    if parsed is None or not _ASKS_LOGIN_RE.search(message):
         return ""
     url = _url(source_repo, parsed)
     why = ("The server did not take the login in the address: it is wrong, no longer valid, or a name without its "
@@ -2329,10 +2399,12 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"{args.cmd} needs --source-repo, or the file that records it")
     try:
         _read_recorded(args)
+        if args.cmd == "clone":
+            return clone(args)
         if args.cmd == "open":
             code, out = open_tree(args)
         elif args.cmd == "resolve":
-            code, out = resolve(args)
+            code, out = (0, keep_login(args)) if args.keep_login else resolve(args)
         elif args.cmd == "ref":
             code, out = ref_on_github(args)
         elif args.cmd == "advance":
