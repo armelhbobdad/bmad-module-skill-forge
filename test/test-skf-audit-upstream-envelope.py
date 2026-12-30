@@ -539,6 +539,22 @@ def test_a_local_folder_and_a_stack_open_no_tree():
     assert "Set `{source_tree}` and `{baseline_unread}` to null." in flow
 
 
+def test_the_docs_say_what_an_audit_of_a_moved_clone_reads():
+    contract = _read(AUDIT / "references" / "headless-contract.md")
+    assert ("an audit of a newer upstream ref, or of a skill whose commit the clone no longer holds checked out, reads a "
+            "private tree") in contract
+    assert ("step 1 §5 (the source folder is missing or cannot be read, and neither can the skill's commit in its place → "
+            "`source-dir-missing`)") in contract
+    page = _read(REPO / "docs" / "workflows.md")
+    baseline = _flow(_slice(page, "**Baseline:** An audit compares", "An interactive audit shows"))
+    for said in ("when it is not at this skill's commit, the audit reads that commit into a private tree of its own",
+                 "but then it cannot check whether upstream moved",
+                 "compares the skill with the clone as it is and warns `baseline_tree_unavailable`",
+                 "or stops with `source-dir-missing` (exit `3`) when there is no clone",
+                 "A skill of a local folder is compared with that folder as it is."):
+        assert said in baseline, said
+
+
 def test_the_gate_closes_the_baseline_tree():
     """[C] replaces it by the tree of the new ref, [X] ends the run, and [S] goes on reading it."""
     close = 'first run `uv run {sourceTreeHelper} close --tree "{source_tree}"`'
