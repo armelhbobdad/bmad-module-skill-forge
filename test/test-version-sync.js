@@ -366,7 +366,7 @@ function makeDocs(version, stable, tag = stable) {
   for (const { file, commands } of installTag.INSTALL_PLACES) {
     // The first command quotes its source, as the docs do; the second is in the form BMAD's installer takes, at the end of a sentence.
     const lines = [
-      `npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v${tag}" --skill "*"`,
+      `npx skills@~1.13.1 add "armelhbobdad/bmad-module-skill-forge#v${tag}" --skill "*"`,
       `Or \`npx bmad-method install -m armelhbobdad/bmad-module-skill-forge/skills#v${tag}\`.`,
     ];
     writeFile(root, file, `${UNMOVED}\r\n${lines.slice(0, commands).join('\n')}\n`);

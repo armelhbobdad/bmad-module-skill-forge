@@ -750,7 +750,7 @@ test("CONTRIBUTING.md installs BMAD for maintainers at the baseline's release, s
     block.trim().split('\n'),
     ['core-tools', 'method', 'toolsmith'].map(
       (name) =>
-        `npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/${name}#v${BASELINE.bmadVersion}" --skill "*" -a claude-code --copy`,
+        `npx skills@~1.13.1 add "bmad-code-org/BMAD-METHOD/skills/${name}#v${BASELINE.bmadVersion}" --skill "*" -a claude-code --copy`,
     ),
   );
   assert.ok(text.includes(`(\`bmad_version\`, ${BASELINE.bmadVersion})`), 'the gate section names another release');

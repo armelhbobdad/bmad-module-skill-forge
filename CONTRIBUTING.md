@@ -37,9 +37,9 @@ npm run quality       # run the full local pre-flight
 **BMAD for maintainer workflows (optional).** Building and testing SKF needs no BMAD install: CI runs without one. Maintainers who drive changes with BMAD skills (Amelia (`bmad-agent-dev`), `bmad-code-review`, Toolsmith's `bmad-toolsmith` and `bmad-eval`) install BMAD v7 into the checkout at a pinned release, then ask the `bmad` skill to run `bmad setup`:
 
 ```bash
-npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.3.0" --skill "*" -a claude-code --copy
-npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/method#v7.3.0" --skill "*" -a claude-code --copy
-npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/toolsmith#v7.3.0" --skill "*" -a claude-code --copy
+npx skills@~1.13.1 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.3.0" --skill "*" -a claude-code --copy
+npx skills@~1.13.1 add "bmad-code-org/BMAD-METHOD/skills/method#v7.3.0" --skill "*" -a claude-code --copy
+npx skills@~1.13.1 add "bmad-code-org/BMAD-METHOD/skills/toolsmith#v7.3.0" --skill "*" -a claude-code --copy
 ```
 
 Run them from the root of the checkout, in your own terminal, not through an agent, and choose Project as the scope: the skills land in `.claude/skills/`. Each shows the security findings it could fetch. Read them before you answer its last question ([What the skills CLI asks](docs/getting-started.md#what-the-skills-cli-asks)).
@@ -52,8 +52,8 @@ That install stays on your machine: git ignores `_bmad/`, `_bmad-output/`, `.cla
 
 ```bash
 mkdir -p ~/skf-scratch && cd ~/skf-scratch && git init
-npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.3.0" --skill "*"
-npx skills@~1.12.2 add /path/to/bmad-module-skill-forge --skill "*"
+npx skills@~1.13.1 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.3.0" --skill "*"
+npx skills@~1.13.1 add /path/to/bmad-module-skill-forge --skill "*"
 ```
 
 Then ask your agent in that project to run `bmad setup skf`, which installs the record's scripts into `_bmad/skf/scripts/` and writes `[modules.skf]`, and start Ferris. After each change, run the second `npx skills add` again, then `bmad setup skf` again, so the project gets your new skills and scripts.
@@ -61,7 +61,7 @@ Then ask your agent in that project to run `bmad setup skf`, which installs the 
 **Dogfooding a release in the checkout.** To forge skills with Skill Forge inside this repository, for example skills for the tools SKF itself uses, install a released version from its tag, never from the working tree:
 
 ```bash
-npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.6.1" --skill "*" -a claude-code --copy
+npx skills@~1.13.1 add "armelhbobdad/bmad-module-skill-forge#v14.6.1" --skill "*" -a claude-code --copy
 ```
 
 Run it in your own terminal, not through an agent, and read the security findings it shows before you answer its last question. Use a terminal that no coding agent opened, or the skills CLI asks nothing.

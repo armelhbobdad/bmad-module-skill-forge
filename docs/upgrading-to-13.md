@@ -58,13 +58,13 @@ Run each command from the project root, in this order. Run those of steps 1 and 
 1. **Add the `bmad` skill** (BMAD v7's core tools), when the project does not have it yet:
 
    ```bash
-   npx skills@~1.12.2 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.3.0" --skill "*"
+   npx skills@~1.13.1 add "bmad-code-org/BMAD-METHOD/skills/core-tools#v7.3.0" --skill "*"
    ```
 
 2. **Install Skill Forge** with the skills CLI, pinned to a release tag (take the newest `v14.x.y` from the [releases](https://github.com/armelhbobdad/bmad-module-skill-forge/releases)):
 
    ```bash
-   npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.6.1" --skill "*"
+   npx skills@~1.13.1 add "armelhbobdad/bmad-module-skill-forge#v14.6.1" --skill "*"
    ```
 
    The skills CLI asks which agents to install it for, unless it detects only one. Write `"*"` in double quotes, as here: Windows' cmd.exe passes single quotes on, and the skills CLI then finds no skill named `'*'`. `npx bmad-module-skill-forge@14 install` prints these two installs, Skill Forge's at its own version, and the steps below. The `bmad` skill shows Skill Forge's install message only when it installs or updates Skill Forge itself, so an install with the skills CLI, as here, shows none: steps 3 and 4 give its advice.
@@ -137,7 +137,7 @@ Nothing is deleted. The only folders removed are the ones a move left empty insi
 - The SKF section in `CLAUDE.md`, `AGENTS.md` or `.cursorrules`.
 - Your workflow overrides in `_bmad/custom/skf-*.toml`. `bmad setup` moves the overrides of the renamed skill, `_bmad/custom/skf-setup.toml` and `_bmad/custom/skf-setup.user.toml`, to the `skf-init-forge` names.
 
-When Skill Forge 12 was installed for several IDEs and you added Skill Forge 13 for fewer agents, the plan warns about each IDE left with no SKF skill. To add Skill Forge for it at the version you installed in step 2, run `npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*" -p` from the project folder, in your own terminal, as in step 2, choosing that agent if the skills CLI lists it to pick (Claude Code, CodeBuddy or Trae). The skills CLI includes the others without asking, unless it lists them to pick too, and it cannot add Skill Forge for iFlow. For Kiro, it adds Skill Forge to `.agents/skills/` alone, which Kiro's docs name for Kiro CLI 3.7.1 or later only, so the plan still warns about Kiro. The version you installed is `version` under `[bmod]` in `bmod-skf/bmod.toml`, in any skills folder Skill Forge 13 was installed into.
+When Skill Forge 12 was installed for several IDEs and you added Skill Forge 13 for fewer agents, the plan warns about each IDE left with no SKF skill. To add Skill Forge for it at the version you installed in step 2, run `npx skills@~1.13.1 add "armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*" -p` from the project folder, in your own terminal, as in step 2, choosing that agent if the skills CLI lists it to pick (Claude Code, CodeBuddy or Trae). The skills CLI includes the others without asking, unless it lists them to pick too, and it cannot add Skill Forge for iFlow. For Kiro, it adds Skill Forge to `.agents/skills/` alone, which Kiro's docs name for Kiro CLI 3.7.1 or later only, so the plan still warns about Kiro. The version you installed is `version` under `[bmod]` in `bmod-skf/bmod.toml`, in any skills folder Skill Forge 13 was installed into.
 
 ### The checklist
 
@@ -174,13 +174,13 @@ The keys and their defaults are the seven in [Settings it restores](#settings-it
 
 ## Updating Skill Forge 13 later
 
-Step 2 pinned Skill Forge to a tag, which `npx skills update` keeps, so add it again at the newer tag, in your own terminal: `npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*"`. As in step 2, read the security findings before you answer its last question. When it asks for the scope, choose the same one as in your first install. Then ask your agent to run `bmad setup` (in Claude Code, `/bmad setup`), which installs the new scripts and applies the new version's migrations. Installed from the default branch, not a tag? `npx skills@~1.12.2 update` updates it, and asks about each skill with findings. `npx bmad-module-skill-forge@14 update` prints these steps, pinned to its own version. `npx bmad-module-skill-forge@latest pin` prints the re-add at the newest release of the major you have, which it reads from npm, and `pin --yes` runs it, with the same questions. From 13 to 14, see the next section.
+Step 2 pinned Skill Forge to a tag, which `npx skills update` keeps, so add it again at the newer tag, in your own terminal: `npx skills@~1.13.1 add "armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*"`. As in step 2, read the security findings before you answer its last question. When it asks for the scope, choose the same one as in your first install. Then ask your agent to run `bmad setup` (in Claude Code, `/bmad setup`), which installs the new scripts and applies the new version's migrations. Installed from the default branch, not a tag? `npx skills@~1.13.1 update` updates it, and asks about each skill with findings. `npx bmad-module-skill-forge@14 update` prints these steps, pinned to its own version. `npx bmad-module-skill-forge@latest pin` prints the re-add at the newest release of the major you have, which it reads from npm, and `pin --yes` runs it, with the same questions. From 13 to 14, see the next section.
 
 ## Upgrading from 13 to 14
 
 Skill Forge 14 is installed and set up as Skill Forge 13 is, and needs no migration: your settings, your skills, your forge workspace and Ferris's memory stay as they are. From the project folder:
 
-1. **Add Skill Forge again at a 14 tag**, since `npx skills update` keeps an install on the tag it was added at (take the newest `v14.x.y` from the [releases](https://github.com/armelhbobdad/bmad-module-skill-forge/releases)): `npx skills@~1.12.2 add "armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*"`, with `-g` for a global install. Run it in your own terminal, not through your agent, and read the security findings before you answer its last question, as in [step 2 above](#the-steps). When it asks for the scope, choose the same one as in your first install. Installed from the default branch, not a tag? `npx skills@~1.12.2 update` updates it, and asks about each skill with findings.
+1. **Add Skill Forge again at a 14 tag**, since `npx skills update` keeps an install on the tag it was added at (take the newest `v14.x.y` from the [releases](https://github.com/armelhbobdad/bmad-module-skill-forge/releases)): `npx skills@~1.13.1 add "armelhbobdad/bmad-module-skill-forge#v14.x.y" --skill "*"`, with `-g` for a global install. Run it in your own terminal, not through your agent, and read the security findings before you answer its last question, as in [step 2 above](#the-steps). When it asks for the scope, choose the same one as in your first install. Installed from the default branch, not a tag? `npx skills@~1.13.1 update` updates it, and asks about each skill with findings.
 2. **Apply it:** ask your agent to run `bmad setup` (in Claude Code, `/bmad setup`), which installs the new scripts.
 3. **Run Setup Forge again:** `@Ferris SF`, so SKF re-detects your tools.
 
@@ -198,7 +198,7 @@ Skill Forge 14 is installed and set up as Skill Forge 13 is, and needs no migrat
 
 The migration deleted nothing. The backup holds Skill Forge 12's module files, its manifest, `_skf-learn/` and the Skill Forge 12 skill copies the migration moved. It does not hold the Skill Forge 12 skills that step 2 replaced in the agents you installed Skill Forge 13 for, or the `skf-setup` skill folder if you let setup remove it: step 5 below reinstalls those. (Skill Forge 12's `_bmad/skf/skf-setup/` workflow folder is in the backup, with the other workflow folders.) To go back to Skill Forge 12:
 
-1. **Remove Skill Forge 13:** ask your agent to run `bmad remove module skf`, then remove what is left with `npx skills@~1.12.2 remove` (pick `bmod-skf` and the `skf-*` skills). Skill Forge 12's installer refuses to run while a Skill Forge 13 record is in a skills folder.
+1. **Remove Skill Forge 13:** ask your agent to run `bmad remove module skf`, then remove what is left with `npx skills@~1.13.1 remove` (pick `bmod-skf` and the `skf-*` skills). Skill Forge 12's installer refuses to run while a Skill Forge 13 record is in a skills folder.
 2. **Move the backup's entries back,** all but its own `.gitignore` and `skf-migrate-report.json`, each to the same path from the project root. That `.gitignore` holds `*`: in the project root it would make git ignore every new file. For example, move `.skf-v12-backup-<YYYYMMDD-HHMM>/_bmad/skf/config.yaml` back to `_bmad/skf/config.yaml`, and so on for `_bmad/skf/`, `_bmad/_config/skf-manifest.yaml`, `_skf-learn/` and each skills folder the backup holds. Where those files were committed, `git restore` puts them back too.
 3. **Rename Setup Forge's overrides back:** `bmad setup` renamed `_bmad/custom/skf-setup.toml` and `_bmad/custom/skf-setup.user.toml` to the `skf-init-forge` names in step 3. If `_bmad/custom/skf-init-forge.toml` or `_bmad/custom/skf-init-forge.user.toml` exists, rename it back to `skf-setup.toml` or `skf-setup.user.toml`: Skill Forge 12 reads only those names.
 4. **Put `_bmad/custom/config.toml` back:** copy it from the backup when the backup holds one, or else delete the `[modules.skf]` lines the migration added.
