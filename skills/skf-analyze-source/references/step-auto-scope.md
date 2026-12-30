@@ -126,7 +126,7 @@ Enumerate package manifests **deterministically** via `{scanManifestsHelper}`: d
 - **`kind` is `remote`:** auto-scope has no working tree yet and the scanner cannot read a URL. Fetch **just the manifests** into the run folder (no source blobs, so KB to MB even for a large monorepo); `{run_dir}/clone-1` is its **scan root**:
 
   ```bash
-  git clone --filter=blob:none --no-checkout --depth 1 {pinned_branch_flag} '{clone_url}' "{run_dir}/clone-1" || uv run {sourceTreeHelper} clone --repo-url='{clone_url}' --to "{run_dir}/clone-1" --no-checkout {pinned_branch_flag}
+  git clone --filter=blob:none --no-checkout --depth 1 {pinned_branch_flag} '{clone_url}' "{run_dir}/clone-1" || uv run {sourceTreeHelper} clone --repo-url='{clone_url}' --to "{run_dir}/clone-1" --no-checkout --branch='{pinned_ref}'
   git -C "{run_dir}/clone-1" sparse-checkout set --no-cone '**/package.json' '**/Cargo.toml' '**/pyproject.toml' '**/go.mod' '**/pom.xml' '**/build.gradle' '**/build.gradle.kts' '**/Package.swift' 'pnpm-workspace.yaml' '**/pnpm-workspace.yaml' 'lerna.json' 'rush.json' 'nx.json'
   git -C "{run_dir}/clone-1" checkout
   uv run {scanManifestsHelper} scan "{run_dir}/clone-1" > "{run_dir}/manifests-1.json"

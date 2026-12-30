@@ -148,11 +148,9 @@ _REPOSITORY_RE = re.compile(r"(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.or
                             r"[^?#]*(?:\.git/*(?:[?#]|\Z)|/_git/)", re.IGNORECASE)
 # An address without a scheme that is too short to be `<host>/<owner>/<repo>`, and so names a page.
 _ONE_PART_RE = re.compile(r"[^/?#@:]*(?::\d+)?(?:/[^/?#]*)?(?:[?#]|\Z)")
-# The fields behind an address that name the source, words of uv and Cargo, and of the archives of GitLab, GitHub and
-# Bitbucket: skf-library-versions.py hashes these, so another one gives a recorded address another hash. And those by
-# which a host shows a repository, cgit's two among them.
-SOURCE_FIELDS = frozenset("rev tag branch ref sha commit at path subdirectory version v".split())
-_VIEW_FIELDS = SOURCE_FIELDS | {"tab", "ref_type", "plain", "h", "id"}
+# The fields behind an address that name the source, as SOURCE_FIELDS of skf-library-versions.py lists them, and those
+# by which a host shows a repository, cgit's two among them.
+_VIEW_FIELDS = frozenset("rev tag branch ref sha commit at path subdirectory version v tab ref_type plain h id".split())
 # Where the path of an address ends, and a key can stand: behind a `;` or a `&` alone too, or an escaped mark.
 _TAIL_RE = re.compile("[?#;&]|%(?:3F|23|3B|26)", re.IGNORECASE)
 # A login in a message: as git quotes one, behind a scheme or before a host that it could not look up; and

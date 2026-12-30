@@ -54,6 +54,7 @@ file only adds to what is known today, and a better comparison changes no record
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import importlib.util
 import json
@@ -69,6 +70,7 @@ from urllib.parse import unquote
 sys.dont_write_bytecode = True
 
 
+@functools.cache
 def _load(name: str):
     """Another script of this folder, as a module of its own."""
     path = Path(__file__).resolve().with_name(f"{name}.py")
@@ -79,7 +81,6 @@ def _load(name: str):
 
 
 _scan, _custom = _load("skf-scan-manifests"), _load("skf-resolve-customization")
-_addresses = _load("skf-source-root")
 
 READER = {"npm": 1, "python": 1, "rust": 1, "go": 1}
 STATUSES = ("moved", "not_compared", "changed", "same")
@@ -180,7 +181,8 @@ KNOWN = re.compile(
     rf"(?:(?:git\+)?ssh://)?[\w.-]+@[\w.-]+:)?{SOFT}*(?:@{TAG})?{TAIL}|"
     rf"(?:patch:{PACKAGE}@(?:npm(?:%3A|:))?|jsr:|workspace:)(?:{PACKAGE}@)?{RANGE}*{TAIL}|"
     rf"(?:{RANGE}*@(?:stable|rc|beta|alpha|dev|aar|jar|zip|war|pom)(?![\w.-]))+{RANGE}*|[\w.+-]+ // indirect", re.I)
-SOURCE_FIELDS = _addresses.SOURCE_FIELDS
+# The fields of a query that name the source: words of uv and Cargo, and of the archives of GitLab, GitHub and Bitbucket.
+SOURCE_FIELDS = frozenset({"rev", "tag", "branch", "ref", "sha", "commit", "at", "path", "subdirectory", "version", "v"})
 # In a text that is not read: the login of an address, and its `?...`. Yarn escapes the whole address of an archive.
 # Each finds an address to its end, with a login or a `?...` or without, so that no part of a long text is read twice.
 LOGINS = re.compile(rb"(://|%3A%2F%2F|\b(?:github|gitlab|bitbucket|gist):(?!//))"
@@ -254,7 +256,7 @@ def _whole(text: bytes) -> str:
 
     def named(found: re.Match) -> bytes:
         fields = re.split(b"(?i:&|%26)", found[3]) if found[2] else []
-        kept = [field for field in fields if not _addresses.holds_login("?" + field.decode("latin-1"))]
+        kept = [field for field in fields if not _load("skf-source-root").holds_login("?" + field.decode("latin-1"))]
         return found[0] if kept == fields else found[1] + (found[2] + b"&".join(kept) if kept else b"")
 
     whole = f"sha256:{hashlib.sha256(text).hexdigest()}"

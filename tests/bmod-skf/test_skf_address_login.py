@@ -111,7 +111,7 @@ def test_a_repository_is_told_from_a_page_as_the_names_of_skills_are():
 
 
 def test_a_folder_of_that_name_is_no_address(tmp_path, monkeypatch):
-    for name in ("lib@a.b", "samples.net/c#"):
+    for name in ("lib@a.b", "samples.net/c#", *(["samples.net/what?"] if os.name != "nt" else [])):
         (tmp_path / name / "src").mkdir(parents=True)
         assert ROOT.without_login(f"{name}/src", page=False, folder=tmp_path) == f"{name}/src"
     assert ROOT.record_repo("lib@a.b/src", tmp_path) == "./lib@a.b/src"
@@ -187,7 +187,8 @@ def test_a_password_a_token_and_a_key_are_told_from_a_name(address, login):
         *(kept for kept in KEPT if kept and kept.startswith(("http", "git@", "ssh", "acme/", "npm:"))
           and kept != f"https://{HOST}:8443/a@b/c"), "@acme/widgets", "jane@corp.test",
         "https://unpkg.test/react@18.2.0-rc.1/umd", "https://unpkg.test/%40acme/widgets@v2/x", "https://medium.test/@jane",
-        "https://docs.test/g?mail=jane@corp.test", "https://docs.test:8443/g#jane@corp.test"))])
+        "https://docs.test/g?mail=jane@corp.test", "https://docs.test:8443/g#jane@corp.test",
+        "https://npm.test:8443/@acme/widgets", "https://npm.test:8443/@acme"))])
 def test_an_address_that_may_still_hold_a_login_is_known(address, unsure):
     assert ROOT.without_login(address, page=True) == address and ROOT.may_hold_login(address) == unsure
 
@@ -536,6 +537,11 @@ def test_the_scheduled_check_says_how_to_give_git_the_login(tmp_path, server, mo
         sentinel._ask({"repo": CLEAN, "ref": "v1.0.0", "commit": server}, run)
 
 
+def test_two_spellings_of_one_address_are_one():
+    same = {TREE._one_address(form) for form in (LOGIN, CLEAN, f"HTTPS://{HOST.upper()}/acme/widgets.git/", f"{CLEAN}#x")}
+    assert same == {TREE._one_address(CLEAN)} and TREE._one_address(CLEAN.replace("acme", "Acme")) not in same
+
+
 def test_git_gets_the_address_as_it_was_typed():
     for form in (LOGIN, f"https://s3cr3t@{HOST}/acme/widgets.git", f"ssh://git@{HOST}/acme/widgets.git"):
         assert TREE._url(form, TREE.parse_remote(form)) == form
@@ -549,7 +555,7 @@ def test_a_stop_for_a_login_says_what_to_do(error):
     assert "credential helper" in out["message"] and "ssh" in out["message"] and f"git ls-remote {CLEAN}" in out["message"]
     assert TREE._shown({"message": "Could not reach x (fatal: Could not resolve host)"}, CLEAN)["message"].endswith("host)")
     answered = {"message": f"GitHub answered for x, but its tag list could not be read ({error})."}
-    assert TREE._shown(dict(answered), "")["message"].endswith(").")
+    assert TREE._shown(dict(answered), CLEAN)["message"].endswith(").")
 
 
 # --- the written results ---
@@ -886,6 +892,11 @@ def test_the_hash_of_a_text_that_is_not_read_holds_no_login(manifest, name, text
 def test_a_renewed_login_is_no_other_text(text):
     whole = load("skf-library-versions")._whole
     assert whole((text % "s3cr3t").encode()) == whole((text % "n3wpw").encode())
+
+
+def test_the_fields_that_name_a_source_are_one_list():
+    """Both scripts read alone, so each holds it: a map can be built where skf-source-root.py is missing."""
+    assert load("skf-library-versions").SOURCE_FIELDS < ROOT._VIEW_FIELDS
 
 
 def test_what_names_another_version_is_another_text():

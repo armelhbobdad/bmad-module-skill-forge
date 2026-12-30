@@ -226,6 +226,8 @@ def test_a_login_in_a_file_is_still_used(machine, server):  # 14.6.1: the same
     assert machine.update(server.url("alice:pw"), head)[0]["status"] == "ready"  # with no clone yet
     assert _reads(machine, server.url("alice:pw"), head) == READ
     assert machine.origin() == server.url("alice:pw")
+    records = list((machine.folder / "ws" / "trees").glob("*/run.json"))
+    assert records and not [path for path in records if "alice" in path.read_text(encoding="utf-8")]
 
 
 def test_a_run_after_the_address_was_typed_reads_through_the_clone(machine, server):  # 14.6.1: read with the file's login
@@ -265,7 +267,12 @@ def test_a_renewed_password_in_the_helper_is_found(held, machine, server):
 
 
 def test_a_refused_login_with_no_other_is_named(machine, server):
+    server.logins["alice"] = "s3cr3t"
+    machine.create(server.url("alice:s3cr3t"))
+    server.logins["alice"] = "new"
+    server.asked()
     message = machine.create(server.url("alice:s3cr3t"))["message"]
+    assert server.asked().count("alice:s3cr3t") == 1  # the clone holds the same one: it is not asked for again
     assert "did not take the login in the address" in message and "s3cr3t" not in message
     assert f"git ls-remote {server.url()}`" in message
 
@@ -274,14 +281,18 @@ def test_the_clones_login_is_not_the_users(machine, server):  # 14.6.1: read wit
     head = git(machine.work, "rev-parse", "HEAD")
     machine.create(server.url("alice:pw"))
     server.logins["carol"] = "hers"
-    store, _log = machine.helper("carol:hers")
+    store, log = machine.helper("carol:hers")
     server.asked()
     assert _reads(machine, server.url(), head) == READ
-    assert {login for login in server.asked() if login} == {"carol:hers"}  # the user's own account comes first
+    assert machine.create(server.url("carol:old"))["status"] == "ready"
+    assert {login for login in server.asked() if login} == {"carol:old", "carol:hers"}  # the user's own account comes first
     server.logins.pop("carol")
     store.write_text("bob:none", encoding="utf-8")
+    log.write_text("", encoding="utf-8")
+    machine.commit("v2.0.0")
     assert machine.create(server.url())["status"] == "ready"
     assert "alice" not in store.read_text(encoding="utf-8")
+    assert log.read_text(encoding="utf-8").count("get ") == 1  # the address that worked serves the rest of the run
 
 
 def test_a_login_that_was_typed_and_works_is_stored_as_git_does(machine, server):  # 14.6.1: the same
@@ -371,7 +382,7 @@ def test_an_address_as_typed_gives_its_login_to_the_clone(machine, server):
     """What Analyze Source and Brief Skill run before any file takes the address."""
     typed = machine.run("resolve", "--source-repo", server.url("alice:pw"), "--keep-login")
     assert typed == {"status": "ready", "source_repo": server.url(), "warnings": []}
-    assert machine.origin() == server.url("alice:pw") and not list((machine.folder / "ws").glob("runs/*/*"))
+    assert machine.origin() == server.url("alice:pw") and not list((machine.folder / "ws" / "trees").iterdir())
     assert _reads(machine, server.url(), git(machine.work, "rev-parse", "HEAD")) == READ
 
 
@@ -394,7 +405,7 @@ def test_analyze_source_writes_the_login_into_no_file_of_the_project(machine, se
     def shell(line, **values):
         values = {"run_dir": run, "tree_timeout": 60, "clone_url": server.url(), "i": 1, "project_path": server.url(),
                   "sourceTreeHelper": SCRIPTS / "skf-source-tree.py", "ref_flag": "", "pinned_branch_flag": "",
-                  "skillInventoryHelper": SCRIPTS / "skf-skill-inventory.py", **values}
+                  "ref": "", "pinned_ref": "null", "skillInventoryHelper": SCRIPTS / "skf-skill-inventory.py", **values}
         line = re.sub(r"\{(\w+)\}", lambda name: str(values[name[1]]), line.replace("uv run", f"'{sys.executable}'"))
         return subprocess.run(["bash", "-c", line], capture_output=True, text=True, cwd=run.parent)
 
@@ -449,7 +460,9 @@ def test_a_plain_git_clone_that_failed_has_a_second_try(machine, server):
     machine.run("resolve", "--source-repo", server.url("alice:pw"), "--keep-login")
     machine.commit("v2.0.0")
     assert subprocess.run(["git", "clone", "-q", server.url(), str(copy)], capture_output=True).returncode
+    server.asked()
     assert clone(copy) == 0 and git(copy, "describe", "--tags") == "v1.0.0"
+    assert server.asked().count(None) == 1  # git's first try at one address, not at the one that failed before
     assert "pw" not in (copy / ".git" / "config").read_text(encoding="utf-8")
     server.logins["alice"] = "new"
     assert clone(machine.folder / "other") == 1
@@ -464,6 +477,16 @@ def test_a_login_no_request_used_changes_no_clone(machine, server):
         assert machine.update(address, head, "--target-ref", head)[1]["status"] == "ok"
         assert machine.origin() == server.url("alice:pw")
     assert machine.create(server.url())["status"] == "ready"
+    machine.origin(server.url())
+    assert NOT_KEPT in machine.create(server.url("alice:wrong"), target_ref=head)["warnings"][0]
+    assert machine.origin() == server.url()
+
+
+def test_a_run_that_leaves_the_clone_alone_leaves_its_login(machine, server):
+    machine.create(server.url("alice:pw"))
+    machine.origin(server.url())
+    assert machine.run("resolve", "--source-repo", server.url("alice:pw"))["status"] == "ready"
+    assert machine.origin() == server.url()
 
 
 @pytest.mark.parametrize("address", ["#readme", "?token=x"])
@@ -605,6 +628,7 @@ def test_the_clones_login_goes_to_its_own_address_alone(origin, used, machine, s
     machine.create(server.url("alice:pw"))
     machine.origin(origin.format(port=server.server_port))
     assert machine.create(server.url())["status"] == ("ready" if used else "unavailable")
+    assert not any("ACME" in path for path in server.paths)
 
 
 def test_the_clones_login_goes_to_no_mirror(machine, server, tmp_path):

@@ -27,10 +27,10 @@ Its `kind` is `local` for a local path, `remote` for a repository and `docs` for
 - **A remote path** (`kind` is `remote`): a copy at its ref, or at the default branch when it has none, which is the scan root:
 
   ```bash
-  rm -rf "{run_dir}/source-{i}" && { git clone --quiet --depth 1 {ref_flag} '{clone_url}' "{run_dir}/source-{i}" || uv run {sourceTreeHelper} clone --repo-url='{clone_url}' --to "{run_dir}/source-{i}" {ref_flag}; }
+  rm -rf "{run_dir}/source-{i}" && { git clone --quiet --depth 1 {ref_flag} '{clone_url}' "{run_dir}/source-{i}" || uv run {sourceTreeHelper} clone --repo-url='{clone_url}' --to "{run_dir}/source-{i}" --branch='{ref}'; }
   ```
 
-  `{ref_flag}` is `--branch='{ref}'` when the path has a ref, else nothing. The second half tries the login that SKF's own clone of the repository keeps (init's **The clean address**), with `{sourceTreeHelper}`, SKF's `skf-source-tree.py` helper under the module root. The project path stays as it is everywhere else: in `project_paths[]`, the keys of `scan_roots` and `refs`, and each brief's `source_repo`.
+  `{ref_flag}` is `--branch='{ref}'` when the path has a ref, else nothing. The second half (`{ref}` is empty there when the path has none) tries the login that SKF's own clone of the repository keeps (init's **The clean address**), with `{sourceTreeHelper}`, SKF's `skf-source-tree.py` helper under the module root. The project path stays as it is everywhere else: in `project_paths[]`, the keys of `scan_roots` and `refs`, and each brief's `source_repo`.
 - **A documentation URL** (`kind` is `docs`): there is no repository to scan. Treat it as a command that failed with its `halt_message` as the first stderr line when it gives one (the message the [auto] path halts with), else with "{project_path} is a documentation URL: run the analysis with [auto] for a docs-only brief".
 
 When a command fails, the file that loaded this one says what happens, with the first line it printed on stderr.

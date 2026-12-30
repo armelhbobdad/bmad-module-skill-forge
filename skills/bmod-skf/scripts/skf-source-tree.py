@@ -1674,7 +1674,8 @@ def clone(args: argparse.Namespace) -> int:
         return 1
     _start_clock(args.timeout)
     to = os.path.abspath(os.path.expanduser(args.to))
-    options = [*([f"--branch={args.branch}"] if args.branch else []), *(["--no-checkout"] if args.no_checkout else [])]
+    branch = _given(args.branch)
+    options = [*([f"--branch={branch}"] if branch else []), *(["--no-checkout"] if args.no_checkout else [])]
     answer = remote.git(tempfile.gettempdir(), "clone", "--quiet", "--depth", "1", *options, "--", remote, to,
                         timeout=args.timeout)
     if _ok(answer):
@@ -2289,7 +2290,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_clone.add_argument("--repo-url", required=True, dest="source_repo", help="the address git clone was given")
     p_clone.add_argument("--to", required=True, help="the folder to make")
     p_clone.add_argument("--timeout", type=float, default=540, help="seconds clone may take (default 540)")
-    p_clone.add_argument("--branch", default="", help="the tag or branch to copy (default: the default branch)")
+    p_clone.add_argument("--branch", default="", help="the tag or branch to copy; empty for the default branch")
     p_clone.add_argument("--no-checkout", action="store_true",
                          help="write none of the repository's files, as `git clone --no-checkout`")
 

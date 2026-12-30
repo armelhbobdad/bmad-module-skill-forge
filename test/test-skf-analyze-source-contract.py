@@ -1465,7 +1465,7 @@ def test_the_remote_target_is_fetched_into_the_run_folder():
     assert clone.endswith('"{run_dir}/clone-1"')
     # The second try's copy holds no login, so it leaves no blob to fetch later.
     assert again == ("uv run {sourceTreeHelper} clone --repo-url='{clone_url}' --to \"{run_dir}/clone-1\" "
-                     "--no-checkout {pinned_branch_flag}")
+                     "--no-checkout --branch='{pinned_ref}'")
     assert '"{run_dir}/clone"' not in section
     assert ('HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:2`, '
             'path `{project_path}`): "{project_path} could not be fetched: {the first stderr line}."') in section
@@ -1698,7 +1698,7 @@ def test_a_clone_into_a_taken_over_run_folder_replaces_the_copy_left_there(tmp_p
               if "git clone" in line]
     [remote] = [line for line in clones if "{clone_url}" in line]
     # {run_dir} is the earlier folder now: scan-project runs again and clones the path into it.
-    proc = _bash(remote, {"run_dir": str(earlier), "i": "1", "ref_flag": "", "clone_url": upstream.as_uri(),
+    proc = _bash(remote, {"run_dir": str(earlier), "i": "1", "ref_flag": "", "ref": "", "clone_url": upstream.as_uri(),
                           "sourceTreeHelper": "not-run.py"})
     assert proc.returncode == 0, proc.stderr
     assert not (earlier / "source-1" / "stale.txt").exists(), "the copy left there is gone"
