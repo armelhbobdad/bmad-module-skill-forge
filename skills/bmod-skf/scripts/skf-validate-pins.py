@@ -380,7 +380,7 @@ def main() -> int:
     m = _GITHUB_URL_RE.match(args.repo_url.strip())
     if not m:
         json.dump(
-            {"error": f"Not a GitHub URL: {args.repo_url}", "code": "INVALID_URL"},
+            {"error": f"Not a GitHub URL: {re.sub(r'//[^/]*@', '//', args.repo_url)}", "code": "INVALID_URL"},
             sys.stderr,
         )
         sys.stderr.write("\n")

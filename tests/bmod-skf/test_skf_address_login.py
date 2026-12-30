@@ -990,25 +990,33 @@ def _lines(name, *words):
     return [line for line in (STEPS / name).read_text(encoding="utf-8").splitlines() if all(word in line for word in words)]
 
 
-def test_analyze_source_goes_on_with_the_clean_address_alone():
-    """test_skf_address_login_git.py runs the commands. The steps hold no second name for an address."""
+def test_analyze_source_gives_git_the_typed_address_and_every_file_the_clean_one():
+    """test_skf_address_login_git.py runs the commands."""
     folder = "skf-analyze-source/references"
-    assert not [path.name for path in (STEPS / folder).glob("*.md")
-                if re.search(r"given_path|given-\{|as (?:the user )?gave it", path.read_text(encoding="utf-8"))]
-    init = (STEPS / folder / "init.md").read_text(encoding="utf-8")
-    assert init.index("**The clean address.**") < init.index("### 1. Check for Existing Report")
-    assert _lines(f"{folder}/init.md", "The `source_repo` it prints takes the entry's place",
-                  "the address as typed goes into no later file, command or message")
-    # An older report holds the address as typed: both sides of the comparison are read by the same script.
-    [rule] = _lines(f"{folder}/init.md", "3. **Unfinished:**")
-    assert "run the command of **The clean address** on its entries too" in rule and "Compare what it printed for both" in rule
-    assert _lines(f"{folder}/init.md", "another address than the report holds, first write that one in its place")
-    [adds] = _lines(f"{folder}/discover-additional-source.md", "Which repository or folder should I add?")
-    assert "with the command of **The clean address**" in adds and "is the `source_repo` it prints" in adds
+    [rule] = _lines(f"{folder}/init.md", "**An address in the report.**")
+    assert "take the `source_repo` that `uv run {skillInventoryHelper} derive-name --target '<the entry as typed>'` prints" in rule
+    assert "when that call exits 1, the entry stays as it is" in rule and "take it as the user typed it" in rule
+    # A report of an older release holds an entry as typed.
+    assert _lines(f"{folder}/init.md", "3. **Unfinished:**", "compare both in the form a report takes")
+    assert _lines(f"{folder}/init.md", "**The inputs match:**", "`analyze-source-units-{project_name}.json` beside it")
+    assert _lines(f"{folder}/scan-root.md", "derive-name and git take the entry as the user typed it",
+                  "`source_repo` that derive-name printed")
+    assert _lines(f"{folder}/step-auto-scope.md", "Store `{kind}` and `{clone_url}` as printed.",
+                  "`{project_path}` is the `source_repo`")
+    assert _lines(f"{folder}/auto-docs-only.md", "in a command as the user typed it", "`source_repo` §0's `derive-name` printed")
+
+
+def test_analyze_source_hands_over_the_login_after_its_last_brief():
+    folder = STEPS / "skf-analyze-source" / "references"
+    for name, end in (("generate-briefs", "**IF user modifies (M):**"), ("step-auto-scope", "### 9. End the Run")):
+        text = (folder / f"{name}.md").read_text(encoding="utf-8")
+        assert text.index('write --target "{forge_data_folder}/') < text.index("read **Keep the Login** in") < text.index(end), name
+    assert [path.name for path in sorted(folder.glob("*.md")) if "Keep the Login" in path.read_text(encoding="utf-8")] == [
+        "generate-briefs.md", "scan-root.md", "step-auto-scope.md"]
 
 
 def test_a_ratified_brief_gives_its_login_to_the_clone_before_it_loses_it():
-    keep = 'resolve --brief "{%s}" --keep-login'
+    keep = 'keep-login --brief "{%s}" --timeout'
     for name, brief, write in (("write-brief", "ratify_source_path", "**Ratify run (`ratify_mode: true`):**"),
                                ("step-auto-brief", "brief_path", "{writeSkillBriefHelper} write ")):
         text = (STEPS / f"skf-brief-skill/references/{name}.md").read_text(encoding="utf-8")

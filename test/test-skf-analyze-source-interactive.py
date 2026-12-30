@@ -546,7 +546,7 @@ def test_a_remote_shorthand_is_cloned_over_https(target):
     # The rule lives in the helper: neither path restates it.
     for path in (SCAN_ROOT, AUTO):
         assert "for the `owner/repo` shorthand" not in _read(path), path.name
-    assert "The project path stays as it is everywhere else" in text
+    assert "derive-name and git take the entry as the user typed it. Everywhere else, in `project_paths[]`," in text
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -1090,7 +1090,7 @@ def test_the_auto_routing_reads_the_target_kind():
         assert row in text, row
     for gone in ("Starts with `/`", "or is an existing directory", "a bare hostname", "{path}' \"{run_dir}/clone-{i}\""):
         assert gone not in text, gone
-    assert text.count('{validatePinsHelper} --repo-url=\'{clone_url}\'') == 2 and "--repo-url {project_path}" not in text
+    assert text.count('--repo-url=\'{clone_url}\'') == 2 and "--repo-url {project_path}" not in text
     clone = ("git clone --filter=blob:none --no-checkout --depth 1 {pinned_branch_flag} '{clone_url}' "
              '"{run_dir}/clone-1"')
     assert clone in text

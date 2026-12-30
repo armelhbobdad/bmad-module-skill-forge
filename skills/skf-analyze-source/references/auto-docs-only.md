@@ -20,6 +20,8 @@ uv run {emitEnvelopeHelper} emit-halt --workflow skf-analyze-source --run-dir "{
 
 and display the line it prints verbatim. Write the payload as valid JSON: in the halt message and `path`, replace each backslash with / and each double quote with a backtick. If the emitter exits non-zero or prints no line, display the halt message alone. An interactive HALT displays its message and emits nothing.
 
+`{url}` is the address: in a command as the user typed it, and in the report, the brief and every message the `source_repo` §0's `derive-name` printed.
+
 ### 1. Validate URL reachability
 
 When §0's `derive-name` call gave `git_probe` `no-git` (git is missing, so nothing asked whether `{url}` is a repository), write `git_probe_unanswered: {url} was not checked for a repository: git is missing` to `{run_dir}/warning.txt` with a file write and run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"` (if it fails, go on). Then check that the URL answers:

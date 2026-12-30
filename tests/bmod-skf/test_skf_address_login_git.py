@@ -11,6 +11,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -437,8 +438,6 @@ def test_nobody_is_asked_while_another_address_is_left(name, machine, server, mo
     assert not log.read_text(encoding="utf-8")  # and the scheduled check starts none at all
     machine.origin(server.url())
     assert machine.create(server.url())["status"] == "ready" and log.read_text(encoding="utf-8")  # the last one: as 14.6.1
-    log.write_text("", encoding="utf-8")
-    assert machine.create(server.url("alice:old"))["status"] == "ready" and log.read_text(encoding="utf-8")
 
 
 @pytest.mark.skipif(os.name == "nt", reason="git for Windows starts no Python script as this program")
@@ -485,94 +484,183 @@ def test_no_other_error_asks_at_another_address(machine, server, monkeypatch):
     assert len(server.asked()) == 1
 
 
-def test_an_address_as_typed_gives_its_login_to_the_clone(machine, server):
-    """What Analyze Source and Brief Skill run before any file takes the address."""
-    typed = machine.run("resolve", "--source-repo", server.url("alice:s3cr-3t"), "--keep-login")
-    assert typed == {"status": "ready", "source_repo": server.url(), "warnings": []}
-    assert machine.origin() == server.url("alice:s3cr-3t") and not list((machine.folder / "ws" / "trees").iterdir())
-    assert _reads(machine, server.url(), git(machine.work, "rev-parse", "HEAD")) == READ
-
-
 STEPS = SCRIPTS.parents[1]
 
 
 def _step(file, start):
-    """The shell line of a step that starts so; a line that ends in a heredoc comes with it."""
-    text = (STEPS / file).read_text(encoding="utf-8")
-    [found] = re.findall(rf"(?m)^ *({re.escape(start)}.*?{'^SKF_JSON$.*?' if start.startswith('cat >') else ''})$", text, re.S)
+    """The line of a step that starts so."""
+    [found] = re.findall(rf"(?m)^ *({re.escape(start)}.*)$", (STEPS / file).read_text(encoding="utf-8"))
     return found
 
 
 @pytest.mark.skipif(os.name == "nt", reason="runs the steps' commands through a POSIX shell")
-def test_analyze_source_writes_the_login_into_no_file_of_the_project(machine, server, tmp_path):
-    """The commands of its steps as they stand, from the address as typed to both of its copies of the repository."""
-    run = tmp_path / "project" / "run"
+@pytest.mark.parametrize("step, copy, clone, brief", [
+    ("scan-root", "source-1", 'rm -rf "{run_dir}/source-{i}" && git clone --quiet --depth', "generate-briefs"),
+    ("step-auto-scope", "clone-1", "git clone --filter", "step-auto-scope")])
+def test_a_typed_login_reads_the_source_and_then_serves_create_skill(step, copy, clone, brief, machine, server, tmp_path):
+    """The commands of Analyze Source as they stand: git takes the address as typed, every file the clean one."""
+    typed, head = server.url("alice:s3cr-3t"), git(machine.work, "rev-parse", "HEAD")
+    run, helpers = tmp_path / "project" / "run", {
+        "sourceTreeHelper": "source-tree", "skillInventoryHelper": "skill-inventory",
+        "writeSkillBriefHelper": "write-skill-brief", "emitEnvelopeHelper": "emit-result-envelope"}
     run.mkdir(parents=True)
+    values = {"run_dir": run, "tree_timeout": 60, "i": 1, "project_path": typed, "ref_flag": "", "pinned_branch_flag": "",
+              "forge_data_folder": run.parent / "forge", "skill_name": "w", "unit-name": "w",
+              **{name: SCRIPTS / f"skf-{script}.py" for name, script in helpers.items()}}
 
-    def shell(line, **values):
-        values = {"run_dir": run, "tree_timeout": 60, "clone_url": server.url(), "i": 1, "project_path": server.url(),
-                  "sourceTreeHelper": SCRIPTS / "skf-source-tree.py", "ref_flag": "", "pinned_branch_flag": "",
-                  "ref": "", "pinned_ref": "null", "skillInventoryHelper": SCRIPTS / "skf-skill-inventory.py", **values}
-        line = re.sub(r"\{(\w+)\}", lambda name: str(values[name[1]]), line.replace("uv run", f"'{sys.executable}'"))
-        return subprocess.run(["bash", "-c", line], capture_output=True, text=True, cwd=run.parent)
+    def shell(file, start):
+        line = _step(f"skf-analyze-source/references/{file}.md", start).replace("source-{i}", copy)
+        line = re.sub(r"\{([\w-]+)\}", lambda name: str(values[name[1]]), line.replace("uv run", f"'{sys.executable}'"))
+        ran = subprocess.run(["bash", "-c", line], capture_output=True, text=True, cwd=run.parent)
+        assert ran.returncode == 0, ran.stderr
+        return ran.stdout
 
-    init = "skf-analyze-source/references/init.md"
-    typed = _step(init, 'cat > "{run_dir}/typed.json"').replace("<the entry as typed>", server.url("alice:s3cr-3t"))
-    shell(typed)
-    assert (run / "typed.json").exists()
-    said = json.loads(shell(_step(init, "uv run {sourceTreeHelper} resolve")).stdout)
-    assert said == {"status": "ready", "source_repo": server.url(), "warnings": []}
-    scan, auto = "skf-analyze-source/references/scan-root.md", "skf-analyze-source/references/step-auto-scope.md"
-    for file in (scan, auto):
-        named = shell(_step(file, "uv run {skillInventoryHelper} derive-name --target '"))
-        assert json.loads(named.stdout)["clone_url"] == server.url()
-    for line, copy in ((_step(scan, 'rm -rf "{run_dir}/source-{i}" && { git clone'), "source-1"),
-                       (_step(auto, "git clone --filter"), "clone-1")):
-        assert shell(line).returncode == 0
-        server.silent = True  # nothing is left to fetch
-        assert git(run / copy, "show", "HEAD:a.txt") == "a"
-        server.silent = False
-    assert not [path for path in run.rglob("*") if path.is_file() and b"alice" in path.read_bytes()]
-
-
-@pytest.mark.parametrize("address", ["acme/widgets", "./lib", "https://github.com/acme/widgets#readme", "git@h.test:a/b"])
-def test_an_address_without_a_login_is_not_read(address, machine, server):
-    path = machine.folder / "typed.json"
-    path.write_text(json.dumps({"source_repo": address}), encoding="utf-8")
-    assert machine.run("resolve", "--metadata", path, "--keep-login") == {
-        "status": "no-login", "source_repo": address, "warnings": []}
-    assert not (machine.folder / "ws").exists()
+    named = json.loads(shell(step, "uv run {skillInventoryHelper} derive-name --target '"))
+    assert (named["clone_url"], named["source_repo"]) == (typed, server.url())
+    values.update(clone_url=named["clone_url"], project_path=named["source_repo"])
+    shell(step, clone)
+    assert git(run / copy, "rev-parse", "HEAD") == head
+    (run / "brief-w.json").write_text(json.dumps({
+        "name": "w", "source_type": "source", "source_repo": values["project_path"], "language": "text",
+        "description": "Use when a.", "forge_tier": "Quick", "created": "2026-01-02", "created_by": "a",
+        "scope_type": "full-library", "scope_include": ["**"], "scope_exclude": [], "scope_notes": "a"}), encoding="utf-8")
+    shell(brief, 'uv run {writeSkillBriefHelper} write --target "{forge_data_folder}/')
+    assert machine.create(server.url())["status"] == "unavailable"
+    shell("scan-root", 'git config --file "{run_dir}/source-{i}/.git/config"')
+    kept = json.loads((run / "keep-login.json").read_text(encoding="utf-8"))
+    assert kept == {"status": "kept", "source_repo": server.url(), "warnings": []}
+    shutil.rmtree(run)
+    assert not [path for path in run.parent.rglob("*") if path.is_file() and b"s3cr-3t" in path.read_bytes()]
+    assert _reads(machine, server.url(), head) == READ and machine.origin() == typed
 
 
-def test_a_login_the_clone_could_not_take_is_said_once(machine, server):
-    server.codes["alice"] = 404
-    typed = machine.run("resolve", "--source-repo", server.url("alice:old"), "--keep-login")
-    assert (typed["status"], typed["source_repo"]) == ("unavailable", server.url()) and "old" not in json.dumps(typed)
-    assert "did not take the login in the address" in typed["warnings"][0]
-    page = machine.run("resolve", "--source-repo", server.url("alice:old", ""), "--keep-login")
-    assert (page["status"], page["source_repo"]) == ("skipped", server.url(path="")) and "old" not in json.dumps(page)
-    assert "it reads no documentation behind one" in page["warnings"][0] and len(page["warnings"]) == 1
+COMMANDS = {  # those of 14.6.1 that read a source
+    "auto-docs-only": [
+        "curl -sI --max-time 5 '{url}'"],
+    "scan-project": [
+        'git -C "{scan_root}" -c core.quotePath=false ls-files --cached --others --exclude-standard > '
+        '"{run_dir}/tree-{i}.txt"'],
+    "scan-root": [
+        "git -C '{project_path}' rev-parse --show-toplevel --show-prefix",
+        '''rm -rf "{run_dir}/source-{i}" && git clone --quiet --branch='{ref}' '{the first line it printed}' '''
+        '"{run_dir}/source-{i}"',
+        '''rm -rf "{run_dir}/source-{i}" && git clone --quiet --depth 1 {ref_flag} '{clone_url}' "{run_dir}/source-{i}"'''],
+    "step-auto-scope": [
+        "uv run {validatePinsHelper} --repo-url='{clone_url}' --pin='{pin_value}'",
+        "uv run {validatePinsHelper} --repo-url='{clone_url}'",
+        '''git clone --filter=blob:none --no-checkout --depth 1 {pinned_branch_flag} '{clone_url}' "{run_dir}/clone-1"''',
+        '''git -C "{run_dir}/clone-1" sparse-checkout set --no-cone '**/package.json' '**/Cargo.toml' '**/pyproject.toml' '''
+        "'**/go.mod' '**/pom.xml' '**/build.gradle' '**/build.gradle.kts' '**/Package.swift' 'pnpm-workspace.yaml' "
+        "'**/pnpm-workspace.yaml' 'lerna.json' 'rush.json' 'nx.json'",
+        'git -C "{run_dir}/clone-1" checkout',
+        'git -C "{scan_root}" -c core.quotePath=false ls-tree -r --name-only HEAD > "{run_dir}/tree.txt"',
+        'git -C "{scan_root}" -c core.quotePath=false ls-files > "{run_dir}/tree.txt"']}
 
 
-def test_a_plain_git_clone_that_failed_has_a_second_try(machine, server):
-    """Analyze Source copies a repository with `git clone`, which does not know the login in Skill Forge's clone."""
-    def clone(folder):
-        ran = subprocess.run([sys.executable, str(SCRIPTS / "skf-source-tree.py"), "clone", f"--repo-url={server.url()}",
-                              "--to", str(folder), "--branch=v1.0.0"], capture_output=True, text=True)
-        assert "s3cr-3t" not in ran.stdout + ran.stderr
-        return ran.returncode
+def test_analyze_source_reads_a_source_with_the_commands_of_14_6_1():
+    folder = STEPS / "skf-analyze-source" / "references"
+    found = {path.stem: [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if re.match(
+        r' *(?:git |curl |rm -rf "\{run_dir\}/source|uv run \{validatePinsHelper\})', line) and "keep-login" not in line]
+        for path in folder.glob("*.md")}
+    assert {name: lines for name, lines in found.items() if lines} == COMMANDS
 
-    copy = machine.folder / "copy"
-    assert clone(copy) == 1 and not copy.exists()  # no clone of Skill Forge's yet
-    machine.run("resolve", "--source-repo", server.url("alice:s3cr-3t"), "--keep-login")
+
+# --- keep-login ---
+
+
+def _keep(machine, address, *args):
+    ran = subprocess.run([sys.executable, str(SCRIPTS / "skf-source-tree.py"), "keep-login", *map(str, args)], text=True,
+                         input=f"{address}\n", capture_output=True, cwd=machine.folder, encoding="utf-8")
+    assert ran.returncode == 0 and "s3cr-3t" not in ran.stdout + ran.stderr, ran.stderr
+    return json.loads(ran.stdout)
+
+
+def _brief_of(machine, **fields):
+    (machine.folder / "old.yaml").write_text(json.dumps({"name": "w", **fields}), encoding="utf-8")
+    return "--brief", machine.folder / "old.yaml"
+
+
+def test_a_login_is_kept_without_moving_the_clone(machine, server):
+    typed, first = server.url("alice:s3cr-3t"), git(machine.work, "rev-parse", "HEAD")
+    machine.create(typed)
+    machine.origin(server.url())
     machine.commit("v2.0.0")
-    assert subprocess.run(["git", "clone", "-q", server.url(), str(copy)], capture_output=True).returncode
+    server.asked(), server.paths.clear()
+    assert _keep(machine, "", *_brief_of(machine, source_repo=typed)) == {
+        "status": "kept", "source_repo": server.url(), "warnings": []}
+    assert machine.origin() == typed and git(machine.clone, "rev-parse", "HEAD") == first
+    assert set(server.paths) == {"/acme/widgets.git/info/refs?service=git-upload-pack", "/acme/widgets.git/git-upload-pack"}
+    assert not (machine.clone / ".git" / "FETCH_HEAD").exists()
+
+
+def test_a_missing_clone_is_made_or_nothing_is(machine, server):
+    typed = server.url("alice:s3cr-3t")
+    assert _keep(machine, typed)["status"] == "kept" and machine.origin() == typed
+    shutil.rmtree(machine.clone)
+    blocked = machine.clone.parent
+    shutil.rmtree(blocked)
+    blocked.write_text("a file in its place", encoding="utf-8")
+    kept = _keep(machine, typed)
+    assert kept["status"] == "not-kept" and [NOT_KEPT in text for text in kept["warnings"]] == [True]
+    assert blocked.is_file()
+
+
+@pytest.mark.parametrize("login, code", [("alice:old", None), ("bob:s3cr-3t", 404), ("bob:s3cr-3t", 500)])
+def test_a_login_the_server_refuses_is_said_once_and_changes_nothing(login, code, machine, server):
+    store, log = machine.helper("alice:new")
+    server.logins["bob"], server.codes["bob"] = "s3cr-3t", code
+    kept = _keep(machine, server.url(login))
+    assert (kept["status"], kept["source_repo"], len(kept["warnings"])) == ("not-kept", server.url(), 1)
+    assert NOT_KEPT in kept["warnings"][0] and "fatal: " in kept["warnings"][0] and login not in json.dumps(kept)
+    assert not (machine.folder / "ws").exists()
+    assert (store.read_text(encoding="utf-8"), log.read_text(encoding="utf-8")) == ("alice:new", "")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="git for Windows starts no Python script as this program")
+def test_keep_login_asks_nobody(machine, server, monkeypatch):
+    log = _asking(machine, monkeypatch, "GIT_ASKPASS", 0)
+    assert _keep(machine, server.url("alice"))["status"] == "not-kept" and not log.read_text(encoding="utf-8")
+    machine.create(server.url("alice:s3cr-3t"))
+    machine.origin(server.url("bob"))
+    assert machine.create(server.url("alice:s3cr-3t"))["warnings"] == [] and not log.read_text(encoding="utf-8")
+    assert machine.origin() == server.url("alice:s3cr-3t")
+
+
+@pytest.mark.parametrize("address", ["", "./lib", "/srv/user:pw@h/x", "acme/widgets", "https://github.com/acme/widgets#readme",
+                                     "git@h.test:a/b", "https://user:s3cr-3t@docs.h.test/"])
+def test_what_is_no_login_of_a_repository_is_not_read(address, machine, server):
+    kept = _keep(machine, address)  # none: `git config` printed nothing for a scan root that is no copy
+    assert kept == {"status": "no-login", "source_repo": address.replace("user:s3cr-3t@", ""), "warnings": []}
+    page = _keep(machine, "", *_brief_of(machine, source_repo=server.url("alice:s3cr-3t"), source_type="docs-only"))
+    assert page == {"status": "no-login", "source_repo": server.url(), "warnings": []}
+    assert not (machine.folder / "ws").exists() and not server.asked()
+
+
+def test_a_key_behind_an_address_is_said_and_not_kept(machine, server):
+    kept = _keep(machine, server.url() + "?token=s3cr-3t")
+    assert (kept["status"], kept["source_repo"], len(kept["warnings"])) == ("no-login", server.url(), 1)
+    assert "use a credential helper or the ssh address" in kept["warnings"][0] and not server.asked()
+
+
+def test_keep_login_ends_well_whatever_happens(machine, server):
+    kept = _keep(machine, "", "--brief", machine.folder / "none.yaml")
+    assert kept["status"] == "not-kept" and "was not kept: ValueError" in kept["warnings"][0]
+    server.silent = True
+    kept = _keep(machine, server.url("alice:s3cr-3t"), "--timeout", "17")
+    assert kept["status"] == "not-kept" and "timeout" in kept["warnings"][0]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="git for Windows starts no Python script as this program")
+def test_the_first_address_is_asked_as_in_14_6_1_when_no_other_works(machine, server, monkeypatch):
+    """14.6.1: `ready`, with the password that a program such as VS Code's asks for."""
+    machine.create(server.url("alice:s3cr-3t"))
+    machine.origin(server.url("alice:old"))
+    log = _asking(machine, monkeypatch, "GIT_ASKPASS", 0)
+    assert machine.create(server.url())["status"] == "ready" and log.read_text(encoding="utf-8")
+    assert _reads(machine, server.url("alice"), git(machine.work, "rev-parse", "HEAD"))[:3] == READ[:3]
     server.asked()
-    assert clone(copy) == 0 and git(copy, "describe", "--tags") == "v1.0.0"
-    assert server.asked().count(None) == 1  # git's first try at one address, not at the one that failed before
-    assert "s3cr-3t" not in (copy / ".git" / "config").read_text(encoding="utf-8")
-    server.logins["alice"] = "new"
-    assert clone(machine.folder / "other") == 1
+    failed = machine.create(server.url("alice:older"))
+    assert "Authentication failed" in failed["message"] and server.asked().count("alice:older") == 1
 
 
 def test_a_login_no_request_used_changes_no_clone(machine, server):

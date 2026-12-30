@@ -95,8 +95,8 @@ uv run {mergeDocUrlsHelper} --scope-type='{scope_type}' --detected-file "{run_di
 The writer takes the login out of the brief's `source_repo`, and an older brief is the one place that holds it. So first let Skill Forge's own clone of the repository on this machine keep it, for Create Skill, with `{sourceTreeHelper}` (SKF's `skf-source-tree.py` helper under the module root; skip this when it is missing). Then bind `{tree_timeout}` to `540` when your shell tool takes a 10-minute timeout, else `100`. Give the command the longest shell timeout. It reads nothing when the address holds no login. Show the user each entry of `warnings`, and go on whatever it prints:
 
 ```bash
-uv run {sourceTreeHelper} resolve --brief "{brief_path}" --keep-login --timeout "{tree_timeout}" > "{run_dir}/clean-address.json"; cat "{run_dir}/clean-address.json"
-uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/clean-address.json"
+uv run {sourceTreeHelper} keep-login --brief "{brief_path}" --timeout "{tree_timeout}" > "{run_dir}/keep-login.json"; cat "{run_dir}/keep-login.json"
+uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/keep-login.json"
 ```
 
 Write the enriched brief through the canonical writer. It starts from the upstream brief file (`--base-brief`), keeps every field and the version it holds (less one leading `v`, which it drops with a warning), replaces `doc_urls` with the merged list (`--doc-urls-file`), validates the result and writes it atomically:

@@ -41,7 +41,7 @@ and display the line it prints verbatim. Write the payload as valid JSON: in the
 
 ### 1. Take the New Path
 
-Take the path the user gave with [D], or ask for one: "**Which repository or folder should I add?** A local path or a URL." Take its login out first, with the command of **The clean address** in `references/init.md` (read that paragraph when it is not in context): `{project_path}`, the new path, is the `source_repo` it prints. Check that it exists (local) or is accessible (remote); otherwise say so and ask again. Read {outputFile}'s frontmatter (`project_paths`, `scan_roots`, `refs`, `target_ref`, `forge_tier`, `intent_hint`, `existing_skills`, `existing_briefs`). The new path is entry `{i}` of `project_paths[]` (its current length plus one). It takes `target_ref` as its ref when the report sets one (no `--target-refs` entry can name it), else none. Load {heuristicsFile}.
+Take the path the user gave with [D], or ask for one: "**Which repository or folder should I add?** A local path or a URL." Check that it exists (local) or is accessible (remote); otherwise say so and ask again. Read {outputFile}'s frontmatter (`project_paths`, `scan_roots`, `refs`, `target_ref`, `forge_tier`, `intent_hint`, `existing_skills`, `existing_briefs`). The new path is entry `{i}` of `project_paths[]` (its current length plus one). It takes `target_ref` as its ref when the report sets one (no `--target-refs` entry can name it), else none. Load {heuristicsFile}.
 
 ### 2. Scan It
 

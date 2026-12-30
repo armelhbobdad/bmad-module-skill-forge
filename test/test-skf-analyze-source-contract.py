@@ -1135,7 +1135,7 @@ def test_a_remote_target_takes_its_patterns_from_the_listing(tmp_path):
     [fetch] = _fenced(_section(text, "- **`kind` is `remote`:**", "`{run_dir}/manifests-1.json` holds"), "bash")
     values = {"clone_url": origin.as_uri(), "run_dir": run_dir.as_posix(), "pinned_branch_flag": ""}
     for line in [line for line in fetch.strip().split("\n") if line.startswith("git ")]:
-        argv = shlex.split(re.sub(r"\{(\w+)\}", lambda m: values[m.group(1)], line.split(" || ")[0]))
+        argv = shlex.split(re.sub(r"\{(\w+)\}", lambda m: values[m.group(1)], line))
         subprocess.run(argv, check=True, capture_output=True, timeout=60)
     scan_root = run_dir / "clone-1"
     assert (scan_root / "package.json").is_file() and not (scan_root / "lib").exists(), "a manifests-only checkout"
@@ -1461,11 +1461,8 @@ def test_the_remote_target_is_fetched_into_the_run_folder():
     """[auto] takes one target (#1123), fetched into clone-1, the folder §3 and §5 read, and a
     failed fetch halts naming it."""
     section = _section(_read(AUTO), "### 2. Manifest Scan", "### 3.")
-    clone, again = _one_command(section, "git clone").split(" || ")
+    clone = _one_command(section, "git clone")
     assert clone.endswith('"{run_dir}/clone-1"')
-    # The second try's copy holds no login, so it leaves no blob to fetch later.
-    assert again == ("uv run {sourceTreeHelper} clone --repo-url='{clone_url}' --to \"{run_dir}/clone-1\" "
-                     "--no-checkout --branch='{pinned_ref}'")
     assert '"{run_dir}/clone"' not in section
     assert ('HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:2`, '
             'path `{project_path}`): "{project_path} could not be fetched: {the first stderr line}."') in section
@@ -1698,14 +1695,13 @@ def test_a_clone_into_a_taken_over_run_folder_replaces_the_copy_left_there(tmp_p
               if "git clone" in line]
     [remote] = [line for line in clones if "{clone_url}" in line]
     # {run_dir} is the earlier folder now: scan-project runs again and clones the path into it.
-    proc = _bash(remote, {"run_dir": str(earlier), "i": "1", "ref_flag": "", "ref": "", "clone_url": upstream.as_uri(),
-                          "sourceTreeHelper": "not-run.py"})
+    proc = _bash(remote, {"run_dir": str(earlier), "i": "1", "ref_flag": "", "clone_url": upstream.as_uri()})
     assert proc.returncode == 0, proc.stderr
     assert not (earlier / "source-1" / "stale.txt").exists(), "the copy left there is gone"
     assert (earlier / "source-1" / "core.py").read_bytes() == b"x = 1\n"
     assert len(clones) == 2, clones
     for line in clones:
-        assert re.match(r'rm -rf "\{run_dir\}/source-\{i\}" && (\{ )?git clone ', line), line
+        assert line.startswith('rm -rf "{run_dir}/source-{i}" && git clone '), line
 
 
 def test_the_fallback_to_the_interactive_chain_resets_the_mode():

@@ -4,7 +4,6 @@ continueFile: 'continue.md'
 outputFile: '{forge_data_folder}/analyze-source-report-{project_name}.md'
 templateFile: '{analysisReportTemplatePath}'
 skillInventoryHelper: '{project-root}/_bmad/skf/scripts/skf-skill-inventory.py'
-sourceTreeHelper: '{project-root}/_bmad/skf/scripts/skf-source-tree.py'
 ---
 
 # Step 1: Initialize Analysis
@@ -29,18 +28,7 @@ uv run {emitEnvelopeHelper} emit-halt --workflow skf-analyze-source --run-dir "{
 
 and display the line it prints verbatim. Write the payload as valid JSON: in the halt message and `path`, replace each backslash with / and each double quote with a backtick. If the emitter exits non-zero or prints no line, display the halt message alone. An interactive HALT displays its message and emits nothing.
 
-**The clean address.** The report, the briefs and every message are read by others, so none of them holds the login of an address. Do this with each entry the moment `project_paths[]` takes it (section 1, 2b or 3, and a corrected one in section 4), before anything compares, checks or writes it. An entry with none of `@`, `?`, `#`, `;`, `&` and `%` in it stays as it is. For any other, run, with the entry as the user typed it as a JSON string:
-
-```bash
-cat > "{run_dir}/typed.json" <<'SKF_JSON'
-{"source_repo": "<the entry as typed>"}
-SKF_JSON
-uv run {sourceTreeHelper} resolve --brief "{run_dir}/typed.json" --keep-login --timeout "{tree_timeout}" > "{run_dir}/clean-address.json"; rm -f "{run_dir}/typed.json"; cat "{run_dir}/clean-address.json"
-```
-
-The `source_repo` it prints takes the entry's place, and the address as typed goes into no later file, command or message. When the entry held a login, the command has let Skill Forge's own clone of the repository on this machine keep it, where this analysis and Create Skill find it. That can be a first fetch of a large repository, so bind `{tree_timeout}` as Create Skill does for its own: `540` when your shell tool takes a 10-minute timeout, `100` when its longest is two minutes or you do not know it, and give the command that longest timeout. Show the user each entry of `warnings` once, record them with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/clean-address.json"` (if it fails, go on), and go on whatever they say. An entry whose `status` is `ready` is accessible.
-
-`{sourceTreeHelper}` is SKF's `skf-source-tree.py` helper under the module root. If it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `init:1`): "`skf-source-tree.py` is missing. Ask the bmad skill to run `bmad setup skf` from the project root."
+**An address in the report.** Others read the report, the briefs and the messages, so they hold no login. For an entry with an `@`, `?`, `#`, `;`, `&` or `%` in it, `project_paths[]`, the keys of `scan_roots` and `refs`, and every message take the `source_repo` that `uv run {skillInventoryHelper} derive-name --target '<the entry as typed>'` prints (when that call exits 1, the entry stays as it is); the commands that read the entry take it as the user typed it.
 
 ### 1. Check for Existing Report (Continuation Detection)
 
@@ -50,9 +38,9 @@ Look for {outputFile}.
 
 1. **Finished:** `stepsCompleted` holds `generate-briefs` or `auto-scope`: that analysis already ended (with its briefs, or with none). Archive it (below), announce "**The previous analysis of this workspace is finished: archived as <name>; starting a fresh analysis.**", and continue to section 2. A finished report is never resumed, in headless mode either.
 2. **Auto invocation or auto report:** this invocation carries the `[auto]` flag (e.g. `AN[auto]`), or the report's `mode` is `'auto'` (an `[auto]` run that was interrupted or ended at step 1a's coexistence gate with [M]erge or [S]kip). Auto mode is one pass that never resumes, so archive the unfinished report the same way, announce "**An `[auto]` analysis never resumes: archived the unfinished report as <name>; starting a fresh analysis.**", and continue to section 2.
-3. **Unfinished:** establish the requested target and compare it to the report's. Take `project_paths[]` from the invocation as section 3 says (`--project-path`, comma-split, or a path the message names); when it gives none, ask section 3's opening question now (a headless run halts there instead), once: section 3 then asks nothing more. Read the report's frontmatter `project_paths`, and run the command of **The clean address** on its entries too, since releases before 14.6.2 wrote them as typed. Compare what it printed for both.
+3. **Unfinished:** establish the requested target and compare it to the report's. Take `project_paths[]` from the invocation as section 3 says (`--project-path`, comma-split, or a path the message names); when it gives none, ask section 3's opening question now (a headless run halts there instead), once: section 3 then asks nothing more. Read the report's frontmatter `project_paths`, and compare both in the form a report takes (above): a release before 14.6.2 wrote an entry as typed.
    - **Same target:** compare the ref and hint flags this invocation passes with the report's frontmatter: `--target-ref` or `--target-refs`, resolved to each project path's ref as section 4 does, against `refs`, and `--scope-hint` and `--intent-hint` against `scope_hint` and `intent_hint`. A flag the invocation does not pass changes nothing.
-     - **The inputs match:** When the command printed another address than the report holds, first write that one in its place: in `project_paths`, the keys of `scan_roots` and `refs`, and wherever else the report names it. "**Found an unfinished analysis report. Resuming the previous session...**" Load, read entirely, then execute {continueFile}. **STOP HERE**: do not continue this sequence. Headless runs resume it too.
+     - **The inputs match:** when the report holds an entry in another form, first write the one above in its place, in the report and in `analyze-source-units-{project_name}.json` beside it, when there is one. "**Found an unfinished analysis report. Resuming the previous session...**" Load, read entirely, then execute {continueFile}. **STOP HERE**: do not continue this sequence. Headless runs resume it too.
      - **An input differs:** the later steps would read the report's old values, so archive it and announce "**The inputs changed: archived as <name>; starting a fresh analysis.**" In headless mode, also write `inputs changed: the unfinished report was archived as <name>` to `{run_dir}/warning.txt` with a file write and run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"` (if it fails, go on). Then continue to section 2: section 3 keeps the path already set, and section 4 resolves the refs again.
    - **Different target (stale collision):** archive it, announce "**Existing report belongs to a different target: archived as <name>; starting a fresh analysis.**", then continue to section 2 (section 3 keeps the path already set).
 

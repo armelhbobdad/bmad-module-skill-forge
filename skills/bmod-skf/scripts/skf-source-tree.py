@@ -27,7 +27,7 @@ CLI:
       --brief <skill-brief.yaml> | --metadata <metadata.json> | --source-repo <repo> \\
       [--source-root <path>] [--target-ref <ref>] \\
       [--version <version> [--name <name>] [--implicit]] \\
-      [--update-clone] [--keep-login] [--hygiene-helper <path>] \\
+      [--update-clone] [--hygiene-helper <path>] \\
       [--lock-timeout <seconds>] [--timeout <seconds>]
   uv run skf-source-tree.py ref --brief <skill-brief.yaml> | --source-repo <repo> \\
       [--target-ref <ref>] \\
@@ -37,7 +37,7 @@ CLI:
       [--target-ref <ref>] [--tree <path>] [--hygiene-helper <path>] [--drift-helper <path>] \\
       [--lock-timeout <seconds>] [--timeout <seconds>]
   uv run skf-source-tree.py close --tree <path>
-  uv run skf-source-tree.py clone --repo-url=<repo> --to <folder> [--branch=<ref>] [--no-checkout] [--timeout <seconds>]
+  uv run skf-source-tree.py keep-login [--brief <skill-brief.yaml>] [--timeout <seconds>]  (else the address on stdin)
   uv run skf-source-tree.py classify --metadata <metadata.json> | --source-repo <repo> --source-root <path>
 
 --tree (advance and close) takes the `tree` path open or resolve printed,
@@ -82,8 +82,9 @@ open
   (`not found`, 403, or what ssh says), open, resolve and advance try the
   address without its login, which git's credential helper answers, and then
   the login of SKF's clone, when that was made at the same address (scheme,
-  host, port and path). Until the last of them, git starts no program that
-  asks the user. When none works, the first error is reported. A password from
+  host, port and path). Meanwhile git starts no program that asks the user;
+  when none works, the first address is asked once more with such programs,
+  and its error is the one reported. A password from
   --source-repo or the clone never reaches that helper before the server
   took it, and the clone's never does. No other file of SKF's holds a login:
   run.json and every message have the address without it.
@@ -193,14 +194,6 @@ resolve
   changes what the run reads. Whatever the outcome, the clone then keeps
   the login of --source-repo, as advance says below.
 
-  --keep-login is for an address as a user typed it, or as an older release
-  wrote it, before a file of the project takes it. It prints
-  {"status", "source_repo", "warnings"} alone: `source_repo` is the address
-  without its login, the form for every file, message and later command. When
-  the address held one, SKF's clone is made or moved at the default branch
-  and keeps it, no tree is left, `status` is resolve's and `warnings` holds
-  its message too. Any other address is not read: `status` is "no-login".
-
   Output (one ASCII line; every key is always present):
     status             "ready" | "ambiguous" | "skipped" | "unavailable"
     skip_reason        null | "not-remote"
@@ -231,13 +224,16 @@ resolve
 
   Remove the tree with close once the run no longer reads it.
 
-clone
+keep-login
 
-  `git clone` into the folder --to, for a repository that git just failed
-  to clone at --repo-url as it is: at the address without its login, then
-  with the login of SKF's clone, as open tries them. The copy is shallow
-  (`--depth 1`) and does not hold the login, so nothing is left to fetch
-  later. Exit 1 when there is no other address, or none works.
+  Lets SKF's clone hold the login of an address that no file of the project
+  is going to hold: the one on stdin, or the source_repo of --brief. git
+  reads the address once, asking nobody; when that works, a clone at the same
+  address takes the login as advance says below, and is not moved, and a
+  missing one is made. Prints {"status": "kept" | "not-kept" | "no-login",
+  "source_repo", "warnings"} and exits 0, whatever happened: `source_repo` is
+  the address without its login. A path, a documentation page and an address
+  with nothing before its host are "no-login", and nothing is read.
 
 ref
 
@@ -972,6 +968,10 @@ def _refused(answer: tuple[int, bytes, str] | None) -> bool:
     return answer is not None and answer[0] > 0 and another_login_may_read(answer[2])
 
 
+# git asks nobody: an empty GIT_ASKPASS keeps it from core.askPass too, and ssh reads the other.
+SILENT = {"GIT_ASKPASS": "", "SSH_ASKPASS": ""}
+
+
 def _login_options(url: str) -> list[str]:
     """git's options for a call with a password out of a file or of the clone, which stays away from the user's helper:
     git would store it there, and has it forget the user's own login when the server refuses this one."""
@@ -1019,19 +1019,23 @@ class _Remote:
         return [] if self.worked and self.url == self.given else _login_options(self.url)
 
     def git(self, cwd: str | Path, *args, timeout: float) -> tuple[int, bytes, str] | None:
-        """git's answer to a call on the network; this remote among `args` stands for its address. The first error when
-        no address works. Nobody is asked for a password while another address is left, which may need none: an empty
-        GIT_ASKPASS keeps git from core.askPass too, and ssh reads the other."""
-        def ask():
-            silent = {"GIT_ASKPASS": "", "SSH_ASKPASS": ""} if self._left else None
+        """git's answer to a call on the network; this remote among `args` stands for its address. While there are more
+        addresses than one, nobody is asked for a password. When none of them works, the first is asked once more, as
+        if it were the only one, and its error is the one that counts."""
+        def ask(env=None):
             return _git(cwd, *self.options(), *(self.url if arg is self else arg for arg in args), timeout=timeout,
-                        network=True, env=silent)
-        first = answer = ask()
+                        network=True, env=env)
+        silent = SILENT if self._left else None
+        first = answer = ask(silent)
         if _refused(first):
             while self.next():
-                answer = ask()
+                answer = ask(silent)
                 if answer is None or answer[0] <= 0:  # it worked, or the time limit ended it
                     break
+            else:
+                if silent and not self.options():  # git asks nobody for a password it was given
+                    answer = ask()
+                    self.refused = not _ok(answer)
             if not _ok(answer):
                 answer = first
         self.worked |= _ok(answer)
@@ -1662,36 +1666,27 @@ def resolve(args: argparse.Namespace) -> tuple[int, dict]:
 
 
 def keep_login(args: argparse.Namespace) -> dict:
-    """What resolve --keep-login prints: the address without its login, once SKF's clone was given that login."""
-    clean = _addresses().without_login(args.source_repo)
-    if clean == args.source_repo or not _login(args.source_repo):
-        return {"status": "no-login", "source_repo": clean, "warnings": []}
-    args.update_clone, args.target_ref, args.version, args.source_root = True, "HEAD", "", ""
-    read = _shown(resolve(args)[1], args.source_repo)
-    said = read["message"] or (f"Skill Forge took the login out of {clean}: it reads no documentation behind one"
-                               if read["status"] == "skipped" else "")
-    left = close(argparse.Namespace(tree=read["tree"]))["warnings"] if read["tree"] else []
-    warnings = [*filter(None, [said]), *read["warnings"], *left]
-    return {"status": read["status"], "source_repo": clean, "warnings": warnings}
-
-
-def clone(args: argparse.Namespace) -> int:
-    """The exit code of `git clone` at an address other than the one git just failed to read. The copy can stand in the
-    project, so its origin is the address without a login, and nothing is left to fetch from it."""
-    remote = remote_of(args.source_repo)
-    if remote is None or not remote.next():
-        return 1
+    """What keep-login prints. It changes nothing but SKF's clone, and nobody waits for it: the brief is written."""
+    given, parsed = args.source_repo, parse_remote(args.source_repo)
+    page = args.docs_only or parsed is None or not _stays_inside(parsed)
+    clean = _addresses().without_login(given, page=page)
+    out = {"status": "no-login", "source_repo": clean, "warnings": []}
+    if page or clean == given:
+        return out
+    if not _login(given):
+        out["warnings"].append(f"no file of the skill holds the key in the address of {clean}: when git needs one to "
+                               "read it, use a credential helper or the ssh address")
+        return out
     _start_clock(args.timeout)
-    to = os.path.abspath(os.path.expanduser(args.to))
-    branch = _given(args.branch)
-    options = [*([f"--branch={branch}"] if branch else []), *(["--no-checkout"] if args.no_checkout else [])]
-    answer = remote.git(tempfile.gettempdir(), "clone", "--quiet", "--depth", "1", *options, "--", remote, to,
-                        timeout=args.timeout)
-    if _ok(answer):
-        answer = _git(to, "config", "remote.origin.url", _addresses().without_login(remote.url, page=False))
-    if not _ok(answer):
-        print(_err(answer), file=sys.stderr)
-    return 0 if _ok(answer) else 1
+    remote, clone, left = _Remote(given, parsed, None), clone_path(parsed), []
+    answer = _read_head(remote.given)
+    remote.worked = _ok(answer)
+    if remote.worked and _stat_dir(clone) is False:
+        answer = _clone_new(clone, remote, [], left)
+    _keep_login(remote, str(clone), out["warnings"], "" if _ok(answer) else f" ({_err(answer)})")
+    out["status"] = "not-kept" if out["warnings"] else "kept"
+    out["warnings"] += left
+    return out
 
 
 def _resolve(args: argparse.Namespace) -> tuple[int, dict]:
@@ -1949,7 +1944,13 @@ def _helper_file(path: str) -> str | None:
         return None
 
 
-def _keep_login(remote: _Remote, clone: str | None, warnings: list[str]) -> None:
+def _read_head(url: str) -> tuple[int, bytes, str] | None:
+    """git's answer when it reads the address `url`, asking nobody."""
+    return _git(tempfile.gettempdir(), *_login_options(url), "ls-remote", "--", url, "HEAD",
+                timeout=LS_REMOTE_TIMEOUT_SEC, network=True, env=SILENT)
+
+
+def _keep_login(remote: _Remote, clone: str | None, warnings: list[str], why: str = "") -> None:
     """Let SKF's clone hold the login of the address as given: no file of a project does, and a later run looks for it
     there. Only one that worked in this run, and in the place of another only when the server refuses that one: two
     projects may share the clone. A user alone, which can be a token, takes the place of no password."""
@@ -1960,15 +1961,13 @@ def _keep_login(remote: _Remote, clone: str | None, warnings: list[str]) -> None
     origin = _out(config("--get", "remote.origin.url")) if clone and _rev(clone, "HEAD", limited=False) else ""
     here = _one_address(origin) == _one_address(remote.given)
     held = _login(origin) if here else ""
-    if held and (held == login or not remote.worked or not _refused(
-            _git(tempfile.gettempdir(), *_login_options(origin), "ls-remote", "--", origin, "HEAD",
-                 timeout=LS_REMOTE_TIMEOUT_SEC, network=True))):
+    if held and (held == login or not remote.worked or not _refused(_read_head(origin))):
         return
     if here and remote.worked and (":" in login or ":" not in held) and _ok(config("remote.origin.url", remote.given)):
         return
-    warnings.append("SKF's clone of the repository did not take the login of its address, which no file of a skill "
-                    "holds: when the server asks a later run for a login, that run needs it from git's credential "
-                    "helper, or the ssh address as source_repo")
+    warnings.append(f"SKF's clone of the repository did not take the login of its address{why}, which no file of a "
+                    "skill holds: when the server asks a later run for a login, that run needs it from git's "
+                    "credential helper, or the ssh address as source_repo")
 
 
 def _clone_new(clone: Path, remote: _Remote, branch: list[str], warnings: list[str]) -> tuple[int, bytes, str] | None:
@@ -2254,8 +2253,6 @@ def _build_parser() -> argparse.ArgumentParser:
                            help="--version is only a hint: try the version and v<version> alone")
     p_resolve.add_argument("--update-clone", action="store_true",
                            help="also move SKF's clone to the commit read (clone it when missing)")
-    p_resolve.add_argument("--keep-login", action="store_true",
-                           help="let SKF's clone keep the login of the address, and print the address without it")
     p_resolve.add_argument("--hygiene-helper", default="", help="path of skf-ccc-git-hygiene.py")
     p_resolve.add_argument("--lock-timeout", type=float, default=LOCK_WAIT_SEC,
                            help="seconds to wait for the workspace lock")
@@ -2295,13 +2292,11 @@ def _build_parser() -> argparse.ArgumentParser:
     p_close = sub.add_parser("close", help="remove this run's private source tree")
     p_close.add_argument("--tree", required=True, help="the tree open reported, or its run folder")
 
-    p_clone = sub.add_parser("clone", help="git clone with another login than the address has, once that one failed")
-    p_clone.add_argument("--repo-url", required=True, dest="source_repo", help="the address git clone was given")
-    p_clone.add_argument("--to", required=True, help="the folder to make")
-    p_clone.add_argument("--timeout", type=float, default=540, help="seconds clone may take (default 540)")
-    p_clone.add_argument("--branch", default="", help="the tag or branch to copy; empty for the default branch")
-    p_clone.add_argument("--no-checkout", action="store_true",
-                         help="write none of the repository's files, as `git clone --no-checkout`")
+    p_keep = sub.add_parser("keep-login", help="let SKF's clone keep the login of the address on stdin, or in a brief")
+    p_keep.add_argument("--brief", default="", help="the skill brief that holds the address")
+    p_keep.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_SEC,
+                        help="seconds keep-login may take (default 100)")
+    p_keep.set_defaults(source_repo=None, target_ref="HEAD", docs_only=False)
 
     p_classify = sub.add_parser("classify",
                                 help="say whether the source is a remote repository, and SKF's clone of it, "
@@ -2343,7 +2338,7 @@ def _read_recorded(args: argparse.Namespace) -> None:
     brief = getattr(args, "brief", "")
     path = getattr(args, "metadata", "") or brief
     if not path:
-        args.source_repo = args.source_repo or ""
+        args.source_repo = sys.stdin.read().strip() if args.cmd == "keep-login" else args.source_repo or ""
         return
     try:
         raw = Path(path).read_bytes()
@@ -2358,6 +2353,8 @@ def _read_recorded(args: argparse.Namespace) -> None:
         args.source_ref, args.pinned_commit = _text(data.get("source_ref")), _text(data.get("source_commit"))
     elif args.cmd == "advance":
         args.expect_commit = _text(data.get("source_commit"))
+    elif args.cmd == "keep-login":
+        args.docs_only = _addresses().is_docs_only(data)
     elif brief and not (args.target_ref or args.version):
         args.target_ref, args.version = _text(data.get("target_ref")), _text(data.get("target_version"))
         if args.version:
@@ -2411,12 +2408,12 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"{args.cmd} needs --source-repo, or the file that records it")
     try:
         _read_recorded(args)
-        if args.cmd == "clone":
-            return clone(args)
         if args.cmd == "open":
             code, out = open_tree(args)
         elif args.cmd == "resolve":
-            code, out = (0, keep_login(args)) if args.keep_login else resolve(args)
+            code, out = resolve(args)
+        elif args.cmd == "keep-login":
+            code, out = 0, keep_login(args)
         elif args.cmd == "ref":
             code, out = ref_on_github(args)
         elif args.cmd == "advance":
@@ -2428,7 +2425,10 @@ def main(argv: list[str] | None = None) -> int:
         out = _shown(out, getattr(args, "source_repo", "") or "")
     except Exception as e:  # noqa: BLE001 - one JSON error line, never a traceback
         print(json.dumps({"status": "error", "message": f"{type(e).__name__}: {e}"}), file=sys.stderr)
-        return 1
+        if args.cmd != "keep-login":
+            return 1
+        code, out = 0, {"status": "not-kept", "source_repo": None,
+                        "warnings": [f"the login of the address was not kept: {type(e).__name__}"]}
     print(json.dumps(out))
     return code
 
