@@ -882,8 +882,10 @@ def upstream(
     patterns = ["HEAD", "refs/tags/*"]
     if not head_ref:
         patterns.append(f"refs/heads/{ref}")
+    # The clone can hold a password, which stays away from the user's credential helper: see _login_options.
+    origin = tree._out(tree._git(source_root, "config", "--get", "remote.origin.url"))
     rc, text, err = _git_capped(
-        source_root, "ls-remote", "--symref", "--", "origin", *patterns, timeout=timeout
+        source_root, *tree._login_options(origin), "ls-remote", "--symref", "--", "origin", *patterns, timeout=timeout
     )
     if rc != 0:
         out["fetch_error"] = tree._last_error(err) if rc is not None else err

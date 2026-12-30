@@ -79,10 +79,11 @@ open
 
   git reads the remote at --source-repo as it is. When the server then asks
   for a login, refuses the one it got or shows that account no repository
-  (`not found`, 403), open, resolve and advance try the address without its
-  login, which git's credential helper answers, and then the login of SKF's
-  clone, when that was made at the same address (scheme, host, port and
-  path). When none works, the first error is reported. A password from
+  (`not found`, 403, or what ssh says), open, resolve and advance try the
+  address without its login, which git's credential helper answers, and then
+  the login of SKF's clone, when that was made at the same address (scheme,
+  host, port and path). Until the last of them, git starts no program that
+  asks the user. When none works, the first error is reported. A password from
   --source-repo or the clone never reaches that helper before the server
   took it, and the clone's never does. No other file of SKF's holds a login:
   run.json and every message have the address without it.
@@ -589,7 +590,8 @@ def _resolve_outside_cwd(command: str) -> str | None:
 # and REF_RE (skf-github-fetch.py reaches it through skf-github-probe.py's
 # _sibling() for _run, _resolve_outside_cwd and REF_RE), skf-fetch-temporal.py
 # for parse_remote, _run, _resolve_outside_cwd, _rmtree and
-# _is_link_or_junction, skf-source-root.py for parse_remote,
+# _is_link_or_junction, skf-check-workspace-drift.py for _git, _out and
+# _login_options too, skf-source-root.py for parse_remote,
 # skf-detect-registry.py and skf-disqualify-candidates.py for _git, the
 # second for _addresses too,
 # skf-extract-public-api.py for _git and _resolve_outside_cwd,
@@ -706,9 +708,10 @@ def _out_of_time() -> bool:
     return _cap(1.0) is None
 
 
-def _late(reason: str | None, network_reasons: tuple, local_reasons: tuple) -> bool:
-    """True when the time limit, not the reason itself, explains a failure."""
-    return (reason in network_reasons and _expired()) or (reason in local_reasons and _out_of_time())
+def _late(reason: str | None, network_reasons: tuple, local_reasons: tuple, said: str = "") -> bool:
+    """True when the time limit, not the reason itself or a refusal that `said` holds, explains a failure."""
+    return not another_login_may_read(said) and (
+        (reason in network_reasons and _expired()) or (reason in local_reasons and _out_of_time()))
 
 
 def _stop(proc: subprocess.Popen, windows: bool = os.name == "nt") -> bool:
@@ -784,8 +787,8 @@ KILLED = -3
 
 
 def _git(cwd: str | Path, *args: str, timeout: float = LOCAL_TIMEOUT_SEC, network: bool = False,
-         limited: bool = True) -> tuple[int, bytes, str] | None:
-    """Run `git -C <cwd> <args>` with no hooks and the git location variables removed.
+         limited: bool = True, env: dict | None = None) -> tuple[int, bytes, str] | None:
+    """Run `git -C <cwd> <args>` with no hooks and the git location variables removed, those of `env` added.
 
     Returns None when git cannot be found (or only as a shim in CWD) or
     cannot start, (-1, b"", "timeout") when the time limit leaves no time
@@ -805,7 +808,7 @@ def _git(cwd: str | Path, *args: str, timeout: float = LOCAL_TIMEOUT_SEC, networ
         timeout = min(timeout, FINAL_READ_SEC)
     try:
         returncode, stdout, stderr, killed = _run([exe, "-c", f"core.hooksPath={os.devnull}", "-C", str(cwd),
-                                                   *args], timeout)
+                                                   *args], timeout, env)
     except (OSError, ValueError):
         return None
     if returncode is None:
@@ -986,7 +989,11 @@ class _Remote:
         self.given = self.url = _url(source_repo, parsed)
         self.clone = clone
         self.worked = self.refused = False  # what git answered at `url`, and at `given`
-        self._left = self._others()
+
+    @functools.cached_property
+    def _left(self) -> list[str]:
+        """The other addresses that are still to try."""
+        return list(self._others())
 
     def _others(self):
         bare = _addresses().without_login(self.given, page=False)
@@ -1003,7 +1010,7 @@ class _Remote:
         """Turn to the next address, once the server refused this one; False, and back to the first, when none is
         left."""
         self.refused, self.worked = True, False
-        self.url = next(self._left, self.given)
+        self.url = self._left.pop(0) if self._left else self.given
         return self.url != self.given
 
     def options(self) -> list[str]:
@@ -1013,17 +1020,19 @@ class _Remote:
 
     def git(self, cwd: str | Path, *args, timeout: float) -> tuple[int, bytes, str] | None:
         """git's answer to a call on the network; this remote among `args` stands for its address. The first error when
-        no address works."""
+        no address works. Nobody is asked for a password while another address is left, which may need none: an empty
+        GIT_ASKPASS keeps git from core.askPass too, and ssh reads the other."""
         def ask():
+            silent = {"GIT_ASKPASS": "", "SSH_ASKPASS": ""} if self._left else None
             return _git(cwd, *self.options(), *(self.url if arg is self else arg for arg in args), timeout=timeout,
-                        network=True)
+                        network=True, env=silent)
         first = answer = ask()
         if _refused(first):
             while self.next():
                 answer = ask()
                 if answer is None or answer[0] <= 0:  # it worked, or the time limit ended it
                     break
-            else:
+            if not _ok(answer):
                 answer = first
         self.worked |= _ok(answer)
         return answer
@@ -1491,7 +1500,7 @@ def open_tree(args: argparse.Namespace) -> tuple[int, dict]:
         ref = ref.lower()
 
     def _unavailable_or_late(reason: str, message: str) -> tuple[int, dict]:
-        if _late(reason, _OPEN_NETWORK_LATE, _OPEN_LOCAL_LATE):
+        if _late(reason, _OPEN_NETWORK_LATE, _OPEN_LOCAL_LATE, message):
             reason = "timed-out"
             message = (f"Reading {ref} of {source_repo} did not finish within the "
                        f"{args.timeout:g}-second time limit; a first fetch of a large repository is slow")
@@ -1700,7 +1709,7 @@ def _resolve(args: argparse.Namespace) -> tuple[int, dict]:
     ref = None
 
     def _unavailable_or_late(reason: str, message: str) -> tuple[int, dict]:
-        if _late(reason, _OPEN_NETWORK_LATE, _OPEN_LOCAL_LATE):
+        if _late(reason, _OPEN_NETWORK_LATE, _OPEN_LOCAL_LATE, message):
             reason = "timed-out"
             message = (f"Reading {ref or target_ref or version or 'HEAD'} of {source_repo} did not finish "
                        f"within the {args.timeout:g}-second time limit; a first fetch of a large repository "
@@ -2359,8 +2368,10 @@ def _read_recorded(args: argparse.Namespace) -> None:
 
 # What git prints, in the C locale, for a repository that asks for a login git does not have or no longer may use.
 _ASKS_LOGIN_RE = re.compile(r"could not read (?:Username|Password)|Authentication failed")
-# And for one that this account may not see, or that is not there: a host does not say which.
-_NOT_SEEN_RE = re.compile(r"repository '.*' not found|returned error: 40[34]\b")
+# And for one that this account may not see, or that is not there: a host does not say which. The last three are ssh's,
+# to which an `insteadOf` of the user can send an https address.
+_NOT_SEEN_RE = re.compile(r"repository '.*' not found|returned error: 40[34]\b|Permission denied \(|"
+                          r"Repository not found\.|Could not read from remote repository")
 LOGIN_REMEDY = (". {why} Skill Forge takes the login out of the files of your project, so let git have it, from a "
                 "credential helper (on github.com, `gh auth setup-git`) or through the ssh address as source_repo, "
                 "until `git ls-remote {address}` works in a terminal without asking")

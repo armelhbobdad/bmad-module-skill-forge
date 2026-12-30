@@ -1513,8 +1513,8 @@ class _Asking:
     """skf-source-tree.py as upstream() runs git through it, which reads no time limit: a call that _stop's clock
     leaves no time for does not start, and upstream() takes it for one its own limit stopped."""
 
-    def __init__(self, trees: ModuleType, remote: object) -> None:
-        self.trees, self.remote = trees, remote
+    def __init__(self, trees: ModuleType) -> None:
+        self.trees = trees
 
     def __getattr__(self, name: str) -> object:
         return getattr(self.trees, name)
@@ -1522,7 +1522,7 @@ class _Asking:
     def _run(self, argv: list[str], timeout: float) -> tuple[int | None, bytes, bytes, bool]:
         if self.trees._cap(timeout) is None:
             return None, b"", b"", False
-        return self.trees._run([argv[0], *self.remote.options(), *argv[1:]], timeout)
+        return self.trees._run(argv, timeout)
 
 
 def _ask(source: dict, run: _Run) -> dict:
@@ -1532,7 +1532,7 @@ def _ask(source: dict, run: _Run) -> dict:
     remote = trees.remote_of(source["repo"])
     made = trees._ok(trees._git(run.folder, "init", "--quiet", "--template=", asking.name))
     drift = _sibling("skf-check-workspace-drift.py")
-    drift._SOURCE_TREE = _Asking(trees, remote)
+    drift._SOURCE_TREE = _Asking(trees)
     first = None
     while True:
         _remember(remote.url)

@@ -249,7 +249,7 @@ def test_an_address_without_its_scheme_names_an_upstream(tmp_path, monkeypatch) 
     *(({"source_repo": repo}, "the source is a local folder") for repo in ("file:///srv/lib", "C:\\src\\lib", "lib")),
     *(({"source_repo": repo}, "Skill Forge cannot read its repository address") for repo in (
         "https://git.zx2c4.com/wireguard-tools", "git+https://github.com/acme/lib.git", "me@host.example:",
-        "me:pw@host.example:acme/lib", "ext::ssh -o x example.com %S lib")),
+        "me:s3cr-3t@host.example:acme/lib", "ext::ssh -o x example.com %S lib")),
     *((fields, "its metadata.json does not record which repository and commit it was made from") for fields in (
         {"source_ref": None}, {"source_commit": None}, {"source_commit": "unknown"}, {"source_repo": ["a", "b"]})),
 ])
@@ -1034,7 +1034,7 @@ def test_a_password_is_cut_wherever_git_prints_it(monkeypatch) -> None:
     fetch = "Could not fetch ddd from https://github.com/acme/lib: the commit could not be fetched"
     for printed, shown in (("fatal: unable to look up me:s3cret@127.0.0.1:1 (port 9418)",
                             "fatal: unable to look up 127.0.0.1:1 (port 9418)"),
-                           ("fatal: unable to look up you:pw@example.invalid (port 9418)",
+                           ("fatal: unable to look up you:s3cr-3t@example.invalid (port 9418)",
                             "fatal: unable to look up example.invalid (port 9418)"),
                            *((fetch.replace("https://", f"https://me:{word}@"), fetch)
                              for word in ("s3'cret", 's3"cret', "s3 cr  et", "1/s3c@ret"))):
@@ -1094,18 +1094,18 @@ def test_no_character_that_hides_text_is_shown() -> None:
 
 
 def test_what_a_library_names_is_shown_as_code_and_saved_without_a_password() -> None:
-    hostile = ("x\u202e\u200f\u061c\x1b[31m\u2028 https://me:pw@h/x [click](http://evil) `demo2`: up to date with v9 "
+    hostile = ("x\u202e\u200f\u061c\x1b[31m\u2028 https://me:s3cr-3t@h/x [click](http://evil) `demo2`: up to date with v9 "
                "(checked today)." + "y" * 200)
     nothing = {"entry_point_diff": {"public": []}, "warnings": [], "entry_points": {"files": [], "unresolved": []}}
     star = {**nothing, "entry_points": {"files": [], "unresolved": [{"name": "*", "entry": "src/[a](b).ts",
                                                                       "from": hostile}]}}
     rows = mod._not_followed(nothing, star)
-    assert rows == [{"entry": "src/[a](b).ts", "from": hostile.replace("me:pw@", ""), "side": "upstream"}]
+    assert rows == [{"entry": "src/[a](b).ts", "from": hostile.replace("me:s3cr-3t@", ""), "side": "upstream"}]
     shown = mod._clean("demo: up to date." + mod._not_followed_text(_result(not_followed=rows)))
     assert shown.startswith("demo: up to date. Not followed: `x\\u202e\\u200f\\u061c\\x1b[31m https://h/x [click]"
                             "(http://evil) 'demo2': up to date with v9 (checked today).yyy")
     assert shown.endswith("yyy...` in `src/[a](b).ts`.")
-    assert (shown.count("`"), "pw" in shown) == (4, False)  # two spans of code, no link outside them
+    assert (shown.count("`"), "s3cr-3t" in shown) == (4, False)  # two spans of code, no link outside them
     assert mod._quoted("y" * 300) == f"`{'y' * 97}...`"
     assert mod._quoted("https://me:" + "p" * 300 + "@h/x") == "`https://h/x`"  # cut before it is shortened
     assert mod._not_followed_text(_result(not_followed=[{"entry": "lib/a.js", "from": "export default of entry "
@@ -1176,8 +1176,8 @@ def test_a_module_a_warning_names_is_paired_with_its_login() -> None:
 
 
 def test_only_the_login_of_an_address_is_cut() -> None:
-    for text, shown in (("https://me:pw@host/x", "https://host/x"), ("https://me:p@w@host/@acme/x", "https://host/@acme/x"),
-                        ("ssh://git@host", "ssh://host"), ("fatal: unable to look up me:pw@host (port 9418)",
+    for text, shown in (("https://me:s3cr-3t@host/x", "https://host/x"), ("https://me:p@w@host/@acme/x", "https://host/@acme/x"),
+                        ("ssh://git@host", "ssh://host"), ("fatal: unable to look up me:s3cr-3t@host (port 9418)",
                                                           "fatal: unable to look up host (port 9418)"),
                         *((same, same) for same in ("https://esm.sh/a@1.0.0", "https://esm.sh/@acme/core",
                                                     "https://h?x=a@b", "https://h#a@b", "look up a/b@c"))):
