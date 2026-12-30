@@ -136,6 +136,7 @@ Export Skill warns that a file `holds the login or the key of a source address` 
 
 - a `[MANUAL]` block, which each update and export names until the login is out of it;
 - `skill-brief.yaml` and `evidence-report.md` in the skill's forge data folder. The brief loses the login when Brief Skill writes it next, too: open it with `@Ferris BS` and approve it;
+- `forge-tier.yaml`, and an analysis report with the `analyze-source-units-*.json` beside it;
 - an older version folder, which `@Ferris DS <name>` removes;
 - the git history, and each copy you published.
 

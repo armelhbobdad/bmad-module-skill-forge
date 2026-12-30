@@ -1044,8 +1044,8 @@ def _drop_logins(brief: dict[str, Any]) -> tuple[list[tuple[str, str]], list[str
         if any(was != now for was, now in pairs):
             notes.append(f"{field} is written without its login: a brief holds no login and no key of an address" + (
                 ", and Skill Forge reads no page behind one" if pages else
-                ". When the repository is private, let git have its login, from a credential helper or through the ssh "
-                "address, before Create Skill reads it"))
+                ". When the repository is private and Skill Forge's own clone does not keep the login, let git have it "
+                "from a credential helper or through the ssh address, before Create Skill reads it"))
         if any(unsure(was, now) for was, now in pairs):
             notes.append(f"{field} still holds an `@` that Skill Forge cannot tell from the end of a login: when a "
                          "password or a token stands before it, take it out of the brief by hand")

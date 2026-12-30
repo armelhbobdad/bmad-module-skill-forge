@@ -45,7 +45,7 @@ Leave the draft in place and go on to the check's finished-brief step (gather-in
 
 Write one JSON object with every field the run holds so far:
 
-- From step 1 (§8): `target_repo` and each `doc_urls` address without a login before its host, `source_type`, `source_authority`, `target_version` (if set), `target_ref` (if set), `doc_urls` (if collected), `intent`, `scope_hint`, `scope_note_candidates` (if any), `description` (the accepted text), and `forge_tier`, `tier_source` (for diagnostics).
+- From step 1 (§8): `target_repo`, `source_type`, `source_authority`, `target_version` (if set), `target_ref` (if set), `doc_urls` (if collected), `intent`, `scope_hint`, `scope_note_candidates` (if any), `description` (the accepted text), and `forge_tier`, `tier_source` (for diagnostics). Write each address without the `<user>:<password>@` or `<token>@` before its host.
 - After step 3 (§5c), the same fields plus the scope: `language`, `detected_version` (step 2's, or null), `analysis_ref`, `monorepo_workspace` (if set), `scripts_intent`, `assets_intent`, and `scope` with `type`, `include`, `exclude`, `notes` and, when set, `tier_a_include`, `rationale`, `registry_path`, `ui_variants` and `demo_patterns`.
 - At step 4 (§4), the same fields as after step 3, with the adjustment applied.
 

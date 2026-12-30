@@ -74,7 +74,7 @@ KEPT = [CLEAN, *SSH_USERS, "acme/widgets", "acme/widgets@v1.0", "npm:@acme/widge
         *(f"{CLEAN}{tail}" for tail in (
             "?q=is%3Aopen&page=2", "?tab=readme&x=1", "?monkey=1#ref=main", "?tokenizer=a", "?code=s", "?sort_key=a", "?a", "&b",
             f"?x={COMMIT}", f"#{COMMIT}", "?ref=release20250101T1200Z", "#section_1_installing_the_library", "#npm-tokens-2-0",
-            "#global-configuration-options-v2")),
+            "#global-configuration-options-v2", "#token", "?auth", "#pass-a-token", "?token=")),
         f"https://{HOST}/acme/C%23Lib.git", f"https://{HOST}/acme/R%26D.git", f"https://{HOST}/acme/R&D.git",
         f" {CLEAN}#readme ", "https://[::1]/docs/react@18/index.html", "https://[2001:db8::1]:8443/acme/widgets@v2.git",
         "/srv/a@b?c", "./a@b.c/d", "../user:pw@h.test/x", "~/user:pw@h.test/x", "C:\\src\\a@b",
@@ -221,7 +221,8 @@ def test_every_form_of_that_login_goes_and_nothing_beside_it(known, text, left):
         LOGIN, f"https://{TOKEN}@{HOST}/a/b.git", f"https://glpat-{TOKEN}@{HOST}/a/b", f"ssh://git:s3cr-3t@{HOST}/a/b",
         f"git:s3cr-3t@{HOST}:a/b", f"https://user:s3/cr-3t@{HOST}/a/b", f"{CLEAN}?private_token=s3cr-3t", f"{CLEAN};token=s",
         f"{CLEAN}?ghp_{TOKEN}", f"https://{COMMIT}@{HOST}/a/b.git", f"https://ghp_{TOKEN}:x-oauth-basic@{HOST}/a",
-        f"https://{TOKEN}:@{HOST}/a", f"https://jane:%24ecret9@{HOST}/a", "https://user:hunter@h.test/a")),
+        f"https://{TOKEN}:@{HOST}/a", f"https://jane:%24ecret9@{HOST}/a", "https://user:hunter@h.test/a",
+        "https://user:password@h.test/a?token=s")),
     *((address, False) for address in (
         CLEAN, *SSH_USERS, "", "acme/widgets",
         "https://github.com/acme/widgets#readme", "https://github.com/acme/widgets?tab=readme-ov-file",
@@ -234,7 +235,9 @@ def test_every_form_of_that_login_goes_and_nothing_beside_it(known, text, left):
         "https://h.test/a?token=$TOKEN", "https://h.test/a?token=", "https://<token>:x-oauth-basic@h.test/a",
         "https://USERNAME:PAT@h.test/a", "https://$env:GITHUB_PAT@h.test/a", "https://%DEPLOY_TOKEN%@h.test/a",
         "https://x:%DEPLOY_TOKEN%@h.test/a", "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@h.test/a",
-        *(f"https://x:{word}@h.test/a" for word in ("%TOKEN", "(pw)", "--", "_", "xxxx", "username", "your-secret1", "[pw")),
+        *(f"https://x:{word}@h.test/a" for word in (
+            "%TOKEN", "<pw1", "$pw1", "{pw1", "[pw1", "*pw1", "pw1>", "pw1}", "(pw1)", "pw1]", "pw1%", "--", "_", "xxxx", "user",
+            "username", "your-secret1")),
         "https://user:ghp_xxxx@h.test/a", "https://user:[token]@h.test/a", "https://user:my-token@h.test/a"))])
 def test_a_password_a_token_and_a_key_are_told_from_a_name(address, login):
     assert ROOT.holds_login(address) == login
@@ -265,6 +268,7 @@ def test_the_lines_that_hold_a_login_of_a_recorded_address():
             f"https://user:s3cr-3t@x{HOST}/acme/widgets", f"https://<user>:<pw>@{HOST}/acme/widgets",
             f"https://<user>@{HOST}/acme/widgets", f"https://jane@{HOST}/acme/widgets",
             f"git@{HOST}:acme/widgets", f"ssh://git@{HOST}/acme/widgets",
+            f"https://x-access-token:${{{{ secrets.GITHUB_TOKEN }}}}@{HOST}/acme/widgets",
             f"https://u:$PW@{HOST}/acme/widgets", f"{CLEAN}#readme", f"https://a.test/x:y@z {CLEAN}", "a = b@c"]
     assert len(held) < len(free)
     text = "\n".join(line for pair in zip(held + [""] * (len(free) - len(held)), free) for line in pair)
@@ -854,6 +858,7 @@ def test_an_update_knows_the_address_of_a_repository_by_its_skill(address, clean
     ran = _updated(package)
     now = json.loads((package / "metadata.json").read_text(encoding="utf-8"))
     assert (now["source_repo"], now["source_root"]) == (clean, clean), ran.stderr
+    assert "source-login: this update took" in ran.stdout
     assert (package / "references" / "a.md").read_text(encoding="utf-8") == f"see {clean}\n"
     assert [issue["field"] for issue in _logins_that_export_names(package)] == ["SKILL.md"]
 
