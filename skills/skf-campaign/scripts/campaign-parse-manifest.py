@@ -97,6 +97,12 @@ import yaml
 # Shipped scripts are consumer files, not a place for interpreter caches.
 sys.dont_write_bytecode = True
 
+# What a message says of an address or of broken YAML, with no login in it.
+_spec = importlib.util.spec_from_file_location(
+    "campaign_messages", Path(__file__).resolve().with_name("campaign-messages.py"))
+messages = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(messages)
+
 BRIEF_KEYS = ("campaign_name", "quality_gate", "architecture_doc_path", "notes")
 TARGET_KEYS = ("name", "repo_url", "tier", "pin", "depends_on")
 SHARED_SCRIPTS = Path(__file__).resolve().parent.parent.parent / "bmod-skf" / "scripts"
@@ -104,6 +110,8 @@ STACK_SUFFIX = "-stack"
 CAPSTONE_SUFFIX = "-campaign"
 # The capstone's suffix when `-campaign` would give the project's own stack.
 ALTERNATE_SUFFIX = "-capstone"
+# What a refused address is followed by when the message does not show it as it was typed.
+LOGIN_LEFT_OUT = ". It was given with a login or a key, which is left out here: give the address without it"
 # An owner or repository segment of a GitHub URL.
 SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
@@ -132,6 +140,7 @@ def canonical_repo_url(repo_url: str) -> Tuple[Optional[str], Optional[str]]:
     (`git@github.com:o/r` or `ssh://git@github.com/o/r`) and `owner/repo`.
     """
     url = repo_url.strip()
+    repo_url = messages.address(repo_url)  # from here on it is only quoted
     ssh = re.match(r"^(?:ssh://)?git@([^:/\s]+)[:/](.*)$", url)
     if ssh:
         host, path = ssh.group(1), ssh.group(2)
@@ -244,7 +253,7 @@ class _Collector:
         self.seen: set = set()
 
     def error(self, where: Dict[str, Any], message: str) -> None:
-        self.errors.append({**where, "message": message})
+        self.errors.append({**where, "message": messages.quoted(message)})
 
     def add(self, where: Dict[str, int], target: Dict[str, Any]) -> None:
         name, repo_url, tier, pin = target["name"], target["repo_url"], target["tier"], target["pin"]
@@ -254,7 +263,8 @@ class _Collector:
             return
         canonical, problem = canonical_repo_url(repo_url)
         if canonical is None:
-            self.error(where, problem)
+            left_out = "" if messages.address(repo_url) == repo_url else LOGIN_LEFT_OUT
+            self.error(where, problem + left_out)
             return
         target["repo_url"] = canonical
         if not name:
@@ -436,7 +446,7 @@ def run(path: str, brief: bool = False) -> int:
         try:
             data = yaml.safe_load(text)
         except yaml.YAMLError as exc:
-            return _fail("BRIEF_PARSE_ERROR", f"Brief is not valid YAML: {exc}")
+            return _fail("BRIEF_PARSE_ERROR", f"Brief is not valid YAML: {messages.yaml_problem(exc)}")
         if not isinstance(data, dict):
             return _fail("BRIEF_PARSE_ERROR", "Brief is not a YAML mapping")
         result = parse_brief(data)
@@ -453,7 +463,7 @@ def run_stack_name(state_file: str, project_name: Optional[str] = None) -> int:
     try:
         state = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
-        return _fail("STATE_PARSE_ERROR", f"Failed to parse state file: {exc}")
+        return _fail("STATE_PARSE_ERROR", f"Failed to parse state file: {messages.yaml_problem(exc)}")
     if not isinstance(state, dict) or not isinstance(state.get("campaign"), dict):
         return _fail("STATE_PARSE_ERROR", "State file has no campaign mapping")
     _emit({"stack_name": stack_name(state["campaign"].get("name"), project_name)})

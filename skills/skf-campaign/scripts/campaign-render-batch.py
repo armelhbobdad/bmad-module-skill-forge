@@ -93,6 +93,12 @@ import yaml
 # Shipped scripts are consumer files, not a place for interpreter caches.
 sys.dont_write_bytecode = True
 
+# What a message says of an address or of broken YAML, with no login in it.
+_spec = importlib.util.spec_from_file_location(
+    "campaign_messages", Path(__file__).resolve().with_name("campaign-messages.py"))
+messages = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(messages)
+
 GATE_SCRIPT = Path(__file__).resolve().with_name("campaign-quality-gate.py")
 RESOLVE_PACKAGE_SCRIPT = Path(__file__).resolve().parent.parent.parent / "bmod-skf" / "scripts" / "skf-resolve-package.py"
 SHARED_SCRIPTS = RESOLVE_PACKAGE_SCRIPT.parent
@@ -259,8 +265,8 @@ def join_results(batch_map: Dict[str, Any], batch_summary: Dict[str, Any]) -> Di
         result = by_batch.get(entry["batch"])
         if result is not None and result.get("target") != entry["target"]:
             raise ValueError(
-                f"batch {entry['batch']} is `{result.get('target')}` in the summary but "
-                f"`{entry['target']}` in the map: the summary belongs to another batch file"
+                f"batch {entry['batch']} is `{messages.address(result.get('target'))}` in the summary but "
+                f"`{messages.address(entry['target'])}` in the map: the summary belongs to another batch file"
             )
         row: Dict[str, Any] = {
             "skill": entry["skill"],
@@ -307,7 +313,7 @@ def run(
     try:
         state = _load_yaml_mapping(state_file)
     except (yaml.YAMLError, ValueError) as exc:
-        return _err(f"Failed to parse state YAML: {exc}", "STATE_PARSE_ERROR", 2)
+        return _err(f"Failed to parse state YAML: {messages.yaml_problem(exc)}", "STATE_PARSE_ERROR", 2)
 
     # Brief problems preserve step-06's missing-brief HALT (exit 8): repo_urls
     # live only in the brief, so a missing/unreadable/corrupt brief is fatal here.
@@ -318,7 +324,7 @@ def run(
     except OSError as exc:
         return _err(f"Brief unreadable: {exc}", "missing-brief", 8)
     except (yaml.YAMLError, ValueError) as exc:
-        return _err(f"Brief unparseable: {exc}", "missing-brief", 8)
+        return _err(f"Brief unparseable: {messages.yaml_problem(exc)}", "missing-brief", 8)
 
     try:
         skip = _skip_list(directive_file)

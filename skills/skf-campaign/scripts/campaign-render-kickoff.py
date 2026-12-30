@@ -218,11 +218,22 @@ def _field_value(key: str, value: Any) -> str:
     return str(value)
 
 
+@functools.cache
+def _messages() -> Any:
+    """campaign-messages.py, loaded on first use: what is said of an address or of broken YAML, with no login in it."""
+    spec = importlib.util.spec_from_file_location(
+        "campaign_messages", Path(__file__).resolve().with_name("campaign-messages.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def _brief_summary(skill_name: str, target: Optional[Dict[str, Any]]) -> str:
     if not target:
         return f"The campaign brief has no target entry for `{skill_name}`."
     keys = [k for k in BRIEF_FIELDS if k in target] + [k for k in target if k not in BRIEF_FIELDS]
-    return "\n".join(f"- `{key}`: {_field_value(key, target[key])}" for key in keys)
+    shown = {**target, "repo_url": _messages().address(target.get("repo_url"))}
+    return "\n".join(f"- `{key}`: {_messages().quoted(_field_value(key, shown[key]))}" for key in keys)
 
 
 def _bullet(text: str) -> str:
@@ -325,7 +336,7 @@ def render_kickoff(
         "{{skill_tier}}": str(skill.get("tier", "")),
         "{{pin}}": skill.get("pin") or "latest",
         "{{commit_sha}}": skill.get("commit_sha") or "unknown",
-        "{{repo_url}}": repo_url,
+        "{{repo_url}}": _messages().address(repo_url),
         "{{workarounds_list}}": _workarounds_list(wa),
         "{{dependency_status_table}}": _dependency_status_table(skill, skill_map),
         "{{brief_summary}}": _brief_summary(skill_name, target),
@@ -413,7 +424,7 @@ def run(
         state = yaml.safe_load(texts["State"])
         brief = yaml.safe_load(texts["Brief"])
     except yaml.YAMLError as exc:
-        return _err(f"Failed to parse YAML: {exc}", "PARSE_ERROR")
+        return _err(f"Failed to parse YAML: {_messages().yaml_problem(exc)}", "PARSE_ERROR")
     if not isinstance(state, dict) or not isinstance(brief, dict):
         return _err("State and brief must each be a YAML mapping", "PARSE_ERROR")
 

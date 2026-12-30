@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -48,6 +49,15 @@ from typing import Any
 
 import yaml
 from jsonschema import Draft7Validator, FormatChecker
+
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
+# What a message says of an address or of broken YAML, with no login in it.
+_spec = importlib.util.spec_from_file_location(
+    "campaign_messages", Path(__file__).resolve().with_name("campaign-messages.py"))
+messages = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(messages)
 
 DEFAULT_SCHEMA_PATH = Path(__file__).resolve().parent.parent / "assets" / "campaign-state-schema.json"
 
@@ -79,7 +89,7 @@ def _load_yaml_text(text: str) -> tuple[Any, str | None]:
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError as exc:
-        return None, f"State is not valid YAML: {exc}"
+        return None, f"State is not valid YAML: {messages.yaml_problem(exc)}"
     if data is None:
         return None, "State file is empty"
     if not isinstance(data, dict):

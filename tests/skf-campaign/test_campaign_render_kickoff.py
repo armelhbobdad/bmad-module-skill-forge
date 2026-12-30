@@ -713,7 +713,8 @@ class TestRun:
         when an entry needs it, instead of calling the helper a missing facts file."""
         script = tmp_path / "skf-campaign" / "scripts" / SCRIPT.name
         script.parent.mkdir(parents=True)
-        script.write_bytes(SCRIPT.read_bytes())
+        for name in (SCRIPT.name, "campaign-messages.py"):
+            (script.parent / name).write_bytes(SCRIPT.with_name(name).read_bytes())
         sf, bf, tf = self._files(tmp_path)
 
         def kickoff(facts: list) -> subprocess.CompletedProcess:

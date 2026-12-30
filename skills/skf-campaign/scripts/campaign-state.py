@@ -290,6 +290,12 @@ import yaml
 # Shipped scripts are consumer files, not a place for interpreter caches.
 sys.dont_write_bytecode = True
 
+# What a message says of an address or of broken YAML, with no login in it.
+_spec = importlib.util.spec_from_file_location(
+    "campaign_messages", Path(__file__).resolve().with_name("campaign-messages.py"))
+messages = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(messages)
+
 HERE = Path(__file__).resolve().parent
 VALIDATE_SCRIPT = HERE / "campaign-validate-state.py"
 DEPS_SCRIPT = HERE / "campaign-deps.py"
@@ -579,7 +585,7 @@ def _brief_template(source: str) -> tuple[str, dict]:
     try:
         mapping = yaml.safe_load(text)
     except yaml.YAMLError as exc:
-        raise StateError(EXIT_INPUT, "brief-template-invalid", f"Brief template is not YAML: {exc}") from exc
+        raise StateError(EXIT_INPUT, "brief-template-invalid", f"Brief template is not YAML: {messages.yaml_problem(exc)}") from exc
     if mapping is None:
         mapping = {}
     if not isinstance(mapping, dict):
@@ -729,7 +735,7 @@ def _checked_pin(skill: dict, pin: str | None) -> None:
     if pin is None or skill["tier"] != "A" or _module(MANIFEST_SCRIPT).VERSION_RE.match(pin):
         return
     raise StateError(EXIT_INPUT, "input-invalid",
-                     f"`{skill['name']}` is Tier A with pin `{pin}`, which is no X.Y.Z version: brief-skill builds "
+                     f"`{skill['name']}` is Tier A with pin `{messages.quoted(pin)}`, which is no X.Y.Z version: brief-skill builds "
                      "a Tier A skill from a release version only (write it in full, such as `1.2.0` or `v1.2.0`, "
                      "or leave it empty for the latest release). Nothing was written.")
 
@@ -740,7 +746,7 @@ def _brief_with_pin(source: str, names: list[str], pin: str | None) -> bytes:
     try:
         brief = yaml.safe_load(text)
     except yaml.YAMLError as exc:
-        raise StateError(EXIT_INPUT, "input-unreadable", f"Brief is not YAML: {exc}") from exc
+        raise StateError(EXIT_INPUT, "input-unreadable", f"Brief is not YAML: {messages.yaml_problem(exc)}") from exc
     targets = brief.get("targets") if isinstance(brief, dict) else None
     if not isinstance(targets, list):
         raise StateError(EXIT_INPUT, "input-unreadable", "Brief is no YAML mapping with a targets list")

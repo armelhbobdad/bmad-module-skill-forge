@@ -127,6 +127,12 @@ import yaml
 # Shipped scripts are consumer files, not a place for interpreter caches.
 sys.dont_write_bytecode = True
 
+# What a message says of an address or of broken YAML, with no login in it.
+_spec = importlib.util.spec_from_file_location(
+    "campaign_messages", Path(__file__).resolve().with_name("campaign-messages.py"))
+messages = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(messages)
+
 HARD_GATES = ("zero-critical-high",)
 SOFT_KEYS = ("soft_target", "soft_fallback")
 GATE_KEYS = ("hard", *SOFT_KEYS)
@@ -204,7 +210,7 @@ def parse_directive(text: str) -> dict[str, Any]:
     for lineno, entry in sections.get("skip list", []):
         match = SKIP_NAME_RE.match(entry)
         if not match:
-            unparsed.append({"section": "Skip List", "line": lineno, "text": entry})
+            unparsed.append({"section": "Skip List", "line": lineno, "text": messages.quoted(entry)})
             continue
         rest = match.group(2).strip()
         if rest.startswith("(") and rest.endswith(")"):
@@ -226,7 +232,7 @@ def parse_directive(text: str) -> dict[str, Any]:
         if len({key.lower() for key, _ in pairs}) < len(pairs):
             pairs = []
         if not pairs:
-            unparsed.append({"section": "Quality Overrides", "line": lineno, "text": entry})
+            unparsed.append({"section": "Quality Overrides", "line": lineno, "text": messages.quoted(entry)})
             continue
         target = campaign if name is None else skills.setdefault(name, {})
         for key, value in pairs:
@@ -332,7 +338,7 @@ def _load_brief(path: str) -> dict[str, Any]:
     try:
         brief = yaml.safe_load(Path(path).read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
-        raise GateError(f"Brief unreadable: {exc}", "BRIEF_UNREADABLE") from exc
+        raise GateError(f"Brief unreadable: {messages.yaml_problem(exc)}", "BRIEF_UNREADABLE") from exc
     if not isinstance(brief, dict):
         raise GateError(f"Brief is not a YAML mapping: {path}", "BRIEF_UNREADABLE")
     return brief
@@ -344,7 +350,7 @@ def _load_state(path: str) -> dict[str, Any]:
     try:
         state = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
-        raise GateError(f"Failed to parse state file: {exc}", "STATE_PARSE_ERROR") from exc
+        raise GateError(f"Failed to parse state file: {messages.yaml_problem(exc)}", "STATE_PARSE_ERROR") from exc
     if not isinstance(state, dict) or not isinstance(state.get("skills"), list):
         raise GateError("State file is not a campaign state (no skills[] list)", "STATE_PARSE_ERROR")
     campaign = state.get("campaign")
