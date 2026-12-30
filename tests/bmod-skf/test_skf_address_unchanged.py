@@ -1,14 +1,15 @@
 """An address, a path, a name or a message without a login and without a key reads as in 14.6.1, to the byte.
 
 addresses_as_in_14_6_1.json holds, for each thing asked, each answer with the places in VALUES or MESSAGES it was given
-for, a long one by its hash. The scripts of 14.6.1 made it, not a hand:
+for. The scripts of 14.6.1 made it, not a hand:
 
     git worktree add --detach <folder> v14.6.1
-    uv run --with pyyaml --with pytest python tests/bmod-skf/test_skf_address_unchanged.py <folder>/skills/bmod-skf/scripts
+    uv run --with pyyaml --with jsonschema --with pytest python tests/bmod-skf/test_skf_address_unchanged.py \\
+        <folder>/skills/bmod-skf/scripts
     npx prettier --write tests/bmod-skf/addresses_as_in_14_6_1.json
 """
 import contextlib
-import hashlib
+import functools
 import importlib.util
 import io
 import json
@@ -19,6 +20,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
+import yaml
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "skills" / "bmod-skf" / "scripts"
 ANSWERS = Path(__file__).with_name("addresses_as_in_14_6_1.json")
@@ -60,6 +62,7 @@ MESSAGES = [
     *(f"{value} gave no answer, see {value}." for value in REPOSITORIES[:12])]
 
 
+@functools.cache
 def _module(scripts, name):
     spec = importlib.util.spec_from_file_location(f"{name.replace('-', '_')}_{abs(hash(str(scripts)))}", scripts / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
@@ -81,11 +84,6 @@ def _call(module, *args, stdin=""):
     finally:
         sys.argv, sys.stdin = argv, given
     return [code or 0, out.getvalue()]
-
-
-def _files(folder):
-    return {path.relative_to(folder).as_posix(): path.read_text(encoding="utf-8")
-            for path in sorted(folder.rglob("*")) if path.is_file()}
 
 
 def _scope(value):
@@ -113,11 +111,9 @@ def _brief(value, **more):
             "scope_exclude": [], "scope_notes": f"of {value}", **more}
 
 
-def answers(scripts, folder):
-    """{what was asked: {value: the answer}} of each function and script that knows of a login."""
-    folder = folder / "above" / "project"  # an answer can name both
-    folder.mkdir(parents=True)
-    os.chdir(folder)
+def asks(scripts, folder):
+    """{what is asked: a function that answers it for one value} of each function and script that knows of a login. An
+    answer holds the addresses and the names a script writes, whether it speaks of a login, and no other of its words."""
     load = lambda name: _module(scripts, name)
     names, tree, root = load("skf-skill-inventory"), load("skf-source-tree"), load("skf-source-root")
     batch, units, briefs = load("skf-disqualify-candidates"), load("skf-count-imports"), load("skf-write-skill-brief")
@@ -138,34 +134,52 @@ def answers(scripts, folder):
         path.mkdir()
         return path
 
+    def of_a_login(said):
+        return bool(re.search(r"\blogin\b|hold a key", said))
+
     def matched(value):
         skill = {"name": "x", "metadata": {"source_repo": value, **_scope(value)}, "skf_skill": True}
         return [[each["match_reason"], each["source_repo"]] for each in names.compute_matches([skill], value)]
 
     def written(value, **more):
-        at = new()
-        said = _call(briefs, "write", "--target", at / "b.yaml", "--from-flat", stdin=json.dumps(_brief(value, **more)))
-        return [*said, _files(at), _call(briefs, "amend", "--target", at / "b.yaml", stdin='{"include": ["lib/**"]}'),
-                _files(at), _call(check, at / "b.yaml") if (at / "b.yaml").exists() else None]
+        path = new() / "b.yaml"
+
+        def held():
+            brief = yaml.safe_load(path.read_text(encoding="utf-8"))
+            return [brief["name"], brief["source_repo"], brief["description"], brief["scope"].get("notes"),
+                    [each["url"] for each in brief.get("doc_urls") or ()]]
+        said = _call(briefs, "write", "--target", path, "--from-flat", stdin=json.dumps(_brief(value, **more)))[1]
+        if not path.exists():
+            return "refused"
+        first = held()
+        said += _call(briefs, "amend", "--target", path, stdin='{"include": ["lib/**"]}')[1]
+        checked = json.loads(_call(check, path)[1])
+        return [first, "the same" if held() == first else held(), checked["valid"], checked["brief"]["source_repo"],
+                of_a_login(said)]
 
     def packaged(value):
         at = new() / "w"
         _package(at, value)
-        first = _call(gate, at, "--export-gate")
+        status = lambda: json.loads(_call(gate, at, "--export-gate")[1])["export_status"]
+        first = status()
         said = _call(update, "metadata", "--metadata", at / "metadata.json", "--skill-md", at / "SKILL.md", "--lists",
                      folder / "lists.json", "--stats", folder / "stats.json", "--generation-date", NOW, "--project-root",
-                     at.parent)
-        return [first, said, _files(at), _call(gate, at, "--export-gate")]
+                     at.parent)[1]
+        data = json.loads((at / "metadata.json").read_text(encoding="utf-8"))
+        return [first, status(), of_a_login(said), data["name"], data["source_repo"], data["description"],
+                data["upstream_files"]["source_repo"], [each["url"] for each in data["doc_sources"]],
+                *((at / name).read_text(encoding="utf-8") for name in ("SKILL.md", "references/a.md", "context-snippet.md"))]
 
     def analyzed(value):
         at = new()
-        filtered = _call(batch, "filter", "--boundaries", "-", "--source-root", folder / "src", "--tree-dir", at,
-                         f"--project-path={value}", stdin='[{"name": "w", "path": "."}]')
+        filtered = json.loads(_call(batch, "filter", "--boundaries", "-", "--source-root", folder / "src", "--tree-dir", at,
+                                    f"--project-path={value}", stdin='[{"name": "w", "path": "."}]')[1])
         (at / "u.json").write_text(json.dumps({"units": [{"project_path": value, "name": "w", "path": "."}]}), encoding="utf-8")
         entry = {"target": value, "manifest_name": None, "name": "w"}
-        return [filtered, _call(units, "units-from", "--units-file", at / "u.json", f"--project-path={value}"),
+        return [filtered["project_path"], [each["name"] for each in filtered["dropped"]],
+                json.loads(_call(units, "units-from", "--units-file", at / "u.json", f"--project-path={value}")[1])["units"],
                 list(batch._matched_name([entry], value, ".", None)),
-                check.check_batch([("c", {"name": "w", "source_repo": value})], [], [value], [str(folder)])]
+                check.check_batch([("c", {"name": "w", "source_repo": value})], [], [value], [str(folder)])["valid"]]
 
     def registered(value):
         at = new() / "forge-tier.yaml"
@@ -173,8 +187,10 @@ def answers(scripts, folder):
         held = [{"source_repo": value, "path": "/a", "skill_name": "w"}, {"source_repo": "b", "path": "/b", "skill_name": "w"}]
         at.write_text(rw.render_forge_tier_yaml(rw._payload_from({"tools": tools, "tier": "Quick"}, ccc_index_registry=held)),
                       encoding="utf-8")
-        return [_call(rw, "register-ccc-index", "--target", at,
-                      stdin=json.dumps({"source_repo": value, "path": "/w", "skill_name": "w"})), _files(at.parent)]
+        said = json.loads(_call(rw, "register-ccc-index", "--target", at,
+                                stdin=json.dumps({"source_repo": value, "path": "/w", "skill_name": "w"}))[1])
+        return [said["source_repo"], said["action"], [[each["source_repo"], each["path"]] for each in yaml.safe_load(
+            at.read_text(encoding="utf-8"))["ccc_index_registry"]]]
 
     def recorded(value):
         at = new()
@@ -183,21 +199,29 @@ def answers(scripts, folder):
         for name, text in texts.items():
             (at / name).write_text(text, encoding="utf-8")
         built = versions.record(at, ".", ["lib", "b"])
-        return [built, versions.compare(built, at)]
+        return [re.findall(r"sha256:(\w{12})", json.dumps(built)), [each["status"] for each in versions.compare(built, at)[0]]]
 
     def said(text, **more):
         at = new() / "skf-quick-skill-20010203-000000"
         at.mkdir()
         _call(envelope, "record", "--run-dir", at, "--warning", text)
         halt = {"halt_reason": "resolution-failure", "phase": "resolve-target:1", "reason": text, **more}
-        _call(envelope, "emit-halt", "--workflow", "skf-quick-skill", "--run-dir", at, "--result-dir", at, stdin=json.dumps(halt))
-        return [re.sub(r"\d{8}-\d{6}(-\d+)?", "<time>", re.sub(r',\s*"cost": \{[^}]*\}', "", each)) for each in _files(at).values()]
+        shown = _call(envelope, "emit-halt", "--workflow", "skf-quick-skill", "--run-dir", at, "--result-dir", at,
+                      stdin=json.dumps(halt))[1]
+        results = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(at.glob("*result*.json"))]
+        results += [json.loads(line.partition("RESULT_JSON: ")[2]) for line in shown.splitlines() if "RESULT_JSON: " in line]
+        return [[each["error"].get("message") or each["error"].get("reason"), each["error"].get("path"), each.get("warnings")]
+                for each in results]
 
     def parsed(value):
         found = tree.parse_remote(value)
         return found and [found, tree._url(value, found), str(tree.clone_path(found).relative_to(tree.workspace_root()))]
 
-    asked = {
+    def in_a_stack(value):
+        fields = stack.metadata_fields({"source_repo": value, **_scope(value)})
+        return [fields["source_repo"], fields["source_repo_basename"]]
+
+    return {
         "recorded as source_repo": lambda value: root.record_repo(value, folder), "matched": matched, "read by git": parsed,
         "recorded as source_root": lambda value: root.record(value, folder), "kind": names.target_kind, "analyzed": analyzed,
         "name": lambda value: list(names.derive_name_with_basis(value)), "clone_url": names.clone_url, "packaged": packaged,
@@ -205,62 +229,71 @@ def answers(scripts, folder):
         "page of a brief": lambda value: written("acme/w", doc_urls=[{"url": value, "label": "a"}]),
         "documentation brief": lambda value: written(value, source_type="docs-only", scope_type="docs-only", scope_include=[],
                                                      doc_urls=[{"url": value, "label": "a"}]),
-        "draft": drafts.target_key, "document": lambda value: docs._recorded_entries([{"url": value}], NOW),
+        "document": lambda value: [each["url"] for each in docs._recorded_entries([{"url": value}], NOW)],
+        "draft": drafts.target_key,
         "Swift package": lambda value: swift.parse_package_swift(f'.package(url: "{value}", from: "1.2.0")')[0],
         "registered": registered, "library versions": recorded, "halt": lambda value: said(f"no {value}", path=value),
-        "quick": lambda value: list(quick._recorded(value, value, str(folder))),
-        "in a stack": lambda value: stack.metadata_fields({"source_repo": value, **_scope(value)}),
+        "quick": lambda value: list(quick._recorded(value, value, str(folder))), "in a stack": in_a_stack, "message": said,
         "licence": lambda value: licence._source_name({"source_repo": value, "source_commit": "abc"})}
 
-    def answer(ask, value):
-        try:
-            return ask(value)
-        except Exception as error:  # noqa: BLE001 - a refusal is an answer too
-            return f"{type(error).__name__}: {error}"
 
-    results = {name: {value: answer(ask, value) for value in VALUES if value not in PAGES or name not in NO_PAGE}
-               for name, ask in asked.items()}
-    results["message"] = {text: said(text) for text in MESSAGES}
+def _given(asked):
+    """The values that this is asked of."""
+    return MESSAGES if asked == "message" else [value for value in VALUES if value not in PAGES or asked not in NO_PAGE]
+
+
+def answers(ask, values, folder):
+    """{value: the answer}, as a text without the folder of this run."""
     places = [(place, name) for path, name in ((folder, "<folder>"), (folder.parent, "<above>"), (Path.home(), "<home>"))
               for place in (json.dumps(str(path))[1:-1], str(path), path.as_posix())]
 
-    def shown(value, answer):
-        text = json.dumps(answer, ensure_ascii=False, sort_keys=True, default=str)
+    def answer(value):
+        try:
+            text = json.dumps(ask(value), ensure_ascii=False, sort_keys=True, default=str)
+        except Exception as error:  # noqa: BLE001 - a refusal is an answer too
+            text = json.dumps(type(error).__name__)
         for place, name in places:
             text = text.replace(place, name)
-        text = re.sub(r"\d{4}-\d\d-\d\dT[\d:.]+(?:Z|\+00:00)", "<time>", re.sub(r"<folder>/\d+", "<folder>/n", text))
         return text.replace(json.dumps(value)[1:-1], "<value>") if len(value) > 3 else text
 
-    return {name: {value: shown(value, given) for value, given in found.items()} for name, found in results.items()}
+    return {value: answer(value) for value in values}
 
 
-def _short(answer):
-    return answer if len(answer) < 200 else f"sha256:{hashlib.sha256(answer.encode()).hexdigest()}"
+def _project(folder):
+    """A folder to ask in: an answer can name it and the one above."""
+    folder = folder / "above" / "project"
+    folder.mkdir(parents=True)
+    os.chdir(folder)
+    return folder
+
+
+RECORDED = json.loads(ANSWERS.read_text(encoding="utf-8")) if ANSWERS.exists() else {}
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the recorded answers hold the paths of a POSIX system")
-def test_what_holds_no_login_reads_as_in_14_6_1(tmp_path, monkeypatch):
+@pytest.mark.parametrize("asked, part, parts", [
+    (asked, part, parts) for asked in RECORDED for parts in (3 if "brief" in asked else 1,) for part in range(parts)])
+def test_what_holds_no_login_reads_as_in_14_6_1(asked, part, parts, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     for name in ("SKF_WORKSPACE", "HOME"):
         monkeypatch.setenv(name, str(tmp_path / name))
-    now = answers(SCRIPTS, tmp_path)
-    was = {name: {(MESSAGES if name == "message" else VALUES)[place]: answer for answer, places in groups for place in places}
-           for name, groups in json.loads(ANSWERS.read_text(encoding="utf-8")).items()}
-    assert {name: len(found) for name, found in was.items()} == {
-        name: len(MESSAGES) if name == "message" else len(VALUES) - len(PAGES if name in NO_PAGE else []) for name in now}
-    moved = [(name, value, was[name][value], answer) for name, found in now.items() for value, answer in found.items()
-             if was[name][value] != _short(answer)]
-    assert not moved, "\n".join(f"{name}: {value}\n  was {old}\n  now {new}" for name, value, old, new in moved[:5])
+    folder = _project(tmp_path)
+    all_of_them, values = asks(SCRIPTS, folder), MESSAGES if asked == "message" else VALUES
+    was = {values[place]: answer for answer, places in RECORDED[asked] for place in places}
+    assert set(all_of_them) == set(RECORDED) and set(was) == set(_given(asked))
+    now = answers(all_of_them[asked], sorted(was)[part::parts], folder)
+    moved = [(value, was[value], answer) for value, answer in now.items() if was[value] != answer]
+    assert not moved, "\n".join(f"{value}\n  was {old}\n  now {new}" for value, old, new in moved[:5])
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as made:
         os.environ.update({name: str(Path(made) / name) for name in ("SKF_WORKSPACE", "HOME")})
-        lines = []
-        for asked, results in answers(Path(sys.argv[1]).resolve(), Path(made)).items():
+        lines, folder = [], _project(Path(made))
+        for asked, ask in asks(Path(sys.argv[1]).resolve(), folder).items():
             same = {}
-            for value, answer in results.items():
-                same.setdefault(_short(answer), []).append((MESSAGES if asked == "message" else VALUES).index(value))
+            for value, answer in answers(ask, _given(asked), folder).items():
+                same.setdefault(answer, []).append((MESSAGES if asked == "message" else VALUES).index(value))
             groups = ",\n".join(f"    {json.dumps(each)}" for each in same.items())
             lines.append(f"  {json.dumps(asked)}: [\n{groups}\n  ]")
         ANSWERS.write_text("{\n" + ",\n".join(lines) + "\n}\n", encoding="utf-8")

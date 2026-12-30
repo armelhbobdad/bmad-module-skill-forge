@@ -96,7 +96,10 @@
       "[[\"git.example.test\", [\"cgit\", \"widgets.git\"], \"?h=main\"], \"<value>\", \"repos/git.example.test/cgit/widgets.git/?h=main\"]",
       [22]
     ],
-    ["sha256:c52644b4dcf677cfac7ae207d3bd81b38e605af344d7e917ef12d96168dfcc0d", [23]],
+    [
+      "[[\"git.example.test\", [\"cgit\", \"widgets.git\", \"commit\"], \"?id=0123456789abcdef0123456789abcdef01234567\"], \"<value>\", \"repos/git.example.test/cgit/widgets.git/commit/?id=0123456789abcdef0123456789abcdef01234567\"]",
+      [23]
+    ],
     ["null", [24, 34, 40, 41, 43, 44, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87]],
     ["[[\"git.example.test\", [\"acme\"], \"widgets.git#v1.0\"], \"<value>\", \"repos/git.example.test/acme/widgets.git#v1.0\"]", [25]],
     ["[[\"git.example.test\", [\"Acme.C#\"], \"Alpha\"], \"<value>\", \"repos/git.example.test/Acme.C#/Alpha\"]", [26]],
@@ -148,18 +151,17 @@
   ],
   "analyzed": [
     [
-      "sha256:49a36325888d43335f155daed2a045bfa346b2b8873a81a00f3c8dd1310f4e63",
+      "[\"<value>\", [\"w\"], [{\"name\": \"w\", \"path\": \".\"}], [\"w\", \"\"], true]",
       [
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
-        35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 69, 70, 71, 72, 75, 78, 79, 80, 81, 82, 83, 86, 87
+        35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 69, 70, 71, 72, 75, 78, 79, 80, 81, 82, 83, 85, 86, 87
       ]
     ],
-    ["sha256:db96aa92f876a5b26d8fab16549b86ac16a6df2a02a507e2ae42628903d495eb", [73]],
-    ["sha256:061b0c143431d40bc755a3f991c50855637622ede59ea4f26bca0c7c31d91db7", [74]],
-    ["sha256:376355bcb11cf9098aec0b349c24fed32b567128e1d245f4bd58326b07299928", [76]],
-    ["sha256:03624de72a77dc09f399f91762757315c0aa490340b9fd4ef2eb80fc4ad9e59e", [77]],
-    ["sha256:c84b6921c897ec02a6fdf237a37a104c83dcc494e73f9a13a21736631017778c", [84]],
-    ["sha256:cadcbbafd05cf5e9172544abd4f39b4fe8511477a3b4f1773be7ea80adde1df5", [85]]
+    ["[\"lib\", [\"w\"], [{\"name\": \"w\", \"path\": \".\"}], [\"w\", \"\"], true]", [73]],
+    ["[\"C#\", [\"w\"], [{\"name\": \"w\", \"path\": \".\"}], [\"w\", \"\"], true]", [74]],
+    ["[\"a?b\", [\"w\"], [{\"name\": \"w\", \"path\": \".\"}], [\"w\", \"\"], true]", [76]],
+    ["[\"\", [\"w\"], [{\"name\": \"w\", \"path\": \".\"}], [\"w\", \"\"], true]", [77]],
+    ["[\".\", [\"w\"], [{\"name\": \"w\", \"path\": \".\"}], [\"w\", \"\"], true]", [84]]
   ],
   "name": [
     ["[\"widgets\", \"target\"]", [0, 1, 2, 15, 21, 29, 30, 34, 35, 37, 39, 42, 45, 69, 71, 80]],
@@ -225,24 +227,40 @@
   ],
   "packaged": [
     [
-      "sha256:63e7314197bca1da1bbb783e4726214b158dea96e9b02c15865e83976bda1a30",
+      "[\"READY\", \"READY\", false, \"w\", \"<value>\", \"From <value>. Use when needed.\", \"<value>\", [\"<value>\"], \"---\\nname: w\\ndescription: From <value>. Use when needed.\\n---\\n# w\\n<value> <<value>> <value>-b\\n\", \"see <value>, [<value>](<value>).\\n\", \"|<value>\\n\"]",
       [
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
-        35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 69, 70, 71, 72, 75, 79, 80, 83
+        35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 69, 70, 71, 72, 75, 79, 80, 81, 82, 83, 85, 86, 87
       ]
     ],
     [
-      "sha256:160ea2a2df33d8627420ac89cae9e038a016f5f97623c638354c026221e3e839",
+      "[\"READY\", \"READY\", false, \"w\", \"<value>\", \"From <value>. Use when needed.\", \"acme/w\", [\"<value>\"], \"---\\nname: w\\ndescription: From <value>. Use when needed.\\n---\\n# w\\n<value> <<value>> <value>-b\\n\", \"see <value>, [<value>](<value>).\\n\", \"|<value>\\n\"]",
       [51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68]
     ],
-    ["sha256:5f7eaee64321acf279b74b88ce35f21d1b9fcb7cef85211bf94ac25b32836999", [73]],
-    ["sha256:d31f4f5c41131fe25010439bb2ecb6d7e980c47d8fa1806ee1624a1d9e756d3b", [74]],
-    ["sha256:5838f366abf4a94abc21e009d9be818b07cd08783995cbe841cad28d49af0636", [76]],
-    ["sha256:a6eaefc1f96e305addef3ea58eca3f61d404d5586af9badb9cad12072849b79f", [77]],
-    ["sha256:b311bbc4bc2cf968be279f585c207395d6591909011d4e9c839c927cc379fc55", [78]],
-    ["sha256:c0c214201197a5b2f4aa3e6ba33849c58375a29ee9b518c04b96cb5bfd13a6f2", [81, 82, 86, 87]],
-    ["sha256:68b4c3dff04107c0df9117dd90f72d73e6c0574ba8b9923933f84ddcbf842db5", [84]],
-    ["sha256:0cd1df43976822d7781749a760039be8a889b38c2958215afcb9b242b3f73aa1", [85]]
+    [
+      "[\"READY\", \"READY\", false, \"w\", \"lib\", \"From lib. Use when needed.\", \"lib\", [\"lib\"], \"---\\nname: w\\ndescription: From lib. Use when needed.\\n---\\n# w\\nlib <lib> lib-b\\n\", \"see lib, [lib](lib).\\n\", \"|lib\\n\"]",
+      [73]
+    ],
+    [
+      "[\"READY\", \"READY\", false, \"w\", \"C#\", \"From C#. Use when needed.\", \"C#\", [\"C#\"], \"---\\nname: w\\ndescription: From C#. Use when needed.\\n---\\n# w\\nC# <C#> C#-b\\n\", \"see C#, [C#](C#).\\n\", \"|C#\\n\"]",
+      [74]
+    ],
+    [
+      "[\"READY\", \"READY\", false, \"w\", \"a?b\", \"From a?b. Use when needed.\", \"a?b\", [\"a?b\"], \"---\\nname: w\\ndescription: From a?b. Use when needed.\\n---\\n# w\\na?b <a?b> a?b-b\\n\", \"see a?b, [a?b](a?b).\\n\", \"|a?b\\n\"]",
+      [76]
+    ],
+    [
+      "[\"WARNINGS\", \"WARNINGS\", false, \"w\", \"\", \"From . Use when needed.\", \"\", [\"\"], \"---\\nname: w\\ndescription: From . Use when needed.\\n---\\n# w\\n <> -b\\n\", \"see , []().\\n\", \"|\\n\"]",
+      [77]
+    ],
+    [
+      "[\"READY\", \"READY\", false, \"w\", \"<value>\", \"From a sentence, with an @ and a\", \"<value>\", [\"<value>\"], \"---\\nname: w\\ndescription: From <value>. Use when needed.\\n---\\n# w\\n<value> <<value>> <value>-b\\n\", \"see <value>, [<value>](<value>).\\n\", \"|<value>\\n\"]",
+      [78]
+    ],
+    [
+      "[\"READY\", \"READY\", false, \"w\", \".\", \"From .. Use when needed.\", \".\", [\".\"], \"---\\nname: w\\ndescription: From .. Use when needed.\\n---\\n# w\\n. <.> .-b\\n\", \"see ., [.](.).\\n\", \"|.\\n\"]",
+      [84]
+    ]
   ],
   "described": [
     [
@@ -260,166 +278,48 @@
     ["\"The w skill, from .. Use when working with code or content from ..\"", [84]]
   ],
   "source_repo of a brief": [
-    ["sha256:ae36867477cb75d610a412b862109366fd63494083471fb00eb866ef8821c9fe", [0]],
-    ["sha256:9e4666b7db827b867f7f0e3a9817d2419a21d467b1fabb4efb050ddc38a59782", [1, 15]],
-    ["sha256:4ac77c3eb5e5cf00f18e1b8458428729b847af6b3c7c98f08b7d7691fbe0370e", [2]],
-    ["sha256:59f9a7c8ed8d4d07e90661a4ac2eee1eff22551e56fe021c8c20017288b9f802", [3, 26, 32, 34]],
-    ["sha256:318bfd9a80c99fa8696d577ae2fc697702bbc4ad27629f87b4fab176b618b2e5", [4, 25]],
-    ["sha256:c9f7baaaf14b85a80e5a379595cc3d9397511f70dff3cb5486ca36216556b2d3", [5]],
-    ["sha256:100ee91511c6c2c22a7ba8da1f3123481116f3a5e61384fd8032127939b61346", [6, 18]],
-    ["sha256:2a2ef1bcb4aa40a257f22a2619dedf236cf8a64f9ba538978eee9ec6f2b541a8", [7, 29, 38, 48]],
-    ["sha256:f30ce29cbb8d8f8e982186fb41ac9217ed83642a8e401e370b7afbc477016652", [8]],
-    ["sha256:a266f83690130ed0b89670074a5c0b7dd9ddf98c071027d162c65471226d1c87", [9]],
-    ["sha256:aa02fefba8861a6e3237b759853a722620543a0ff12dba03fb1ade26f416b4d6", [10, 11]],
-    ["sha256:8c1eaa2be1e7faad7e2e88e092bda0e7698a4f64228363f07b637772f737735b", [12]],
-    ["sha256:074b6fe248201df75dd630458586f44d2424ffd4d067b624961a81c205f99cf0", [13]],
-    ["sha256:2efad7d753a6e838d98ab37b4e3093a0acd421e7fb3f2ef0a370ccb6cd865221", [14]],
-    ["sha256:5fb4b72c99bb0a0caa731440f34cf2fcd53f9527923a9601a3bda034e0e8ea1e", [16, 21, 27]],
-    ["sha256:e91143a51b0593ee6573fcfd440671e753b0d0cafa67305de4e887f477115411", [17, 19, 40]],
-    ["sha256:11664ec5d9caa90573ab438e8583082981b005d87b70fb5913e6e84bc0dc13f9", [20]],
-    ["sha256:b8f3dc02cdb718e6e3c4dc5cd04fd7a53a882f608a2f4ec8e246917f8140f4c6", [22]],
-    ["sha256:735ae625f97dd9a59201a714be1502d89ac1f1958647002b0c802176c79b04e1", [23]],
-    ["sha256:4a6c050bb0cf59972509643aa8542b17507404a91e38f5edbb6e9d8f7ba5ca23", [24, 31]],
-    ["sha256:c8e7897767996efd5551e4b306c74a879588a2d616cf30f8acc45883353e588f", [28, 37]],
-    ["sha256:91f7bab28364403e5992e62eeb8af01ac68b3ebb7c80f219e45f46fea2fe6b03", [30, 33, 47]],
-    ["sha256:0c82b59f7308518599a24413aae077a57ddce806206197d7e17cb4d3f70882ad", [35]],
-    ["sha256:9a2ea440196aa5a1727818da79e8bab7da74a508a0dd435cfe2d0c89ea8900e4", [36]],
-    ["sha256:42da5c1e5459bbdc5996384d5cc770493a82cbedb3eb8e7e1b67e26139935c75", [39]],
-    ["sha256:8507f40c0dcc4bf3182fb1a3a003381dfdd4884147a7b546976dd3b464a8a635", [41]],
-    ["sha256:bac45e5102369dd037cc127d4f44cb51266e9f8dfd4dca71ece2d272599ab32d", [42, 72]],
-    ["sha256:6ada37788cc08bdfef68145f318aa393d2ede7d426e7c4ab8a2a936be09d4877", [43, 44, 69, 87]],
-    ["sha256:33a079de02e7f6432a15dab161c2c6d612b880fa7d895f5f7b569a19cf3faea4", [45]],
-    ["sha256:e21b7b33130169d96d4ad96b5c0469798e2d39fdf1fce85289bd397789794d6b", [46]],
-    ["sha256:795975be43b6bb51d4a1649f46660ee4c6562baa797eaa824a6e89566f929564", [49]],
-    ["sha256:45c8b9e770da997fb5e2eb2c0188f7cd2b19a50a79b8551ce1bdd6851794c615", [50]],
-    ["sha256:f549a50a5b60858857686e4bf7aa45d771e24cff0da64b43b839c89925f7a81a", [70, 82]],
-    ["sha256:63e9572cf6c50e878dcdcdc5d668c61e9cdd0e16ed15cc47dcd8d8847366feda", [71]],
-    ["sha256:de2acfa424e965a1a326807145db079285382daa9fbe21a76f68d616ac8e2056", [73]],
-    ["sha256:b9fe3c634cbb25a56ea7ccb46b6cdfbc3a2f27f79c238ce85c132d7eeb6f1b88", [74]],
-    ["sha256:8d83a74fdb77c36a5eaadb9ab8d8df6c0e1dc2a6b790844a700e63597d36adda", [75]],
-    ["sha256:8659763f29f3da8569a01a1445ffa3f089e3fdb9c475509bca70dd68f84eeeda", [76]],
-    ["sha256:2deda766523a01372d39c7f91c9e6f734035c490927d2e83edfa1e073d61b1fb", [77]],
-    ["sha256:afcf015b198266acb0633ca1f33c7b8c88c7cc7eaa481058ca528019dfbcfe98", [78]],
-    ["sha256:33c79401f163a5ffd0e8d4f08eaff391a29984f8cc6f2b092bd776227e5f1289", [79]],
-    ["sha256:61bd7c06f672faa26f9f4da00278742ed6641a3421b6cf19dde4282722371617", [80, 81]],
-    ["sha256:6116f6ddf4b8948757cab4242799eb91ea69874b963338fa5b042069b222a466", [83]],
-    ["sha256:c19f736bffe592f950eb714c4a8bd0b5ed925e318356b43f1ddaa20e662b880d", [84]],
-    ["sha256:dec883d499d10be98b05f5e2770d1cff3fd1783a308e85a81e5edef6d593371b", [85]],
-    ["sha256:c317dfa572f05f60b69278376070ee48064e740627aad54c472cb4b810b7761a", [86]]
+    [
+      "[[\"w\", \"<value>\", \"From <value>. Use when needed.\", \"of <value>\", []], \"the same\", true, \"<value>\", false]",
+      [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
+        35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 69, 70, 71, 72, 75, 78, 79, 80, 81, 82, 83, 85, 86, 87
+      ]
+    ],
+    ["[[\"w\", \"lib\", \"From lib. Use when needed.\", \"of lib\", []], \"the same\", true, \"lib\", false]", [73]],
+    ["[[\"w\", \"C#\", \"From C#. Use when needed.\", \"of C#\", []], \"the same\", true, \"C#\", false]", [74]],
+    ["[[\"w\", \"a?b\", \"From a?b. Use when needed.\", \"of a?b\", []], \"the same\", true, \"a?b\", false]", [76]],
+    ["\"refused\"", [77]],
+    ["[[\"w\", \".\", \"From .. Use when needed.\", \"of .\", []], \"the same\", true, \".\", false]", [84]]
   ],
   "page of a brief": [
-    ["sha256:9318a38f18cc8addf9d15aa531ac159faa5894d632916ec2dbc1022dafcf935d", [0, 66]],
-    ["sha256:17e7bc3c10251c77b617e509ee87d117534baa50335146906bc6c05e340ef948", [1, 15]],
-    ["sha256:63bdac55b1fafd76b43f31d97ff7c4509ea459af60af1e3bbc0f7110f7a2c049", [2]],
-    ["sha256:1914d7091f70b28e3c392ee30165cd9bd06333307517d8115536171968fc346d", [3, 26, 32, 34, 56]],
-    ["sha256:8abd924951453188ed12ead383653a0b037335bb3da0156a025f95c2815d0f70", [4, 25]],
-    ["sha256:15ae6e95982a0cb2075c122f05fd41dae6046610cce7f2165370f1078443f3b7", [5]],
-    ["sha256:c1039ca840bc01dc645a130085ead0d37b1897a9baa59437c2a3ca3fce7bd643", [6, 18]],
-    ["sha256:ca5b11f2e7b0c6e7ce5142aaaf31f30ad4dc3d5a68611423ff41b2112f62cc05", [7, 29, 38, 48]],
-    ["sha256:a0ff00dc97c142dc561211da66b7c7734d688e9ef3aac8eb2e29ed1d146ff355", [8]],
-    ["sha256:8082c6ae1806af9c1c81ebc6f9447ffe9558245beb9e2b21d62430736b1ad304", [9]],
-    ["sha256:90f341c714e0a26af289a9c88905a1a05ca265aabf477f78b00ff1da84e37522", [10, 11, 61]],
-    ["sha256:53ab77752351df384582666fafcd5a3ff51e1dae21d667f242d1edfc4a39c0f6", [12]],
-    ["sha256:4e70aaf50f33e28a971ac71835714624718e2a577c7ce4f424fc02a1331b5d44", [13, 53]],
-    ["sha256:9a56815f2ff1c5f10540c0aa999b16bb1fd2d95379a5ed4469094d034ae3a162", [14]],
-    ["sha256:7204a0d06f329be59ad420ac78b77ebe92f3ea42af1483bcda9c601673d3bdf5", [16, 21, 27]],
-    ["sha256:60b565d58f6b2c2c1a2c9acfff2d71bf47faa1743ac3ccfaa3472094190ce90b", [17, 19, 40]],
-    ["sha256:f4e13c6a4c0508f44967350f2832954084d552286d7a1353de1209183541b877", [20]],
-    ["sha256:360892dfed06392076740c34906fa7d3f799fa3cd464508762634a04b1f5c3fd", [22]],
-    ["sha256:4105b1dc0f2a5a76418c1b79a032ec2d3b6679547c030cfa5e666d055a80785e", [23]],
-    ["sha256:fd76763a9f06c7249e014748a8ed69de7fa36edccf0dc201573357cc50082a77", [24, 31, 52]],
-    ["sha256:f2e39ef9727a4333aaa9cf633e3407c36eb329b0697f706f24730640c117cf97", [28, 37]],
-    ["sha256:663090ff11afc728b7398edfc596c731e498c524a8149bb3cedd63f454f96175", [30, 33, 47]],
-    ["sha256:b10f432f5a24c06e6102e0566f314bbb204ebd28c47d497a59ad7fd41e51daa9", [35, 65]],
-    ["sha256:65cf732b89cf65f6b96e4bb55cfb87010f185e38b841e17a07052177320b959d", [36]],
-    ["sha256:126afea9e0dc3662f0b1609b6d33913919fe59f4c4aa4881fb76064b112577e5", [39]],
-    ["sha256:4210220e1c65955cd54a499f5c425d700bb44a3d93ebc92db1bbfc911aa4ed24", [41]],
-    ["sha256:29af0e812723d8e90f0694fb84d1b64e74d8f84acc6281dc6e5695dee8a4cf47", [42, 72]],
-    ["sha256:d7aee996d5a5fb42093ad3f946985648f6b2c00e805261f61dc8e6bf259f2708", [43, 44, 68, 69, 87]],
-    ["sha256:1233fe0757b9e565d1f56c6dd98d76380815a5123c33e9b8aa0792838cc2a8e8", [45]],
-    ["sha256:db009c195f01c4914e2c422620e20d1e46c15a5a5b67171e632d21ef412d8fa7", [46]],
-    ["sha256:c1de39b417935f367dae378e2e76838db2eeb906d9380c69b2e690a78c934727", [49]],
-    ["sha256:7d7a7b9ae7db723b4fa48c07f7c5b3e4420a116be5af12ee08fb12d99b32ebfb", [50, 63]],
-    ["sha256:e0a0f092d574a71e4175762d56503497ca026781ac77c4fb2c58a9890f17b875", [51]],
-    ["sha256:02f58b258f81f8edd205de925f0377949202fd5c7800220584287f5daee63390", [54]],
-    ["sha256:f5f0d59efbe493ecec818f59728e8e160a5a3df08e5e6f34192d262468c4ebff", [55, 62]],
-    ["sha256:0d5b100c8cfef848992e49ef29a98035f4be30f839406c80a2020413d001459c", [57]],
-    ["sha256:4989291d1c20a2db171b1a9b6bd380aa87d495e6915e0438bb7ebc22dc05e687", [58]],
-    ["sha256:321c9150c4b7bce573f8488602d6970183783488c0a2ef90e5c3c6fe80c07e2b", [59]],
-    ["sha256:cd19210837cc3b963e69fe498576fe44caccd031e38e8f9e68e0b3468a643d3a", [60]],
-    ["sha256:b7d613e5e249286ad3b0abf908e27f162f7019a7f95e7569e2d780e534850430", [64]],
-    ["sha256:ad393eadd58d2c07b1ef912f5a795190ce48fed81f39144ab7e2772c6b5f891c", [67]],
-    ["sha256:99eb9851a3f9b7025921bb1b2b942c7a760edb0aaee12d93079ef99e5ef26d78", [70, 82]],
-    ["sha256:5b52e394db9139e227f48b3fb61beef3e5217678700263ea6e006df73e01b1e6", [71]],
-    ["sha256:d011ec7fe2347c8d4233aef28fb2a2b102ce742813df41b8a307e79eca9b7a07", [73]],
-    ["sha256:ab81011aeecba3c4ea89f513e9842e03ce33382b68ce48c883e8fb819967a3e2", [74]],
-    ["sha256:deda04d53a0a716d8e9b3c09a972f6dac36d088e8fc336a3ff7bcbebca402fa5", [75]],
-    ["sha256:6e5d5a5597eb72a0f813b285fdfacadd267a6284805b8605512e082123517be2", [76]],
-    ["sha256:545c6ed685837f9334594044458bb37f33ad5e036d7950b97794b77c5737303f", [77]],
-    ["sha256:03e1c555b476bb521850c8b9ec1dc667d9ba7da1e4651f98737affe15c0d05cd", [78]],
-    ["sha256:41c7d729940547224eef8d54182fdbb6a66b70e49021166b1f03e08371cf3945", [79]],
-    ["sha256:f1cdd24a5bc21625e1327e372a976c0c12afa88b78c30e1b0230f79d0f8e2cf6", [80, 81]],
-    ["sha256:43302860a2bfbf5426b416a5e5e504b609630c316d243ac6936637ff4aa3c1a4", [83]],
-    ["sha256:a0abd7d2fc0f47e044df6124716e454e17f28a31ae9cf7aa79dbe7b383b54eea", [84]],
-    ["sha256:ae2ba7fd37f135dfaee6efc073180a61a24f0228cce6577f908e7379dcad441d", [85]],
-    ["sha256:8f1d91b793f81c6c97331336e5db05cef7c8851346312ad81e050359a49da814", [86]]
+    [
+      "[[\"w\", \"acme/w\", \"From acme/w. Use when needed.\", \"of acme/w\", [\"<value>\"]], \"the same\", true, \"acme/w\", false]",
+      [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
+        35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67,
+        68, 69, 70, 71, 72, 75, 78, 79, 80, 81, 82, 83, 85, 86, 87
+      ]
+    ],
+    ["[[\"w\", \"acme/w\", \"From acme/w. Use when needed.\", \"of acme/w\", [\"lib\"]], \"the same\", true, \"acme/w\", false]", [73]],
+    ["[[\"w\", \"acme/w\", \"From acme/w. Use when needed.\", \"of acme/w\", [\"C#\"]], \"the same\", true, \"acme/w\", false]", [74]],
+    ["[[\"w\", \"acme/w\", \"From acme/w. Use when needed.\", \"of acme/w\", [\"a?b\"]], \"the same\", true, \"acme/w\", false]", [76]],
+    ["\"refused\"", [77]],
+    ["[[\"w\", \"acme/w\", \"From acme/w. Use when needed.\", \"of acme/w\", [\".\"]], \"the same\", true, \"acme/w\", false]", [84]]
   ],
   "documentation brief": [
-    ["sha256:5aab1165d7fa109444de55d60c46b1fab37d56e903d1b14551cef3121c489938", [0, 66]],
-    ["sha256:192bd7f7222e0968c9ca7d0bb339974917bf7b17a22881c839e43d53a3ba02d5", [1, 15]],
-    ["sha256:96a5f8a75a50260999fc5ab9dbce0d71ac56b42ce8718969cd84204f29631866", [2]],
-    ["sha256:e6a91b4bdbe8924509fc2b74c91fb1999da9b8fda5cf0d4aede234b5ee76f530", [3, 26, 32, 34, 56]],
-    ["sha256:792fa1e16d641ce718c5bb53f5be9d8529df80f34f8d9acba05d77f373d14b49", [4, 25]],
-    ["sha256:7fc185d11c205d4599677a6ea11f61ecaacc62880e24ec16d5133c0dde2e9fac", [5]],
-    ["sha256:0ecc567227bf6d07d8d56e7dd915af7eda359850589a041f792b33b6022769c8", [6, 18]],
-    ["sha256:e72c1ebbea84ae71f51c109093e1496e7b09f252f2b83725945b7c2b8dc66b6e", [7, 29, 38, 48]],
-    ["sha256:b6a9f02a08c6f255fe93a32ee7d9686ccea68810c7ee402878ced1501d348442", [8]],
-    ["sha256:cda776507f15082e4b5b451eb0d74f48bbdf62c45073053224df32c068600cc2", [9]],
-    ["sha256:7f80b8d4d63bd1ac34ef3adac9fe3ba4e0ce31d7c534a1a863fc7fcdbc9ae691", [10, 11, 61]],
-    ["sha256:ca254b7039c62cee12638bc8ea7c7905175e13d94280c67d8ca7a0fbb96499c1", [12]],
-    ["sha256:9d021ddac3caefdcd0bfdc8025384848f67870fa82b45411a8ac20ee518eecdb", [13, 53]],
-    ["sha256:7d456d7d240de852fa798148f3bcb36cc43a301b588325bcc89196006d78d383", [14]],
-    ["sha256:d82f3ebc08f551f1588a7d0a4c1b656647c8eb8a5febbbab1f16e5600a230866", [16, 21, 27]],
-    ["sha256:beb0e63c8a9c3f217dcb59d1a001a48db63e4e366becb5b556d0942416f3a72d", [17, 19, 40]],
-    ["sha256:a4161d34650780a912828d8dff6fc6a5fb29f09e831d64a8491b679068c5c05b", [20]],
-    ["sha256:64be9ae94c833d06db6018cba1671f1962787e51179209a48417ae782ac19b62", [22]],
-    ["sha256:e09726a2453960d2d27650c7096152b47e03ddeda58d0ecc936779dbffd81cc6", [23]],
-    ["sha256:e5bea29cbab28c7667c4b36c9b2bf21e5afe46e4cacb7b5b988951335a0c9e07", [24, 31, 52]],
-    ["sha256:a9c8e3f2ecfbc92c50956e12a6d6db2bcfe7f0a04820f0481ca074f1c342e2d1", [28, 37]],
-    ["sha256:5bf769872332a4dbb6f374e5fa2abb6adbfd3b7ff5964afdb38a7199c7d045d0", [30, 33, 47]],
-    ["sha256:e4d79da41572ac2e5c73f4a7864cd8563ee7b9d5d3d4cedb1de91108c27e8e31", [35, 65]],
-    ["sha256:beba8fa5553c7610403be6d6d2cf748f51ae544d207f325cee9adbd814786c52", [36]],
-    ["sha256:50083a1719f397e07c00d41e7458f86efa0275d261f9bbac7fb783f682ed4079", [39]],
-    ["sha256:f39013c1f932f8ad6706f4a75697d9a5208234e361808a3d1d3774fc66d7ec9c", [41]],
-    ["sha256:2f022aaf75437879548bd67196befb404a4ceadc5f0dd9f50f76a1143fe8c317", [42, 72]],
-    ["sha256:95635f615206815ed6ffb1cb76424369831c0ef155737a47042a3e2bc90a6757", [43, 44, 68, 69, 87]],
-    ["sha256:6fd9536d67ac416dfbc1a90a409401bf742297d243783fc14815983383424750", [45]],
-    ["sha256:74ebaf7358aa4c327a76a79539f1b7e6e83d676619ddea43882b4a27cdd2326f", [46]],
-    ["sha256:d125332c49da806f51b447a79ef846a942e855ecced5ece4b4fbf4c2d64bad58", [49]],
-    ["sha256:7c8d563bb49ea2ea6bad8fd17ce8c9bb367945d5f443d356da539af5ac501ba8", [50, 63]],
-    ["sha256:15772d8a0b9350d025995248fd8ee1d38133eb461f5f2f21cf2766b52f195be1", [51]],
-    ["sha256:3f27bcd40e1a491c7d581c84d5c951e2ae789cfa2c70473c618c2596bfe2cef9", [54]],
-    ["sha256:1b39f92d81b9a0ca4c92704f636851c0dad9abd3543cf143563ed97a04ec90ba", [55, 62]],
-    ["sha256:b8d0a9c30e42be61780c7fc81addbb74895316877643e366224f6ae9f6dd35ea", [57]],
-    ["sha256:d744c2e1b344683ee9ef165e67620262b9ad109e4de6317e381a894efd34fa90", [58]],
-    ["sha256:2a3d11f2073dd7c5ea4053c0548a360d70cfaffd51663745ba14da421e7c9884", [59]],
-    ["sha256:43adb2e3fec222c3489b886192613a83ea1d41898a17f7bfd07324b1994040d8", [60]],
-    ["sha256:920578ab01eaa32e28e1af2e8deb23ad1a1f10e6d36fd55fecd8593cc75649fa", [64]],
-    ["sha256:b9e04afc2d408dd0f0f801c8a406c4a81febf3a4447377b6c9c846d6e052ea1a", [67]],
-    ["sha256:bf055b76a232d60174c648ef7bfbcca6ebf468b7380b35a2cf6e5774fb8a43fd", [70, 82]],
-    ["sha256:5bb032fd2198c06301c6211bdab8dfe40756b8f24dc2e73198aedbc34b353144", [71]],
-    ["sha256:0a88fd122d501ab691fe401659a841ccf7be82fe5cc305040ed1f3ac5b6df498", [73]],
-    ["sha256:ec784f600de9b87aa7953b55e9ee970f3236ada0f74dac87f3b51ed65172a2bc", [74]],
-    ["sha256:23a6ed41c2e10d2912ca19b1c346e9e548ff7e2bde373258c60c9b67651da956", [75]],
-    ["sha256:e4291a497253c64e437b97fec05bf1d536034b7482691654f427c8fac180a6f3", [76]],
-    ["sha256:2deda766523a01372d39c7f91c9e6f734035c490927d2e83edfa1e073d61b1fb", [77]],
-    ["sha256:5d839849cf235ab7e21bfdf4d980d5be06199b3e9f006cf7862b98cde74f3d17", [78]],
-    ["sha256:265ae2711ab4fc96c80fbbff23d96038ed007296151f65f487d7f9e2034db00e", [79]],
-    ["sha256:ed66448bbd1b815900b713358e4ff776f5d55c736ac93390ab8db43ea42344cd", [80, 81]],
-    ["sha256:97df0abe006df50c1eea53304040fcfa8841ece4c727d107f144d4e07bba90b5", [83]],
-    ["sha256:ec39e53b64829beabe57480d9ded17af53bc81ae4cf20a6461f8711efffb2db9", [84]],
-    ["sha256:f9064f4d6034206e4147f1b4ea16ce678753e7ccf394cc1136ec49be0d00b0ee", [85]],
-    ["sha256:570d69f39b02f18093473bf5288d2578cef20e714652e59c23ddfc0cc2c74918", [86]]
+    [
+      "[[\"w\", \"<value>\", \"From <value>. Use when needed.\", \"of <value>\", [\"<value>\"]], \"the same\", true, \"<value>\", false]",
+      [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
+        35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67,
+        68, 69, 70, 71, 72, 75, 78, 79, 80, 81, 82, 83, 85, 86, 87
+      ]
+    ],
+    ["[[\"w\", \"lib\", \"From lib. Use when needed.\", \"of lib\", [\"lib\"]], \"the same\", true, \"lib\", false]", [73]],
+    ["[[\"w\", \"C#\", \"From C#. Use when needed.\", \"of C#\", [\"C#\"]], \"the same\", true, \"C#\", false]", [74]],
+    ["[[\"w\", \"a?b\", \"From a?b. Use when needed.\", \"of a?b\", [\"a?b\"]], \"the same\", true, \"a?b\", false]", [76]],
+    ["\"refused\"", [77]],
+    ["[[\"w\", \".\", \"From .. Use when needed.\", \"of .\", [\".\"]], \"the same\", true, \".\", false]", [84]]
   ],
   "draft": [
     ["\"github:acme/widgets\"", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 39, 44, 45, 46, 47]],
@@ -456,18 +356,18 @@
   ],
   "document": [
     [
-      "[{\"content_hash\": null, \"detected_via\": null, \"recorded_at\": \"<time>\", \"url\": \"<value>\"}]",
+      "[\"<value>\"]",
       [
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
         35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67,
         68, 69, 70, 71, 72, 75, 78, 79, 80, 81, 82, 83, 85, 86, 87
       ]
     ],
-    ["[{\"content_hash\": null, \"detected_via\": null, \"recorded_at\": \"<time>\", \"url\": \"lib\"}]", [73]],
-    ["[{\"content_hash\": null, \"detected_via\": null, \"recorded_at\": \"<time>\", \"url\": \"C#\"}]", [74]],
-    ["[{\"content_hash\": null, \"detected_via\": null, \"recorded_at\": \"<time>\", \"url\": \"a?b\"}]", [76]],
-    ["\"RecordSourcesError: doc source entry 0 has no url string\"", [77]],
-    ["[{\"content_hash\": null, \"detected_via\": null, \"recorded_at\": \"<time>\", \"url\": \".\"}]", [84]]
+    ["[\"lib\"]", [73]],
+    ["[\"C#\"]", [74]],
+    ["[\"a?b\"]", [76]],
+    ["\"RecordSourcesError\"", [77]],
+    ["[\".\"]", [84]]
   ],
   "Swift package": [
     ["[{\"name\": \"widgets\", \"version\": \"1.2.0\"}]", [0, 1, 2, 21, 29, 30, 32, 34, 35, 37, 39, 42, 45, 69, 71, 80]],
@@ -513,125 +413,317 @@
   ],
   "registered": [
     [
-      "sha256:4e9b9678cb3cf4c780c13000584f3af336ba149fca86046fcd566deedf8e4816",
+      "[\"<value>\", \"replaced\", [[\"<value>\", \"/w\"], [\"b\", \"/b\"]]]",
       [
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
-        35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 69, 70, 72, 75, 79, 80, 81, 82, 83, 86, 87
+        35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 69, 70, 71, 72, 75, 78, 79, 80, 81, 82, 83, 85, 86, 87
       ]
     ],
-    ["sha256:036f76fd9362ab5fe8a6cb3cfa719cee5e7195d13114313d55ee1bade22df39a", [71, 78]],
-    ["sha256:48535915bfa08d30068c88b4f839eab753a6654a17d1e4fe4ae251183246002d", [73]],
-    ["sha256:d4fb7eaf9e9d0f9b1beef784f40e5e6bdb2dc5b9a31f1442cb0387975259765a", [74]],
-    ["sha256:bb0f05da533f1da3388e9f8ef65289d7d1c9389c6b9cad23cae919bcfce18117", [76]],
-    ["sha256:3cd6d5d8c2aadcec13fd3d6eab6066b5d927248eb453f58d01ed14029833de42", [77]],
-    ["sha256:12dc3b521873dcdc2256803c799f5248e64e3a0a4aff748d75e1605593b92cc1", [84]],
-    ["sha256:db9c66d8775dfe07ff2eaa135cc4d479f80aefef0b9e39ab658d5788c700988c", [85]]
+    ["[\"lib\", \"replaced\", [[\"lib\", \"/w\"], [\"b\", \"/b\"]]]", [73]],
+    ["[\"C#\", \"replaced\", [[\"C#\", \"/w\"], [\"b\", \"/b\"]]]", [74]],
+    ["[\"a?b\", \"replaced\", [[\"a?b\", \"/w\"], [\"b\", \"/b\"]]]", [76]],
+    ["\"KeyError\"", [77]],
+    ["[\".\", \"replaced\", [[\".\", \"/w\"], [\"b\", \"/b\"]]]", [84]]
   ],
   "library versions": [
-    ["sha256:abf2cd07bf0dd936839dcdc4f3d2d1c8e1d24b15b3698daf718f19f11d41b976", [0]],
-    ["sha256:efdbfb306ed66076212236e35dd0667c97245a4363966eee4f3c28f95d4c3131", [1]],
-    ["sha256:11f83f79b12e8928e919498da8e82550a2384c2772aef7c254f617e289884db8", [2]],
-    ["sha256:0f0e2a54eb20a1b10be25a8b83186d08f0a34a6cae2be5cc55c9e3238f824c4f", [3]],
-    ["sha256:0e59c7e4bbc12c0cd9955b7c091344ea3c25d1e09d4ed47358f153bb10d185fa", [4]],
-    ["sha256:ab76824abbd2b804280300c81d4f97be37829b99d297525890287002d4cecccd", [5]],
-    ["sha256:8d21e8b6879877867da1879b92915c54bc64b5e2e11c1db81a4650611bba9a0d", [6]],
-    ["sha256:66a1065c693b07581aa574fa9e193f552b7ddf802e0cf60f45a3b7e176d8b543", [7]],
-    ["sha256:7c9b265036bf9c751b5a9971cc5acace85d4442933a1a0032fe14ff4ac164b71", [8]],
-    ["sha256:4a053cfdc4619d2a0b9b8dd6da554aa6fd684f4bd1c27824c72766f6d7850d35", [9]],
-    ["sha256:06134535b52ca0c68dc603db77c5751afa25f2f74b2f560496c36ea765d8dbfa", [10]],
-    ["sha256:a771e63ea8c395aae22480014c4f064d108b343f07712bdaa165ccef5ba8ae97", [11]],
-    ["sha256:7750f47fedac68920bcb3fafcc031222c20a1b6189745bb781474d9b216c8093", [12]],
-    ["sha256:458550ee4a05121b532c8c5affb6d5f4cb49e55baa81dcf8fcc2b86df655a3a2", [13]],
-    ["sha256:bf99ea578685881931c3dd5a2b27dcaf07d68f7f24e11f149c1234ae1b066a8b", [14]],
-    ["sha256:045f16eae1d6098ecd6cc63d457a88fce2cb123ca3b33042c05688e1f8ddbfa1", [15]],
-    ["sha256:887ee17c8a7a597ede9794fcf339b11320b5998dcddf5d15f5a42c2829c79d38", [16]],
-    ["sha256:f0d74c11d19311dd6e56a1a321229b6e1dbfe19d14565f33fb706c1b5351d0fc", [17]],
-    ["sha256:8c0c7a0f27ac5b55d2a8ed33a879b37db77d670741e8fd4df389cdec172742bd", [18]],
-    ["sha256:1fd0c2b82d27fc95ca37f2e2fdd61e8a46d87a0c4680d63d9f1ae1e15dc95ebd", [19]],
-    ["sha256:b2a795acb61c0a03bff2068f50186a89abb391fbdaa8b4023f4ced9d81607ddd", [20]],
-    ["sha256:cc54f2db1f760232cf212b09632b47e16e1f2bad96c733bd40248594a23056e0", [21]],
-    ["sha256:61b58d8c199ab33b09b59cf1f66745458759bbdc3cd9099a3a394a9188398b12", [22]],
-    ["sha256:0318f1fcfc0ba7219ef504a01533bd10c5705e7ddbedce369daf7921cbaa9b93", [23]],
-    ["sha256:990ac155adc34ba857314ebba4efee521ce2b2f9f452ee7c7e2b89e8bec7749f", [24]],
-    ["sha256:0f6744d3c5d048c584da35407e80bdd0f6b8a4a6d1fbc2ce3ce9964040139bf5", [25]],
-    ["sha256:93fc479ede4b09551de683034d02a0399cf3a12bd93c52b28dfb97904c9efb97", [26]],
-    ["sha256:04d5cf2d17a9c46ef8aff16a9ed6e48195005fd4b6e00f1cb4640140addb1290", [27]],
-    ["sha256:bc497bb19e85c9bd4cd78bf067a602a983bb3be1ecc971216c9299c1e3aab6e5", [28]],
-    ["sha256:c70c0f4452693b2c2e1db365ca974932be55d21f663465f442fd43b0f1d94741", [29]],
-    ["sha256:3eef0e4258397fa01c5c5d76942936b0b9ca1c96bc389f42268524b51790ff79", [30]],
-    ["sha256:3c98ef4d9dd162f1495ae1fcdac018b18faa72136a569b1aeca38f25e35d1370", [31]],
-    ["sha256:d66c6de484f8431682ebc67781bc58557def2d8c4044d8b6e52376d925aa4eb8", [32]],
-    ["sha256:e39478e48575bcf25c4ad8f0424ceaff022b3e75d208ce8331f02d0fb6117873", [33]],
-    ["sha256:c0fd509f072562c9b0bd11283997b2497da97307583f810da5b1f045cf004ba5", [34]],
-    ["sha256:04cb5e0c42729e9af4f59f2e6fd7b8ced73eb115b99e98e9f189d765a6b3aeb1", [35]],
-    ["sha256:041112906093dc00fa7f90cb423d57d8dfecf85500277144957c24a086507522", [36]],
-    ["sha256:7b00d89fb313a3508e9f10f5be86046b87183d453ad4e1c18a7482c8e66cae83", [37]],
-    ["sha256:0de73b6521bab741c2cf9982feddd439e8da0209fcb52edac06a973914ec055e", [38]],
-    ["sha256:03d495bc3f216ca623439940f34e8d33550f5ec7e8e89892f1dd39abaea92155", [39]],
-    ["sha256:4ce08b42b3843bc78bda0613142c3d313ebc4b84a24f4c9814121d93a2785c8a", [40]],
-    ["sha256:34c5306ca0baddab88cf270d04cd40fe4d5a3fe1a5af4cef3a98809cbf4c827a", [41]],
-    ["sha256:4a32f180d3768b4404cf1e864cac252ade565ecd5bb624fd27e0c6ec07ec2974", [42]],
-    ["sha256:ce52b6691c948fa9665c3bf5f8fa49f70b93a9f004c8cb50cf94993fe44f8214", [43]],
-    ["sha256:cc1e60caeb16915bf9c7277c4cb6f80ffc95913806cc5f7ab0216935f82d7d24", [44]],
-    ["sha256:f516eb9a6b7de92283a13d179e963a26591ba51950f2e74302bb4f184299e3b5", [45]],
-    ["sha256:7c5d576868cb3d8260748eb43329e4b7828989123e0154733a220ae0d0b08c2f", [46]],
-    ["sha256:68e3a984ea5a57e34d03ea777d0d861d3445dc418dad9696df96cce095b82433", [47]],
-    ["sha256:85a249f26c8708de4a44ca0dc37ae0322517cc0d3d9c1bb8e42f0f3282e35b42", [48]],
-    ["sha256:f80df4443e443753fd99de40471c95e499449506a9f3432d8820619cb660deec", [49]],
-    ["sha256:6da6d1a13195888d8cdc58b93ea49fca7114876a52eab941591c2934a74746fd", [50]],
-    ["sha256:11617752cfd669004b2380a0bed1d7c54d8e172a64119789a9240594e8067a33", [51]],
-    ["sha256:49e1d55d8dd47d5b80564d030fe5085258527fd8096a2ee93121f9de354e29e4", [52]],
-    ["sha256:25a73a24a03a6bd56f6043af099372ba7eb4801244f645e7e4ecab4cba896ba0", [53]],
-    ["sha256:be5ea8ebea2c421e610d74539762a8557b030c8076f57ed745ebedf3ff24b8eb", [54]],
-    ["sha256:38419e2c28466e8d238d726a4a2a209b65871500d432c8685d93653dfe9a40fd", [55]],
-    ["sha256:06061ec7cdcc74533560add60a2e90b446a4948d2050771e78087b6795feef40", [56]],
-    ["sha256:f10383bd24b033051ee5449865f10df5afc5e944cac2741dcc7b0519dd52f3b5", [57]],
-    ["sha256:ecf4b8066881b65a009e4649698a9e9b76c2e577e29ff538027ce58ae06da8c8", [58]],
-    ["sha256:41e69b7e9492a9ba90c80ac6d21902d33a78cb8d545a53fdcfbe3e4d3581aae2", [59]],
-    ["sha256:f5621156bf801914f590f2e6a06593e95d0f9752f8b50698508e3d6faca0a1d7", [60]],
-    ["sha256:60db118cc832525a474aadccb9feef9ab2477fe82499e8baff1593d4cff11b27", [61]],
-    ["sha256:3e01cfa5e2f08b56030f57fc930c74d2e3121e977d7a4b8e671cef41026f7438", [62]],
-    ["sha256:69ed32739f3d15a697742d47996988f3fbb2957d7a3a20fa6f59e007777fa9be", [63]],
-    ["sha256:8238c38d34a133b6d472b25628ab49c2526620a273f915cdf7bd910b5e86bf72", [64]],
-    ["sha256:8445ff39b28b5169167d3f6ee77e4ff1d819f329a332162e3a9bca4f928ad7a6", [65]],
-    ["sha256:b96958b94f8084f41796d63f463fe13d5639e019e0bde03b5a96db51acc6569e", [66]],
-    ["sha256:09094ad72cfb19c29cde34a5d394b11ee67a118922daa36abb2179fab2226f2d", [67]],
-    ["sha256:f69d162bf2f868228fc32d3dec61ce023dfc5675244a85a7b5c4e6b0ef318e8b", [68]],
-    ["sha256:675872a75b88756de4e4652518628094926d6a22fadcc5729e028ffa87648a35", [69]],
-    ["sha256:cd40823cbff7d6abeed0d943631646debd3f304ced5c71860d2fe59322cf9d0f", [70]],
-    ["sha256:aeb2be2278b1b27e890e791e1a2d9b535319f54c91d4ec3baa5634a3fcf1aaa2", [71]],
-    ["sha256:934d3989bbe741a849553180e2cfcc06ec0c1eeea1fdfdf805044312b42f1d5e", [72]],
-    ["sha256:e6934ea8cc73e0356320d9ec6fdcdba5af7138fb16cd245d9ce33b10ec54bea8", [73]],
-    ["sha256:04fa8d8af2505adcd459ff385f919a9c146d99497dca3edc0b41840e59eb2230", [74]],
-    ["sha256:c990601361e7db97a3df8fbc3bb35a0bd26e5d5e62215ccea55d767b7d15609c", [75]],
-    ["sha256:84525f843cb7c550d8bd0deb1aea698f4113f6cb6855c27aa9315efb39b2b486", [76]],
-    ["sha256:b2b2d89a91b736d16bb6ee904dddd1a955030b2e1bb17fe2d18b6be837e743b3", [77]],
-    ["sha256:c6969678b65ded032621dc8a5a26b283a760761dca8cc7f53cac09b50c6cab74", [78]],
-    ["sha256:9594057704ed1cf3162dfe3ea201f6cd15c689a680383b40d29896e0b6123ee4", [79]],
-    ["sha256:a8e166186fd8813f35ff52aeedbaa4c7272c4244ec25565ade76ad062bb23db3", [80]],
-    ["sha256:33ae1f06c2179276b5960cc6a0f0e245fd1f741014598adc61c9b6bdea2bcbc9", [81]],
-    ["sha256:58f18e6292e079ad90e62dcea6ee085f15c9f48f7be95c4d3bd822f7100c2dfd", [82]],
-    ["sha256:7b28b0ce8c5c3bdd1942a694817008635db258947314bc7b21ada62d0cb653f9", [83]],
-    ["sha256:80fcd826a52acf1d6530ccebf0f985bb900716c30a43385d913cc4d85ce77ffe", [84]],
-    ["sha256:3b392288b70c432deecd130c429929ea47ec47dc3a98fde6f439126df8aee251", [85]],
-    ["sha256:dbf4399ee6ad824ec6543494329a13aba430e9a4bfe5853aafe40e7d2afc100b", [86]],
-    ["sha256:1cb91610297195e1782a85600daa3fa1dad1344014756368d46076b9cb4696d4", [87]]
+    [
+      "[[\"6e07f075d65d\", \"62cb701f2c40\", \"9c05da346ccb\", \"62cb701f2c40\", \"1a370c5963cb\"], [\"not_compared\", \"not_compared\"]]",
+      [0]
+    ],
+    [
+      "[[\"fb20cb396ca8\", \"42ed1520d2b6\", \"819b7f10a74a\", \"819b7f10a74a\", \"9ee7b53dade1\"], [\"not_compared\", \"not_compared\"]]",
+      [1]
+    ],
+    [
+      "[[\"aebd4fffcb28\", \"7b7d907c9dbc\", \"991cfaa32935\", \"991cfaa32935\", \"6571625df35e\"], [\"not_compared\", \"not_compared\"]]",
+      [2]
+    ],
+    [
+      "[[\"6e07f075d65d\", \"711a6108ba2c\", \"c05b7079afd4\", \"e82061ab90db\", \"c05b7079afd4\", \"54e6329baa8a\"], [\"not_compared\", \"not_compared\"]]",
+      [3]
+    ],
+    [
+      "[[\"6e07f075d65d\", \"e4620dab3c03\", \"04a4aef4f912\", \"a022ed68e537\", \"a022ed68e537\", \"ec00d505f545\"], [\"not_compared\", \"not_compared\"]]",
+      [4]
+    ],
+    [
+      "[[\"6e07f075d65d\", \"97923eb99048\", \"bdb632e550c1\", \"97923eb99048\", \"19fc729f6f97\"], [\"not_compared\", \"not_compared\"]]",
+      [5]
+    ],
+    [
+      "[[\"6e07f075d65d\", \"1e142e6277b1\", \"98f87152a958\", \"b592a6147343\", \"b592a6147343\", \"141b13832c80\"], [\"not_compared\", \"not_compared\"]]",
+      [6]
+    ],
+    [
+      "[[\"aebd4fffcb28\", \"0d6e4079e367\", \"1d97bc25ee91\", \"48766ecd35f3\", \"48766ecd35f3\", \"64442f4f5b45\"], [\"not_compared\", \"not_compared\"]]",
+      [7]
+    ],
+    [
+      "[[\"b1c2f9c7f935\", \"b7a671b2426a\", \"ec39eca4cf1f\", \"b7a671b2426a\", \"6faa8aa83670\"], [\"not_compared\", \"not_compared\"]]",
+      [8]
+    ],
+    [
+      "[[\"2e0a7f54e7ce\", \"03cec1840ae7\", \"bee30fee129f\", \"d105a93c7c98\", \"d105a93c7c98\", \"06a6ccadb817\"], [\"not_compared\", \"not_compared\"]]",
+      [9]
+    ],
+    [
+      "[[\"267a510462ed\", \"5270cfbeb8b7\", \"52d99e36ee62\", \"52d99e36ee62\", \"04f5bd73f2a4\"], [\"not_compared\", \"not_compared\"]]",
+      [10]
+    ],
+    [
+      "[[\"6e07f075d65d\", \"e63a50a0c844\", \"0b32542fd5ee\", \"21aed2d7f7b5\", \"0b32542fd5ee\", \"88fcfb827a28\"], [\"not_compared\", \"not_compared\"]]",
+      [11]
+    ],
+    [
+      "[[\"6e07f075d65d\", \"fa7619af52fe\", \"de0f132a4b22\", \"f6b95b0e6c6e\", \"de0f132a4b22\", \"6d65ea57b2de\"], [\"not_compared\", \"not_compared\"]]",
+      [12]
+    ],
+    [
+      "[[\"0a136950c546\", \"8fb6d5f37e80\", \"724bd3a2981b\", \"cd39fcd4cc3a\", \"cd39fcd4cc3a\", \"966bee7df854\"], [\"not_compared\", \"not_compared\"]]",
+      [13]
+    ],
+    [
+      "[[\"6e07f075d65d\", \"47567b4c4ddd\", \"00120e9e7ff8\", \"6eef16fce27d\", \"00120e9e7ff8\", \"328e24500a02\"], [\"not_compared\", \"not_compared\"]]",
+      [14]
+    ],
+    [
+      "[[\"6e07f075d65d\", \"498029cbe482\", \"e29bb80f0224\", \"498029cbe482\", \"eed2f4e1e541\"], [\"not_compared\", \"not_compared\"]]",
+      [15]
+    ],
+    [
+      "[[\"3a7dc66a821d\", \"711a6108ba2c\", \"308443929547\", \"310892b39ef4\", \"308443929547\", \"aecbc48ca3cb\"], [\"not_compared\", \"not_compared\"]]",
+      [16]
+    ],
+    [
+      "[[\"1f0601a18305\", \"704b28d1359d\", \"d6c64a64e23c\", \"704b28d1359d\", \"648c5d591154\"], [\"not_compared\", \"not_compared\"]]",
+      [17]
+    ],
+    [
+      "[[\"c7c54ae6ae5d\", \"07e0c73c62aa\", \"750cfd85ec2c\", \"750cfd85ec2c\", \"f510757ea347\"], [\"not_compared\", \"not_compared\"]]",
+      [18]
+    ],
+    [
+      "[[\"ab6185ca4350\", \"5340c364ad85\", \"6598de37177b\", \"6598de37177b\", \"043609a7a432\"], [\"not_compared\", \"not_compared\"]]",
+      [19]
+    ],
+    [
+      "[[\"0ea4150b3de1\", \"292ee960fd24\", \"cc54e4639f23\", \"292ee960fd24\", \"99e953638434\"], [\"not_compared\", \"not_compared\"]]",
+      [20]
+    ],
+    [
+      "[[\"dfaa579ed8be\", \"1157c1752aeb\", \"54ee7d49d788\", \"1157c1752aeb\", \"f052cd3668c4\"], [\"not_compared\", \"not_compared\"]]",
+      [21]
+    ],
+    [
+      "[[\"79b9706a9ce1\", \"08aebe8b4f44\", \"e72e2c7b2ac3\", \"08aebe8b4f44\", \"c492ac90e21b\"], [\"not_compared\", \"not_compared\"]]",
+      [22]
+    ],
+    [
+      "[[\"5407a7dcea28\", \"4af5427d1f74\", \"90bf48e07819\", \"4af5427d1f74\", \"a151c9d3f131\"], [\"not_compared\", \"not_compared\"]]",
+      [23]
+    ],
+    [
+      "[[\"2c6d8989a069\", \"2e6a1e08a0f8\", \"f76f17683348\", \"f76f17683348\", \"e313f67865a9\"], [\"not_compared\", \"not_compared\"]]",
+      [24]
+    ],
+    [
+      "[[\"71219cacaf49\", \"fecab53845d8\", \"f03cfb758f32\", \"71219cacaf49\", \"4684a8b28d3f\"], [\"not_compared\", \"not_compared\"]]",
+      [25]
+    ],
+    ["[[\"d37d3fdc428e\", \"71840da7371d\"], [\"not_compared\", \"not_compared\"]]", [26]],
+    ["[[\"6b753df722a1\", \"1527e99c3822\"], [\"not_compared\", \"not_compared\"]]", [27]],
+    [
+      "[[\"a289cf66902d\", \"2f89445d111d\", \"846edc0c3f6e\", \"2f89445d111d\", \"0672801675f5\"], [\"not_compared\", \"not_compared\"]]",
+      [28]
+    ],
+    [
+      "[[\"b5f70408516d\", \"648d96b94460\", \"affe5aaa1ce6\", \"affe5aaa1ce6\", \"6bfe7c6dfae8\"], [\"not_compared\", \"not_compared\"]]",
+      [29]
+    ],
+    [
+      "[[\"488af464aee1\", \"86eeaedf35c1\", \"dd9d5cecb3d0\", \"dd9d5cecb3d0\", \"db5382e54613\"], [\"not_compared\", \"not_compared\"]]",
+      [30]
+    ],
+    [
+      "[[\"d4770240d86f\", \"ca61d9671602\", \"e53866ae3d87\", \"e53866ae3d87\", \"dfb48f9a7dba\"], [\"not_compared\", \"not_compared\"]]",
+      [31]
+    ],
+    [
+      "[[\"633019ae5afe\", \"4f1177836752\", \"6a882294be7a\", \"6a882294be7a\", \"7bf81946816b\"], [\"not_compared\", \"not_compared\"]]",
+      [32]
+    ],
+    [
+      "[[\"5197f43d63fd\", \"82f2c9e304a2\", \"958b8d21d78e\", \"958b8d21d78e\", \"be58039234f6\"], [\"not_compared\", \"not_compared\"]]",
+      [33]
+    ],
+    [
+      "[[\"65cd05c7dc6a\", \"c51a4b7846a7\", \"d108f24fdc0e\", \"d108f24fdc0e\", \"bd618c3092d1\"], [\"not_compared\", \"not_compared\"]]",
+      [34]
+    ],
+    [
+      "[[\"ba995237e0b4\", \"49e1d81a1a8b\", \"660d93ee50fe\", \"660d93ee50fe\", \"6f13b5a7d3c3\"], [\"not_compared\", \"not_compared\"]]",
+      [35]
+    ],
+    [
+      "[[\"97e01b6f7cfe\", \"0d6e4079e367\", \"b8cec378b9d0\", \"e802515ee168\", \"e802515ee168\", \"0aaa0659a82c\"], [\"not_compared\", \"not_compared\"]]",
+      [36]
+    ],
+    [
+      "[[\"3f4a0dd2a5a9\", \"a90d1480f1b8\", \"ea9d328419a8\", \"a90d1480f1b8\", \"8521e8cfcedc\"], [\"not_compared\", \"not_compared\"]]",
+      [37]
+    ],
+    [
+      "[[\"a6bf1819677c\", \"711a6108ba2c\", \"4f1b0689250f\", \"50d6c68f9d6a\", \"4f1b0689250f\", \"420908190f42\"], [\"not_compared\", \"not_compared\"]]",
+      [38]
+    ],
+    [
+      "[[\"a4a7a30a653a\", \"018f3cb643e6\", \"bf4eef2d1434\", \"bf4eef2d1434\", \"ba882d7a5c8a\"], [\"not_compared\", \"not_compared\"]]",
+      [39]
+    ],
+    [
+      "[[\"2a0656c99015\", \"717adb3f422d\", \"e64f0fc3a620\", \"2a0656c99015\", \"818dbe7c57e6\"], [\"not_compared\", \"not_compared\"]]",
+      [40]
+    ],
+    [
+      "[[\"fa498c2a4164\", \"008d3129b17e\", \"97e1f3df2942\", \"97e1f3df2942\", \"1f1abdabff28\"], [\"not_compared\", \"not_compared\"]]",
+      [41]
+    ],
+    [
+      "[[\"d782c8744023\", \"55b1ba483cc5\", \"87d6266a39e0\", \"87d6266a39e0\", \"453df373e510\"], [\"not_compared\", \"not_compared\"]]",
+      [42]
+    ],
+    [
+      "[[\"d782c8744023\", \"0d6e4079e367\", \"1df32ae494d6\", \"6dc67fddb5cf\", \"1df32ae494d6\", \"6e0b32cbc925\"], [\"not_compared\", \"not_compared\"]]",
+      [43]
+    ],
+    [
+      "[[\"824bf5e17027\", \"a35559707c53\", \"f51da0e60eec\", \"a35559707c53\", \"34efe2cb30a8\"], [\"not_compared\", \"not_compared\"]]",
+      [44]
+    ],
+    [
+      "[[\"f60ecdb16e5e\", \"3ccf393dac0a\", \"8baea0820c82\", \"3ccf393dac0a\", \"e4a610458d94\"], [\"not_compared\", \"not_compared\"]]",
+      [45]
+    ],
+    [
+      "[[\"12f194c8807d\", \"5b572f3cbb5b\", \"f90b111dbd02\", \"5b572f3cbb5b\", \"7945993505ed\"], [\"not_compared\", \"not_compared\"]]",
+      [46]
+    ],
+    ["[[\"94a1243974da\", \"2d9f5e0a5e54\"], [\"not_compared\", \"not_compared\"]]", [47]],
+    ["[[\"d46a5285e8ba\", \"57e2aa76e361\"], [\"not_compared\", \"not_compared\"]]", [48]],
+    [
+      "[[\"d73a5cac4c0b\", \"3f991483171b\", \"c1c97d1f620b\", \"c1c97d1f620b\", \"bd8fd41c6718\"], [\"not_compared\", \"not_compared\"]]",
+      [49]
+    ],
+    ["[[\"17e5402b444e\", \"206bfe515023\"], [\"not_compared\", \"not_compared\"]]", [50]],
+    [
+      "[[\"9a40c0aa0701\", \"0c21df5a773a\", \"4055d18877d4\", \"0c21df5a773a\", \"76067d14c413\"], [\"not_compared\", \"not_compared\"]]",
+      [51]
+    ],
+    ["[[\"c39a998a2d90\", \"52d3ae0e85dc\"], [\"not_compared\", \"not_compared\"]]", [52]],
+    [
+      "[[\"cbe6df28fb8a\", \"18f8fc71608d\", \"72e345bcac78\", \"72e345bcac78\", \"6097302e3462\"], [\"not_compared\", \"not_compared\"]]",
+      [53]
+    ],
+    [
+      "[[\"21424d233b2d\", \"3b40ba44de68\", \"6a22c6718b60\", \"6a22c6718b60\", \"c0244f6af186\"], [\"not_compared\", \"not_compared\"]]",
+      [54]
+    ],
+    [
+      "[[\"512ab17cdd7f\", \"e4baeb7a69c3\", \"e4dd9da202c2\", \"e4baeb7a69c3\", \"094e24d2300c\"], [\"not_compared\", \"not_compared\"]]",
+      [55]
+    ],
+    [
+      "[[\"50dae1182cac\", \"9c7026124d4b\", \"dcd9a6ab8095\", \"dcd9a6ab8095\", \"57e10442e6da\"], [\"not_compared\", \"not_compared\"]]",
+      [56]
+    ],
+    ["[[\"d61df97ffb1f\", \"deaebe383f4b\"], [\"not_compared\", \"not_compared\"]]", [57]],
+    [
+      "[[\"50dae1182cac\", \"13c36c2dd52a\", \"9fff6a8a9de6\", \"9fff6a8a9de6\", \"1df61e356dbc\"], [\"not_compared\", \"not_compared\"]]",
+      [58]
+    ],
+    [
+      "[[\"573b983383c8\", \"7f7bd313b475\", \"d49f60897db5\", \"7f7bd313b475\", \"756008b35b17\"], [\"not_compared\", \"not_compared\"]]",
+      [59]
+    ],
+    [
+      "[[\"50dae1182cac\", \"ed56c89b9ff5\", \"fa139f531fb3\", \"fa139f531fb3\", \"a7f62c27f2ea\"], [\"not_compared\", \"not_compared\"]]",
+      [60]
+    ],
+    [
+      "[[\"50dae1182cac\", \"9e655bf179cc\", \"a200480117fc\", \"9e655bf179cc\", \"96991670cb20\"], [\"not_compared\", \"not_compared\"]]",
+      [61]
+    ],
+    [
+      "[[\"50dae1182cac\", \"2576447d4f98\", \"d61a1683716e\", \"2576447d4f98\", \"36a32f77f9a9\"], [\"not_compared\", \"not_compared\"]]",
+      [62]
+    ],
+    ["[[\"03b48ae8d33a\", \"f150e758c4a6\"], [\"not_compared\", \"not_compared\"]]", [63]],
+    [
+      "[[\"aa3590a9a80c\", \"587905faf302\", \"df060e8dc994\", \"587905faf302\", \"c0140dc059f2\"], [\"not_compared\", \"not_compared\"]]",
+      [64]
+    ],
+    [
+      "[[\"f771149c0b42\", \"6b11f1b1852a\", \"7fc41d550ed9\", \"7fc41d550ed9\", \"f561e856579a\"], [\"not_compared\", \"not_compared\"]]",
+      [65]
+    ],
+    ["[[\"4e5dd74a5687\", \"9cdd8b457c9b\"], [\"not_compared\", \"not_compared\"]]", [66]],
+    [
+      "[[\"9879a73900fe\", \"5256b193da78\", \"8a1acd02e253\", \"8a1acd02e253\", \"a58bc1573bb3\"], [\"not_compared\", \"not_compared\"]]",
+      [67]
+    ],
+    ["[[\"48bbb92f8130\", \"a6fb19c7fe6b\", \"a6fb19c7fe6b\", \"43d227072568\"], [\"not_compared\", \"not_compared\"]]", [68]],
+    ["[[\"a652c4e8bded\", \"ce30f6830d34\", \"a652c4e8bded\", \"955a595dc709\"], [\"not_compared\", \"not_compared\"]]", [69]],
+    ["[[\"65ee9470016d\", \"baed5bab9372\", \"65ee9470016d\", \"f78026795bc3\"], [\"not_compared\", \"not_compared\"]]", [70]],
+    [
+      "[[\"519d2b98fca7\", \"26866c72c7ac\", \"ade47cba4e75\", \"26866c72c7ac\", \"721cac2c7234\"], [\"not_compared\", \"not_compared\"]]",
+      [71]
+    ],
+    [
+      "[[\"6bb693d3b81c\", \"5a3813a211d7\", \"6c7df7ae4452\", \"6c7df7ae4452\", \"ac832ac087de\"], [\"not_compared\", \"not_compared\"]]",
+      [72]
+    ],
+    ["[[\"50f9950e8eb7\", \"c0a3f995a5bf\", \"c0a3f995a5bf\", \"f44c4dcc46d9\"], [\"not_compared\", \"not_compared\"]]", [73]],
+    [
+      "[[\"6b23c0d5f35d\", \"84ac98ed936c\", \"a2e2413f73d3\", \"a2e2413f73d3\", \"073c7eaf67a4\"], [\"not_compared\", \"not_compared\"]]",
+      [74]
+    ],
+    ["[[\"36d1935b0fa1\", \"be7d1dedbda2\"], [\"not_compared\", \"not_compared\"]]", [75]],
+    ["[[\"5b309b1b9b21\", \"53f5af415f32\"], [\"not_compared\", \"not_compared\"]]", [76]],
+    ["[[\"c881a39d0cb1\", \"d37d6b6770b2\", \"d37d6b6770b2\", \"ccc5c84805c6\"], [\"not_compared\", \"not_compared\"]]", [77]],
+    ["[[\"305dfb0ccf2a\", \"6b5717d9c30a\"], [\"not_compared\", \"not_compared\"]]", [78]],
+    [
+      "[[\"729b8ad05295\", \"066aae0c21d6\", \"dcb484a48ded\", \"066aae0c21d6\", \"b65a76928045\"], [\"not_compared\", \"not_compared\"]]",
+      [79]
+    ],
+    [
+      "[[\"6a423b11fd45\", \"543ec240bf06\", \"71bc6d18cc4d\", \"543ec240bf06\", \"716a82a157e4\"], [\"not_compared\", \"not_compared\"]]",
+      [80]
+    ],
+    ["[[\"28c5ea9b358d\", \"f78546731cd0\"], [\"not_compared\", \"not_compared\"]]", [81]],
+    [
+      "[[\"10082c8a5d4f\", \"204b08f652d4\", \"540948efad59\", \"204b08f652d4\", \"169f494654e0\"], [\"not_compared\", \"not_compared\"]]",
+      [82]
+    ],
+    ["[[\"9eb366d3413c\", \"3ce8dcac52aa\"], [\"not_compared\", \"not_compared\"]]", [83]],
+    ["[[\"124bc688197d\", \"7cc53913b4ed\", \"124bc688197d\", \"c00754a36bd3\"], [\"not_compared\", \"not_compared\"]]", [84]],
+    ["[[\"3b611020a406\", \"dcbc41a54fb8\"], [\"not_compared\", \"not_compared\"]]", [85]],
+    ["[[\"f7504622ce44\", \"95da7713d112\"], [\"not_compared\", \"not_compared\"]]", [86]],
+    ["[[\"a7c466d24466\", \"e8c9fadd50ac\"], [\"not_compared\", \"not_compared\"]]", [87]]
   ],
   "halt": [
     [
-      "sha256:8e1d3397ebecf60534d63dec2c29fb00150252f783a2ac9b03d20f11ff726b3b",
+      "[[\"no <value>\", null, [\"no <value>\"]], [\"no <value>\", null, [\"no <value>\"]], [\"no <value>\", null, [\"no <value>\"]]]",
       [
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
         35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67,
-        68, 69, 70, 71, 72, 75, 78, 79, 80, 81, 82, 83, 86, 87
+        68, 69, 70, 71, 72, 75, 78, 79, 80, 81, 82, 83, 85, 86, 87
       ]
     ],
-    ["sha256:0127bf06f701aede61e9f005b6c07a7648ee6037761cb905b0c122770587099f", [73]],
-    ["sha256:1bfb4f15ef38cc296dbb65fcc1ff04af6f431e220141e88198933da99fe689f7", [74]],
-    ["sha256:4ab983b5f8849a7efc19b0afd1356fb26a2752929024ea240caf43400423c3f4", [76]],
-    ["sha256:786ec07ca94d864561499ad8dbe1a63dfae055d37742b260af02e4386f266c1a", [77]],
-    ["sha256:3a225168d409d8dad72d8aa87423f310b06e8c3685577c7af773f916364e4e0f", [84]],
-    ["sha256:60d43cf82ab0ea371250f934e96ca456fa711b9004b55d9313128f287f7a721e", [85]]
+    ["[[\"no lib\", null, [\"no lib\"]], [\"no lib\", null, [\"no lib\"]], [\"no lib\", null, [\"no lib\"]]]", [73]],
+    ["[[\"no C#\", null, [\"no C#\"]], [\"no C#\", null, [\"no C#\"]], [\"no C#\", null, [\"no C#\"]]]", [74]],
+    ["[[\"no a?b\", null, [\"no a?b\"]], [\"no a?b\", null, [\"no a?b\"]], [\"no a?b\", null, [\"no a?b\"]]]", [76]],
+    ["[[\"no \", null, [\"no\"]], [\"no \", null, [\"no\"]], [\"no \", null, [\"no\"]]]", [77]],
+    ["[[\"no .\", null, [\"no .\"]], [\"no .\", null, [\"no .\"]], [\"no .\", null, [\"no .\"]]]", [84]]
   ],
   "quick": [
     [
@@ -650,66 +742,69 @@
     ["[\".\", \".\"]", [84]]
   ],
   "in a stack": [
+    ["[\"<value>\", \"widgets\"]", [0, 1, 2, 21, 29, 30, 32, 34, 35, 37, 39, 42, 45, 64, 69, 71, 80]],
+    ["[\"<value>\", \"widgets#readme\"]", [3, 16, 38, 46]],
+    ["[\"<value>\", \"widgets#readme-installation\"]", [4]],
+    ["[\"<value>\", \"widgets?tab=readme-ov-file\"]", [5, 47]],
+    ["[\"<value>\", \"widgets?tab=readme-ov-file#install\"]", [6]],
+    ["[\"<value>\", \"widgets.git#main\"]", [7, 36]],
+    ["[\"<value>\", \"main?ref_type=heads\"]", [8, 18]],
+    ["[\"<value>\", \"a.md?plain=1#l10-l20\"]", [9]],
+    ["[\"<value>\", \"main.zip?ref=v1&path=src\"]", [10]],
+    ["[\"<value>\", \"widgets#section_1_installing_the_library\"]", [11]],
+    ["[\"<value>\", \"widgets#classwidget_1a5f3c0de5f3c0de5f3c0de5f3c0de5f3\"]", [12]],
+    ["[\"<value>\", \"guide#setup\"]", [13]],
+    ["[\"<value>\", \"widgets#user-content-api-token\"]", [14]],
+    ["[\"<value>\", \"widgets?\"]", [15]],
+    ["[\"<value>\", \"widgets?ref_type=heads\"]", [17]],
+    ["[\"<value>\", \"?at=main\"]", [19]],
+    ["[\"<value>\", \"src&version=gbmain\"]", [20]],
+    ["[\"<value>\", \"?h=main\"]", [22]],
+    ["[\"<value>\", \"?id=0123456789abcdef0123456789abcdef01234567\"]", [23]],
+    ["[\"<value>\", \"w.git?v=2\"]", [24]],
+    ["[\"<value>\", \"widgets.git#v1.0\"]", [25, 40]],
+    ["[\"<value>\", \"alpha\"]", [26, 82]],
+    ["[\"<value>\", \"c%23lib\"]", [27]],
+    ["[\"<value>\", \"r&d\"]", [28]],
+    ["[\"<value>\", \"w\"]", [31]],
+    ["[\"<value>\", \"widgets@v1.0\"]", [33, 44]],
+    ["[\"<value>\", \"widgets.git#semver:^1.2\"]", [41]],
+    ["[\"<value>\", \"widgets#main\"]", [43]],
+    ["[\"<value>\", \"widgets.git?h=main\"]", [48]],
+    ["[\"<value>\", \"widgets#a\"]", [49]],
+    ["[\"<value>\", \"widgets?ref=a\"]", [50]],
+    ["[\"<value>\", \"docs.example.test\"]", [51]],
+    ["[\"<value>\", \"guide\"]", [52]],
+    ["[\"<value>\", \"index.php?title=client\"]", [53]],
+    ["[\"<value>\", \"index.php?title=server&action=raw#a\"]", [54]],
+    ["[\"<value>\", \"g?v=2&keyword=react\"]", [55]],
+    ["[\"<value>\", \"g?session=12\"]", [56]],
+    ["[\"<value>\", \"index.html?x=a@b.test\"]", [57]],
+    ["[\"<value>\", \"g?code=e100;page=2\"]", [58]],
+    ["[\"<value>\", \"g?rev=0123456789abcdef0123456789abcdef01234567\"]", [59]],
+    ["[\"<value>\", \"g?id=550e8400-e29b-41d4-a716-446655440000\"]", [60]],
+    ["[\"<value>\", \"g?next=https%3a%2f%2fgithub.com%2facme\"]", [61]],
+    ["[\"<value>\", \"g?design=1&author=a\"]", [62]],
+    ["[\"<value>\", \"d\"]", [63]],
+    ["[\"<value>\", \"g#token-lifetimes\"]", [65]],
+    ["[\"<value>\", \"index.php?v=2\"]", [66]],
+    ["[\"<value>\", null]", [67, 68, 70, 72, 75, 78]],
+    ["[\"lib\", null]", [73]],
+    ["[\"C#\", null]", [74]],
+    ["[\"a?b\", null]", [76]],
+    ["[null, null]", [77]],
+    ["[\"<value>\", \"lib\"]", [79]],
+    ["[\"<value>\", \"a@b?c\"]", [81, 87]],
+    ["[\"<value>\", \"a@b#c\"]", [83]],
+    ["[\".\", \"project\"]", [84]],
+    ["[\"<value>\", \"a@b\"]", [85]],
+    ["[\"<value>\", \"sdk\"]", [86]]
+  ],
+  "message": [
     [
-      "sha256:d6773f98ff6f6dc4606e1e525a5c422fa43ce0f6b1f95967ec31ae02075d63c5",
-      [0, 1, 2, 21, 29, 30, 32, 34, 35, 37, 39, 42, 45, 64, 69, 71, 80]
-    ],
-    ["sha256:3db10a537b758be53c2e7ed532c70e993468eed71920a14f0e9c3a036bb4493f", [3, 16, 38, 46]],
-    ["sha256:26d0bce7ce51fe1ee4eb4a02d1d68d5879d10e78eb14c1c496751d3f84687973", [4]],
-    ["sha256:046983ea09f0bad1ea07a5f1e71d4b21eb91d79099e7c2f1adc8b552b555c65c", [5, 47]],
-    ["sha256:368beb7c7e0a11df89242b8671a01e5a4a1261630d63c3a11b688bd7182cfd99", [6]],
-    ["sha256:0cc93dc92cb6945e0c7759c37e5a90e1bc37e40e66347699f34952da82eba37f", [7, 36]],
-    ["sha256:44e518bafddf0d013e45d365545f7f002311972280157e3a475481af86f242ab", [8, 18]],
-    ["sha256:3062b27ac294182d600b199dc80c09769a27d847d50a8fe6f7d687406a15f99e", [9]],
-    ["sha256:c0db5d6d1ca42ed8c9196c4639e6402b684f13f5fe0b02af1667215367d15ff9", [10]],
-    ["sha256:ef663737d72f5f668301ad3cc494d76bec604471b4b18874f6db077e03190d7d", [11]],
-    ["sha256:111d98ec6d6c2477c2949fdeb808ca807dd6b4dfc3eff04334bc6c38122e7355", [12]],
-    ["sha256:5e3ba2db3cbb3b024cd9ae0107b408bdcf78222c29c4d2d914a403bd04f81617", [13]],
-    ["sha256:477454302b43dbc33cd866756d454a5d1576373a9ce50fe745efb219e159df95", [14]],
-    ["sha256:851cef76301c0eeccebd4516b2a6e356625b516852013841efa845b82fb2e5cf", [15]],
-    ["sha256:3a2aefdbc9bcc4f6845727f9a4483600cc9e43e8a94e2e7b54161952b2f55854", [17]],
-    ["sha256:6126d0eb094d5d9214c1869f73ccd9702311fd6553ef701c8aa4c9c324a9bff7", [19]],
-    ["sha256:3c50485c04402c0cdcd30522c046878252661b867b9a179ab4445618aaaad460", [20]],
-    ["sha256:1c69133c364bbe75fcc5912280f4a6fc09544309972be62cf0ef15fe5c261b92", [22]],
-    ["sha256:f613df2cc9b172102f9d5ebbef3c39ea25c1c420648acaa904ed65965aef284c", [23]],
-    ["sha256:28cbabe0e900233aa005624d9fe8755187fd2aa4e0ee6034eab4fef8f909e8c9", [24]],
-    ["sha256:25a2beb1e03da9e1ecd3e6e838f012660c33ca4e35b1d0a334afbe671a2e3eb5", [25, 40]],
-    ["sha256:891c89350ab27f1092d2ac46226de962a058d3ac0353c8390f04bb13a891010b", [26, 82]],
-    ["sha256:b347baeb9b056ae74257fcb4065fc2db49d84bcf33770fa52af6c3af164a039c", [27]],
-    ["sha256:066c1ff21cf89025b01c89ce3b529931832ec396d61978c304d1cb4a22a16d99", [28]],
-    ["sha256:9d50f9ba6aec7ebbd9139873fe5c7bc35c16451ec7909f0e4455076552a67692", [31]],
-    ["sha256:c150c7460c77e71029c4779bf7dedb12bfad4be0560d1ef7d2f1b8e6b6e82c82", [33, 44]],
-    ["sha256:0266a645da1e08d6fd8450ae0c7f57f35dc7cf41a0511a1da2c9379f105fdc64", [41]],
-    ["sha256:a3808fa3e793fa3cf98f8e0618eeb05b135ce65413900aeb320702b2a7d048d4", [43]],
-    ["sha256:5e721d7a3fcc750853c8ac89e5a56ed0d0cba8e435914f2f78bb1d554bad2394", [48]],
-    ["sha256:1ad972bd77f4ace417ecf4cb1fb45b8ae6b0e021385d5de58ec3e0854ae23045", [49]],
-    ["sha256:af03446355760add72fe10f8b3947e0a01c3bff7e0bd1c976b64f564a1eaff08", [50]],
-    ["sha256:78dd4d8254262b8dbf3802e2e111e229eae6dbff179bd48ab6a695a4effd5896", [51]],
-    ["sha256:f69401f6bc1f2d151aa604c74d6d6404463afcd2af7db2d62132b3af3a6dbf4f", [52]],
-    ["sha256:24b6c17289fe8d1310da0a695e38edeafa7d72cbaf882f8fca0cc22d5f32fcc3", [53]],
-    ["sha256:231f05c5c4c2d17615bda71774c946d639e261103bd2aebba5755111e2fc727e", [54]],
-    ["sha256:4795d4779df58cf3d67ab11a72fc0d64dd50dcd6e586669ea939604e6f196434", [55]],
-    ["sha256:0c254d3c38a820a5cc9740924d2b95f1ff2e189a91a7f56e67891b41eb6ee69f", [56]],
-    ["sha256:db8063f123c3a7cf0510110ef881e5ec008391450147afa43c3635274558fee0", [57]],
-    ["sha256:317098768c93b69477560c2ce1eb44430dbcf8392b6f63c05f5bfe8166cd6d60", [58]],
-    ["sha256:2283964d312e1451cd3f558741b45cda6a715274b1d0f030c09ac0356f790a2e", [59]],
-    ["sha256:9431bb7c22ccaf49dffbcb05856f570d6258ef9fdd8294774de1a5f66a372463", [60]],
-    ["sha256:5c6d81edf3763758d63c01cc440b5870523746244061abf60da86ffb33fd073a", [61]],
-    ["sha256:01183ad6afa281f7cc66e6c79d3bc1f746c8f0b24782c2fa185009d29caa833f", [62]],
-    ["sha256:3b9c7b10e897446714e22d4e87cfba6de99ffd2f1ebc89f675ff8eb4c794e2ae", [63]],
-    ["sha256:7917afd39547f20b304761cb60fd5af8ee7b2b787a93b2f0c7148f87bbf4d3d4", [65]],
-    ["sha256:b4885c882a3617e69cc133daa5b9c126e2283439bc1741e00cc96dce5cb217b2", [66]],
-    ["sha256:e07e421b42a1f28b0d02f9ae3613dac893b37da1e3869e119a8d8cc87a6536db", [67, 68, 70, 72, 75, 78]],
-    ["sha256:7df48f3a357dd1c812f47b53ce64d6e64af57d2ae58404ab79fa633df4a34756", [73]],
-    ["sha256:1079e80ba0802e6067d3e66d4efdbe2ac19ed63c7bff58dc70d100bf0a9cadd6", [74]],
-    ["sha256:79924a13bbf0b90b311be1c477d441ecdee0944beb4f0194c7bf72f0fa8669dd", [76]],
-    ["sha256:6cb2d68e31fe97586f17d75df74c280d2a249fe6338011cea418f429e11cec97", [77]],
-    ["sha256:04f5b681d3b92ce875aa731676a97071ad9eebb1511fde2fa224bd7cfa1bc9a4", [79]],
-    ["sha256:7591408a712f311b480824714c66517e6bc5c7b879a6a99ee27dc84b5ebd5934", [81, 87]],
-    ["sha256:59d335c75b3b15bfcbe9180ad568a3d1188a2a5d32ee011326c2fa3f7d29e6d3", [83]],
-    ["sha256:cd00c5c9186b0acdccb09fa77bf8da3f450b7b47d49f7909d3e6af3e1e984dbf", [84]],
-    ["sha256:1b420a24900363b0387aabfe8ec9b6526bef5236049b74e5ce0a3aee34fef41d", [85]],
-    ["sha256:6570414c1856ee2b658efbaebad3721158d004ea152c1d7eb175ca3d7888f7fd", [86]]
+      "[[\"<value>\", null, [\"<value>\"]], [\"<value>\", null, [\"<value>\"]], [\"<value>\", null, [\"<value>\"]]]",
+      [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]
+    ]
   ],
   "licence": [
     [
@@ -725,12 +820,5 @@
     ["\"a?b at commit abc\"", [76]],
     ["\"metadata.json names no source_repo at commit abc\"", [77]],
     ["\". at commit abc\"", [84]]
-  ],
-  "message": [
-    [
-      "sha256:7f549b2279d7b9e3402285bbdb95ae5f84a69cda3e0c868f295cd863ba9bd781",
-      [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]
-    ],
-    ["sha256:0180e5761d6d5217a99644a3d01cf0db07675a8532eba66bf0e801baddc68d4e", [10]]
   ]
 }
