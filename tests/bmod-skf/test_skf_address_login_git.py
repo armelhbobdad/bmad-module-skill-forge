@@ -650,6 +650,8 @@ def test_a_key_behind_an_address_is_said_and_not_kept(machine, server):
 def test_keep_login_ends_well_whatever_happens(machine, server):
     kept = _keep(machine, "", "--brief", machine.folder / "none.yaml")
     assert kept["status"] == "not-kept" and "was not kept: ValueError" in kept["warnings"][0]
+    kept = _keep(machine, server.url("alice:s3cr-3t"), "--timeout", "1")  # that leaves no time for a request
+    assert kept["status"] == "not-kept" and "timeout" in kept["warnings"][0] and server.asked() == []
     server.silent = True
     kept = _keep(machine, server.url("alice:s3cr-3t"), "--timeout", "17")
     assert kept["status"] == "not-kept" and "timeout" in kept["warnings"][0]
