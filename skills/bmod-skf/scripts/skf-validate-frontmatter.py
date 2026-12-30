@@ -24,6 +24,7 @@ system-wide:
   uv run skf-validate-frontmatter.py <skill-md-path> --max-body-lines 500 --max-body-tokens 5000
   uv run skf-validate-frontmatter.py <skill-md-path> --forbid-angle-brackets
   uv run skf-validate-frontmatter.py --check-name <name>
+  uv run skf-validate-frontmatter.py --default-stack-name=<project-name> [--skills-folder <skills-output-folder>]
 
 Input:
   Path to a SKILL.md file.
@@ -49,6 +50,13 @@ Input:
   digits and single hyphens, no hyphen at either end), before any SKILL.md
   exists. create-stack-skill checks a requested stack name with it, so a
   name the pre-commit check would refuse halts before the run starts.
+  --default-stack-name PROJECT, in place of the SKILL.md path: the name
+  create-stack-skill gives the stack of the project PROJECT when it is
+  given none. `<PROJECT>-stack` as it stands when the rule above takes it,
+  else PROJECT in the form every skill name SKF derives has
+  (skf-skill-inventory.py's `_kebab`), cut so that `-stack` still fits.
+  With --skills-folder, it also names a stack SKF wrote under
+  `<PROJECT>-stack` when that is no longer the name.
 
 Output:
   JSON object:
@@ -61,7 +69,9 @@ Output:
                 description is a non-blank string
     summary:    { total, high, medium, low }
   With --check-name: { status, name, issues, summary }, every issue on the
-  `name` field.
+  `name` field. --default-stack-name adds `changed` (the name is not
+  `<PROJECT>-stack`) and `earlier_stack` (that stack's name, or null); its
+  `name` is empty, and `status` "fail", when PROJECT gives no skill name.
 
 Exit codes:
   0: pass (no high-severity issues)
@@ -71,7 +81,9 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
+import os
 import re
 import sys
 import unicodedata
@@ -87,6 +99,8 @@ ALLOWED_FIELDS = frozenset({
 MAX_SKILL_NAME_LENGTH = 64
 MAX_DESCRIPTION_LENGTH = 1024
 MAX_COMPATIBILITY_LENGTH = 500
+STACK_SUFFIX = "-stack"
+INVENTORY_HELPER = Path(__file__).resolve().parent / "skf-skill-inventory.py"
 
 
 def count_angle_brackets(desc) -> int | None:
@@ -296,6 +310,55 @@ def check_name(name: str) -> dict:
     return {"status": status, "name": name, "issues": issues, "summary": summary}
 
 
+def _inventory():
+    """skf-skill-inventory.py, from the same folder: it derives the names of skills and reads a skills folder."""
+    spec = importlib.util.spec_from_file_location("skf_skill_inventory", INVENTORY_HELPER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def default_stack_name(project_name: str) -> str:
+    """The name of the project's own stack when the user gives none, "" when the project's name gives no skill name.
+
+    `<project_name>-stack` stays as it stands when the name rule takes it, letters outside a-z included. The rule strips
+    white space at the ends, which the stack's folder would keep, so such a name is derived too.
+    """
+    name = project_name + STACK_SUFFIX
+    if name == name.strip() and check_name(name)["status"] == "pass":
+        return name
+    base = _inventory()._kebab(project_name)[:MAX_SKILL_NAME_LENGTH - len(STACK_SUFFIX)].rstrip("-")
+    return base + STACK_SUFFIX if base else ""
+
+
+def earlier_stack(skills_folder: str, project_name: str, name: str) -> str | None:
+    """`<project_name>-stack` when SKF wrote a stack under it, else None.
+
+    Releases before 1.7.0 checked no name. None too when that folder is the one `name` gives: where the file system
+    ignores case, `MyApp-stack` and `myapp-stack` are one folder, and nothing stays behind.
+    """
+    earlier = project_name + STACK_SUFFIX
+    inventory = _inventory()
+    entry = next(iter(inventory.scan_inventory(skills_folder, skill_filter=earlier).get("skills", [])), None)
+    if entry is None or not entry["skf_skill"] or not entry["active_path"]:
+        return None
+    metadata, _ = inventory.read_json_file(Path(entry["active_path"]) / "metadata.json")
+    if not isinstance(metadata, dict) or metadata.get("skill_type") != "stack":
+        return None
+    folder = Path(skills_folder) / name
+    if folder.exists() and os.path.samefile(folder, entry["path"]):
+        return None
+    return earlier
+
+
+def check_default_stack_name(project_name: str, skills_folder: str | None = None) -> dict:
+    """The default stack name of a project, checked as `check_name` checks a given one."""
+    name = default_stack_name(project_name)
+    changed = name != project_name + STACK_SUFFIX
+    return {**check_name(name), "changed": changed,
+            "earlier_stack": earlier_stack(skills_folder, project_name, name) if changed and skills_folder else None}
+
+
 def validate_frontmatter(
     content: str,
     skill_dir_name: str | None = None,
@@ -439,6 +502,22 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--default-stack-name",
+        metavar="PROJECT",
+        default=None,
+        help=(
+            "print the stack name create-stack-skill takes for the project PROJECT "
+            "when it is given none, in place of a SKILL.md: exit 1 when PROJECT "
+            "gives no skill name"
+        ),
+    )
+    parser.add_argument(
+        "--skills-folder",
+        metavar="DIR",
+        default=None,
+        help="with --default-stack-name: the skills output folder, to look for a stack under the unchanged name",
+    )
+    parser.add_argument(
         "--skill-dir-name",
         metavar="NAME",
         default=None,
@@ -483,7 +562,13 @@ def main() -> int:
     )
 
     args = parser.parse_args()
-    if args.check_name is not None:
+    if args.skills_folder is not None and args.default_stack_name is None:
+        parser.error("--skills-folder goes with --default-stack-name only")
+    if args.default_stack_name is not None:
+        if args.skill_md is not None or args.check_name is not None:
+            parser.error("--default-stack-name takes no SKILL.md path and no --check-name")
+        result = check_default_stack_name(args.default_stack_name, args.skills_folder)
+    elif args.check_name is not None:
         if args.skill_md is not None:
             parser.error("--check-name takes no SKILL.md path")
         result = check_name(args.check_name)

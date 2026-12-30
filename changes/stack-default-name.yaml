@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-create-stack-skill, skf-campaign
+summary: |
+  Create Stack Skill now makes a valid default name for a project whose own name is not one. It took `<project>-stack` as it stood, so in a project named `my_app` or `MyApp` the run did all its work and then failed at its last check. The stack is now named `my-app-stack` or `myapp-stack`, cut to 64 characters when it is longer, and the run says so at its start. A default name that was valid stays as it was. When the project's name gives no skill name at all, such as `!!!`, an interactive run asks for the stack's name, and a headless run stops at its start with exit `2` (`input-invalid`): pass `stack_name`. When an older release wrote the stack as `my_app-stack`, the run leaves that one as it is and warns you (`earlier-stack-name`): export the new stack, then remove the old one with `@Ferris DS my_app-stack`. A campaign's capstone stays off the new default name too.

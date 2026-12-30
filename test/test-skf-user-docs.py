@@ -2148,6 +2148,9 @@ def test_stack_skill_documents_its_inputs_run_state_and_result_fields():
     assert "`prior_kept`" not in state and "already published" not in state
     safety = _paragraph(section, "**Safety:**")
     assert "the folder `stack_name` names (by default `<project>-stack`) when SKF generated it" in safety
+    workflows = _read(WORKFLOWS)
+    assert "or a skill name made of it when that is none, which SS tells you: `my_app` gives `my-app-stack`" in workflows
+    assert "So does a headless run with no `stack_name` when SS can make no skill name of the project's name" in workflows
     assert "at its first step, before counting or writing anything" in safety
     doc = _read(WORKFLOWS)
     assert "[`skills/bmod-skf/scripts/schemas/skf-stack-result-envelope.v1.json`]" in _paragraph(
