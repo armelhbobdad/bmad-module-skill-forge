@@ -534,9 +534,10 @@ def test_the_docs_say_a_local_update_records_its_commit():
 
 
 def test_troubleshooting_names_a_checkout_that_works():
-    """The halt's checkout line names the pinned commit for a local folder, whose source_ref `local` names no ref."""
+    """The halt's checkout line names the pinned commit, whatever source_ref the skill records."""
     trouble = _slice(_read(DOCS / "troubleshooting.md"), "### Test Skill stops with `workspace-drift`", "\n### ")
-    for token in ("names the skill's `source_ref` when that is a tag or a branch, and the pinned commit otherwise",
+    for token in ("names that commit, not the skill's `source_ref`: checking out a branch leaves the folder on the branch's newer "
+                  "commit, and Skill Forge's clone may not hold the tag",
                   "records `source_ref` `local`, which names no ref",
                   # #1351 review RC2-unset-ref / F1: the hint reaches an older skill from a folder of the project too
                   "for it, and for a skill made from a folder of your project before SKF recorded `source_ref`, the "

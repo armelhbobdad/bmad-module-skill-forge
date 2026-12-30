@@ -783,7 +783,7 @@ def test_each_command_hands_on_a_quoted_value_as_it_is(tmp_path, shell):
 WARNING_PARTS = frozenset({
     "{name}", "{skill-name}", "{skill_name}", "{old_name}", "{path}", "{forge_data_folder}", "{source_tree}",
     "{count}", "{fetch_failed}", "{skipped_null_hash}", "<empty, blank, or N characters long>", "<code>",
-    "<the problem codes>", "{manifest_kind}",
+    "<the problem codes>", "{manifest_kind}", "{head_short_sha}",
 })
 # The marks for a whole warning, each once in the file whose text, just above, gives the warning in the step's own words, and
 # in the convention every step follows.
@@ -870,6 +870,7 @@ FILE_OPTIONS = {
 # user keeps.
 OTHER_FORMS = {
     ("skf-brief-skill/references/gather-intent.md", "githubProbeHelper", "repo"): "--repo='{url}'",
+    ("skf-audit-skill/references/init.md", "sourceTreeHelper", "resolve"): "--metadata",
     ("skf-audit-skill/references/upstream-checkout.md", "sourceTreeHelper", "resolve"): "--metadata",
     ("skf-update-skill/references/merge-write.md", "skillInventoryHelper", "version next-patch"): "'{new_version}'",
     ("skf-drop-skill/references/execute.md", "updateActiveSymlinkHelper", "update"): "--version='{keep_version}'",

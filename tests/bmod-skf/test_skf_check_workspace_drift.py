@@ -234,9 +234,9 @@ class TestMismatch:
             allow_drift=False,
         )
         assert "v2.1.0" in result["halt_message"]
-        # the suggested checkout target is the ref, not the SHA
+        # the ref is shown, and the checkout line names the commit
         assert "git -C" in result["halt_message"]
-        assert "checkout v2.1.0" in result["halt_message"]
+        assert f"checkout {sha1}\n" in result["halt_message"] and "checkout v2.1.0" not in result["halt_message"]
 
 
 class TestWorkflowMessage:
@@ -296,17 +296,18 @@ class TestWorkflowMessage:
 
 
 class TestCheckoutTarget:
-    """The checkout line names source_ref only when git can check it out.
+    """The checkout line names the pinned commit, never source_ref.
 
-    Every local folder records source_ref `local`, which names no ref, and
-    `git checkout HEAD` moves nothing: the line names the pinned commit."""
+    `local` names no ref, `git checkout HEAD` moves nothing, `git checkout
+    <branch>` stays on a newer commit of the branch, and a shallow clone
+    lacks the tag."""
 
     @pytest.mark.parametrize("workflow", ["update-skill", "test-skill"])
     @pytest.mark.parametrize(
         "source_ref",
-        [None, "", "local", "LOCAL", " local ", "HEAD", "head", "null", "None", "none"],
+        [None, "", "local", "LOCAL", " local ", "HEAD", "head", "null", "None", "none", "main", "v1.0.0"],
     )
-    def test_a_ref_that_names_nothing_checks_out_the_pin(
+    def test_whatever_the_ref_it_checks_out_the_pin(
         self, tmp_path: Path, source_ref, workflow
     ) -> None:
         sha1 = _init_repo(tmp_path / "repo")
@@ -510,7 +511,7 @@ class TestCheckoutTarget:
         assert "whole repository" not in message
 
     @pytest.mark.parametrize("workflow", ["update-skill", "test-skill"])
-    def test_a_real_ref_keeps_todays_message(self, tmp_path: Path, workflow) -> None:
+    def test_a_real_ref_changes_the_ref_line_alone(self, tmp_path: Path, workflow) -> None:
         sha1 = _init_repo(tmp_path / "repo")
         sha2 = _add_commit(tmp_path / "repo")
         message = mod.build_halt_message(
@@ -526,10 +527,27 @@ class TestCheckoutTarget:
             source_root=str(tmp_path / "repo"),
             typed_root=f'"{tmp_path / "repo"}"',
             head_sha=sha2,
-            checkout_target="main",
+            checkout_target=sha1,
             record_hint="",
         )
-        assert "checkout main\n\nOr" in message
+        assert f"checkout {sha1}\n\nOr" in message
+
+    @pytest.mark.parametrize("workflow", ["update-skill", "test-skill"])
+    @pytest.mark.parametrize("ref", ["main", "v1.0.0"])
+    def test_the_printed_checkout_gets_the_workflow_past_the_halt(self, tmp_path: Path, ref, workflow) -> None:
+        """A clone on a newer commit of the branch stayed there after `git checkout main`, and one that fetched the
+        pinned commit without its tag had no `v1.0.0`."""
+        work, clone = tmp_path / "work", tmp_path / "clone"
+        pin = _init_repo(work)
+        _git(work, "branch", "-M", "main")
+        _git(work, "tag", "v1.0.0")
+        _add_commit(work)
+        _git(tmp_path, "clone", "-q", "--no-tags", work.as_uri(), str(clone))
+        checked = mod.check(clone, pinned_commit=pin, source_ref=ref, allow_drift=False, workflow=workflow)
+        [line] = [row for row in checked["halt_message"].splitlines() if row.startswith("  git -C ")]
+        env = {k: v for k, v in os.environ.items() if k not in mod.GIT_LOCATION_VARS}
+        assert subprocess.run(line, shell=True, capture_output=True, env=env).returncode == 0, line
+        assert mod.check(clone, pinned_commit=pin, source_ref=ref, allow_drift=False)["status"] == "ok"
 
 
 class TestAPinTheRepositoryDoesNotHold:
@@ -1727,13 +1745,13 @@ class TestTheFileInPlaceOfItsValues:
         done = _run_cli(str(repo), "--metadata", _recorded(tmp_path, source_commit=head, source_ref=ref))
         assert (done.returncode, json.loads(done.stdout)["status"]) == (0, "ok"), done.stderr
 
-    def test_a_ref_a_shell_would_split_is_quoted_in_the_command_a_halt_shows(self, tmp_path: Path) -> None:
+    def test_a_pin_a_shell_would_split_is_quoted_in_the_command_a_halt_shows(self, tmp_path: Path) -> None:
+        """No ref reaches a command, and a pin that is no commit id, which a file edited by hand can hold, is quoted."""
         repo = tmp_path / "repo"
         pinned = _init_repo(repo)
         _add_commit(repo)
-        for ref, shown in (("a;b's", " 'a;b'\"'\"'s'\n"), ("v1.0.0", " v1.0.0\n")):
-            _g(repo, "tag", ref, pinned)
-            done = _run_cli(str(repo), "--metadata", _recorded(tmp_path, source_commit=pinned, source_ref=ref))
+        for pin, ref, shown in (("a;b's", "main", " checkout 'a;b'\"'\"'s'\n"), (pinned, "a;b's", f" checkout {pinned}\n")):
+            done = _run_cli(str(repo), "--metadata", _recorded(tmp_path, source_commit=pin, source_ref=ref))
             message = json.loads(done.stdout)["halt_message"]
             assert done.returncode == 2 and shown in message, message
 

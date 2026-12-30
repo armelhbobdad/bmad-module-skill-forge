@@ -77,9 +77,9 @@ Output (JSON on stdout):
   root at the top level, such as a workspace clone, is compared by commit
   alone, as is a pinned value that is not 7 to 40 hex digits.
 
-  The halt message's checkout line names source_ref only when git can
-  check it out: for an unset ref, `local` (what a local folder records),
-  `HEAD`, `null` or `none`, it names the pinned commit. For a local
+  The halt message's checkout line names the pinned commit, never
+  source_ref: a clone on a newer commit of the branch stays there after
+  `git checkout <branch>`, and a shallow clone lacks the tag. For a local
   folder, it adds that the checkout moves the whole repository the folder
   is in and that `git -C "<folder>" checkout -` returns that repository to
   the branch or commit it was on, and that an update-skill run that writes
@@ -366,10 +366,6 @@ HALT_MESSAGES = {
 }
 WORKFLOWS = tuple(HALT_MESSAGES)
 
-# A source_ref git cannot check out: unset, `local` (every local folder
-# records it), `HEAD` (checking it out moves nothing) or a null written as
-# text. The checkout line names the pinned commit instead.
-NO_CHECKOUT_REFS = frozenset({"", "local", "head", "null", "none"})
 # A source_ref that records nothing: a skill made before SKF recorded
 # source_ref (v0.9.0) has none.
 UNSET_REFS = frozenset({"", "null", "none"})
@@ -487,8 +483,8 @@ def build_halt_message(
 ) -> str:
     ref_display = source_ref if source_ref else "unset"
     ref = (source_ref or "").strip()
-    # Both are recorded text: quoted when a shell would read more than one word of it.
-    checkout_target = shlex.quote(pinned_commit if ref.lower() in NO_CHECKOUT_REFS else ref)
+    # Recorded text: quoted when a shell would read more than one word of it.
+    checkout_target = shlex.quote(pinned_commit)
     record_hint = ""
     local = is_local_folder(source_root, ref)
     if local:

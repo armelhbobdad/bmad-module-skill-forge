@@ -1,0 +1,4 @@
+type: fixed
+scope: drift sentinel, skf-test-skill, skf-update-skill
+summary: |
+  The message of a `workspace-drift` stop now names the pinned commit in its `git checkout` line. For a skill that records a branch or a tag it named that, and the command then did not help: a branch left the source on its newer commit, and a tag failed in a clone that does not hold it. The rest of the message is unchanged.
