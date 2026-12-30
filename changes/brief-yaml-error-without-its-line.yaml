@@ -1,0 +1,6 @@
+type: fixed
+scope: skf-create-skill, skf-analyze-source
+summary: |
+  When a skill brief is not valid YAML, `skf-source-tree.py resolve` and `keep-login` now name the problem and the number of its line. They quoted the line too, which could show a part of the login of the source address on the terminal.
+
+# prs: [<pull request number>]

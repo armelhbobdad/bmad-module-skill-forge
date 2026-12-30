@@ -124,6 +124,7 @@ class TestDocUrls:
             {"url": "https://docs.example.com/`x\"\\"},
             {"url": "https://docs.example.com/a%20b/%24x/v1.0?a=1&b=(x);c#top"},
         ]))
+        assert [entry.pop("cite_url") for entry in out] == [entry["url"] for entry in out]
         assert out == [
             {"url": "https://docs.example.com/it%27s/%24state/a%20b", "label": "Guide", "source": "homepage"},
             {"url": "https://docs.example.com/%60x%22%5C"},
@@ -132,11 +133,11 @@ class TestDocUrls:
 
     def test_a_file_of_the_users_own_keeps_its_path(self):
         url = "file:///home/me/My docs/it's.md"
-        assert mod.doc_urls(_brief(doc_urls=[{"url": url}])) == [{"url": url}]
+        assert mod.doc_urls(_brief(doc_urls=[{"url": url}])) == [{"url": url, "cite_url": url}]
 
     def test_a_bare_url_an_entry_with_none_and_no_list(self):
         assert mod.doc_urls(_brief(doc_urls=["https://x.com/$a", {"label": "no url"}, {"url": " "}, 3, None])) == [
-            {"url": "https://x.com/%24a"}]
+            {"url": "https://x.com/%24a", "cite_url": "https://x.com/%24a"}]
         assert mod.doc_urls(_brief()) == [] and mod.doc_urls(_brief(doc_urls="https://x.com")) == []
 
     def test_the_cli_prints_them_and_the_step_reads_them(self, tmp_path):
@@ -145,7 +146,7 @@ class TestDocUrls:
         proc = subprocess.run([sys.executable, str(SCRIPT_PATH), str(brief)], capture_output=True, text=True,
                               timeout=30)
         assert json.loads(proc.stdout) == {"assembly_shape": "standard", "gate_signal": None,
-                                           "doc_urls": [{"url": "https://x.com/%24a"}]}
+                                           "doc_urls": [{"url": "https://x.com/%24a", "cite_url": "https://x.com/%24a"}]}
         step = (ROOT / "skills" / "skf-create-skill" / "references" / "fetch-docs.md").read_text(encoding="utf-8")
         assert "Take each `{url}` below from there, never from the brief" in step
         assert step.index('uv run {deriveAssemblyShapeHelper} "{brief_path}"') < step.index("Take each `{url}` below")

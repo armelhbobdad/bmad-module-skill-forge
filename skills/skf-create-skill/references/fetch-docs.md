@@ -44,7 +44,7 @@ No tier gate: if `doc_urls` are present, this step runs at Quick, Forge, and Dee
 uv run {deriveAssemblyShapeHelper} "{brief_path}"
 ```
 
-Its `doc_urls` are the URLs the rest of this step reads, displays and cites: each entry as the brief holds it, with a character of a web URL that a shell reads inside quotes percent-encoded (`$` as `%24`), which names the same page. Take each `{url}` below from there, never from the brief, which an older release may have written without that. When the call exits non-zero, log its error line as a warning and continue at §5's **Zero-content check**: nothing was fetched.
+Its `doc_urls` are the URLs the rest of this step reads, displays and cites: each entry as the brief holds it, with a character of a web URL that a shell reads inside quotes percent-encoded (`$` as `%24`), which names the same page. Take each `{url}` below from there, never from the brief, which an older release may have written without that. Each entry gives its address twice, since an older brief can hold a login in it: `{url}` is its `url`, which every fetch and every command below takes, and `{cite_url}` its `cite_url`, the same address without the login, which you show, log and cite. A `{llms-url}` or a `{subpage-url}` that a helper prints for that `{url}` can hold the same login: fetch it as printed, but show, log and cite it without what stands between its `://` and the `@` before its host. When the call exits non-zero, log its error line as a warning and continue at §5's **Zero-content check**: nothing was fetched.
 
 If the result's `assembly_shape` is `whole-language-reference` (the brief carries at least one `doc_urls` entry with `source: language-registry`), set the in-context flag `whole_language_reference: true`. It changes only how §4a handles the registry-sourced corpora: their prose is kept as a **Language Guide** rather than shredded into per-export items.
 
@@ -53,9 +53,9 @@ If the result's `assembly_shape` is `whole-language-reference` (the brief carrie
 Display an informational notice (not a gate: the user already approved these URLs in the brief):
 
 "**Documentation fetch:** The following external URLs will be fetched:
-{for each URL: `- {label}: {url}`}
+{for each URL: `- {label}: {cite_url}`}
 
-Content fetched from external URLs is classified as **T3** (external, untrusted) and cited as `[EXT:{url}]`."
+Content fetched from external URLs is classified as **T3** (external, untrusted) and cited as `[EXT:{cite_url}]`."
 
 ### 3. Fetch Documentation
 
@@ -69,8 +69,8 @@ Bind `{docs_staging}` ← `{project-root}/_bmad-output/{skill-name}-docs`, the f
 **For each URL in `doc_urls`** (the `{n}`th entry, counting from 1):
 
 - Fetch the content at `{url}` as clean markdown using the discovered web tool.
-- **If fetch succeeds:** Store the markdown content with the URL as provenance source, and save it as `{docs_staging}/page-{n}.md`.
-- **If fetch fails:** Log warning: "Failed to fetch {url}: {reason}. Skipping." Continue with remaining URLs.
+- **If fetch succeeds:** Store the markdown content with `{cite_url}` as provenance source, and save it as `{docs_staging}/page-{n}.md`.
+- **If fetch fails:** Log warning: "Failed to fetch {cite_url}: {reason}. Skipping." Continue with remaining URLs.
 
 **Subpage discovery (root URL detection):**
 
@@ -130,7 +130,7 @@ Parse the successfully fetched markdown for:
 - **Configuration options** and their defaults
 - **Usage examples** and code snippets
 
-**Citation rule:** Every extracted item gets a T3 confidence citation: `[EXT:{url}]` where `{url}` is the source URL the item was extracted from.
+**Citation rule:** Every extracted item gets a T3 confidence citation: `[EXT:{cite_url}]`, where `{cite_url}` is the source URL the item was extracted from, without a login (§1).
 
 **No hallucination:** If information cannot be found in the fetched content, exclude it. Do not infer or fabricate API details.
 
@@ -140,8 +140,8 @@ Parse the successfully fetched markdown for:
 
 **Skip this section entirely unless `whole_language_reference: true`.** When it is true, for each `doc_urls` entry whose `source` is `language-registry`:
 
-- Do not reduce its fetched markdown to per-export items. Its pages stay in `{docs_staging}` as §3 saved them (`page-{n}.md` and its `subpage-{n}-{k}.md` files), and §5c keeps the folder: step 5 reads the prose from them and retains it as the skill's Language Guide, each block cited `[EXT:{url}]`.
-- List the entry in a `language_guide[]` index, in `doc_urls` order, as `{url, label, pages}`: `pages` names the files of `{docs_staging}` that hold its fetched pages, and is empty when the fetch failed (warn: step 5 surfaces the gap rather than emitting a thin guide silently).
+- Do not reduce its fetched markdown to per-export items. Its pages stay in `{docs_staging}` as §3 saved them (`page-{n}.md` and its `subpage-{n}-{k}.md` files), and §5c keeps the folder: step 5 reads the prose from them and retains it as the skill's Language Guide, each block cited `[EXT:{cite_url}]`.
+- List the entry in a `language_guide[]` index, in `doc_urls` order, as `{url, label, pages}`: `url` is its `{cite_url}`, and `pages` names the files of `{docs_staging}` that hold its fetched pages, and is empty when the fetch failed (warn: step 5 surfaces the gap rather than emitting a thin guide silently).
 
 Write the index beside the extraction inventory, so step 5 finds the pages after a context compaction. Bind `{language_guide_json}` ← `{project-root}/_bmad-output/.skf-stage/{skill-name}.language-guide.json`, use `{atomicWriteHelper}` (SKF's `skf-atomic-write.py` helper under the module root) and, from `{project-root}`, run:
 
@@ -160,11 +160,11 @@ When it fails, or the helper is missing, warn "The Language Guide was not saved:
 - **`source_type: "docs-only"`**: the doc-fetch inventory IS the extraction inventory. Its T3 items fill the empty inventory step 3 wrote, since there was no source code to extract from.
 - **`source_type: "source"` (supplemental mode)**: the T3 items join the exports step 3 extracted.
 
-Either way, merge them into `{extraction_inventory}`, the file step 3 §5 wrote, one object per item with its `[EXT:{url}]` citation and, when the item documents an export, its `export_name`. In the JSON, write each line break of an item's text as `\n`, so its lines stay inside the string and none can end the heredoc. Use `{extractionInventoryHelper}` (SKF's `skf-extraction-inventory.py` helper under the module root) and, from `{project-root}`, run:
+Either way, merge them into `{extraction_inventory}`, the file step 3 §5 wrote, one object per item with its `[EXT:{cite_url}]` citation and, when the item documents an export, its `export_name`. In the JSON, write each line break of an item's text as `\n`, so its lines stay inside the string and none can end the heredoc. Use `{extractionInventoryHelper}` (SKF's `skf-extraction-inventory.py` helper under the module root) and, from `{project-root}`, run:
 
 ```bash
 uv run {extractionInventoryHelper} add --inventory "{extraction_inventory}" --field t3_items <<'SKF_T3'
-[{"export_name": "...", "kind": "signature|type|config|example", "content": "...", "citation": "[EXT:{url}]"}]
+[{"export_name": "...", "kind": "signature|type|config|example", "content": "...", "citation": "[EXT:{cite_url}]"}]
 SKF_T3
 ```
 
@@ -179,7 +179,7 @@ SKF_T3
 
 **Zero-content check.** Run `uv run {extractionInventoryHelper} summary --inventory "{extraction_inventory}"` from `{project-root}` and read its `counts`:
 
-- **`source_type: "docs-only"`, no URL or subpage fetched in this run, and `counts.items` is 0:** there is nothing to compile, and a docs-only skill has no other source. Stage and promote nothing: **HARD HALT** (exit code 3, `docs-unreachable`, phase `fetch-docs`): "**No documentation could be fetched for `{skill-name}`, so there is nothing to compile.** Failed: {each `doc_urls` URL with its reason}. Check the network and that this environment has a web fetch tool, or fix `doc_urls` in the brief, then re-run create-skill."
+- **`source_type: "docs-only"`, no URL or subpage fetched in this run, and `counts.items` is 0:** there is nothing to compile, and a docs-only skill has no other source. Stage and promote nothing: **HARD HALT** (exit code 3, `docs-unreachable`, phase `fetch-docs`): "**No documentation could be fetched for `{skill-name}`, so there is nothing to compile.** Failed: {each `{cite_url}` with its reason}. Check the network and that this environment has a web fetch tool, or fix `doc_urls` in the brief, then re-run create-skill."
 - **`source_type: "source"`, `counts.exports` is 0 (or equals `counts.not_public`) and every `doc_urls` fetch failed:** step 3 §6's zero-export check let this brief through because it declares `doc_urls`. Apply that check here: show its warning and offer **[C] Continue anyway** or **[R] Refine the brief**: stop here. **GATE [default: C]**: under `{headless_mode}`, log and record its `zero-exports` decision as step 3 §6 says, and continue. On [R], **HARD HALT** (exit code 6, `halted-for-brief-refinement`, phase `fetch-docs`): "**Halting create-skill:** no public export was extracted (or, for a `public-api` brief, every export found is off the public surface: the `Off the public surface` warning names them) and no `doc_urls` page could be fetched. Fix `scope.include`, `target_version` or `doc_urls` in the brief (or re-run `skf-brief-skill`), then re-run `skf-create-skill`."
 - **Otherwise:** continue. When no page of this run was saved (every fetch failed, or no fetch tool), skip §5b and §5c, which have nothing to index or remove, and go on to §6: `{docs_staging}` stays as it was.
 
@@ -242,7 +242,7 @@ Display:
 "**Documentation fetch complete.**
 **URLs processed:** {fetched}/{total}
 **T3 items extracted:** {count}
-**Confidence:** All doc-fetched items are T3, with `[EXT:{url}]` citations applied.
+**Confidence:** All doc-fetched items are T3, with `[EXT:{cite_url}]` citations applied.
 {If docs-only mode: '**Mode:** Docs-only: all skill content is T3. source_authority: community'}
 {If docs-only mode, a whole-language reference or a Deep-tier run that saved a page: '**Docs corpus kept:** `{docs_staging}`{if the `{skill-name}-docs` collection was registered in §5b: ', the source path of QMD collection `{skill-name}-docs`'}'}
 

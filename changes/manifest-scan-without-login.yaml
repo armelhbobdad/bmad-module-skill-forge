@@ -1,0 +1,6 @@
+type: fixed
+scope: skf-analyze-source, skf-create-stack-skill
+summary: |
+  The scan of a project's manifests no longer prints the login of a dependency's address, such as `git+https://<user>:<token>@<host>/...` in a `package.json` or a `composer.json`. Analyze Source kept that text in its run folder. A version that is an address is now printed as the files of a stack hold it since 14.6.1: without its login and its `?...`, and of a text that Skill Forge cannot read as one address only the version it names, or none. Any other version is printed as it stands, and a stack you build gets the same versions as before.
+
+# prs: [<pull request number>]

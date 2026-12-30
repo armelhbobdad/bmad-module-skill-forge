@@ -1074,6 +1074,123 @@ def test_a_stack_of_an_older_release_is_compared_as_before(tmp_path):
     assert versions.record(tmp_path, ".", ["lib"]) == built
 
 
+# --- what a run prints ---
+
+
+def _pages(tmp_path, *pages, scripts=SCRIPTS):
+    brief = tmp_path / "skill-brief.yaml"
+    brief.write_text(json.dumps({"name": "widgets", "doc_urls": pages}), encoding="utf-8")
+    ran = subprocess.run([sys.executable, str(scripts / "skf-derive-assembly-shape.py"), str(brief)], text=True,
+                         encoding="utf-8", capture_output=True)
+    assert ran.returncode == 0, ran.stderr
+    return ran.stdout
+
+
+@pytest.mark.parametrize("given, fetched, cited", [
+    (f"https://user:s3cr-3t@{HOST}/guide/", None, f"https://{HOST}/guide/"),
+    (f"https://{TOKEN}@{HOST}/guide?title=A#b", None, f"https://{HOST}/guide?title=A#b"),
+    (f"https://user:s3$cr-3t@{HOST}/a b", f"https://user:s3%24cr-3t@{HOST}/a%20b", f"https://{HOST}/a%20b"),
+    (f"https://user:s3/cr-3t@{HOST}/@acme/guide", None, f"https://{HOST}/@acme/guide"),
+    (f"https://user:s3cr-3t@{HOST}/guide?token=a#b", None, f"https://{HOST}/guide?token=a#b"),
+    ("https://user:s3cr-3t@github.com/a/b?token=a#b", None, "https://github.com/a/b?token=a#b")])
+def test_a_documentation_page_is_read_with_its_login_and_cited_without_it(given, fetched, cited, tmp_path):
+    [entry, bare] = json.loads(_pages(tmp_path, {"url": given, "label": "Guide", "cite_url": given}, given))["doc_urls"]
+    assert entry == {"url": fetched or given, "label": "Guide", "cite_url": cited}
+    assert bare == {"url": fetched or given, "cite_url": cited}
+
+
+def test_a_page_without_a_login_is_printed_as_before_and_cited_so(tmp_path):
+    pages = [f"https://{HOST}/@acme/guide@2?title=A&b=1#c", "file:///srv/My docs/a@b.md", f"{HOST}/guide", "docs/guide.md"]
+    printed = _pages(tmp_path, *({"url": page, "source": "homepage"} for page in pages))
+    assert printed == json.dumps({"assembly_shape": "standard", "gate_signal": None, "doc_urls": [
+        {"url": page, "source": "homepage", "cite_url": page} for page in pages]}) + "\n"
+
+
+@pytest.mark.parametrize("body", [None, "raise RuntimeError\n", "def (\n", "x = 1\n"])
+def test_a_page_is_still_read_when_no_helper_tells_its_login(body, tmp_path):
+    scripts = shutil.copytree(SCRIPTS, tmp_path / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+    (scripts / "skf-source-root.py").unlink()
+    if body is not None:
+        (scripts / "skf-source-root.py").write_text(body, encoding="utf-8")
+    [login, clean] = json.loads(_pages(tmp_path, LOGIN, f"https://{HOST}/guide", scripts=scripts))["doc_urls"]
+    assert login == {"url": LOGIN, "cite_url": f"{HOST}/acme/widgets.git"}
+    assert clean == {"url": f"https://{HOST}/guide", "cite_url": f"https://{HOST}/guide"}
+
+
+VERSIONS = {  # as package.json holds it: as the scan prints it
+    f"git+https://user:s3cr-3t@{HOST}/a/b.git#v1": f"git+https://{HOST}/a/b.git#v1",
+    f"https://{TOKEN}@{HOST}/b.tgz": f"https://{HOST}/b.tgz",
+    f"https://{HOST}/a/b.git?token=s3cr-3t#v1": f"https://{HOST}/a/b.git#v1",
+    "github:user:s3cr-3t@a/b#v1.2.0": "v1.2.0",
+    **dict.fromkeys((f"user:s3cr-3t@{HOST}/a/b", f"{TOKEN}@{HOST}", "b?token=s3cr-3t", f"s3cr-3t%40{HOST}", "..\\b")),
+    **{text: text for text in (
+        "^1.2.3", "1.x || >=2 <3", "*", "", "latest", "npm:@acme/b@4", "workspace:^", "catalog:react18", "file:../b",
+        "github:a/b#semver:^5", f"git+ssh://git@{HOST}/a/b.git#v1", "patch:b@npm%3A4.1.0#~/.yarn/b.patch",
+        f"https://{HOST}/@acme/b/-/b-4.1.0.tgz")},
+}
+
+
+def _manifests(folder):
+    folder.mkdir()
+    (folder / "package.json").write_text(json.dumps({
+        "name": "app", "version": "1.0.0", "dependencies": {f"lib-{n}": text for n, text in enumerate(VERSIONS)},
+        "devDependencies": {"dev": LOGIN}}), encoding="utf-8")
+    (folder / "php").mkdir()
+    (folder / "php" / "composer.json").write_text(json.dumps({"require": {"a/b": LOGIN, "c/d": "^1.2@dev"}}), encoding="utf-8")
+    return folder
+
+
+def test_a_scan_prints_no_login_and_every_other_version_as_it_stands(tmp_path):
+    folder = _manifests(tmp_path / "app")
+    ran = _run("skf-scan-manifests.py", "scan", folder, "--include-dev")
+    npm, php = (each["deps"] for each in json.loads(ran.stdout)["manifests"])
+    assert ran.returncode == 0 and "cr-3t" not in ran.stdout and TOKEN not in ran.stdout, ran.stderr
+    assert [dep["version"] for dep in npm] == [*VERSIONS.values(), CLEAN]
+    assert php == [{"name": "a/b", "version": CLEAN}, {"name": "c/d", "version": "^1.2@dev"}]
+    # The reader of the versions still gets the texts of the files, and the printed form changes nothing in a stack.
+    scan, form = load("skf-scan-manifests"), load("skf-render-stack-metadata")._version_form
+    assert [dep["version"] for dep in scan.scan(folder)["manifests"][0]["deps"]] == list(VERSIONS)
+    assert all(form(now, "lib") == form(was, "lib") for was, now in VERSIONS.items() if now is not None)
+    assert all(form(was, "lib") is None for was, now in VERSIONS.items() if now is None)
+    assert "cr-3t" not in _run("skf-scan-manifests.py", "scan", folder, "--format", "markdown").stdout
+
+
+def test_a_scan_goes_on_without_the_rules_of_versions(tmp_path):
+    scripts = shutil.copytree(SCRIPTS, tmp_path / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+    (scripts / "skf-library-versions.py").unlink()
+    ran = subprocess.run([sys.executable, str(scripts / "skf-scan-manifests.py"), "scan", str(_manifests(tmp_path / "app"))],
+                         text=True, encoding="utf-8", capture_output=True)
+    printed = [dep["version"] for dep in json.loads(ran.stdout)["manifests"][0]["deps"]]
+    assert printed == [None if re.search(r"[:/@?%\\]", text) else text for text in VERSIONS]
+
+
+@pytest.mark.parametrize("text, said", [
+    (f"name: a\nsource_repo: {LOGIN}: x\n", "mapping values are not allowed here at line 2"),
+    (f"name: a\n\nsource_repo: [{LOGIN}\nname: b\n", "expected ',' or ']', but got ':' at line 4"),
+    (f"source_repo: 'a' {LOGIN}\n", "expected <block end>, but found '<scalar>' at line 1"),
+    (f'source_repo: "{LOGIN}\n', "found unexpected end of stream at line 2"),
+    (f"source_repo: {LOGIN}\n---\na: 1\n", "a skill brief is a single document; this text holds 2"),
+    (f"source_repo: {LOGIN}\x07\n", "special characters are not allowed")])
+def test_a_brief_that_is_not_yaml_is_named_by_its_line_alone(text, said, tmp_path):
+    brief = tmp_path / "skill-brief.yaml"
+    brief.write_text(text, encoding="utf-8")
+    for command in ("resolve", "keep-login"):
+        ran = _run("skf-source-tree.py", command, "--brief", brief)
+        shown = json.loads(ran.stderr.splitlines()[0])["message"]
+        assert shown.startswith(f"ValueError: cannot read {brief.as_posix()}: it is not valid YAML: ") and said in shown
+        assert "cr-3t" not in ran.stdout + ran.stderr and HOST not in ran.stdout + ran.stderr
+
+
+def test_an_error_of_yaml_that_marks_only_its_context_quotes_no_line_either(monkeypatch):
+    """PyYAML says so of a number of base 60 with too many places."""
+    def refused(text):
+        raise yaml.constructor.ConstructorError("while constructing", yaml.Mark("", 0, 2, 0, text, 0), "too many places")
+
+    monkeypatch.setattr(yaml, "safe_load_all", refused)
+    with pytest.raises(ValueError, match=r"\Ait is not valid YAML: too many places at line 3\Z"):
+        TREE._parse_brief(f"source_repo: {LOGIN}\n".encode())
+
+
 # --- the texts an agent follows ---
 
 
@@ -1131,3 +1248,18 @@ def test_a_ratified_brief_gives_its_login_to_the_clone_before_it_loses_it():
                                ("step-auto-brief", "brief_path", "{writeSkillBriefHelper} write ")):
         text = (STEPS / f"skf-brief-skill/references/{name}.md").read_text(encoding="utf-8")
         assert text.count(keep % brief) == 1 and text.index(keep % brief) < text.index(write), name
+
+
+def test_create_skill_fetches_a_page_with_its_login_and_shows_and_cites_it_without():
+    fetch = "skf-create-skill/references/fetch-docs.md"
+    [rule] = _lines(fetch, "Each entry gives its address twice")
+    assert "`{url}` is its `url`, which every fetch and every command below takes" in rule
+    assert "`{cite_url}` its `cite_url`, the same address without the login, which you show, log and cite" in rule
+    assert "fetch it as printed, but show, log and cite it without what stands between its `://` and the `@`" in rule
+    text = (STEPS / fetch).read_text(encoding="utf-8")
+    assert "[EXT:{url}]" not in text and "Failed to fetch {url}" not in text and "- {label}: {url}" not in text
+    assert text.count("[EXT:{cite_url}]") == 6 and "Fetch the content at `{url}`" in text
+    assert _lines(fetch, "`{url, label, pages}`: `url` is its `{cite_url}`")
+    assert _lines(fetch, "Failed: {each `{cite_url}` with its reason}")
+    assert _lines(fetch, "Store the markdown content with `{cite_url}` as provenance source")
+    assert _lines("skf-create-skill/references/step-doc-sources.md", "every `doc_urls[].cite_url` step 3c §1's helper printed")
