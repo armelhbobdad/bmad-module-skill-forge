@@ -544,6 +544,12 @@ def test_troubleshooting_names_a_checkout_that_works():
                   "message also offers to run Update Skill",
                   "A commit elsewhere in your project does not stop a skill built from one of its folders"):
         assert token in trouble, token
+    # both texts said that the message names a branch, which reaches no commit
+    after = _slice(_read(DOCS / "troubleshooting.md"), "right after an update, the update's report says why", "\n")
+    assert after.endswith("Test Skill's own message does not remind you of that.")
+    note = _slice(_read(REPORT),
+                  "Name these commands even though test-skill's own message names some:", "\n")
+    assert note.endswith(": that message does not say that another skill may need the clone where it is.")
     # an update records the folder's commit only when it writes (#1344 review K1), and the check reads commits
     for token in ("offers to run Update Skill, which records the commit the folder is on when it writes. An update "
                   "that finds no change keeps the pin (as when the commit changed only files the skill does not "

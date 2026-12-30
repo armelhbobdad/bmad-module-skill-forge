@@ -516,6 +516,10 @@ def test_a_commit_that_cannot_be_read_warns_and_goes_on(upstream, tmp_path):
     failed = _flow(_baseline().split("**Anything else:**", 1)[1])
     assert "Bind `{baseline_unread}` ← the `reason` of an `unavailable` result, `skipped`, `short-commit`" in failed
     assert "HALT" not in _baseline()
+    ready = _flow(_slice(_baseline(), "Display each entry of its `warnings`, then:", "- **Anything else:**")).rstrip()
+    assert ready == ("Display each entry of its `warnings`, then: - **`status` is `ready`:** bind `{source_tree}` ← `tree`. "
+                     "Leave `{source_root}` as it is: §5b asks the remote through SKF's clone, and §6 then binds it to the "
+                     "tree.")
     section = _flow(_slice(_read(INIT), "### 5. Resolve Source Path", "### 5b. "))
     validate = section[section.index("**Validate:**"):]
     assert validate.startswith("**Validate:** With no `{source_tree}`, confirm the source directory exists and is accessible.")
