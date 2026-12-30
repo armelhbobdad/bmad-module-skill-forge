@@ -3,4 +3,4 @@ scope: skf-create-stack-skill, skf-audit-skill
 summary: |
   The hash of a lock file, a manifest or a `pnpm-workspace.yaml` section that Skill Forge does not read no longer takes in the logins of the addresses in it. Create Stack Skill records a SHA-256 hash of such a text in `provenance-map.json`, so a renewed password read as a changed text, and a weak password could be guessed from the hash. An address with a `://`, also as Yarn escapes it, is now hashed without its login and without the fields of its `?...` that are named like a key or start like a known token; a `github:`, `gitlab:`, `bitbucket:` or `gist:` one without its login. A text that holds none of these keeps its hash, and Audit Skill still knows the hashes of 14.6.0 and 14.6.1, so no stack you have reads differently. To take a login out of a hash you already have, build the stack again. A key that stands elsewhere in such a text is still part of its hash.
 
-# prs: [<pull request number>]
+prs: [1518]
