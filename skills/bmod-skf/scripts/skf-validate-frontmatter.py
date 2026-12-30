@@ -91,6 +91,9 @@ from pathlib import Path
 
 import yaml
 
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
 # agentskills.io permitted frontmatter fields (matches canonical validator.py)
 ALLOWED_FIELDS = frozenset({
     "name", "description", "license", "compatibility", "metadata", "allowed-tools",
