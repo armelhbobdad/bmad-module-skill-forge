@@ -191,9 +191,9 @@ If `{legacy_stack_provenance}` is true: log a note that this stack uses the v1 p
 
 **Every other skill** uses `{source_root}`, which §4's normalize call extracted. `{baseline_commit}` and `{baseline_ref}` are already populated by §4. If `{source_root}` is null in the projection (a map create-skill wrote records none), fall back to `{recorded_source_root}` (§3). If `{baseline_commit}` is null in the projection, fall back to `metadata.source_commit`. `{baseline_ref}` may be a tag, branch, `HEAD`, or `"local"`.
 
-**The baseline commit.** SKF keeps one clone per repository, so building another skill can have moved it off this skill's commit; and a skill that Quick tier read from github.com records a web address, not a folder. Set `{source_tree}` and `{baseline_unread}` to null. Skip the rest of this for a stack, and for a skill whose `{source_root}`, `{baseline_commit}` or `{baseline_ref}` is null or whose `{baseline_ref}` is `local`: a skill of a local folder is compared with its folder as it is. For any other skill:
+**The baseline commit.** SKF keeps one clone per repository, so building another skill can have moved it off this skill's commit; and a skill that Quick tier read from github.com records a web address, not a folder. Set `{source_tree}` and `{baseline_unread}` to null. Skip the rest of this for a stack, and for a skill whose `{source_root}`, `{baseline_commit}` or `{baseline_ref}` is null or whose `{baseline_ref}` is `local`: a skill of a local folder is compared with its folder as it is. For any other skill, use `{checkWorkspaceDriftHelper}` (SKF's `skf-check-workspace-drift.py` helper under the module root) and `{sourceTreeHelper}` (SKF's `skf-source-tree.py` helper under the module root; it stays bound for the rest of the run):
 
-1. **`{source_root}` is a folder this run can read:** use `{checkWorkspaceDriftHelper}` (SKF's `skf-check-workspace-drift.py` helper under the module root) and `{sourceTreeHelper}` (SKF's `skf-source-tree.py` helper under the module root; it stays bound for the rest of the run). From `{project-root}`, run:
+1. **`{source_root}` is a folder this run can read:** from `{project-root}`, run:
 
    ```bash
    uv run {checkWorkspaceDriftHelper} "{source_root}" --metadata "{resolved_skill_package}/metadata.json" --allow-drift
