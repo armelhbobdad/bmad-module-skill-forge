@@ -1135,7 +1135,7 @@ def test_a_remote_target_takes_its_patterns_from_the_listing(tmp_path):
     [fetch] = _fenced(_section(text, "- **`kind` is `remote`:**", "`{run_dir}/manifests-1.json` holds"), "bash")
     values = {"clone_url": origin.as_uri(), "run_dir": run_dir.as_posix(), "pinned_branch_flag": ""}
     for line in [line for line in fetch.strip().split("\n") if line.startswith("git ")]:
-        argv = shlex.split(re.sub(r"\{(\w+)\}", lambda m: values[m.group(1)], line))
+        argv = shlex.split(re.sub(r"\{(\w+)\}", lambda m: values[m.group(1)], line.split(" || ")[0]))
         subprocess.run(argv, check=True, capture_output=True, timeout=60)
     scan_root = run_dir / "clone-1"
     assert (scan_root / "package.json").is_file() and not (scan_root / "lib").exists(), "a manifests-only checkout"
@@ -1461,8 +1461,11 @@ def test_the_remote_target_is_fetched_into_the_run_folder():
     """[auto] takes one target (#1123), fetched into clone-1, the folder §3 and §5 read, and a
     failed fetch halts naming it."""
     section = _section(_read(AUTO), "### 2. Manifest Scan", "### 3.")
-    clone = _one_command(section, "git clone")
+    clone, again = _one_command(section, "git clone").split(" || ")
     assert clone.endswith('"{run_dir}/clone-1"')
+    # The second try's copy holds no login, so it leaves no blob to fetch later.
+    assert again == ("uv run {sourceTreeHelper} clone --repo-url='{clone_url}' --to \"{run_dir}/clone-1\" "
+                     "--no-checkout {pinned_branch_flag}")
     assert '"{run_dir}/clone"' not in section
     assert ('HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:2`, '
             'path `{project_path}`): "{project_path} could not be fetched: {the first stderr line}."') in section
@@ -1695,13 +1698,14 @@ def test_a_clone_into_a_taken_over_run_folder_replaces_the_copy_left_there(tmp_p
               if "git clone" in line]
     [remote] = [line for line in clones if "{clone_url}" in line]
     # {run_dir} is the earlier folder now: scan-project runs again and clones the path into it.
-    proc = _bash(remote, {"run_dir": str(earlier), "i": "1", "ref_flag": "", "clone_url": upstream.as_uri()})
+    proc = _bash(remote, {"run_dir": str(earlier), "i": "1", "ref_flag": "", "clone_url": upstream.as_uri(),
+                          "sourceTreeHelper": "not-run.py"})
     assert proc.returncode == 0, proc.stderr
     assert not (earlier / "source-1" / "stale.txt").exists(), "the copy left there is gone"
     assert (earlier / "source-1" / "core.py").read_bytes() == b"x = 1\n"
     assert len(clones) == 2, clones
     for line in clones:
-        assert line.startswith('rm -rf "{run_dir}/source-{i}" && git clone '), line
+        assert re.match(r'rm -rf "\{run_dir\}/source-\{i\}" && (\{ )?git clone ', line), line
 
 
 def test_the_fallback_to_the_interactive_chain_resets_the_mode():
@@ -2133,8 +2137,8 @@ def test_both_call_sites_probe_the_page_address_with_git(path, exit_code, stderr
     unanswered stops the run instead of going docs-only (fix round 8)."""
     [call] = [line for block in _fenced(_read(path), "bash") for line in block.split("\n")
               if " derive-name --target " in line]
-    assert call.endswith("derive-name --target '{given_path}' --probe-git"), call
-    argv = _argv(call, {"skillInventoryHelper": INVENTORY.as_posix(), "given_path": PAGE_ADDRESS,
+    assert call.endswith("derive-name --target '{project_path}' --probe-git"), call
+    argv = _argv(call, {"skillInventoryHelper": INVENTORY.as_posix(), "project_path": PAGE_ADDRESS,
                         "path": PAGE_ADDRESS})
     assert argv[2] == "derive-name", argv
     inventory, calls = _inventory(), []
@@ -2162,7 +2166,7 @@ def test_both_call_sites_name_the_repository_behind_a_browser_page(path, monkeyp
     run stops with names it; before, the page went docs-only and an [auto] run reported success."""
     [call] = [line for block in _fenced(_read(path), "bash") for line in block.split("\n")
               if " derive-name --target " in line]
-    argv = _argv(call, {"skillInventoryHelper": INVENTORY.as_posix(), "given_path": BROWSER_PAGE,
+    argv = _argv(call, {"skillInventoryHelper": INVENTORY.as_posix(), "project_path": BROWSER_PAGE,
                         "path": BROWSER_PAGE})
     inventory, calls = _inventory(), []
 

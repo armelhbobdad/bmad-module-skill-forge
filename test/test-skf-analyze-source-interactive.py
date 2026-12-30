@@ -536,8 +536,8 @@ def test_a_remote_shorthand_is_cloned_over_https(target):
     assert "path}' \"{run_dir}/source-{i}\"" not in text and "{url}" not in text
     assert "skillInventoryHelper:" in _frontmatter(text)
     [call] = [line for line in _bash_lines(text) if "{skillInventoryHelper}" in line]
-    assert call == "uv run {skillInventoryHelper} derive-name --target '{given_path}' --probe-git"
-    proc = _run(call, {"skillInventoryHelper": str(INVENTORY), "given_path": target})
+    assert call == "uv run {skillInventoryHelper} derive-name --target '{project_path}' --probe-git"
+    proc = _run(call, {"skillInventoryHelper": str(INVENTORY), "project_path": target})
     assert proc.returncode == 0, proc.stderr
     out = json.loads(proc.stdout)
     # A remote target is never probed: only a docs one runs git (gate run 7 determinism-1).
@@ -546,7 +546,7 @@ def test_a_remote_shorthand_is_cloned_over_https(target):
     # The rule lives in the helper: neither path restates it.
     for path in (SCAN_ROOT, AUTO):
         assert "for the `owner/repo` shorthand" not in _read(path), path.name
-    assert "Everywhere else stands the project path" in text
+    assert "The project path stays as it is everywhere else" in text
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -1090,7 +1090,7 @@ def test_the_auto_routing_reads_the_target_kind():
         assert row in text, row
     for gone in ("Starts with `/`", "or is an existing directory", "a bare hostname", "{path}' \"{run_dir}/clone-{i}\""):
         assert gone not in text, gone
-    assert text.count('--repo-url=\'{clone_url}\'') == 2 and "--repo-url {project_path}" not in text
+    assert text.count('{validatePinsHelper} --repo-url=\'{clone_url}\'') == 2 and "--repo-url {project_path}" not in text
     clone = ("git clone --filter=blob:none --no-checkout --depth 1 {pinned_branch_flag} '{clone_url}' "
              '"{run_dir}/clone-1"')
     assert clone in text

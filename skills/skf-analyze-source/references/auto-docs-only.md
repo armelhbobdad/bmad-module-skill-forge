@@ -25,7 +25,7 @@ and display the line it prints verbatim. Write the payload as valid JSON: in the
 When §0's `derive-name` call gave `git_probe` `no-git` (git is missing, so nothing asked whether `{url}` is a repository), write `git_probe_unanswered: {url} was not checked for a repository: git is missing` to `{run_dir}/warning.txt` with a file write and run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"` (if it fails, go on). Then check that the URL answers:
 
 ```bash
-curl -sI --max-time 5 '{given_path}'
+curl -sI --max-time 5 '{url}'
 ```
 
 - On **2xx/3xx** response: URL is reachable. Continue.

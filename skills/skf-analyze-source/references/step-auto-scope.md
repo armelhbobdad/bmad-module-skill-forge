@@ -9,6 +9,7 @@ shapeDetectHelper: '{project-root}/_bmad/skf/scripts/skf-shape-detect.py'
 validatePinsHelper: '{project-root}/_bmad/skf/scripts/skf-validate-pins.py'
 skillInventoryHelper: '{project-root}/_bmad/skf/scripts/skf-skill-inventory.py'
 scanManifestsHelper: '{project-root}/_bmad/skf/scripts/skf-scan-manifests.py'
+sourceTreeHelper: '{project-root}/_bmad/skf/scripts/skf-source-tree.py'
 detectLanguageHelper: '{project-root}/_bmad/skf/scripts/skf-detect-language.py'
 detectWorkspacesHelper: '{project-root}/_bmad/skf/scripts/skf-detect-workspaces.py'
 writeSkillBriefHelper: '{project-root}/_bmad/skf/scripts/skf-write-skill-brief.py'
@@ -43,7 +44,7 @@ and display the line it prints verbatim. Write the payload as valid JSON: in the
 `{skillInventoryHelper}` is SKF's `skf-skill-inventory.py` helper under the module root. If it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:0`): "`skf-skill-inventory.py` is missing. Ask the bmad skill to run `bmad setup skf` from the project root." The helper classifies `{project_path}`, the one entry of `project_paths[]` (init halts an `[auto]` run given several):
 
 ```bash
-uv run {skillInventoryHelper} derive-name --target '{given_path}' --probe-git
+uv run {skillInventoryHelper} derive-name --target '{project_path}' --probe-git
 ```
 
 | `kind` | Classification | Route |
@@ -114,7 +115,7 @@ Load `references/step-shape-detect.md`: it holds the two judgments §4 makes and
 
 ### 2. Manifest Scan
 
-Enumerate package manifests **deterministically** via `{scanManifestsHelper}` (the same helper the interactive `scan-project.md` uses): do not hand-scan. `{scanManifestsHelper}` is SKF's `skf-scan-manifests.py` helper under the module root; if it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:2`): "`skf-scan-manifests.py` is missing. Ask the bmad skill to run `bmad setup skf` from the project root." The scanner reads a **local directory**, so how you point it at the target depends on the `{kind}` §0 gave:
+Enumerate package manifests **deterministically** via `{scanManifestsHelper}`: do not hand-scan. `{scanManifestsHelper}` is SKF's `skf-scan-manifests.py` helper under the module root; if it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:2`): "`skf-scan-manifests.py` is missing. Ask the bmad skill to run `bmad setup skf` from the project root." The scanner reads a **local directory**, so how you point it at the target depends on the `{kind}` §0 gave:
 
 - **`kind` is `local`:** scan it directly. Its **scan root** is the path itself, with a leading `~` written as the home folder's full path: the commands below quote every path, and a quoted `~` does not expand.
 
@@ -122,18 +123,18 @@ Enumerate package manifests **deterministically** via `{scanManifestsHelper}` (t
   uv run {scanManifestsHelper} scan "<the path's scan root>" > "{run_dir}/manifests-1.json"
   ```
 
-- **`kind` is `remote`:** auto-scope has no working tree yet and the scanner cannot read a URL. Fetch **just the manifests** into the run folder (blobless + sparse + depth-1: no source blobs, typically KB to MB even for large monorepos); `{run_dir}/clone-1` is its **scan root**:
+- **`kind` is `remote`:** auto-scope has no working tree yet and the scanner cannot read a URL. Fetch **just the manifests** into the run folder (no source blobs, so KB to MB even for a large monorepo); `{run_dir}/clone-1` is its **scan root**:
 
   ```bash
-  git clone --filter=blob:none --no-checkout --depth 1 {pinned_branch_flag} '{clone_url}' "{run_dir}/clone-1"
+  git clone --filter=blob:none --no-checkout --depth 1 {pinned_branch_flag} '{clone_url}' "{run_dir}/clone-1" || uv run {sourceTreeHelper} clone --repo-url='{clone_url}' --to "{run_dir}/clone-1" --no-checkout {pinned_branch_flag}
   git -C "{run_dir}/clone-1" sparse-checkout set --no-cone '**/package.json' '**/Cargo.toml' '**/pyproject.toml' '**/go.mod' '**/pom.xml' '**/build.gradle' '**/build.gradle.kts' '**/Package.swift' 'pnpm-workspace.yaml' '**/pnpm-workspace.yaml' 'lerna.json' 'rush.json' 'nx.json'
   git -C "{run_dir}/clone-1" checkout
   uv run {scanManifestsHelper} scan "{run_dir}/clone-1" > "{run_dir}/manifests-1.json"
   ```
 
-  where `{pinned_branch_flag}` is `--branch='{pinned_ref}'` when a pin was resolved in §0b (so manifests match the target version), otherwise omitted. If a `git` command fails, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:2`, path `{project_path}`): "{project_path} could not be fetched: {the first stderr line}." The clone stays in the run folder until the run ends, so §3 and §5 read it in later commands.
+  where `{pinned_branch_flag}` is `--branch='{pinned_ref}'` when §0b resolved a pin (so manifests match it), otherwise omitted, and `{sourceTreeHelper}` (SKF's `skf-source-tree.py`) tries the login SKF's own clone keeps. If git still fails, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:2`, path `{project_path}`): "{project_path} could not be fetched: {the first stderr line}."
 
-`{run_dir}/manifests-1.json` holds the scanner's JSON envelope: `{manifests: [{path, ecosystem, ...}], total_unique, monorepo, warnings?}`, each `path` relative to the scan root. The scanner discovers the project root plus monorepo workspace members (npm/pnpm/yarn `workspaces`, Cargo `[workspace]`, and other ecosystems) and sets the `monorepo` flag. Shape detection (§3) reads `{run_dir}/manifests-1.json` itself, so no manifest list passes through you. From the envelope, record:
+`{run_dir}/manifests-1.json` holds the scanner's JSON envelope: `{manifests: [{path, ecosystem, ...}], total_unique, monorepo, warnings?}`, each `path` relative to the scan root. The scanner reads the root and its workspace members, and sets the `monorepo` flag. Shape detection (§3) reads `{run_dir}/manifests-1.json` itself, so no manifest list passes through you. From the envelope, record:
 
 1. **The `monorepo` flag**, a signal for the decomposition decision in §3a.
 2. **The names and flags §3b, §6 and the split branch read:** the scan-root manifest's `name` and `private` (the `manifests[]` entry whose `path` has no folder), each member manifest's `name`, `private` and `internal_deps`, and `umbrella_candidates[]`. Read them from the envelope; never open a member manifest for them.
