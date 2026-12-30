@@ -4378,8 +4378,8 @@ def _login_warnings(package: Path, before: dict, after: dict, changed: list[str]
     cleaned = [*(() if "metadata.json" in left else ("metadata.json",)), *changed]
     notes = [f"source-login: this update took the login of a source address out of {', '.join(cleaned)}. The skill's "
              "forge data folder, its older version folders, the git history and each published copy can still hold it: "
-             "renew that password or token"] if cleaned and any(
-                 rules.holds_login(each) for each, _ in rules.recorded_addresses(before)) else []
+             "when it was a password or a token, renew it"] if cleaned and any(
+                 rules.without_login(each, page=page) != each for each, page in rules.recorded_addresses(before)) else []
     lines = [f"{name} (line {', '.join(map(str, found[:5]))})" for name, found in left.items()]
     return notes + ([f"source-login-kept: {', '.join(lines)} still hold{'s' if len(left) == 1 else ''} the login or "
                      "the key of a source address. An update leaves your [MANUAL] blocks, linked files and the pages "

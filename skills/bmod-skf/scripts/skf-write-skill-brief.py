@@ -1035,16 +1035,14 @@ def _drop_logins(brief: dict[str, Any]) -> tuple[list[tuple[str, str]], list[str
         brief.update({"doc_urls": [{**clean(entry), "url": dict(links).get(entry.get("url"), entry.get("url"))}
                                    if isinstance(entry, dict) else entry for entry in docs]} if docs else {})
     def unsure(was: str, now: str) -> bool:
-        """Whether `now` has an `@` left that can end a password: the one of `https://<user>:p@ss/word@<host>/` is cut at
-        its first `@`, and what the address then starts with, `ss`, is no host."""
+        """Whether `now` has an `@` left that can end a password: the one of `https://<user>:p@ss/word@<host>/` is cut
+        at its first `@`, and what the address then starts with, `ss`, is no host."""
         return rules.may_hold_login(now) or bool(rules._parts(was.strip())[1] and re.match(
             r"(?:[\w.+-]+://)?(?!localhost[/?#])[^/?#.:\[]+[/?#].*@", now.strip()))
 
     for field, pairs, pages in (("source_repo", source, page), ("doc_urls", links, True)):
         if any(was != now for was, now in pairs):
-            shown = f"source_repo is written as {source[0][1]}" if field == "source_repo" and not (
-                rules.holds_login(source[0][1]) or unsure(*source[0])) else f"{field} is written without its login"
-            notes.append(f"{shown}: a brief holds no login and no key of an address" + (
+            notes.append(f"{field} is written without its login: a brief holds no login and no key of an address" + (
                 ", and Skill Forge reads no page behind one" if pages else
                 ". When the repository is private, let git have its login, from a credential helper or through the ssh "
                 "address, before Create Skill reads it"))
