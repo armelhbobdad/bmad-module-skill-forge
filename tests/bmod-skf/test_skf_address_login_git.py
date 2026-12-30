@@ -365,10 +365,12 @@ def test_a_repository_nobody_may_see_is_answered_as_before(code, said, machine, 
 
 
 def _ssh(machine, server, said):
-    """An `insteadOf` that sends the clean address to ssh, and an ssh that refuses with `said` and counts its calls."""
+    """An `insteadOf` that sends the clean address to ssh, and an ssh that refuses with `said` and notes each call: `x`,
+    or `s` when it can start no program that asks the user."""
     config, script, log = machine.folder / "gitconfig", machine.folder / "ssh.py", machine.folder / "ssh-calls"
     log.write_text("", encoding="utf-8")
-    script.write_text(f"import sys\nopen({str(log)!r}, 'a').write('x')\nsys.exit({said!r})\n", encoding="utf-8")
+    script.write_text(f"import os, sys\nopen({str(log)!r}, 'a').write('x' if os.environ.get('SSH_ASKPASS') else 's')\n"
+                      f"sys.exit({said!r})\n", encoding="utf-8")
     command = " ".join(f"'{Path(part).as_posix()}'" for part in (sys.executable, script))
     for name, value in (("core.sshCommand", command), ("ssh.variant", "simple"),
                         ("url.ssh://git@127.0.0.1/.insteadOf", server.url(path=""))):
@@ -377,12 +379,15 @@ def _ssh(machine, server, said):
 
 
 @pytest.mark.parametrize("said", ["git@127.0.0.1: Permission denied (publickey).", "ERROR: Repository not found."])
-def test_a_clean_address_that_goes_to_ssh_gives_way_too(said, machine, server):
+def test_a_clean_address_that_goes_to_ssh_gives_way_too(said, machine, server, monkeypatch):
     """14.6.1: read with the file's login, which an `insteadOf` for the clean address does not match."""
     head = git(machine.work, "rev-parse", "HEAD")
     machine.create(server.url("alice:s3cr-3t"))
     log = _ssh(machine, server, said)
-    assert _reads(machine, server.url(), head) == READ and log.read_text(encoding="utf-8")
+    monkeypatch.setenv("SSH_ASKPASS", "ask-the-user")
+    assert machine.create(server.url())["status"] == machine.update(server.url(), head)[0]["status"] == "ready"
+    assert set(log.read_text(encoding="utf-8")) == {"s"}  # the scheduled check has its own rule, for each of its calls
+    assert machine.check(server.url(), head) == "unchanged"
     machine.origin(server.url())
     log.write_text("", encoding="utf-8")
     failed = machine.create(server.url())  # with no other address: one call, and git's message as it is
