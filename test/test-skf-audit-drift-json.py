@@ -2062,7 +2062,7 @@ def test_step_4_halts_on_a_template_that_names_no_readable_file():
     assert "`drift_report_template_path` names `{driftReportTemplatePath}`, which is not a readable file." in message
     assert ("Point it at your copy in `{project-root}/_bmad/custom/skf-audit-skill.toml` or `.user.toml`, or, "
             "when it is the bundled `assets/drift-report-template.md`, "
-            "add Skill Forge again with the skills CLI at the installed version (`npx skills@~1.12.2 add "
+            "add Skill Forge again with the skills CLI at the installed version (`npx skills@~1.13.1 add "
             "\"armelhbobdad/bmad-module-skill-forge#v<version>\" --skill \"*\"`, with -g for a global install; "
             "a person runs it and reads the security findings before answering, in their own terminal, not one a coding "
             "agent opened, where the skills CLI asks nothing, and an agent "

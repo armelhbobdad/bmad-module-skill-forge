@@ -11,15 +11,15 @@
 const fs = require('node:fs');
 
 /**
- * The package spec npx runs: a patch range, so later 1.12 fixes reach a user
+ * The package spec npx runs: a patch range, so later 1.13 fixes reach a user
  * without a Skill Forge release, and a new minor waits for one. Before you
  * change it, read the new version's review, agent detection, agent table and
- * prompts, and test an install in a terminal (the comments that name 1.12.2
+ * prompts, and test an install in a terminal (the comments that name 1.13.1
  * say what depends on them).
  */
-const SKILLS_CLI = 'skills@~1.12.2';
+const SKILLS_CLI = 'skills@~1.13.1';
 
-/** The oldest Node that skills 1.12.2 runs on (its package.json's engines). */
+/** The oldest Node that skills 1.13.1 runs on (its package.json's engines). */
 const SKILLS_CLI_NODE = '22.20.0';
 
 /** The command that runs the skills CLI with `args`. */
@@ -27,7 +27,7 @@ function skillsCli(args) {
   return `npx ${SKILLS_CLI} ${args}`;
 }
 
-/** The variables a coding agent sets that skills 1.12.2 takes as one, any value but the empty one counting. */
+/** The variables a coding agent sets that skills 1.13.1 takes as one, any value but the empty one counting. */
 const AGENT_VARIABLES = [
   'GEMINI_CLI',
   'CODEX_SANDBOX',
@@ -49,10 +49,10 @@ const DEVIN = '/opt/.devin';
 /**
  * Whether the skills CLI, run from here, takes the run for an agent's: it
  * then asks nothing, so nobody answers its security review. The same signals
- * in the same order as skills 1.12.2 (@vercel/detect-agent, then its own
+ * in the same order as skills 1.13.1 (@vercel/detect-agent, then its own
  * check of Cursor). Cursor counts only with CURSOR_AGENT or
  * CURSOR_EXTENSION_HOST_ROLE=agent-exec: with CURSOR_TRACE_ID alone, which a
- * person's own terminal in Cursor can have, skills 1.12.2 stops looking and
+ * person's own terminal in Cursor can have, skills 1.13.1 stops looking and
  * takes the run for a person's.
  */
 function runByAgent(env = process.env, exists = fs.existsSync) {
@@ -63,21 +63,21 @@ function runByAgent(env = process.env, exists = fs.existsSync) {
   return env.OPENCODE === '1' || AGENT_VARIABLES.some((name) => Boolean(env[name])) || exists(DEVIN);
 }
 
-/** The folder skills 1.12.2 installs every agent it treats as universal into, in the project or, with -g, the home folder. */
+/** The folder skills 1.13.1 installs every agent it treats as universal into, in the project or, with -g, the home folder. */
 const UNIVERSAL_FOLDER = '.agents/skills';
 
 /**
  * The platforms of platform-codes.yaml that a Skill Forge in .agents/skills
  * serves: those whose skillsDir is that folder in the agent table of skills
- * 1.12.2 (AGENT_SPECS in dist/_chunks/discovery.mjs of the npm package, the
+ * 1.13.1 (AGENT_SPECS in dist/_chunks/discovery.mjs of the npm package, the
  * "Project Path" column of its docs/agents.md), but for Kiro (KIRO). Four
  * have another id there: augment (auggie here), gemini-cli (gemini),
  * qwen-code (qwen) and rovodev (rovo-dev). Of the other platforms,
  * claude-code, codebuddy and trae have a folder of their own there, and iflow
  * is not in the table.
  *
- * The list holds for skills 1.12.2, the version the range of SKILLS_CLI was
- * tested with. A later 1.12 patch the range takes can move an agent to
+ * The list holds for skills 1.13.1, the version the range of SKILLS_CLI was
+ * tested with. A later 1.13 patch the range takes can move an agent to
  * another folder: nothing checks its table, so read it before you count on
  * the list for that version.
  */
@@ -111,7 +111,7 @@ const UNIVERSAL_PLATFORMS = new Set([
 const OWN_HOME_FOLDER = new Set(['antigravity', 'ona']);
 
 /**
- * Kiro, kiro-cli ("Kiro CLI") in the same table: skills 1.12.2 installs it
+ * Kiro, kiro-cli ("Kiro CLI") in the same table: skills 1.13.1 installs it
  * into .agents/skills and nowhere else, but a Skill Forge there may not reach
  * it. The note under the table of docs/agents.md has its default agent load
  * .kiro/skills, and Kiro's own docs (https://kiro.dev/docs/skills/, as of
@@ -121,11 +121,11 @@ const OWN_HOME_FOLDER = new Set(['antigravity', 'ona']);
  */
 const KIRO = 'kiro';
 
-/** The platforms that are not in the agent table of skills 1.12.2, which can add no skill for them. */
+/** The platforms that are not in the agent table of skills 1.13.1, which can add no skill for them. */
 const NOT_IN_TABLE = new Set(['iflow']);
 
 /**
- * What a person does for the platform `code` when skills 1.12.2 lists the
+ * What a person does for the platform `code` when skills 1.13.1 lists the
  * agents to install for in a project: `pick` it, or nothing. Nothing when it
  * is `included`, as the CLI adds every agent whose folder is .agents/skills
  * itself (the Universal section of its list shows some of them as locked and
@@ -142,7 +142,7 @@ function agentChoice(code) {
   return code === KIRO || UNIVERSAL_PLATFORMS.has(code) ? 'included' : 'pick';
 }
 
-/** Whether a Skill Forge that skills 1.12.2 put into .agents/skills of `scope`, `project` or `global`, serves the platform `code`. */
+/** Whether a Skill Forge that skills 1.13.1 put into .agents/skills of `scope`, `project` or `global`, serves the platform `code`. */
 function usesUniversalFolder(code, scope) {
   return UNIVERSAL_PLATFORMS.has(code) && !(scope === 'global' && OWN_HOME_FOLDER.has(code));
 }

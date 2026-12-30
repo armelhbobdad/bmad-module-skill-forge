@@ -61,7 +61,7 @@ Your skill is ready to share from a public GitHub repository. There is no regist
 
 **Others can install with** (`<owner>` and `<repo>` are your GitHub repository's, `<ref>` the branch or tag you pushed):
 ```
-npx skills@~1.12.2 add 'https://github.com/<owner>/<repo>/tree/<ref>/{package_path}'
+npx skills@~1.13.1 add 'https://github.com/<owner>/<repo>/tree/<ref>/{package_path}'
 ```
 
 When your repository holds one version of each skill, `<owner>/<repo>` is enough as the address. With several versions, that short form installs only one of them: the one whose folder name sorts first, which may not be the newest.
@@ -106,7 +106,7 @@ Always show this section (regardless of `source_authority`) so the author can in
 To install this skill into the current project right now, run:
 
 ```
-npx skills@~1.12.2 add "{resolved_skill_package}"
+npx skills@~1.13.1 add "{resolved_skill_package}"
 ```
 
 For other source formats (registry name, git URL, tarball, etc.), see the **Installation → Source Formats** section at <https://www.npmjs.com/package/skills>.
