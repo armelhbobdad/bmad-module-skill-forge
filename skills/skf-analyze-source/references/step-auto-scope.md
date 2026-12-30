@@ -40,7 +40,7 @@ and display the line it prints verbatim. Write the payload as valid JSON: in the
 
 ### 0. URL Type Detection
 
-`{skillInventoryHelper}` is SKF's `skf-skill-inventory.py` helper under the module root. If it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:0`): "`skf-skill-inventory.py` is missing. Ask the bmad skill to run `bmad setup skf` from the project root." The helper classifies `{project_path}`, the one entry of `project_paths[]` (init halts an `[auto]` run given several):
+`{skillInventoryHelper}` is SKF's `skf-skill-inventory.py` helper under the module root. If it is missing, HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `step-auto-scope:0`): "`skf-skill-inventory.py` is missing. Ask the bmad skill to run `bmad setup skf` from the project root." The helper classifies `{project_path}`, here the one entry as the user typed it, with its login (init halts an `[auto]` run given several):
 
 ```bash
 uv run {skillInventoryHelper} derive-name --target '{project_path}' --probe-git
@@ -52,7 +52,7 @@ uv run {skillInventoryHelper} derive-name --target '{project_path}' --probe-git
 | `local` | Local filesystem path | §1 |
 | `remote` | Repo URL, cloned from `clone_url` | §1 |
 
-Store `{kind}` and `{clone_url}` as printed. The entry above is as the user typed it; from here on `{project_path}` is the `source_repo` it printed, without a login. Every kind continues to §0b.
+Store `{kind}` and `{clone_url}` as printed. From here on `{project_path}` is the `source_repo` it printed, without a login. Every kind continues to §0b.
 
 ### 0b. Pin Resolution
 

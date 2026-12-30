@@ -30,7 +30,7 @@ When §0's `derive-name` call gave `git_probe` `no-git` (git is missing, so noth
 curl -sI --max-time 5 '{url}'
 ```
 
-- On **2xx/3xx** response: URL is reachable. Continue.
+- On **2xx/3xx** response: URL is reachable. When the address the user typed has a login before its host and the printed `source_repo` has none, record a warning in the same way: `docs_login: Create Skill reads no page behind a login, so it stops there with exit code 3 unless the page opens without one`. Continue.
 - On **4xx/5xx**, DNS failure, or timeout: HARD HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `auto-docs-only:1`, path `{url}`): "Documentation URL unreachable: {url}: {status or error}".
 
 ### 2. Derive skill name from URL domain

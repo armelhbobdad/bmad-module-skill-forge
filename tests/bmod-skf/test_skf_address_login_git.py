@@ -31,7 +31,7 @@ with log.open("a", encoding="utf-8") as out:
 logins = [line.split(":") for line in store.read_text(encoding="utf-8").split()]
 mine = [login for login in logins if asked.get("username") in (None, login[0])]
 if sys.argv[3] == "get" and mine:
-    print(f"username={mine[0][0]}\\npassword={mine[0][1]}")
+    sys.stdout.buffer.write(f"username={mine[0][0]}\\npassword={mine[0][1]}\\n".encode())
 elif sys.argv[3] == "erase":
     store.write_text("\\n".join(":".join(login) for login in logins if login not in mine), encoding="utf-8")
 elif sys.argv[3] == "store":
@@ -141,7 +141,8 @@ class Machine:
         log.write_text("", encoding="utf-8")
         script.write_text(HELPER, encoding="utf-8")
         command = " ".join(f"'{Path(part).as_posix()}'" for part in (sys.executable, script, store, log))
-        git(self.folder, "config", "--file", str(self.folder / "gitconfig"), "credential.helper", f"!{command}")
+        for how, helper in (("--replace-all", ""), ("--add", f"!{command}")):  # the empty one drops a system's helper
+            git(self.folder, "config", "--file", str(self.folder / "gitconfig"), how, "credential.helper", helper)
         return store, log
 
     def run(self, *args):
@@ -193,7 +194,8 @@ class Machine:
 
 @pytest.fixture
 def server(tmp_path, monkeypatch):
-    for name in [name for name in os.environ if name.startswith("GIT_") or name.lower().endswith("_proxy")]:
+    for name in [name for name in os.environ
+                 if name.startswith("GIT_") or name.lower().endswith("_proxy") or name == "SSH_ASKPASS"]:
         monkeypatch.delenv(name)
     (tmp_path / "gitconfig").write_text("", encoding="utf-8")
     for name, value in {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(tmp_path / "gitconfig"),
@@ -326,7 +328,7 @@ def test_a_server_that_does_not_answer_is_asked_once(machine, server):
     machine.create(server.url("alice:s3cr-3t"))
     server.silent = True
     server.asked()
-    assert machine.create(server.url(), "--timeout", "17")["reason"] == "timed-out"
+    assert machine.create(server.url(), "--timeout", "25")["reason"] == "timed-out"  # 10 s for git
     assert len(server.asked()) == 1
 
 
@@ -440,16 +442,19 @@ def test_nobody_is_asked_while_another_address_is_left(name, machine, server, mo
     assert machine.create(server.url())["status"] == "ready" and log.read_text(encoding="utf-8")  # the last one: as 14.6.1
 
 
-@pytest.mark.skipif(os.name == "nt", reason="git for Windows starts no Python script as this program")
-def test_a_refusal_is_said_when_the_next_address_ends_in_the_time_limit(machine, server, monkeypatch):
-    """14.6.1: `Authentication failed` at once."""
+@pytest.mark.parametrize("run", ["create", "update"])
+def test_a_refusal_is_said_when_the_next_address_ends_in_the_time_limit(run, machine, server):
+    """14.6.1: `Authentication failed` at once. The address without its login asks a helper that does not answer."""
     head = git(machine.work, "rev-parse", "HEAD")
-    machine.create(server.url())
-    _asking(machine, monkeypatch, "GIT_ASKPASS", 60)
-    old = server.url("alice:old")
-    for failed in (machine.create(old, "--timeout", "18"), machine.update(old, head, "--timeout", "18", "--target-ref", "main")[0]):
-        assert failed["reason"] == "upstream-unreachable" and "Authentication failed" in failed["message"], failed
-        assert "did not take the login in the address" in failed["message"]
+    machine.create(server.url("alice:s3cr-3t"))
+    machine.origin(server.url())
+    _, log = machine.helper()
+    script = machine.folder / "helper.py"
+    script.write_text(script.read_text(encoding="utf-8") + "import time\ntime.sleep(60)\n", encoding="utf-8")
+    old, limit = server.url("alice:old"), ("--timeout", "25")
+    failed = machine.create(old, *limit) if run == "create" else machine.update(old, head, *limit, "--target-ref", "main")[0]
+    assert failed["reason"] == "upstream-unreachable" and "Authentication failed" in failed["message"], failed
+    assert "did not take the login in the address" in failed["message"] and log.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("held", ["alice:s3cr-3t", "alice:old"])
@@ -478,7 +483,7 @@ def test_no_other_error_asks_at_another_address(machine, server, monkeypatch):
     assert "error: 500" in machine.create(server.url("bob:s3cr-3t"))["message"]
     assert set(server.asked()) == {None, "bob:s3cr-3t"}
     trees = _trees()
-    monkeypatch.setattr(trees, "LS_REMOTE_TIMEOUT_SEC", 2)
+    monkeypatch.setattr(trees, "LS_REMOTE_TIMEOUT_SEC", 10)
     server.silent = True
     assert trees.list_tags(trees.remote_of(server.url("bob:s3cr-3t")))[0] is None
     assert len(server.asked()) == 1
@@ -601,7 +606,7 @@ def test_a_login_is_kept_without_moving_the_clone(machine, server):
 def test_a_missing_clone_is_made_or_nothing_is(machine, server):
     typed = server.url("alice:s3cr-3t")
     assert _keep(machine, typed)["status"] == "kept" and machine.origin() == typed
-    shutil.rmtree(machine.clone)
+    assert _trees()._rmtree(machine.clone)  # git's files are read-only: Windows refuses to remove them otherwise
     blocked = machine.clone.parent
     shutil.rmtree(blocked)
     blocked.write_text("a file in its place", encoding="utf-8")
@@ -619,6 +624,33 @@ def test_a_login_the_server_refuses_is_said_once_and_changes_nothing(login, code
     assert NOT_KEPT in kept["warnings"][0] and "fatal: " in kept["warnings"][0] and login not in json.dumps(kept)
     assert not (machine.folder / "ws").exists()
     assert (store.read_text(encoding="utf-8"), log.read_text(encoding="utf-8")) == ("alice:new", "")
+
+
+@pytest.mark.parametrize("held", ["alice:old", "bob:s3cr-3t", "alice:s3cr-3t", ""])
+def test_a_refused_login_is_said_whatever_the_clone_holds(held, machine, server):
+    machine.create(server.url("alice:s3cr-3t"))
+    machine.origin(server.url(held))
+    kept = _keep(machine, server.url("alice:old"))
+    assert (kept["status"], len(kept["warnings"]), machine.origin()) == ("not-kept", 1, server.url(held))
+    assert NOT_KEPT in kept["warnings"][0] and "Authentication failed" in kept["warnings"][0]
+
+
+def test_keep_login_gives_the_helper_no_password_of_a_brief(machine, server):
+    """It can be a colleague's: git would store it before the user's own, and use it for the whole host."""
+    store, log = machine.helper("carol:hers")
+    typed = server.url("alice:s3cr-3t")
+    for _ in ("makes the clone", "finds it"):
+        assert _keep(machine, "", *_brief_of(machine, source_repo=typed))["status"] == "kept" and machine.origin() == typed
+        assert (store.read_text(encoding="utf-8"), log.read_text(encoding="utf-8")) == ("carol:hers", "")
+        machine.origin(server.url())
+
+
+def test_a_brief_that_cannot_be_read_shows_no_login(machine):
+    (machine.folder / "broken.yaml").write_text('source_repo: "https://alice:s3cr-3t@h.test/a/b\n', encoding="utf-8")
+    for run in (["keep-login"], ["resolve", "--source-repo", "a/b"]):
+        ran = subprocess.run([sys.executable, str(SCRIPTS / "skf-source-tree.py"), *run, "--brief", "broken.yaml"], text=True,
+                             stdin=subprocess.DEVNULL, capture_output=True, cwd=machine.folder, encoding="utf-8")
+        assert "s3cr-3t" not in ran.stdout + ran.stderr and "h.test/a/b" in ran.stderr, ran
 
 
 @pytest.mark.skipif(os.name == "nt", reason="git for Windows starts no Python script as this program")
@@ -679,6 +711,20 @@ def test_the_end_of_the_time_limit_opens_no_other_address(ended, monkeypatch):
     monkeypatch.setattr(trees, "_git", lambda cwd, *args, **_: asked.append(args[-1]) or [refused, ended][len(asked) - 1])
     assert remote.git(".", "ls-remote", remote, timeout=1) == refused
     assert len(asked) == 2 and remote._left == ["https://alice:s3cr-3t@h.test/a/b.git"]
+
+
+@pytest.mark.parametrize("last, said", [
+    ((128, b"", "fatal: Authentication failed for 'https://h.test/a/b.git/'"), "Authentication failed"),
+    ((-1, b"", "timeout"), "prompts disabled"), (None, "prompts disabled")])
+def test_the_answer_of_the_last_call_is_the_one_reported(last, said, monkeypatch):
+    """14.6.1: `Authentication failed` for a password that the user mistyped; its time limit hides no refusal."""
+    trees, asked = _trees(), []
+    first = (128, b"", "fatal: could not read Username for 'https://h.test': terminal prompts disabled")
+    refused = (128, b"", "fatal: Authentication failed for 'https://h.test/a/b.git/'")
+    remote = trees._Remote("https://h.test/a/b", ("h.test", ("a",), "b"), None)
+    remote._left = ["https://alice:old@h.test/a/b.git"]
+    monkeypatch.setattr(trees, "_git", lambda cwd, *args, **_: asked.append(args[-1]) or [first, refused, last][len(asked) - 1])
+    assert said in remote.git(".", "ls-remote", remote, timeout=1)[2] and len(asked) == 3
 
 
 def test_a_login_no_request_used_changes_no_clone(machine, server):

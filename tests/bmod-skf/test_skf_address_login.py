@@ -97,14 +97,14 @@ def test_any_other_value_stays(given, tmp_path):
 @pytest.mark.parametrize("name", [
     "token", "private_token", "client_secret", "password", "passwd", "credentials", "X-Amz-Signature", "api_key", "apikey",
     "access-key", "privateKey", "deploy_key", "pw", "pwd", "pass", "auth", "oauth", "authorization", "bearer", "sig", "jwt", "PAT",
-    "key", "KEY", "%6Bey"])
+    "key", "KEY", "%6Bey", "authkey", "auth_key", "appkey", "app-key", "passphrase", "passcode"])
 def test_a_field_is_a_key_by_its_name(name):
     assert ROOT.without_login(f"{CLEAN}?x=1&{name}=s") == CLEAN and ROOT.holds_login(f"https://{HOST}/g?{name}=s")
 
 
 @pytest.mark.parametrize("name", [
     "tokenizer", "keyword", "keys", "key_id", "sort_key", "primary-key", "monkey", "compass", "author", "oauthority", "patch",
-    "signal"])
+    "signal", "passport", "mapkeys"])
 def test_a_name_that_only_looks_so_is_none(name):
     assert ROOT.without_login(f"{CLEAN}?{name}=s") == f"{CLEAN}?{name}=s" and not ROOT.holds_login(f"{CLEAN}?{name}=s")
 
@@ -118,8 +118,9 @@ def test_a_name_that_only_looks_so_is_none(name):
     (COMMIT, False, True)])
 def test_a_word_is_a_key_by_its_start_or_its_look(word, key, login):
     """Behind the path of a repository, where a commit is none; and as a token alone before the host."""
-    for tail in (f"?{word}", f"#{word}", f"?x={word}"):
-        assert (ROOT.without_login(CLEAN + tail) == CLEAN) == key, tail
+    look = key and word.startswith("z1")  # an anchor can look so: `#bufreaduint32leoffset`
+    for tail in (f"?{word}", f"#{word}", f"?x={word}", f"#x={word}", f"?x;{word}"):
+        assert (ROOT.without_login(CLEAN + tail) == CLEAN) == (key and not (look and tail == f"#{word}")), tail
         assert ROOT.holds_login(CLEAN + tail) == (key and not word.isalnum() or word.startswith("AT")), tail
     assert ROOT.holds_login(f"https://{word}@{HOST}/a/b") == login
 
@@ -165,10 +166,16 @@ def test_a_repository_is_told_from_a_page_as_the_names_of_skills_are():
         assert (ROOT.without_login(given) == given) == bool(inventory._docs_host(given)), path
 
 
-def test_the_pin_helper_shows_no_login():
+def test_the_pin_helper_shows_no_login(monkeypatch, capsys):
     """Analyze Source gives it the address as typed, and shows what it prints when it stops."""
-    ran = _run("skf-validate-pins.py", f"--repo-url={LOGIN}", "--pin=1.0.0")
-    assert (ran.returncode, json.loads(ran.stderr)["error"]) == (2, f"Not a GitHub URL: {CLEAN}")
+    pins = load("skf-validate-pins")
+    monkeypatch.setattr(pins, "_check_gh_available", lambda: True)  # a machine without gh gets another error first
+    for given, shown in ((LOGIN, CLEAN), (f"{CLEAN}?private_token=s3cr-3t", CLEAN), (f"{LOGIN}?token=s#x", CLEAN),
+                         (f"https://{HOST}/acme/widgets?token=s", f"https://{HOST}/acme/widgets"),
+                         *((as_in_14_6_1,) * 2 for as_in_14_6_1 in (CLEAN, f"{CLEAN}?ref=v1#readme", " x y ", f"git@{HOST}:a/b"))):
+        monkeypatch.setattr(sys, "argv", ["skf-validate-pins.py", f"--repo-url={given}", "--pin=1.0.0"])
+        assert pins.main() == 2
+        assert json.loads(capsys.readouterr().err) == {"error": f"Not a GitHub URL: {shown}", "code": "INVALID_URL"}
 
 
 def test_a_folder_of_that_name_is_no_address(tmp_path, monkeypatch):
@@ -242,7 +249,10 @@ def test_every_form_of_that_login_goes_and_nothing_beside_it(known, text, left):
         *(f"https://x:{word}@h.test/a" for word in (
             "%TOKEN", "<pw1", "$pw1", "{pw1", "[pw1", "*pw1", "pw1>", "pw1}", "(pw1)", "pw1]", "pw1%", "--", "_", "xxxx", "user",
             "username", "your-secret1")),
-        "https://user:ghp_xxxx@h.test/a", "https://user:[token]@h.test/a", "https://user:my-token@h.test/a"))])
+        "https://user:ghp_xxxx@h.test/a", "https://user:[token]@h.test/a", "https://user:my-token@h.test/a",
+        r"https://x:\$TOKEN@h.test/a", r"https://x:\<pw1@h.test/a", "https://x:!GIT_TOKEN!@h.test/a",
+        "https://x:&lt;pw1&gt;@h.test/a", "https://x:%3Cpw1%3E@h.test/a")),
+    *((f"https://x:{word}@h.test/a", True) for word in (r"\pw1", "!pw1!", "!TOKEN", "&gt;pw1", "%3Dpw1"))])
 def test_a_password_a_token_and_a_key_are_told_from_a_name(address, login):
     assert ROOT.holds_login(address) == login
 
@@ -267,7 +277,8 @@ def test_the_lines_that_hold_a_login_of_a_recorded_address():
     """Whatever its login, its form and what follows it; an example, another repository and a user name are none."""
     held = [LOGIN, f"[x](https://jane:0ther@{HOST}/acme/widgets/blob/main/a.md)", f"git:s3cr-3t@{HOST}:acme/widgets.git",
             f"`{CLEAN}?token=s3cr-3t`", f"a,https://{TOKEN}@{HOST}/Acme/Widgets", f'"{LOGIN}",',
-            f"glpat-{TOKEN}@{HOST}/acme/widgets", f"https://{TOKEN}:x-oauth-basic@{HOST}/acme/widgets", f"{CLEAN}?ghp_{TOKEN}"]
+            f"glpat-{TOKEN}@{HOST}/acme/widgets", f"https://{TOKEN}:x-oauth-basic@{HOST}/acme/widgets", f"{CLEAN}?ghp_{TOKEN}",
+            f"[x](https://jane:{'eyJ-b_c.' * 65}@{HOST}/acme/widgets)", f"jane:{'eyJ-b_c.' * 1000}@{HOST}:acme/widgets"]
     free = [CLEAN, f"https://user:s3cr-3t@{HOST}/acme/widgets2", f"https://user:s3cr-3t@{HOST}/acme/widgets.js",
             f"https://user:s3cr-3t@x{HOST}/acme/widgets", f"https://<user>:<pw>@{HOST}/acme/widgets",
             f"https://<user>@{HOST}/acme/widgets", f"https://jane@{HOST}/acme/widgets",
@@ -296,7 +307,7 @@ LIBRARIES, SWIFT, MANIFEST = (load(name) for name in (
     (lambda text: ROOT.without_login(text, page=False), "https://h/", "%23a", ""),
     (lambda text: ROOT.without_login(text, page=False), "https://h/?", "a1&", ""),
     (lambda text: LIBRARIES._whole(text.encode()), "://h/a?x=", ".tgz", "!"), (ROOT.may_hold_login, "https://", "/@", ""),
-    (ROOT.may_hold_login, "a", "@1", "!"), (lambda text: ROOT.lines_with_login(text, CLEAN), "", f"@{HOST}/acme/widgets", ""),
+    (ROOT.may_hold_login, "a", "@1", "!"), (ROOT.in_message, "", "@[", ""),
     (lambda text: ROOT.lines_with_login(text, CLEAN), "", f"{HOST}/acme/widgets?a=", ""),
     (lambda text: ROOT.without_login(text, page=False), "https://u:p@", "#", ""),
     (lambda text: SWIFT.parse_package_swift(f'.package(url: "{text}", from: "1.2.0")'), "", ";", "@"),
@@ -304,6 +315,12 @@ LIBRARIES, SWIFT, MANIFEST = (load(name) for name in (
 def test_a_long_text_is_read_in_time_with_its_length(read, start, unit, end, cpu_growth):
     """A file of a project, an address or git's own words, made to be read again from each of its parts."""
     assert cpu_growth(lambda length: read(start + unit * (length // len(unit)) + end), 5_000, 40_000) < 24
+
+
+def test_a_long_word_of_logins_is_read_in_time_with_its_length(cpu_growth):
+    """Longer than above: up to 8,192 characters before each host are read for its login."""
+    unit = f"@{HOST}/acme/widgets/{'a' * 160}"
+    assert cpu_growth(lambda length: ROOT.lines_with_login(unit * (length // len(unit)), CLEAN), 10_000, 80_000) < 24
 
 
 def _run(script, *args, stdin="", env=None):
@@ -810,9 +827,10 @@ def test_an_update_and_an_export_name_each_file_left_with_a_login(tmp_path):
     assert "cr-3t" not in (package / "context-snippet.md").read_text(encoding="utf-8")
     kept = next(note for note in json.loads(ran.stdout)["warnings"] if note.startswith("source-login-kept"))
     left = [issue["field"] for issue in _logins_that_export_names(package)]
-    assert sorted(left) == ["SKILL.md", "metadata.json", "references/UP.MD", "references/b.json", "scripts/README.md"]
+    assert sorted(left) == ["SKILL.md", "metadata.json", "references/b.json", "scripts/README.md"]
     assert all(f"{name} (line " in kept for name in left)
-    assert "out of SKILL.md, context-snippet.md, references/a.md. " in ran.stdout
+    assert "out of SKILL.md, context-snippet.md, " in ran.stdout and "metadata.json (line " in kept
+    assert all(f"references/{name}" in ran.stdout.split("source-login-kept")[0] for name in ("UP.MD", "a.md"))
 
 
 def test_a_document_and_its_citation_lose_the_login_together(tmp_path):
@@ -924,8 +942,11 @@ def test_a_block_inside_a_block_is_kept_once(tmp_path):
 
 def test_an_updated_documentation_skill_keeps_what_the_next_update_compares(tmp_path):
     page = "https://user:s3cr-3t@docs.example.test/g"
-    for name, docs, holds in (("scope_type", [], False), ("source_type", [{"url": page, "detected_via": "brief_doc_urls"}], True)):
-        package = _package(tmp_path / name / "widgets", page, **{name: "docs-only"}, doc_sources=docs)
+    short = page.replace("user:s3cr-3t", "s3cr-3t")  # a token that no warning recognises stands in doc_sources
+    for name, docs, holds in (("scope_type", [], False), ("source_type", [{"url": page, "detected_via": "brief_doc_urls"}], True),
+                              ("source_type", [{"url": short, "detected_via": "brief_doc_urls"}], None)):
+        package = _package(tmp_path / f"{name}-{holds}" / "widgets", CLEAN if holds is None else page, **{name: "docs-only"},
+                           doc_sources=docs)
         text = (package / "SKILL.md").read_text(encoding="utf-8").replace(f"The widgets skill, from {page}.", "A skill.")
         (package / "SKILL.md").write_text(text, encoding="utf-8")
         was = (package / "references" / "a.md").read_bytes()
@@ -934,6 +955,9 @@ def test_an_updated_documentation_skill_keeps_what_the_next_update_compares(tmp_
         now = json.loads((package / "metadata.json").read_text(encoding="utf-8"))
         assert now["doc_sources"] == docs and "cr-3t" not in now["source_repo"]
         said = " ".join(json.loads(ran.stdout)["warnings"])
+        if holds is None:  # nothing was cleaned, so nothing may say so
+            assert "source-login" not in said
+            continue
         assert ("out of metadata.json. " in said) != holds and "s3cr-3t" not in ran.stdout
         assert "source-login-kept: SKILL.md (line 6, 9), context-snippet.md (line 1)" in said
         assert ("metadata.json (line " in said) == holds and len(_logins_that_export_names(package)) == 3 + holds
@@ -1018,7 +1042,8 @@ def test_what_names_another_version_is_another_text():
                  *(f"https://h.test/a.tgz?{field}" for field in (
                      "sha=lib@%s", "ref=@acme/lib@%s", "sha=lib%%40%s", "ref=%s%%2Bbuild", "ref=%s~rc1", "x=lib-%s.tgz",
                      "revision=%s", "SHA=lib@%s", "x=lib-%s%%2Etgz",
-                     "token=x&sha=nightly20250101build0%s", "Tag=release20250101T1200Z0%s", "ref=r0123456789abcdef0123_%s;t=x")),
+                     "token=x&sha=nightly20250101build0%s", "Tag=release20250101T1200Z0%s", "ref=r0123456789abcdef0123_%s;t=x",
+                     f"sha=ghp_{TOKEN}%s")),
                  "https%%3A%%2F%%2Fh.test%%2Fa.tgz%%3Fref%%3D%s", "a@b %s",
                  "https%%3A%%2F%%2Fh.test%%2Fa.tgz%%3Fref%%3Drelease20250101T1200Z0%s%%26token%%3Dx"):
         assert whole((text % "v4.1.0").encode()) != whole((text % "v5.0.0").encode()), text
@@ -1072,6 +1097,17 @@ def test_analyze_source_gives_git_the_typed_address_and_every_file_the_clean_one
     assert _lines(f"{folder}/step-auto-scope.md", "Store `{kind}` and `{clone_url}` as printed.",
                   "`{project_path}` is the `source_repo`")
     assert _lines(f"{folder}/auto-docs-only.md", "in a command as the user typed it", "`source_repo` §0's `derive-name` printed")
+    assert _lines(f"{folder}/init.md", "every key must be an entry of `project_paths[]`, with or without its login")
+    assert _lines(f"{folder}/step-auto-scope.md", "`{project_path}`, here the one entry as the user typed it, with its login")
+    assert _lines(f"{folder}/scan-root.md", "the first line it printed on stderr, written without what stands before the `@`")
+
+
+def test_analyze_source_says_that_create_skill_reads_no_page_behind_a_login():
+    """The page answered the login as typed; the brief holds none, and Create Skill takes its pages from there."""
+    [line] = _lines("skf-analyze-source/references/auto-docs-only.md", "**2xx/3xx** response")
+    assert "has a login before its host and the printed `source_repo` has none, record a warning" in line
+    [warning] = re.findall("`(docs_login: [^`]*)`", line)
+    assert "exit code 3 unless the page opens without one" in warning and "{" not in warning
 
 
 def test_analyze_source_hands_over_the_login_after_its_last_brief():
@@ -1079,6 +1115,10 @@ def test_analyze_source_hands_over_the_login_after_its_last_brief():
     for name, end in (("generate-briefs", "**IF user modifies (M):**"), ("step-auto-scope", "### 9. End the Run")):
         text = (folder / f"{name}.md").read_text(encoding="utf-8")
         assert text.index('write --target "{forge_data_folder}/') < text.index("read **Keep the Login** in") < text.index(end), name
+    assert _lines("skf-analyze-source/references/step-auto-scope.md", "when `{kind}` is `remote`, read **Keep the Login**")
+    scan_root = "skf-analyze-source/references/scan-root.md"
+    assert _lines(scan_root, "Show the user the `warnings` it prints, and go on whatever it prints")
+    assert _lines(scan_root, "runs it once, with `clone-1` in place of `source-{i}`")
     assert [path.name for path in sorted(folder.glob("*.md")) if "Keep the Login" in path.read_text(encoding="utf-8")] == [
         "generate-briefs.md", "scan-root.md", "step-auto-scope.md"]
 

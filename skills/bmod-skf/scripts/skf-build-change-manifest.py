@@ -4354,7 +4354,8 @@ def _drop_login(package: Path, metadata: dict) -> list[str]:
     the next update compares a document by the address the skill cites."""
     rules, changed = _source_root(), []
     known = [(each, rules.without_login(each, page=page)) for each, page in rules.recorded_addresses(metadata)]
-    files = (package / "SKILL.md", package / "context-snippet.md", *sorted(package.glob("references/**/*.md")))
+    files = (package / "SKILL.md", package / "context-snippet.md", *sorted(
+        path for path in package.glob("references/**/*") if path.suffix.lower() == ".md"))
     for path in files if any(was != now for was, now in known) and not rules.is_docs_only(metadata) else ():
         if not path.is_file() or path.is_symlink():
             continue
@@ -4375,11 +4376,12 @@ def _login_warnings(package: Path, before: dict, after: dict, changed: list[str]
     """What an update says of the logins `before`, the metadata.json it found, held: the files it took one out of, and
     each file that holds one still, by the rule Export Skill has."""
     rules, left = _source_root(), _source_root().files_with_login(package, after)
-    cleaned = [*(() if "metadata.json" in left else ("metadata.json",)), *changed]
+    was, now = rules.recorded_addresses(before), rules.recorded_addresses(after)
+    cleaned = [*(() if "metadata.json" in left or was == now else ("metadata.json",)), *changed]
     notes = [f"source-login: this update took the login of a source address out of {', '.join(cleaned)}. The skill's "
              "forge data folder, its older version folders, the git history and each published copy can still hold it: "
              "when it was a password or a token, renew it"] if cleaned and any(
-                 rules.without_login(each, page=page) != each for each, page in rules.recorded_addresses(before)) else []
+                 rules.without_login(each, page=page) != each for each, page in was) else []
     lines = [f"{name} (line {', '.join(map(str, found[:5]))})" for name, found in left.items()]
     return notes + ([f"source-login-kept: {', '.join(lines)} still hold{'s' if len(left) == 1 else ''} the login or "
                      "the key of a source address. An update leaves your [MANUAL] blocks, linked files and the pages "

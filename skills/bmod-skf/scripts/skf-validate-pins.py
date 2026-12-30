@@ -53,6 +53,8 @@ import json
 import re
 import subprocess
 import sys
+from pathlib import Path
+from runpy import run_path
 from typing import Any, Dict, List, Optional, Tuple
 
 _GITHUB_URL_RE = re.compile(
@@ -379,10 +381,9 @@ def main() -> int:
 
     m = _GITHUB_URL_RE.match(args.repo_url.strip())
     if not m:
-        json.dump(
-            {"error": f"Not a GitHub URL: {re.sub(r'//[^/]*@', '//', args.repo_url)}", "code": "INVALID_URL"},
-            sys.stderr,
-        )
+        rules = run_path(str(Path(__file__).resolve().parent / "skf-source-root.py"))
+        shown = rules["without_login"](args.repo_url, page=False)
+        json.dump({"error": f"Not a GitHub URL: {shown}", "code": "INVALID_URL"}, sys.stderr)
         sys.stderr.write("\n")
         return 2
 

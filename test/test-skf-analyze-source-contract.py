@@ -2201,7 +2201,7 @@ def test_section_0_halts_with_the_helpers_message_before_any_docs_only_work(tmp_
     assert coexistence.count("go on to the route") == 1 and coexistence.count("goes on to the route") == 1
     assert coexistence.count("auto-docs-only.md") == 1
     # [auto] takes one target (#1123): section 0 classifies it, and section 2 classifies no other path.
-    assert ("The helper classifies `{project_path}`, the one entry of `project_paths[]` (init halts an `[auto]` "
+    assert ("The helper classifies `{project_path}`, here the one entry as the user typed it, with its login (init halts an `[auto]` "
             "run given several):") in auto
     assert "the first of `project_paths[]`" not in auto
     manifest_scan = _section(auto, "### 2. Manifest Scan", "### 3.")

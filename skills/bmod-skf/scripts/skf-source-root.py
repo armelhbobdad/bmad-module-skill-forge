@@ -53,7 +53,7 @@ the project and the home folder the URL stays as written. Read back, it is
 a `file://` URL with the absolute path: no other program, git included,
 expands a `~` in one.
 
-An address. No brief, skill or report of SKF gets the login of one:
+An address. No brief, skill or analysis report gets the login of one:
 `without_login` turns `https://<user>:<password>@<host>/o/r.git?token=<key>`
 into `https://<host>/o/r.git`. What stands before the host goes, a user name
 alone too, as it can be a token, but the user that ssh logs in as (`git@`)
@@ -61,8 +61,10 @@ stays: without it ssh logs in as somebody else. A repository keeps its
 `?...` and its `#...` unless they hold a key; then both go. A page keeps
 both, which can name it. An address with nothing to take out stays as it
 is, to the byte. `cut` takes the logins of given addresses out of the text
-of a file, and `in_message` every login it can see out of a message. git
-gets the address as the user typed it, never this form.
+of a file, and `in_message` every login it can see out of a message.
+Analyze Source gives git the address as the user typed it; Create Skill and
+Update Skill give it the one in the file, and this form when the server
+refuses that one.
 
 For a warning, `holds_login` says whether an address surely holds a
 password, a token or a key, less the examples of a document such as
@@ -138,7 +140,7 @@ _LOGIN_RE = re.compile(r"[^/?#]*@(?:[^/?#@]*[?#][^/]*@)?|(?!\[)(?=[^/?#@]*:(?!\d
 # What follows the login of an address that has no scheme: any host behind `<user>:<password>@`; behind a token alone,
 # or a password with a `/` in it, only what cannot be a folder; `<host>:<path>` is the scp form.
 _ANY_HOST_RE = re.compile(r"(?:\[[^\]/]*\]|[^/@:]+)(?::\d+)?/")
-_HOST = r"(?:(?:[\w-]+\.)+[A-Za-z][\w-]*|\d+(?:\.\d+){3}|localhost|\[[^\]/]*\])"
+_HOST = r"(?:(?:[\w-]+\.)+[A-Za-z][\w-]*|\d+(?:\.\d+){3}|localhost|\[[0-9A-Fa-f:.%]{0,64}\])"
 _SURE_HOST_RE, _TOKEN_HOST_RE = re.compile(rf"{_HOST}(?::\d+)?/"), re.compile(rf"{_HOST}/[^/]+/")
 _SCP_HOST_RE = re.compile(r"[^/@:]+:")
 # The rest of an http(s) address that names a repository, as _docs_host of skf-skill-inventory.py tells one from a page.
@@ -158,17 +160,19 @@ _WORD_RE = re.compile(rf"(?<![^\s'\"`<>@])[^\s'\"`<>/?#@]+@(?={_HOST}(?::\d+)?(?
 _USER_RE = re.compile(r"(?<![\w.%+/@:-])(?!mailto:)[\w.%+-]+:(?!@)")
 # A key, by the name of its field, by how the tokens of a git host start, and by its look. A field that names a source
 # holds none by its look (SOURCE_FIELDS of skf-library-versions.py).
-_KEY_NAME_RE = re.compile("token(?![a-z])|secret|passw|credential|signature|(?:api|access|private|deploy)[_-]?key|"
+_KEY_NAME_RE = re.compile("token(?![a-z])|secret|pass(?:w|phrase|code)|credential|signature|"
+                          "(?:api|access|private|deploy|auth|app)[_-]?key|"
                           r"(?<![a-z])(?:pw|pwd|pass|o?auth|authorization|bearer|sig|jwt|pat)(?![a-z])|\Akey\Z",
                           re.IGNORECASE)
 _PREFIX_RE = re.compile(r"(?=.*\d)(?:gh[opsur]_|github_pat_|gl(?:pat|dt|cbt)-|AT[AC]TT3)[\w-]{16}", re.ASCII)
 _LONG_RE = re.compile("(?=.*[0-9])(?=.*[A-Za-z])[A-Za-z0-9]{20,}")
 _SOURCE_FIELDS = frozenset("rev tag branch ref sha commit at path subdirectory version v".split())
 # What stands for a password in the examples of a document.
-_EXAMPLE_RE = re.compile(r"[<${[*].*|%(?![0-9a-f]{2}).*|.*[>})%\]]|[\W_]*|(?:[a-z]+[_-])*(?:password|pass|token)|"
-                         r"user(?:name)?|your[_-].*|(?:[a-z_]+[_-])?[*.x]+|(?-i:[A-Z_]+)", re.IGNORECASE | re.DOTALL)
+_EXAMPLE_RE = re.compile(r"\\?(?:(?:[<${[*]|&lt;|%3C).*|%(?![0-9a-f]{2}).*|.*[>})%\]]|[\W_]*|"
+                         r"(?:[a-z]+[_-])*(?:password|pass|token)|user(?:name)?|your[_-].*|(?:[a-z_]+[_-])?[*.x]+|"
+                         r"(?-i:[A-Z_]+|![A-Z_]+!))", re.IGNORECASE | re.DOTALL)
 _BREAK_RE = re.compile(r"[\s'\"`<>]+")  # where an address in a text ends
-_BEFORE_RE = re.compile(r"(?:[a-z][a-z0-9+.-]*://)?(?:(?!://).)*\Z", re.IGNORECASE | re.DOTALL)  # its scheme and login
+_BEFORE_RE = re.compile(r"[\w+.-]*\Z")  # the scheme before its `://`
 
 
 def is_url(value: str) -> bool:
@@ -262,16 +266,17 @@ def in_message(text: str, *known) -> str:
 
 def _holds_key(rest: str, repository=False) -> bool:
     """Whether a key stands behind the path of an address, by its name or its start. In the address of a `repository`,
-    which loses it, the example of one is a key too, and so is a long word of letters and digits that is no commit."""
+    which loses it, the example of one is a key too, and so is a long word of letters and digits that is no commit and
+    no anchor."""
     tail = unquote(rest[found.start():]) if (found := _TAIL_RE.search(rest)) else ""
-    for field in re.split("[?#;&]", tail):
+    for mark, field in re.findall("([?#;&])([^?#;&]*)", tail):
         name, _, value = field.partition("=")
         word = value or name
         if _PREFIX_RE.match(word) or value and _KEY_NAME_RE.search(name) and (
                 repository or not _EXAMPLE_RE.fullmatch(value)):
             return True
-        if repository and name.lower() not in _SOURCE_FIELDS and _LONG_RE.fullmatch(word) and re.search(
-                "[G-Zg-z]", word):
+        if repository and (value or mark != "#") and name.lower() not in _SOURCE_FIELDS and _LONG_RE.fullmatch(
+                word) and re.search("[G-Zg-z]", word):
             return True
     return False
 
@@ -325,10 +330,10 @@ def lines_with_login(text: str, *addresses) -> list[int]:
     known = re.compile("|".join(places), re.IGNORECASE)
     for number, line in enumerate(text.splitlines(), 1) if places else ():
         for word in _BREAK_RE.split(line) if re.search("[@=?#]", line) else ():
-            if any(holds_login((_BEFORE_RE.search(before)[0] if before.endswith("@") else "") + found[0] + after)
+            if any(holds_login((_BEFORE_RE.search(scheme[-16:])[0] + mark + login if login.endswith("@") else "")
+                               + found[0] + re.split(r"[)\],]", word[found.end():found.end() + 400])[0])
                    for found in (known.finditer(word) if re.search("[@=?#]", word) else ())
-                   for before, after in [(word[max(0, found.start() - 400):found.start()],
-                                          re.split(r"[)\],]", word[found.end():found.end() + 400])[0])]):
+                   for scheme, mark, login in [word[max(0, found.start() - 8192):found.start()].rpartition("://")]):
                 lines.append(number)
                 break
     return lines
