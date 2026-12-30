@@ -269,6 +269,7 @@ def test_a_renewed_password_in_the_helper_is_found(held, machine, server):
 def test_a_refused_login_with_no_other_is_named(machine, server):
     server.logins["alice"] = "s3cr3t"
     machine.create(server.url("alice:s3cr3t"))
+    machine.origin(server.url("alice:s3cr3t", "acme/widgets"))
     server.logins["alice"] = "new"
     server.asked()
     message = machine.create(server.url("alice:s3cr3t"))["message"]
@@ -356,10 +357,11 @@ def test_a_repository_nobody_may_see_is_answered_as_before(code, said, machine, 
     one = len(server.asked())
     machine.helper("alice:pw")
     failed = machine.create(server.url())
-    assert (failed["reason"], len(server.asked())) == ("upstream-unreachable", one) and said in failed["message"]
+    assert (failed["reason"], len(server.asked())) == ("upstream-unreachable", one)
     machine.helper()
-    for message in (machine.create(server.url("alice:pw"))["message"], machine.check(server.url("alice:pw"), head)):
-        assert said in message and "asks for a login" not in message and "pw" not in message
+    for message in (failed["message"], machine.create(server.url("alice:pw"))["message"],
+                    machine.check(server.url("alice:pw"), head)):
+        assert said in message and "credential helper" not in message and "pw" not in message
 
 
 def test_no_other_error_asks_at_another_address(machine, server, monkeypatch):

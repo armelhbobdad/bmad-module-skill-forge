@@ -43,6 +43,7 @@ FORMS = {
     f"{CLEAN}?token=s3cr3t": CLEAN,
     f"{CLEAN}#access_token=s3cr3t": CLEAN,
     f"{CLEAN}#ref=s3cr3t&x=s3cr3t": CLEAN,
+    f"{CLEAN}#x%3Ds3cr3t": CLEAN,
     f"{CLEAN}?v=0123456789abcdefghij": CLEAN,
     **{f"{CLEAN}?{tail}": CLEAN for tail in ("oauth=s3cr3t", "authorization=s3cr3t", "bearer=s3cr3t", "pw=s3cr3t", "s3cr3t",
                                             "code=s3cr3t", "x=s3cr3t#readme", "tab=a;s3cr3t", "token%3Ds3cr3t",
@@ -70,7 +71,7 @@ SSH_USERS = [f"ssh://git@{HOST}/acme/widgets.git", f"git@{HOST}:acme/widgets.git
 KEPT = [CLEAN, *SSH_USERS, "acme/widgets", "acme/widgets@v1.0", "npm:@acme/widgets", "npm:lib@1.2.3", "c#/lib",
         f"https://{HOST}/@acme/widgets", f"https://{HOST}/acme/widgets@v1.0", f"https://{HOST}:8443/a@b/c",
         f"https://{HOST}/a%20b:c@d.test/e", f"https://{HOST}/a+b:c@d.test/e", f"ssh+git://git@{HOST}/acme/widgets.git",
-        "https://[::1]/docs/react@18/index.html", "https://[2001:db8::1]:8443/acme/widgets@v2.git",
+        f" {CLEAN}#readme ", "https://[::1]/docs/react@18/index.html", "https://[2001:db8::1]:8443/acme/widgets@v2.git",
         "/srv/a@b?c", "./a@b.c/d", "../user:pw@h.test/x", "~/user:pw@h.test/x", "C:\\src\\a@b",
         "D:/work/@acme.io/team/sdk", "C:/Users/jane@corp.test/src/lib", "file:///srv/a@b?c", "", None]
 
@@ -88,6 +89,10 @@ def test_any_other_value_stays(given, tmp_path):
     assert ROOT.record_repo(given, tmp_path, ntpath) == given or given.startswith(("/", "~", ".", "C:\\", "file:"))
 
 
+def test_an_address_inside_another_one_loses_its_login():
+    assert ROOT.without_login(f"https://mirror.test/{LOGIN}") == f"https://mirror.test/{CLEAN}"
+
+
 def test_a_page_keeps_what_names_it():
     """`page` says what the address is; with None it is a page unless Skill Forge takes it for a repository."""
     for page in ("https://docs.example.test/api?version=3#/guide", "https://wiki.example.test/index.php?title=Client"):
@@ -96,6 +101,7 @@ def test_a_page_keeps_what_names_it():
         assert ROOT.without_login(given.replace("?", "?token=s3cr3t&")) == page.replace("?", "?token=s3cr3t&")
     assert ROOT.without_login(given, page=False) == ROOT.record_repo(given, page=False) == page.split("?")[0]
     assert ROOT.record_repo(given, page=True) == page and ROOT.record(given, page=False) == page.split("?")[0]
+    assert ROOT.record_repo([given, "a/b"], page=False) == [page.split("?")[0], "a/b"]  # those of a stack
     for page in ("docs.example.test/index.php?title=Client", "docs.example.test:8443/g#a"):
         assert ROOT.record_repo(page) == ROOT.without_login(f"u:s3cr3t@{page}") == page
     assert ROOT.record_repo("docs.example.test?v=2") == "docs.example.test?v=2"
@@ -429,7 +435,7 @@ def test_the_units_are_merged_whichever_file_holds_the_login(filtered, judged, n
              "out": {"units": [{"project_path": before, "path": ".", "name": "widgets"}], "dropped": []}}
     for name, value in files.items():
         (tmp_path / f"{name}.json").write_text(json.dumps(value), encoding="utf-8")
-    ran = _run("skf-disqualify-candidates.py", "units", *(
+    ran = _run("skf-disqualify-candidates.py", "units", "--add", *(
         part for name in files for part in (f"--{name}", tmp_path / f"{name}.json")))
     assert ran.returncode == 0, ran.stdout + ran.stderr
     assert [unit["name"] for unit in json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))["units"]] == ["widgets"]
@@ -618,14 +624,42 @@ def test_a_batch_summary_holds_none(tmp_path):
 def test_the_records_of_a_built_skill_hold_none(tmp_path):
     """What Update Skill writes again, the licence record and a document that metadata.json lists."""
     manifest = load("skf-build-change-manifest")
-    old = {"source_repo": LOGIN, "source_root": LOGIN, "upstream_files": {"source_repo": LOGIN}}
+    upstream = {"source_repo": f"{LOGIN}?token=s3cr3t"}  # of a repository, whatever the skill is built from
+    old = {"source_repo": LOGIN, "source_root": LOGIN, "scope_type": "docs-only", "upstream_files": upstream}
     manifest._record_metadata_paths(old, tmp_path)
-    assert old == {"source_repo": CLEAN, "source_root": CLEAN, "upstream_files": {"source_repo": CLEAN}}
+    assert old == {"source_repo": CLEAN, "source_root": CLEAN, "scope_type": "docs-only", "upstream_files": {"source_repo": CLEAN}}
     licence = load("skf-upstream-license")
     assert licence._source_name({"source_repo": LOGIN, "source_commit": "abc"}).startswith(f"{CLEAN} ")
     [entry] = load("skf-detect-docs")._recorded_entries(
         [{"url": "https://user:s3cr3t@docs.example.test/g?v=2"}, {"url": "https://docs.example.test/g?v=2"}], "now")
     assert entry["url"] == "https://docs.example.test/g?v=2"
+
+
+@pytest.mark.parametrize("kind, tail", [("docs-only", "?title=A"), ("source", "")])
+def test_a_page_is_known_by_its_skill(kind, tail, tmp_path):
+    """In the files Create, Update and Quick Skill write: neither its ending nor its host says what this address is."""
+    given, clean = f"https://user:s3cr3t@{HOST}/acme/widgets?title=A", f"https://{HOST}/acme/widgets"
+    create, update = load("skf-extraction-inventory"), load("skf-build-change-manifest")
+    data = {"skill_name": "w", "extraction_mode": kind, "tier": "Quick", "exports": []}
+    provenance = create.provenance_map(data, {"source_repo": given, "source_commit": None}, tmp_path)[0]
+    metadata = create.build_metadata(
+        data, {"name": "w", "source_repo": given, "source_type": kind, "scope": {"type": "full-library"}},
+        {"stats": {}, "confidence_distribution": {}},
+        {"version": "1", "language": "js", "source_root": given, "source_commit": None, "source_ref": None, "qmd_version": None},
+        "1", "w", tmp_path)[0]
+    updated = update.apply_update(
+        update_type="full", provenance={**provenance, "source_repo": given}, skill_name="w", generation_date="now",
+        test_report_run_id=None, confidence_tier="Quick", manual_sections_preserved=0, project_root=tmp_path,
+        metadata={"source_type": kind, "source_repo": given})[0]
+    found = (provenance["source_repo"], metadata["source_repo"], metadata["source_root"], updated["source_repo"])
+    assert found == (clean + tail,) * 4
+    assert load("skf-render-quick-metadata")._recorded(given, given, None) == (clean, clean)
+
+
+def test_an_update_of_a_skill_without_a_login_reads_no_file_for_one(tmp_path, monkeypatch):
+    update = load("skf-build-change-manifest")
+    monkeypatch.setattr(update, "_manual_blocks", None)
+    assert update._drop_login(_package(tmp_path / "widgets", CLEAN), {"source_repo": CLEAN, "doc_sources": [{"url": CLEAN}]}) == []
 
 
 def _package(folder, source_repo, **more):
@@ -886,7 +920,7 @@ def test_the_hash_of_a_text_that_is_not_read_holds_no_login(manifest, name, text
 
 @pytest.mark.parametrize("text", [
     "https://user:%s@h.test/lib.tgz", "https://h.test/lib.tgz?token=%s", "https://h.test/lib.tgz?ref=v1&token=%s",
-    "github:user:%s@o/r", "gist://user:%s@h.test/a", "github:a,https://user:%s@h.test/lib.tgz",
+    "github:user:%s@o/r", "gist://user:%s@h.test/a", "ssh://git:%s@h.test/a", "github:a,https://user:%s@h.test/lib.tgz",
     "https://h.test/a https://h.test/b?token=%s", "::__archiveUrl=https%%3A%%2F%%2Fuser%%3A%s%%40h.test%%2Flib.tgz",
     "::__archiveUrl=https%%3A%%2F%%2Fh.test%%2Flib.tgz%%3Ftoken%%3D%s"])
 def test_a_renewed_login_is_no_other_text(text):
