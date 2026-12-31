@@ -204,9 +204,9 @@ Entries in other files, and entries whose `export_type` is `module` or
 `package` (case-insensitive; neither has a definition line), are skipped
 and counted in `summary.line_check_skipped`. A member its class inherits
 (`App.update`) has no line in the cited file, so its entry passes at the line
-that declares the class when a base in another file declares it, by
-classify-stale's rule for a dotted name; when a base is out of reach there,
-the entry is counted as skipped too. A `line-not-definition` item
+that declares the class when a base in another file, or of Python itself,
+declares it, by classify-stale's rule for a dotted name; when a base is out
+of reach there, the entry is counted as skipped too. A `line-not-definition` item
 lists every defining line in the file in `definition_lines`, the recorded
 line included when it is an indented match the column-0 rule dropped (see
 Indentation). The one exception is a Python `@overload` group: it lists
@@ -687,10 +687,14 @@ Subcommands:
     way are followed. Declared there, the name is `defined`, and that line is
     its `defined_at`. An import of a package is read in the source tree, from
     a package of the same repository or a copy installed there
-    (`node_modules`, a virtual environment). When no class read declares the
-    name and one is out of reach (an installed package's, a builtin, a file
-    the lookup does not read or parse, a base that is no name, such as
-    `make()`), it is `unchecked`, for the source may still declare it, and
+    (`node_modules`, a virtual environment). A Python builtin, an enum class
+    of `enum`, `NamedTuple` and `TypedDict` are read from the Python that runs
+    this script: a member one of them declares is `defined` with a null
+    `defined_at`. When no class read declares the name and one is out of reach
+    (an installed package's, another one of the standard library, a TS/JS
+    global, a file the lookup does not read or parse, a base that is no name,
+    such as `make()`), it is `unchecked`, for the source may still declare it
+    (so is a member that Python's own class may have on another version), and
     `unread_class` says which: `name` (null for one with none), `module` (what
     the file imports it from, null when it imports it from none; without a
     `name`, a file that does not parse), and `base`, false when it is the
@@ -995,7 +999,9 @@ from __future__ import annotations
 import argparse
 import ast
 import bisect
+import builtins
 import copy
+import enum
 import importlib.util
 import io
 import itertools
@@ -3623,18 +3629,47 @@ def _js_classes(code: list[str], depths: list[int], where: dict[str, list[int]],
 _MEMBER_GONE = "gone"
 _MEMBER_NO_OWNER = "no-owner"
 _MEMBER_ASKED = "asked"  # by a question still being answered (imports in a circle): it adds nothing
+_MEMBER_PYTHON = "python"  # a class of Python itself declares it (`_py_known`): it has no `file:line`
 
 
 class _Unread(NamedTuple):
     """A class no file the lookup reads holds, so that it may declare the
     member: its name, None for a base that has none (`make()`), and the
-    module it comes from, None for a builtin or a name the file binds some
+    module it comes from, None for a global or a name the file binds some
     other way. With a module alone, that is a file that does not parse.
     `base` is False when it is the class the dotted name itself names."""
 
     name: str | None
     module: str | None
     base: bool = True
+
+
+# What `typing.NamedTuple` adds to a tuple, and the public members some class
+# `_py_known` reads has only in a Python above 3.11, the oldest this script runs
+# on (3.12 to 3.15 were compared), or only on Windows (`winerror`).
+_PY_NAMED_TUPLE = frozenset({"_asdict", "_field_defaults", "_fields", "_make", "_replace"})
+_PY_ELSEWHERE = frozenset({"from_number", "is_integer", "name_from", "resize", "take_bytes", "winerror"})
+
+
+def _py_known(owner: str, member: str) -> str:
+    """The answer for a member of a class of Python itself, as the running
+    Python has it: a builtin (`builtins.Exception`), an enum class or
+    metaclass of `enum`, `NamedTuple` or `TypedDict`. No instance of these
+    gets an attribute its class does not show. No owner for any other class,
+    for one this Python lacks, and for a member it lacks that another version
+    or system may have: a private or special name, or one of `_PY_ELSEWHERE`."""
+    module, _, name = owner.rpartition(".")
+    if module in ("typing", "typing_extensions"):
+        cls = {"NamedTuple": tuple, "TypedDict": dict}.get(name)
+    else:
+        cls = getattr({"builtins": builtins, "enum": enum}.get(module), name, None)
+    if not isinstance(cls, type) or module == "enum" and not issubclass(cls, (enum.Enum, type)):
+        return _MEMBER_NO_OWNER
+    # `dir()` leaves out an enum's `name` and `value`, and what the metaclass gives (`__members__`)
+    if any(member in vars(c) for c in (*cls.__mro__, *type(cls).__mro__)) or (
+            name == "NamedTuple" and member in _PY_NAMED_TUPLE):
+        return _MEMBER_PYTHON
+    return _MEMBER_NO_OWNER if member.startswith("_") or member in _PY_ELSEWHERE else _MEMBER_GONE
 
 
 # `export default [abstract] [class] NAME`.
@@ -4574,7 +4609,8 @@ class _DeclarationLookup:
         """Where the class a dotted name names (`App.update`) gets that
         member, asked of a file its entry cites: `file:line` of the
         declaration, in the class or in one it extends, in any file the
-        lookup reads; the first `_Unread` base when none holds it and a base
+        lookup reads; `_MEMBER_PYTHON` when a class of Python itself
+        declares it; the first `_Unread` base when none holds it and a base
         is not read; None when every base is read and none declares it, and
         for a name whose owner is no class or interface of the file and no
         name it imports. Per file it is the one rule of `baseline_gaps`
@@ -4616,12 +4652,14 @@ class _DeclarationLookup:
         if path[0] not in where and "*" not in where:
             return _MEMBER_NO_OWNER
         outside: list[str | None] = []
+        taken = {"*"}  # the names that are no builtin in a Python file, "*" for a star import's
         if _rule_family(parts[-1]) == "python":
             module = cache.once(_py_module, file, lines)
             if module is None:
                 return _Unread(None, "/".join(parts))
             answer = _py_member(lines, where, module, list(path[:-1]), path[-1], outside)
             answers = self._python_leads(parts, module, path, answer is None, cited)
+            taken = {*module[1], *module[3][None]}
         else:
             code, depths = cache.js_code_lines(file, lines), cache.once(_js_line_depths, file, lines)
             if depths is None:
@@ -4637,6 +4675,8 @@ class _DeclarationLookup:
         for base in outside:
             answer = _MEMBER_NO_OWNER if base is None else self._member(
                 parts, (*base.split("."), path[-1]), cited=False)
+            if answer == _MEMBER_NO_OWNER and base and taken.isdisjoint((base, "*")):
+                answer = _py_known(f"builtins.{base}", path[-1])
             # a base whose imports only go round in a circle is not read either
             answers.append(_Unread(base, None) if answer in (_MEMBER_NO_OWNER, _MEMBER_ASKED) else answer)
         return _member_answer(answers)
@@ -4763,7 +4803,7 @@ class _DeclarationLookup:
             module = dots + ".".join(names[:end])
             if self._files_of(parts, module):
                 return self._in_module(parts, module, tuple(names[end:]))
-        return _MEMBER_NO_OWNER
+        return _MEMBER_NO_OWNER if dots else _py_known(".".join(names[:-1]), names[-1])
 
     def _tsjs_leads(self, parts: tuple[str, ...], path: tuple[str, ...], cited: bool) -> list[str | _Unread]:
         """The answers for the owner a TS/JS file does not declare: from each
@@ -5322,7 +5362,8 @@ def classify_stale(
                 if isinstance(found_at, _Unread):
                     item.update(fabricated=False, reason=STALE_UNCHECKED, unread_class=found_at._asdict())
                 else:
-                    item.update(fabricated=False, reason=STALE_DEFINED, defined_at=found_at)
+                    item.update(fabricated=False, reason=STALE_DEFINED,
+                                defined_at=None if found_at == _MEMBER_PYTHON else found_at)
             if name in aliased:
                 defined_at, local = aliased[name]
                 item.update(
@@ -5980,9 +6021,9 @@ class _InheritedMembers:
         self._owners: dict[tuple[str, str], list[int | None]] = {}  # (file, class) -> the lines that declare it
 
     def at(self, source_file: str, name: str, line: int) -> str | _Unread | None:
-        """`file:line` of the declaration in another file, or the `_Unread`
-        base, when `line` declares the class of a dotted
-        name; None for any other line, for a member the cited file itself
+        """`file:line` of the declaration in another file, `_MEMBER_PYTHON`
+        for one of Python itself, or the `_Unread` base, when `line` declares
+        the class of a dotted name; None for any other line, for a member the cited file itself
         declares (its entry belongs at that line) and for one no base
         declares."""
         owner = name.rpartition(".")[0]

@@ -5996,7 +5996,8 @@ class TestAMemberStaysWithItsOwnClass:
 
 
 # What a class that inherits gives: (the files, the member `update` of App, the invented member `ghost` of App), each
-# answer a `file:line`, the class that is not read, or None (every base is read, none declares it).
+# answer a `file:line`, "python" (a class of Python itself declares it), the class that is not read, or None (every base
+# is read, none declares it).
 def _unread(name: str | None, module: str | None = None, base: bool = True) -> dict:
     """What classify-stale says of a member whose class it cannot follow: the class it did not read."""
     return {"name": name, "module": module, "base": base}
@@ -6020,6 +6021,30 @@ def _ts_app(imports: str, heritage: str = "extends Base", kind: str = "class", *
             **{f"src/{name}.ts": text for name, text in files.items()}}
 
 
+# A base of Python itself: the imports, the bases of App, its members a base has, those none has, those another
+# version may have, and the class these name as not read.
+PYTHON_BASES = {
+    "builtin": ("", "Exception", "args add_note with_traceback __cause__ mro", "ghost", "__notes__", _unread("Exception")),
+    "builtins-module": ("import builtins", "builtins.ValueError", "args", "ghost", "_ghost", _unread("ValueError", "builtins")),
+    "enum": ("from enum import Enum", "Enum", "name value _missing_ __members__ mro", "ghost upper", "_ghost",
+             _unread("Enum", "enum")),
+    "enum-and-a-builtin": ("from enum import Enum", "str, Enum", "value upper", "ghost", "", None),
+    "enum-module": ("import enum as e", "e.IntFlag", "value bit_length", "ghost", "_ghost", _unread("IntFlag", "enum")),
+    "enum-metaclass": ("from enum import EnumMeta", "EnumMeta", "__members__ mro", "ghost", "_ghost", _unread("EnumMeta", "enum")),
+    "enum-no-enum": ("from enum import property", "property", "", "", "fget ghost", _unread("property", "enum")),
+    "named-tuple": ("from typing import NamedTuple", "NamedTuple", "_asdict _field_defaults _fields _make _replace count",
+                    "ghost", "_ghost", _unread("NamedTuple", "typing")),
+    "typed-dict": ("from typing_extensions import TypedDict", "TypedDict", "keys", "ghost", "_asdict",
+                   _unread("TypedDict", "typing_extensions")),
+    "typing-other": ("from typing import SupportsInt", "SupportsInt", "", "", "real ghost", _unread("SupportsInt", "typing")),
+    "standard-library-other": ("from threading import Thread", "Thread", "", "", "start ghost", _unread("Thread", "threading")),
+    "another-version": ("", "int", "bit_length", "ghost", "take_bytes", _unread("int")),
+    "no-such-builtin": ("", "NewerError", "", "", "args ghost", _unread("NewerError")),
+    "no-class": ("", "len", "", "", "args ghost", _unread("len")),
+    "assigned": ("Exception = make()", "Exception", "", "", "args ghost", _unread("Exception")),
+    "imported": ("from errors import Exception", "Exception", "", "", "args ghost", _unread("Exception", "errors")),
+    "relative-module": ("from .enum import Enum", "Enum", "", "", "value ghost", _unread("Enum", ".enum")),
+}
 INHERITED = {
     "py-absolute": (_py_app("from pkg.base import Base"), _PY_AT, None),
     "py-relative": (_py_app("from .base import Base"), _PY_AT, None),
@@ -6042,7 +6067,9 @@ INHERITED = {
                           *[_unread("Session", "requests")] * 2),
     "py-package-unread-as": (_py_app("from requests import Session as Http", "Http"), *[_unread("Session", "requests")] * 2),
     "py-not-in-the-package": (_py_app("from . import Gone", "Gone"), *[_unread("Gone", ".")] * 2),
-    "py-builtin": (_py_app("", "dict"), _unread("dict"), _unread("dict")),
+    "py-builtin": (_py_app("", "dict"), "python", None),
+    "py-builtin-a-star-may-hide": (_py_app("from .mid import Mid", "Mid", mid="from .gone import *\n\n\nclass Mid(dict): ...\n"),
+                                   *[_unread("dict")] * 2),
     "py-call": (_py_app("from .base import make", "make()"), _unread(None), _unread(None)),
     "py-no-file": (_py_app("from .gone import Base"), _unread("Base", ".gone"), _unread("Base", ".gone")),
     "py-no-class": (_py_app("from .other import Base", other="x = 1\n"), _unread("Base", ".other"), _unread("Base", ".other")),
@@ -6082,6 +6109,7 @@ INHERITED = {
     "ts-package-unread": (_ts_app("import { EventEmitter } from 'events';", "extends EventEmitter"),
                           *[_unread("EventEmitter", "events")] * 2),
     "ts-default-unread": (_ts_app("import Widget from 'acme';", "extends Widget"), *[_unread("Widget", "acme")] * 2),
+    "ts-named-as-a-python-builtin": (_ts_app("", "extends Exception"), *[_unread("Exception")] * 2),
     "ts-builtin": (_ts_app("", "extends Error"), _unread("Error"), _unread("Error")),
     "ts-call": (_ts_app("import { mixin } from './base';", "extends mixin(Object)"), _unread(None), _unread(None)),
     "ts-no-file": (_ts_app("import { Base } from './gone';"), _unread("Base", "./gone"), _unread("Base", "./gone")),
@@ -6206,9 +6234,10 @@ class TestAnInheritedMember:
         for item in mod.classify_stale([e["export_name"] for e in prov["entries"]], prov, src):
             key = (item["fabricated"], item["reason"], item["defined_at"] is not None, "unread_class" in item)
             assert key in ((True, "not-defined", False, False), (False, "unchecked", False, True),
-                           (False, "defined", True, False)), item
+                           (False, "defined", True, False), (False, "defined", False, False)), item
             assert item["declared_in"] is None and "renames" not in item, item
-            found[item["name"]] = item["defined_at"] or item.get("unread_class")
+            found[item["name"]] = item["defined_at"] or item.get("unread_class") or (
+                None if item["fabricated"] else "python")
         return found
 
     @pytest.mark.parametrize("case", INHERITED)
@@ -6232,6 +6261,23 @@ class TestAnInheritedMember:
         result = mod.verify({"exports": names}, self._entries(rel, line - 1, *names), src)
         assert [s["export_name"] for s in result["stale"]] == sorted(names)
         assert result["summary"]["line_check_skipped"] == 0
+
+    @pytest.mark.parametrize("case", PYTHON_BASES)
+    def test_a_class_of_python_itself_is_read_from_the_interpreter(self, tmp_path: Path, case: str) -> None:
+        imports, bases, has, lacks, unsure, unread = PYTHON_BASES[case]
+        src, rel, line = self._app(tmp_path, _py_app(imports, bases))
+        wanted = {f"App.{name}": answer for names, answer in ((has, "python"), (lacks, None), (unsure, unread))
+                  for name in names.split()}
+        prov = self._entries(rel, line, *wanted)
+        assert self._classified(prov, src) == wanted
+        result = mod.verify({"exports": list(wanted)}, prov, src)
+        assert [s["export_name"] for s in result["stale"]] == sorted(f"App.{name}" for name in lacks.split())
+        assert result["summary"]["line_check_skipped"] == len(unsure.split())
+
+    def test_a_member_only_another_version_or_system_has_is_not_gone(self) -> None:
+        # int has none of these on any version, but for `is_integer`
+        assert {name: mod._py_known("builtins.int", name) for name in mod._PY_ELSEWHERE} == {
+            name: mod._MEMBER_PYTHON if hasattr(int, name) else mod._MEMBER_NO_OWNER for name in mod._PY_ELSEWHERE}
 
     @pytest.mark.parametrize("case", PACKAGES)
     def test_a_base_in_a_package_the_source_tree_holds_is_read(self, tmp_path: Path, case: str) -> None:
