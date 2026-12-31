@@ -2387,8 +2387,8 @@ def test_rename_docs_name_the_run_lock_and_the_interrupted_rename():
                   "Names given with the invocation", "ask only for a name that is missing or invalid",
                   "`name-collision` (exit `5`)", "lists the old folders left on disk",
                   "`skf-skill-inventory.py guarded-delete`", "`@Ferris EX` rebuilds the context files",
-                  "Rename does not rename a copy `npx skills add` installed in the IDE skill folder a context "
-                  "file's managed section points at",
+                  "Rename does not rename a copy `npx skills add` installed in the skill folder of one of your "
+                  "configured IDEs, such as",
                   "the report names each one it finds with its reinstall step, and the run's warnings, in the "
                   "envelope and the result file, carry `installed-copy-not-renamed` for each.",
                   "No check runs when `snippet_skill_root_override` is set."):

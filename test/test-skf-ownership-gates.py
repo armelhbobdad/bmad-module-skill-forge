@@ -1792,19 +1792,43 @@ def test_every_resolve_call_names_the_project():
     load = _section(_read(EXPORT_LOAD), "**Context File Resolution:**", "### 1b.")
     assert ("Keep in `{other_context_files}` only the files this call's `other_context_files` lists too, so no name of "
             "that file stays in it") in load
-    assert "each `warnings[]` line the first call did not give" in load
+    assert "with `--context-file`, leave that one out here, since the call below gives it for the file it names" in load
+    assert "and its warning about two names of one file, if it gives one, under the code above." in load
 
 
 def test_export_stops_at_a_target_that_leads_out_of_the_project():
     update = _read(EXPORT_UPDATE)
     orphaned = _section(update, "#### 3b. Detect Orphaned Platform Files", "### 4. ")
     assert "A file whose result has `outside_project` is a link that leads out of the project: leave it as it is" in orphaned
-    check = _section(update, "### 5. Check Each Target File", "### 6. ")
-    [rule] = [line for line in check.splitlines() if line.startswith("- **`outside_project`:**")]
-    assert 'HALT (exit code 4, `halt_reason: "context-rebuild-failed"`, phase `update-context §5`) with its text' in rule
-    assert "Write nothing to any target" in rule and "in a dry run too" in rule
+    assert "whatever its case, since its section is another project's" in orphaned
+    assert ("Leave one whose result has `cannot_write` as it is too, whatever its case, and do not offer it: "
+            "\u00a79 could not clear it.") in orphaned
+    # Before §4b: its halts tell the user to repair a file, and this one is of other projects.
+    leads = _section(update, "#### 3a. Check Where Each Target Leads", "#### 3b. ")
+    assert _call("export", "check", "check") in leads
+    assert 'HALT (exit code 4, `halt_reason: "context-rebuild-failed"`, phase `update-context §3a`) with the text of the key' in leads
+    assert "whatever its `case` and `error`, and in a dry run too" in leads and "Write nothing to any target" in leads
+    assert [line.split(":**")[0] for line in leads.splitlines() if line.startswith("- ")] == ["- **`outside_project`", "- **`cannot_write`"]
     envelope = _read("skills/skf-export-skill/references/result-envelope.md")
-    assert "§5 (a target is a link that leads out of the project)" in envelope
+    assert "step 3 §3a (a target is a link that leads out of the project, or to where SKF cannot write), §4b" in envelope
+
+
+def test_export_says_that_a_link_stays_and_when_it_gets_no_import_line():
+    update = _read(EXPORT_UPDATE)
+    write = _section(update, "### 9. Write and Verify", "### 9b. ")
+    assert "A target that is a link stays one: the file it leads to is written." in write
+    check = _section(update, "### 5. Check Each Target File", "### 6. ")
+    [rule] = [line for line in check.splitlines() if line.startswith("- **`import_refused`:**")]
+    assert "Bind `{import_agents_md}` \u2190 false for that target, and warn (code `claude_md_hides_agents_md`)" in rule
+    contract = _read("skills/skf-export-skill/references/invocation-contract.md")
+    assert "the first configured IDE that maps to it or to another name of it, else" in contract
+
+
+def test_rename_reads_no_rows_from_a_file_outside_the_project():
+    loop = _section(_read("skills/skf-rename-skill/references/execute.md"), "**7b. Per-file loop.**", "**7c. ")
+    assert "Run item 1 for every entry in `target_context_files` first" in loop
+    assert "every target whose item 1 result has no `outside_project`" in loop
+    assert "`regenerate` with an `outside_project` key" in loop
 
 
 def test_drop_and_rename_calls_name_what_the_operation_removed():
