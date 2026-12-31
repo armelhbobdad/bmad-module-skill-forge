@@ -2974,6 +2974,30 @@ class TestApplyFileRows:
                                                 "source_file": "tools/run.sh", "confidence": "T1-low"}]
         assert summary["lists"]["assets"] == []
 
+    @staticmethod
+    def _exports(current: list, *entries: object, renamed: tuple = (), added: tuple = (), documented: tuple = ()) -> list:
+        pmap = mod._Map({"entries": list(entries)}, "lib")
+        pmap.added, pmap.renamed, pmap.documented = list(added), list(renamed), list(documented)
+        return mod.exports_after({"exports": current}, pmap, "incremental")
+
+    def test_an_internal_name_is_not_listed_when_its_file_moves(self) -> None:
+        """Create Skill records `hidden` and keeps it out of exports[]; a name it lists stays whatever its mark."""
+        def entry(name: str, **fields: object) -> dict:
+            return {"export_name": name, "source_file": "a.py", "source_line": 1, **fields}
+
+        hidden = entry("hidden", internal=True)
+        assert self._exports(["App"], entry("App"), hidden, entry("new"), added=("hidden", "App", "new")) == ["App", "new"]
+        assert self._exports(["hidden"], hidden, added=("hidden",)) == ["hidden"]
+        assert self._exports([], entry("_i", internal=True, reexported_as="I"), added=("_i",)) == []
+        assert self._exports([], "no entry", entry("a", internal="no"), added=("a",)) == ["a"]
+        # one of two files declares it for the public
+        assert self._exports([], hidden, entry("hidden", source_file="b.py"), added=("hidden",)) == ["hidden"]
+        # a renamed one: not listed before, not now; listed before, it keeps its place
+        assert self._exports(["App"], entry("App"), hidden, renamed=(("old", "hidden"),)) == ["App"]
+        assert self._exports(["old", "App"], entry("App"), hidden, renamed=(("old", "hidden"),)) == ["hidden", "App"]
+        # a repair that documents the name lists it, as before
+        assert self._exports([], hidden, documented=("hidden",)) == ["hidden"]
+
     def test_apply_writes_the_lists_to_the_run_folder(self, tmp_path: Path) -> None:
         old, inputs = TestPublicSurface()._inputs()
         paths = {}

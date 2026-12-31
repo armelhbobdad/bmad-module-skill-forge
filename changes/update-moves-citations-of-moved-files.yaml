@@ -1,0 +1,6 @@
+type: fixed
+scope: skf-update-skill
+summary: |
+  When upstream moved or renamed a source file and changed nothing in it, `skf-update-skill` recorded the new path in the provenance map, but every `[AST:]` and `[SRC:]` citation in SKILL.md and `references/` kept the old one, so the skill sent its reader to files that are gone and nothing said so. The update now moves these citations to the new path, with the line they had, a citation without a line (`[SRC:src/app.ts]`) included. One inside a `[MANUAL]` block stays, and a warning names it: change it yourself. The same two things must hold as for the map entries of a moved file: git gives the list of changed files, and the new path is in the scope of the skill's brief. A file the update can only pair by its likeness to the old one keeps its citations as they are, since its lines may differ, and so does a path written outside a citation. Citations an earlier update left behind do not move by themselves: change them by hand.
+
+# prs: [<pull request number>]

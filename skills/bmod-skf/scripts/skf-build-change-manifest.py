@@ -564,13 +564,15 @@ Apply (update-skill write.md §3):
   --metadata-in exports[] less each name whose entry this run removed (a
   DELETED_EXPORT, a DELETED file's or a MOVED file's old path's, a
   rescoped one, a changed URL's) or renamed, unless an entry of the new
-  map still holds it, then each name it added an entry for and, in
+  map still holds it, then each name it added an entry for (none whose
+  entry is marked internal: true) and, in
   gap-driven mode, each NEW_EXPORT a verification record gives verified,
   moved or re-extracted and not internal-unreachable, whether apply added
   its entry, updated one the map held or left that one as it was (#1373),
   each under its public name (the entry's reexported_as when it has one),
-  then each name it renamed an entry to, each once and only when an entry
-  of the new map holds it; a renamed name takes its old name's place. A
+  then each name it renamed an entry to (again no internal one), each once
+  and only when an entry of the new map holds it; a renamed name takes its
+  old name's place. A
   name left out as off the public surface (the summary's not_public) has no
   entry, so it is not added. A full update, which rebuilds the map, also
   drops each name the new map does not hold, and a reference app
@@ -2793,6 +2795,9 @@ def exports_after(metadata: object, pmap: _Map, update_type: str) -> list:
     # an entry added under its declared name, re-exported under a public one: exports[] lists the public name
     public = {_name_of(e): e["reexported_as"] for e in pmap.doc["entries"]
               if isinstance(e, dict) and isinstance(e.get("reexported_as"), str) and e["reexported_as"]}
+    # one Create Skill records and keeps out of exports[] on purpose: a move, or a rename, does not list it
+    internal = {_name_of(e) for e in pmap.doc["entries"] if isinstance(e, dict) and e.get("internal") is True} - {
+        _name_of(e) for e in pmap.doc["entries"] if isinstance(e, dict) and e.get("internal") is not True}
     renamed = dict(pmap.renamed)
     gone = ({n for n in pmap.removed if n} | set(renamed)) - held
     if update_type == "full":
@@ -2812,7 +2817,8 @@ def exports_after(metadata: object, pmap: _Map, update_type: str) -> list:
             put(new, new if new in held else None)
         else:
             put(item, name)
-    for name in [public.get(n, n) for n in pmap.added + pmap.documented] + [new for _old, new in pmap.renamed]:
+    gained = [n for n in pmap.added if n not in internal] + pmap.documented
+    for name in [public.get(n, n) for n in gained] + [new for _old, new in pmap.renamed if new not in internal]:
         put(name, name if name in held or name in public.values() else None)
     return out
 

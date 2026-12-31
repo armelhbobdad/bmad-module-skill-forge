@@ -34,7 +34,7 @@ entries are per-citation, so the two sets measure different surfaces:
 
 Five more subcommands act on the same rules: `fix` applies the citation
 prefix and source-line fixes a `verify` result has one answer for, or,
-with `--moves`, moves the citations of a run's moved exports,
+with `--moves`, moves the citations of a run's moved exports and files,
 `definition-lines` gives the lines that define one export,
 `classify-stale` decides which stale names are fabricated signatures and
 where the source declares the others, `kind-at` gives the node kind of
@@ -479,16 +479,21 @@ Subcommands:
       --skill-dir <dir> [--manual-inventory <inventory.json>]
       [--dry-run] [-o <out.json>]
 
-    Moves the citations of a run's moved exports, the second input `fix`
-    takes in place of `--verify` (exactly one of the two; `--no-line-moves`
-    goes with `--verify` only). `--moves` is either a change manifest, each
+    Moves the citations of a run's moved exports and files, the second input
+    `fix` takes in place of `--verify` (exactly one of the two;
+    `--no-line-moves` goes with `--verify` only). `--moves` is either a change manifest, each
     of whose `per_file[].exports_affected[]` items with `change_type`
     `MOVED_EXPORT` moves from (its `old_file`, else the item's
     `file_path`, and its `old_line`) to (the item's `file_path`, its
     `new_line`), or gap-records' output (`mode` `gap-driven`), each of
     whose `verification[]` records that is `moved` and `in_map` moves from
     its `provenance_citation` to its `new_location`; any other JSON exits
-    2. Every move goes through the one-pass rule of step 2 above: a
+    2. A manifest's `per_file[]` item with `same_content: true` (a file that
+    only moved) also takes every citation of its `old_path` to its
+    `file_path`, at the citation's own line, whether an export stands there
+    or not, and a citation with no line (`[SRC:src/a.ts]`) too; an item
+    without that mark, a pair made by likeness, moves only the exports it
+    lists. Every move goes through the one-pass rule of step 2 above: a
     citation of either prefix whose normalized path and first line are a
     move's old location takes the new line, a range shifts both ends by
     the same amount, a move across files rewrites the cited path to the
@@ -5587,6 +5592,11 @@ def classify_stale(
 _SKILL_CITATION_RE = re.compile(
     r"\[(AST|SRC):([^\[\]\n]+?):L(\d+)(?:-(L?)(\d+))?\]"
 )
+# The same, or a citation with no line (`[SRC:path]`: groups 3 to 5 are
+# None), which only the move of a whole file reads.
+_FILE_CITATION_RE = re.compile(
+    r"\[(AST|SRC):([^\[\]\n]+?)(?::L(\d+)(?:-(L?)(\d+))?)?\]"
+)
 
 
 def normalize_path(path: str) -> str:
@@ -6561,7 +6571,8 @@ def manual_interiors(text: str) -> list[tuple[int, int]]:
 
 class _SkillFile:
     """One skill markdown file: its text, its [MANUAL] interiors and every
-    citation in it, found line by line as `scan_skill_citations` finds them.
+    citation in it, found line by line as `scan_skill_citations` finds them,
+    and each one with no line (its `cited_line` is None).
     Bytes that are not UTF-8 survive the round trip (surrogateescape)."""
 
     def __init__(self, skill_dir: Path, rel: str) -> None:
@@ -6573,7 +6584,7 @@ class _SkillFile:
         offset = 0
         for number, chunk in enumerate(_LINE_WITH_END_RE.findall(self.text), 1):
             content = chunk.rstrip("\r\n")
-            for m in _SKILL_CITATION_RE.finditer(content):
+            for m in _FILE_CITATION_RE.finditer(content):
                 self.citations.append(
                     {
                         "line": number,
@@ -6583,7 +6594,7 @@ class _SkillFile:
                         "text": m.group(0),
                         "prefix": m.group(1),
                         "cited_file": m.group(2).strip(),
-                        "cited_line": int(m.group(3)),
+                        "cited_line": int(m.group(3)) if m.group(3) else None,
                     }
                 )
             offset += len(chunk)
@@ -6691,7 +6702,7 @@ def _plan_line_moves(
 
     `planned` maps a (normalized path, line) a move leaves to (its targets,
     each (the new path as the input writes it, or None to keep the cited
-    path; the new line), the export names there, whether another export
+    path; the new line, or None to keep the cited one), the export names there, whether another export
     claims that line). Each citation of either prefix whose normalized path
     and first line are a planned key takes its one target, read from the
     citation as it stands, before any move: so a citation moves at most
@@ -6715,7 +6726,7 @@ def _plan_line_moves(
                 why = "inside-manual-block"
             else:
                 (path, new), = targets
-                cit["shift"] = new - cit["cited_line"]
+                cit["shift"] = 0 if new is None else new - cit["cited_line"]
                 if path is not None and normalize_path(path) != key[0]:
                     cit["new_path"] = path.strip()
                 line_fixes.append((doc, cit, names))
@@ -6880,7 +6891,7 @@ def plan_fixes(
 
 
 # --------------------------------------------------------------------------
-# A run's moved exports (fix --moves)
+# A run's moved exports and files (fix --moves)
 # --------------------------------------------------------------------------
 
 
@@ -6909,7 +6920,9 @@ def load_moves(doc: dict) -> tuple[list[dict], list[dict]]:
     `per_file[].exports_affected[]` MOVED_EXPORT, from its `old_file` (else
     the item's `file_path`) and `old_line` to the item's `file_path` and
     its `new_line`, and a claim per NEW_EXPORT and MODIFIED_EXPORT at the
-    item's `file_path` and its `new_line`. Gap-records' output (`mode`
+    item's `file_path` and its `new_line`. An item with `same_content` gives
+    the move of the whole file as well: no name, from its `old_path` to its
+    `file_path`, with None for both lines. Gap-records' output (`mode`
     `gap-driven`) gives a move per `verification[]` record that is `moved`
     and `in_map`, from its `provenance_citation` to its `new_location`, and
     a claim per located record: a `verified` one at its
@@ -6924,6 +6937,9 @@ def load_moves(doc: dict) -> tuple[list[dict], list[dict]]:
             path = item.get("file_path")
             if not isinstance(path, str) or not path.strip():
                 continue
+            left = item.get("old_path")
+            if item.get("same_content") is True and isinstance(left, str) and left.strip():
+                moves.append({"name": None, "from": (left, None), "to": (path, None)})
             for change in _dict_items(item.get("exports_affected")):
                 name = change.get("name")
                 kind = change.get("change_type")
@@ -6968,7 +6984,11 @@ def load_moves(doc: dict) -> tuple[list[dict], list[dict]]:
 
 
 def plan_moves(moves_doc: dict, prov: dict, skill_dir: Path) -> dict:
-    """Plan the citation moves of a run's moved exports (`load_moves`).
+    """Plan the citation moves of a run's moved exports and files
+    (`load_moves`). The move of a whole file is planned as one move per line
+    its citations name, of every export the map records there, to the same
+    line of the new file, and as one of the citations with no line; a line an
+    export of the file moves from by itself goes with that export.
 
     Every move goes through `_plan_line_moves`, the one-pass rule `fix`
     gives its source-line moves: a citation of either prefix whose
@@ -6996,6 +7016,12 @@ def plan_moves(moves_doc: dict, prov: dict, skill_dir: Path) -> dict:
     for move in moves:
         key = (normalize_path(move["from"][0]), move["from"][1])
         grouped.setdefault(key, []).append(move)
+    for cit in (cit for doc in files.values() for cit in doc.citations):
+        key = (normalize_path(cit["cited_file"]), cit["cited_line"])
+        whole = grouped.get((key[0], None))
+        if whole and key not in grouped:
+            names = [entries[i].get("export_name") for i in recorded.get(key, ())] or [None]
+            grouped[key] = [{**move, "name": name} for move in whole for name in names]
     planned: dict[tuple[str, int], tuple[set, list[str], bool]] = {}
     for key, here in grouped.items():
         movers = {m["name"] for m in here if isinstance(m["name"], str)}
