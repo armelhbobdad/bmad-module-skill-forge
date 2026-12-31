@@ -4794,6 +4794,9 @@ SCOPE_TERMS_CALL = ('uv run {enumerateStackSkillsHelper} terms --inventory "{run
                     '--only=\'<raw_dependencies names>\' -o "{run_dir}/skill-terms.json"')
 PAIRS_TERMS_CALL = ('uv run {enumerateStackSkillsHelper} terms --inventory "{stackInventoryFile}" '
                     '--only=\'<confirmed names>\' -o "{run_dir}/skill-terms.json"')
+INFER_TERMS_CALL = ('uv run {enumerateStackSkillsHelper} terms --skill-docs --inventory "{stackInventoryFile}" '
+                    '--only=\'<confirmed names>\' -o "{run_dir}/skill-terms.json"')
+NO_DOCUMENT = "**No architecture document.**"
 COMENTION_CALL = 'uv run {comentionHelper} comention --doc "{architecture_doc_path}" --skills "{run_dir}/skill-terms.json"'
 
 
@@ -4896,7 +4899,7 @@ def test_compose_steps_match_the_skills_by_their_terms(tmp_path):
             assert stale not in text, stale
     assert _helper_script(pairs, "enumerateStackSkills") == ENUMERATE
     assert "stackInventoryFile: '{run_dir}/stack-inventory.json'" in _frontmatter(pairs)
-    three = _sections(_body(pairs))["1"]
+    three = _sections(_body(pairs))["1"].split(NO_DOCUMENT)[0]
     assert _call(three, "enumerateStackSkillsHelper", "terms").strip() == PAIRS_TERMS_CALL
     assert _call(three, "comentionHelper", "comention").strip() == COMENTION_CALL
     assert three.index(PAIRS_TERMS_CALL) < three.index(COMENTION_CALL)
@@ -4935,6 +4938,148 @@ def test_compose_steps_match_the_skills_by_their_terms(tmp_path):
     assert [(p["a"], p["b"]) for p in out["pairs"]] == [("ast-grep-cli", "oms-cognee")]
     (evidence,) = out["pairs"][0]["evidence"]
     assert evidence["kind"] == "co-mention" and "Cognee stores the graph that ast-grep fills" in evidence["unit_excerpt"]
+
+
+def _infer_values(tmp_path: Path, sources: dict[str, str | None], docs: dict[str, str]) -> dict[str, str]:
+    """A stack of `sources` ({name: source_repo}) as step 4 leaves it, with `docs` ({name: text}) in the SKILL.md
+    files: what the calls of compose-pairs.md's no-document path read."""
+    root = _roster(tmp_path / "skills", sources)
+    for name, text in docs.items():
+        (root / name / "SKILL.md").write_text(text, encoding="utf-8")
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    names = ",".join(sources)
+    values = {"{skills_output_folder}": str(root), "{run_dir}": str(run_dir),
+              "{stackInventoryFile}": str(run_dir / "stack-inventory.json"), "<confirmed names>": names,
+              "<names>": names}
+    extract_call = _call(_sections(_body(_read(COMPOSE_EXTRACT)))["1"], "enumerateStackSkillsHelper", "enumerate")
+    _run_documented(extract_call.strip(), "enumerateStackSkillsHelper", ENUMERATE, values)
+    return values
+
+
+def _inferred(values: dict[str, str], terms: list[dict], keywords: dict[str, list[str]] | None = None) -> dict:
+    """compose-pairs.md's infer call as written, over the stack of `values`, each skill with the aliases `terms` give."""
+    aliases = {t["name"]: t["aliases"] for t in terms}
+    skills = []
+    for name in values["<names>"].split(","):
+        skill = {"name": name, "keywords": (keywords or {}).get(name, []), "language": "python",
+                 "docs": [str(Path(values["{skills_output_folder}"]) / name / "SKILL.md")]}
+        skills.append({**skill, "aliases": aliases[name]} if terms else skill)
+    call = _call(_compose_branch(), "comentionHelper", "infer")
+    result = subprocess.run([sys.executable, str(COMENTION), *_argv(call, "comentionHelper", {})],
+                            input=json.dumps(skills), capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def _pair_names(result: dict) -> list[tuple[str, str]]:
+    return [(p["a"], p["b"]) for p in result["pairs"]]
+
+
+def _infer_terms(values: dict[str, str]) -> list[dict]:
+    return json.loads(_run_documented(INFER_TERMS_CALL, "enumerateStackSkillsHelper", ENUMERATE, values))
+
+
+# Skills whose docs name each other by the product's name, and two Skill Forge names in every skill it makes.
+TOOL_SOURCES = {
+    "agentskills-spec": "https://github.com/agentskills/agentskills",
+    "ast-grep-cli": "https://github.com/ast-grep/ast-grep",
+    "cocoindex-code-cli": "https://github.com/cocoindex-io/cocoindex-code",
+    "gh-cli": "https://github.com/cli/cli",
+    "oms-cocoindex": "https://github.com/cocoindex-io/cocoindex",
+    "qmd-cli": "https://github.com/tobi/qmd",
+    "tessl-cli": "https://github.com/tesslio/tessl",
+}
+TOOL_DOCS = {
+    "gh-cli": "# gh\n\n`gh skill publish` checks a name against the agentskills rules.\n\n"
+              "Forge tier: Deep (AST, QMD enrichment). [QMD:gh-cli-temporal:issues.md]\n",
+    "tessl-cli": "# tessl\n\nStore its token with `gh secret set`. Its CLI prints JSON.\n",
+    "cocoindex-code-cli": "# ccc\n\nIts index is a CocoIndex state DB.\n",
+    "oms-cocoindex": "# cocoindex\n\nA T1 entry is an ast-grep match.\n",
+}
+
+
+def test_no_document_pairs_are_found_by_alias(tmp_path):
+    """The no-document path passed infer no aliases, so docs that name a product (`gh`, "CocoIndex") named no skill.
+    It now takes them from the enumerate helper, less the words a skill's docs write plainly, `ast-grep` and `qmd`
+    among them: Skill Forge writes those two into the skills it makes."""
+    branch = _from(_compose_branch(), NO_DOCUMENT)
+    assert _call(branch, "enumerateStackSkillsHelper", "terms").strip() == INFER_TERMS_CALL
+    assert branch.index(INFER_TERMS_CALL) < branch.index("uv run {comentionHelper} infer")
+    assert '`{"name": "<skill>", "aliases": ["<alias>", ...], "keywords"' in branch
+    assert "Its `aliases` are those of its entry in `{run_dir}/skill-terms.json`, as written" in branch
+    values = _infer_values(tmp_path, TOOL_SOURCES, TOOL_DOCS)
+    assert _pair_names(_inferred(values, [])) == []
+    result = _inferred(values, _infer_terms(values))
+    assert _pair_names(result) == [("agentskills-spec", "gh-cli"), ("cocoindex-code-cli", "oms-cocoindex"),
+                                   ("gh-cli", "tessl-cli")]
+    assert [p["evidence"][0]["excerpt"] for p in result["pairs"]] == [
+        "`gh skill publish` checks a name against the agentskills rules.", "Its index is a CocoIndex state DB.",
+        "Store its token with `gh secret set`. Its CLI prints JSON."]
+
+
+def test_a_library_named_after_a_plain_word_is_inferred_from_its_full_name(tmp_path):
+    values = _infer_values(
+        tmp_path, {"shadcn-ui": "https://github.com/shadcn-ui/ui", "tanstack-query": "https://github.com/TanStack/query",
+                   "cards": None, "orders": None, "search": None},
+        {"cards": "# cards\n\nIt copies shadcn/ui parts.\n", "orders": "# orders\n\nTanStack Query caches its rows.\n",
+         "search": "# search\n\nSend a query from the UI.\n"})
+    assert _pair_names(_inferred(values, _infer_terms(values))) == [("cards", "shadcn-ui"), ("orders", "tanstack-query")]
+
+
+def test_the_longer_alias_takes_the_word_in_an_inferred_pair(tmp_path):
+    """`cocoindex-code` is the tool of cocoindex-code-cli, not a mention of the `cocoindex` skill beside it."""
+    values = _infer_values(
+        tmp_path, {"cocoindex": "https://github.com/cocoindex-io/cocoindex",
+                   "cocoindex-code-cli": "https://github.com/cocoindex-io/cocoindex-code", "indexer": None},
+        {"indexer": "# indexer\n\nIt searches the tree with cocoindex-code.\n"})
+    assert _pair_names(_inferred(values, [])) == [("cocoindex", "indexer")]
+    assert _pair_names(_inferred(values, _infer_terms(values))) == [("cocoindex-code-cli", "indexer")]
+
+
+def test_two_skills_that_share_an_alias_are_no_pair_by_it(tmp_path):
+    """The repository's name in the docs of one of its skills names that skill; in other docs it names both."""
+    values = _infer_values(
+        tmp_path, {"babel-parser": "https://github.com/babel/babel", "babel-traverse": "https://github.com/babel/babel",
+                   "lint": None},
+        {"babel-parser": "# babel-parser\n\nBabel reads the source with it.\n",
+         "lint": "# lint\n\nIt runs its rules on the tree Babel gives.\n"})
+    assert _pair_names(_inferred(values, _infer_terms(values))) == [("babel-parser", "lint"), ("babel-traverse", "lint")]
+
+
+@pytest.mark.parametrize("docs, truncated", [(2, False), (3, True)])
+def test_new_pairs_take_the_places_of_the_weakest_ones_at_the_cap(tmp_path, docs, truncated):
+    """A stack with 18 shared-keyword pairs: docs mentions come first, so the third new pair pushes the last
+    shared-keyword one out of the 20 places, and `truncated` has the step record it."""
+    groups = [[f"{word}{n}" for n in range(4)] for word in ("auth", "mail", "pay")]  # 3 times 6 pairs
+    keywords = {name: [group[0][:-1]] for group in groups for name in group}
+    named = ("tessl-cli", "gh-cli", "cocoindex-code-cli")[:docs]  # each names one other skill by its alias
+    values = _infer_values(tmp_path, {**dict.fromkeys(keywords), **TOOL_SOURCES}, {n: TOOL_DOCS[n] for n in named})
+    before = _inferred(values, [], keywords)
+    assert (before["total_pairs"], before["truncated"], len(before["pairs"])) == (18, False, 18)
+    after = _inferred(values, _infer_terms(values), keywords)
+    assert (after["total_pairs"], after["truncated"], len(after["pairs"])) == (18 + docs, truncated, 20)
+    assert _pair_names(after)[docs:] == _pair_names(before)[:20 - docs]
+
+
+def test_a_failing_terms_call_goes_on_without_aliases(tmp_path):
+    """The path never stopped before it had aliases, so it does not stop for want of them."""
+    branch = _from(_compose_branch(), NO_DOCUMENT)
+    head = branch[:branch.index("uv run {comentionHelper} infer")]
+    assert "HALT" not in branch.split("### 2.")[0] and not _halts(head)
+    (entry,) = WARNING_ENTRY_RE.findall(head)
+    assert '`code: "infer-aliases-unavailable"`' in entry and '`severity: "warn"`' in entry
+    for needle in ("the helper is missing, `uv` cannot run it or it exits non-zero", "go on with no `aliases`",
+                   "append one `workflow_warnings[]` entry"):
+        assert needle in head, needle
+    values = _infer_values(tmp_path, TOOL_SOURCES, {**TOOL_DOCS, "tessl-cli": "# tessl\n\nIt calls gh-cli.\n"})
+    Path(values["{stackInventoryFile}"]).write_text("{", encoding="utf-8")
+    command = INFER_TERMS_CALL.replace("<confirmed names>", values["<confirmed names>"])
+    failed = subprocess.run([sys.executable, str(ENUMERATE), *_argv(command, "enumerateStackSkillsHelper", values)],
+                            capture_output=True, text=True)
+    assert (failed.returncode, failed.stdout) == (1, "") and "not JSON" in failed.stderr
+    assert not (Path(values["{run_dir}"]) / "skill-terms.json").exists()
+    assert _pair_names(_inferred(values, [])) == [("gh-cli", "tessl-cli")]
 
 
 # --- #1155: Deep-tier findings, a lean step 4 and cited conventions ------------------

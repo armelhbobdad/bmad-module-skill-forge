@@ -147,7 +147,7 @@ AUTH_TIMEOUT_SEC = 10.0
 CHANGELOG_NAMES = ("CHANGELOG.md", "RELEASES.md")
 FEEDER_FILES = ("issues.md", "prs.md", "releases.md", "changelog.md", "targeted-issues.md")
 
-_REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$")
+_REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9._-]+$")
 _HTTP_CODE_RE = re.compile(r"HTTP (\d{3})")
 _SIBLING = None
 

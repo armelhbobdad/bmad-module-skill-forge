@@ -786,8 +786,8 @@ KILLED = -3
 
 def _git(cwd: str | Path, *args: str, timeout: float = LOCAL_TIMEOUT_SEC, network: bool = False,
          limited: bool = True, env: dict | None = None, given: bytes = b"") -> tuple[int, bytes, str] | None:
-    """Run `git -C <cwd> <args>` with no hooks and the git location variables removed, those of `env` added, and `given`
-    as its stdin.
+    """Run `git -C <cwd> <args>` with no hooks, no file monitor (`core.fsmonitor`, which a call that reads the index
+    starts and can leave running) and the git location variables removed, those of `env` added, and `given` as its stdin.
 
     Returns None when git cannot be found (or only as a shim in CWD) or
     cannot start, (-1, b"", "timeout") when the time limit leaves no time
@@ -806,8 +806,8 @@ def _git(cwd: str | Path, *args: str, timeout: float = LOCAL_TIMEOUT_SEC, networ
     else:
         timeout = min(timeout, FINAL_READ_SEC)
     try:
-        returncode, stdout, stderr, killed = _run([exe, "-c", f"core.hooksPath={os.devnull}", "-C", str(cwd),
-                                                   *args], timeout, env, given)
+        returncode, stdout, stderr, killed = _run([exe, "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=",
+                                                   "-C", str(cwd), *args], timeout, env, given)
     except (OSError, ValueError):
         return None
     if returncode is None:

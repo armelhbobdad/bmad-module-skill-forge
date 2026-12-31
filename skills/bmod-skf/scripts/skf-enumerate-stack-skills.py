@@ -30,7 +30,7 @@ Subcommands:
   scope (--skills a,b,c | --inventory FILE) --in-scope a,b
       Split the unique pairs of an inventory's skills by the skills in
       scope (see Scope below).
-  terms --inventory FILE [--only a,b] -o FILE
+  terms [--skill-docs] --inventory FILE [--only a,b] -o FILE
       Write the name and aliases of each skill of an enumerate result, the
       skill terms a mentions or verdicts reader takes (see Terms below).
 
@@ -353,6 +353,17 @@ Terms:
   (the confirmed skills of a compose-mode stack, say) matches no other
   skill.
 
+  --skill-docs writes the terms for reading the skills' own docs, the
+  input of skf-comention-pairs.py `infer`. Those docs write more words
+  plainly than an architecture document does, so it leaves out the
+  aliases of SKILL_DOC_WORDS too (`query` from TanStack/query). A skill
+  whose name ends in one of these words is still found where a doc writes
+  that name in full: with its hyphens as spaces (`tanstack query`) or with
+  the last one as a slash (`shadcn/ui`), two aliases it gets last, held
+  back by the rules above. A doc that names it in another way ("React
+  Query" for `tanstack-query`) does not find it. Without the flag nothing
+  changes.
+
   FILE must hold a JSON object whose `skills` is a list, each entry an
   object with a `name` that is a string that is not empty; anything else,
   a FILE that cannot be read, an --only list that names no skill or names
@@ -378,7 +389,7 @@ CLI:
   uv run skf-enumerate-stack-skills.py candidates <skills-root> [--explicit a,b]
   uv run skf-enumerate-stack-skills.py scope --skills a,b,c --in-scope a,b
   uv run skf-enumerate-stack-skills.py scope --inventory FILE --in-scope a,b
-  uv run skf-enumerate-stack-skills.py terms --inventory FILE [--only a,b] -o FILE
+  uv run skf-enumerate-stack-skills.py terms [--skill-docs] --inventory FILE [--only a,b] -o FILE
 """
 
 from __future__ import annotations
@@ -462,6 +473,15 @@ GENERIC_ALIASES = frozenset({
     "go", "java", "js", "lib", "libs", "packages", "pkg", "python", "rust", "sdk",
     "server", "src", "ts", "web",
 })
+
+# terms --skill-docs: the words that hold back an alias in the docs of skills, and nowhere else: a skill's docs
+# write them plainly ("a query", "the table"). A document's terms take GENERIC_ALIASES alone, so no verdict of a
+# step that reads one moves with this list. `ast-grep` and `qmd` are here because Skill Forge writes those two
+# names into the skills it makes ("an ast-grep match", "QMD enrichment").
+SKILL_DOC_WORDS = GENERIC_ALIASES | {
+    "ast-grep", "bytes", "components", "form", "http", "json", "primitives", "qmd", "query", "router", "skills",
+    "store", "table", "text", "tools", "ui",
+}
 
 # terms: the suffix a CLI skill's name carries, which the document leaves off
 # when it names the tool (`gh` for the gh-cli skill).
@@ -1335,7 +1355,7 @@ def _cli_stem(name: str) -> str | None:
     return None
 
 
-def compute_terms(skills: list[dict], only: list[str] | None = None) -> list[dict]:
+def compute_terms(skills: list[dict], only: list[str] | None = None, skill_docs: bool = False) -> list[dict]:
     """One {"name", "aliases"} per distinct skills[] name, in inventory order.
 
     `aliases` holds the entry's source_repo_basename (unless it is the host
@@ -1346,8 +1366,11 @@ def compute_terms(skills: list[dict], only: list[str] | None = None) -> list[dic
     left out too when another skill holds it as a source alias candidate.
     A repeated name keeps its first entry. With `only`, the skills of no
     other name are left out, but every skill still holds back its name
-    and source aliases. See "Terms" in the module docstring.
+    and source aliases. With `skill_docs`, SKILL_DOC_WORDS are left out in
+    place of GENERIC_ALIASES, and a name that ends in one of them adds its
+    two spellings. See "Terms" in the module docstring.
     """
+    generic = SKILL_DOC_WORDS if skill_docs else GENERIC_ALIASES
     kept = None if only is None else set(only)
     first: dict[str, dict] = {}
     for entry in skills:
@@ -1370,9 +1393,12 @@ def compute_terms(skills: list[dict], only: list[str] | None = None) -> list[dic
         stem = _cli_stem(name)
         candidates = [(alias, False) for alias in _source_aliases(entry)]
         candidates += [(stem, True)] if stem else []
+        head, _, word = name.rpartition("-")
+        if skill_docs and head.strip() and word.casefold() in generic:
+            candidates += [(name.replace("-", " "), False), (f"{head}/{word}", False)]
         for alias, is_stem in candidates:
             folded = alias.casefold()
-            if folded in taken or folded in GENERIC_ALIASES or names.get(folded, set()) - {name}:
+            if folded in taken or folded in generic or names.get(folded, set()) - {name}:
                 continue
             if is_stem and sources.get(folded, set()) - {name}:
                 continue
@@ -1819,7 +1845,7 @@ def _cmd_terms(args: argparse.Namespace) -> int:
         if unknown:
             print(f"error: --only names no skill of {args.inventory}: {', '.join(unknown)}", file=sys.stderr)
             return 1
-    terms = compute_terms(skills, only)
+    terms = compute_terms(skills, only, args.skill_docs)
     text = json.dumps(terms, indent=2) + "\n"
     try:
         _write_whole(args.output, text.encode("utf-8"))
@@ -1955,6 +1981,14 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "comma-separated names of the skills to write, each a skills[] name of "
             "--inventory; the others are left out"
+        ),
+    )
+    p_terms.add_argument(
+        "--skill-docs",
+        action="store_true",
+        help=(
+            "write the terms for reading the skills' own docs: leave out more plain "
+            "words, and add two spellings of a name that ends in one"
         ),
     )
     p_terms.add_argument(
