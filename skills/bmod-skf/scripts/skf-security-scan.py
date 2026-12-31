@@ -112,7 +112,9 @@ of each value the secret rules find, and of these, found or not:
   the password of an address, a weak or sample one too. A reference stays in
   view ($NAME, ${NAME}, <name>, {name}), so a password written like one does;
 - what looks random after a secret-like name or after the prefix of a known
-  key, however long it is and whatever signs it holds, or cut short.
+  key, however long it is, or cut short. After a name, a value that holds
+  `(`, `[` or `://` reads as a call, an index or an address: it is shown, but
+  for what the rest of this list names.
 Each of them is hidden wherever it stands on the line, and where it goes on
 behind a line end. The word of a scheme (Bearer) and a key's known prefix
 (the AWS or GitHub one) are no secret and stay. A value in any other place is
