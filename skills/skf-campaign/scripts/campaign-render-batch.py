@@ -72,6 +72,7 @@ Output:
 
 Exit codes:
   0  batch file written (0+ targets), or results joined
+  1  the batch file or its map cannot be written
   2  state file missing / unreadable / bad YAML, a directive that cannot be
      read, a missing or unreadable map, summary or batch.jsonl, or a summary
      or batch.jsonl that does not match the map (SUMMARY_MISMATCH)
@@ -92,6 +93,12 @@ import yaml
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
 sys.dont_write_bytecode = True
+
+# What a message says of an address or of broken YAML, with no login in it.
+_spec = importlib.util.spec_from_file_location(
+    "campaign_messages", Path(__file__).resolve().with_name("campaign-messages.py"))
+messages = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(messages)
 
 GATE_SCRIPT = Path(__file__).resolve().with_name("campaign-quality-gate.py")
 RESOLVE_PACKAGE_SCRIPT = Path(__file__).resolve().parent.parent.parent / "bmod-skf" / "scripts" / "skf-resolve-package.py"
@@ -117,7 +124,7 @@ qb = _shared("skf-quick-batch.py")
 
 
 def _err(message: str, code: str, exit_code: int, **extra: Any) -> int:
-    payload: Dict[str, Any] = {"error": message, "code": code}
+    payload: Dict[str, Any] = {"error": messages.quoted(message), "code": code}
     payload.update(extra)
     json.dump(payload, sys.stderr)
     sys.stderr.write("\n")
@@ -258,9 +265,18 @@ def join_results(batch_map: Dict[str, Any], batch_summary: Dict[str, Any]) -> Di
     for entry in batch_map.get("lines") or []:
         result = by_batch.get(entry["batch"])
         if result is not None and result.get("target") != entry["target"]:
+            built, mapped = messages.address(result.get("target")), messages.address(entry["target"])
+            if built == mapped:
+                holder, remedy = "map", "take it out of the campaign brief and build the batch again"
+                if mapped == entry["target"]:
+                    holder, remedy = "summary", "the summary comes from an earlier run of the batch, so run the batch again"
+                raise ValueError(
+                    f"batch {entry['batch']} is `{mapped}` in the summary and in the map, but the address in the {holder} "
+                    f"holds a login or a key, which is left out here: {remedy}"
+                )
             raise ValueError(
-                f"batch {entry['batch']} is `{result.get('target')}` in the summary but "
-                f"`{entry['target']}` in the map: the summary belongs to another batch file"
+                f"batch {entry['batch']} is `{built}` in the summary but "
+                f"`{mapped}` in the map: the summary belongs to another batch file"
             )
         row: Dict[str, Any] = {
             "skill": entry["skill"],
@@ -286,7 +302,7 @@ def join_results(batch_map: Dict[str, Any], batch_summary: Dict[str, Any]) -> Di
 
 
 def _load_yaml_mapping(path: str) -> Dict[str, Any]:
-    data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    data = messages.load_yaml(Path(path).read_text(encoding="utf-8"))
     if data is None:
         return {}
     if not isinstance(data, dict):
@@ -327,7 +343,7 @@ def run(
 
     lines, summary = build_batch(state, brief, skip)
 
-    unmatched = summary.pop("unmatched")
+    unmatched = [messages.quoted(n) if isinstance(n, str) else n for n in summary.pop("unmatched")]
     if unmatched:
         return _err(
             "No matching brief target (repo_url) for selected Tier B skill(s): "
@@ -342,7 +358,10 @@ def run(
         batch_text += "\n"
 
     if output:
-        Path(output).write_text(batch_text, encoding="utf-8")
+        try:
+            Path(output).write_text(batch_text, encoding="utf-8")
+        except OSError as exc:
+            return _err(f"Batch file cannot be written: {exc}", "BATCH_UNWRITABLE", 1)
         summary["written"] = output
     else:
         sys.stdout.write(batch_text)
@@ -358,10 +377,11 @@ def run(
         "dropped_hints": summary["dropped_hints"],
     }
     if map_file:
-        Path(map_file).write_text(
-            json.dumps(build_map(lines, summary, summary["written"]), indent=2) + "\n",
-            encoding="utf-8",
-        )
+        text = json.dumps(build_map(lines, summary, summary["written"]), indent=2) + "\n"
+        try:
+            Path(map_file).write_text(text, encoding="utf-8")
+        except OSError as exc:
+            return _err(f"Batch map cannot be written: {exc}", "MAP_UNWRITABLE", 1)
         ordered["map"] = map_file
     json.dump(ordered, sys.stderr)
     sys.stderr.write("\n")
