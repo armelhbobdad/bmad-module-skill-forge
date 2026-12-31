@@ -739,6 +739,7 @@ def test_a_clean_audit_says_how_many_entries_it_could_not_confirm() -> None:
             "hold as it is, such as a generated one or a symbolic link, is compared as at any other commit, and so is "
             "every file of a local folder or of a source with uncommitted changes.") in docs
     assert "With `map_entries_not_confirmed`, the source did not change, but the audit could not confirm" in docs
+    assert "Without that proof an audit of any commit but the skill's own reports it as removed, also when" in docs
 
 
 def test_the_step_names_each_note_the_renderer_prints_from_a_set() -> None:

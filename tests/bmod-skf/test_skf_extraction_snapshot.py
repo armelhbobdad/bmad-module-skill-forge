@@ -2252,7 +2252,7 @@ def test_the_recorded_address_reaches_the_build_from_the_command_line(tmp_path):
 
 
 @pytest.mark.parametrize("change", ["newer commit", "edited", "another repository", "short commit", "a local ref",
-                                    "a folder", "no repository"])
+                                    "a Local ref", "a folder", "no repository"])
 def test_a_web_address_proves_nothing_of_any_other_tree(tmp_path, change):
     tree = tmp_path / "tree"
     sha = commit = _committed(tree, ONE)
@@ -2265,8 +2265,8 @@ def test_a_web_address_proves_nothing_of_any_other_tree(tmp_path, change):
         source = {"source_repo": "https://example.com/acme/other"}
     elif change == "short commit":
         commit = sha[:12]
-    elif change == "a local ref":
-        source = {"source_ref": "local"}
+    elif change in ("a local ref", "a Local ref"):
+        source = {"source_ref": change.split()[1]}
     elif change == "a folder":
         address = "acme/ui"  # a source beside the project, though `owner/repo` can name a repository too
         source = {"source_repo": "https://github.com/acme/ui"}

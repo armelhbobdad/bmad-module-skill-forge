@@ -106,7 +106,8 @@ build
   hold every name it gives: a star import or export, a CommonJS module
   exported whole, or a name made at run time (`globals()`, `setattr`,
   `exports[name]`). One warning then names the entries that may be
-  variants, and they stay removed. A dotted name is never one.
+  variants, and at any commit but the map's own they stay removed. A dotted
+  name is never one.
 
   Same declarations (with --provenance-map). A `const` or `component` map
   entry the runner reads as a `function` may be the same declaration read
@@ -132,12 +133,13 @@ build
   removed. Both are read with git from --source-root or --source-path, as
   above, with nothing fetched. A name a file that changed held, one that is
   not a single word (`App.run`) and a commit git cannot read whole prove
-  nothing: the entry stays removed. So does one whose name the source may
-  have given without holding it, which `unseen_names` lists with the first
-  `file` and `line` at that commit that may do so: in any Python or TS/JS
-  file a star import or export of a package that is not the repository's
-  own, and in a file the map names, an `__init__.py` or an `index.*` a line
-  that makes names at run time or passes on a CommonJS module whole. A
+  nothing: at any commit but the map's own, the entry stays removed. So does
+  one whose name the source may have given without holding it, which
+  `unseen_names` lists with the first `file` and `line` at that commit that
+  may do so: in any Python or TS/JS file a star import or export of a
+  package that is not the repository's own, and in a file the map names, an
+  `__init__.py` or an `index.*` a line that makes names at run time or
+  passes on a CommonJS module whole. A
   Python package is the repository's own when a folder that is not itself a
   package holds it, and that folder stands above the importing file or is
   the first such one above a file the map names; one that has the name of a
