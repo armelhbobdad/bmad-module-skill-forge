@@ -127,6 +127,12 @@ import yaml
 # Shipped scripts are consumer files, not a place for interpreter caches.
 sys.dont_write_bytecode = True
 
+# What a message says of an address or of broken YAML, with no login in it.
+_spec = importlib.util.spec_from_file_location(
+    "campaign_messages", Path(__file__).resolve().with_name("campaign-messages.py"))
+messages = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(messages)
+
 HARD_GATES = ("zero-critical-high",)
 SOFT_KEYS = ("soft_target", "soft_fallback")
 GATE_KEYS = ("hard", *SOFT_KEYS)
@@ -204,12 +210,12 @@ def parse_directive(text: str) -> dict[str, Any]:
     for lineno, entry in sections.get("skip list", []):
         match = SKIP_NAME_RE.match(entry)
         if not match:
-            unparsed.append({"section": "Skip List", "line": lineno, "text": entry})
+            unparsed.append({"section": "Skip List", "line": lineno, "text": messages.quoted(entry)})
             continue
         rest = match.group(2).strip()
         if rest.startswith("(") and rest.endswith(")"):
             rest = rest[1:-1]
-        skip[match.group(1)] = re.sub(r"^\W+", "", rest).strip() or None
+        skip[match.group(1)] = messages.quoted(re.sub(r"^\W+", "", rest).strip()) or None
 
     for lineno, entry in sections.get("quality overrides", []):
         first = entry.split(None, 1)[0].rstrip(":=").lower()
@@ -226,7 +232,7 @@ def parse_directive(text: str) -> dict[str, Any]:
         if len({key.lower() for key, _ in pairs}) < len(pairs):
             pairs = []
         if not pairs:
-            unparsed.append({"section": "Quality Overrides", "line": lineno, "text": entry})
+            unparsed.append({"section": "Quality Overrides", "line": lineno, "text": messages.quoted(entry)})
             continue
         target = campaign if name is None else skills.setdefault(name, {})
         for key, value in pairs:
@@ -294,7 +300,7 @@ def gate_errors(gate: dict[str, Any]) -> list[str]:
             f"`soft_fallback` {_plain(gate['soft_fallback'])} is above "
             f"`soft_target` {_plain(gate['soft_target'])}"
         )
-    return errors
+    return [messages.quoted(error) for error in errors]
 
 
 def _is_number(value: Any) -> bool:
@@ -330,7 +336,7 @@ def _load_brief(path: str) -> dict[str, Any]:
     if not Path(path).is_file():
         raise GateError(f"Brief not found: {path}", "BRIEF_NOT_FOUND")
     try:
-        brief = yaml.safe_load(Path(path).read_text(encoding="utf-8-sig"))
+        brief = messages.load_yaml(Path(path).read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         raise GateError(f"Brief unreadable: {exc}", "BRIEF_UNREADABLE") from exc
     if not isinstance(brief, dict):
@@ -342,7 +348,7 @@ def _load_state(path: str) -> dict[str, Any]:
     if not Path(path).is_file():
         raise GateError(f"State file not found: {path}", "STATE_NOT_FOUND")
     try:
-        state = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+        state = messages.load_yaml(Path(path).read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         raise GateError(f"Failed to parse state file: {exc}", "STATE_PARSE_ERROR") from exc
     if not isinstance(state, dict) or not isinstance(state.get("skills"), list):
@@ -628,7 +634,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             result = classify(_load_state(args.state_file), read_directive(args.directive_file))
     except GateError as exc:
-        _emit({"error": str(exc), "code": exc.code, **exc.extra}, sys.stderr)
+        _emit({"error": messages.quoted(str(exc)), "code": exc.code, **exc.extra}, sys.stderr)
         return 2
     _emit(result, sys.stdout)
     return 0
