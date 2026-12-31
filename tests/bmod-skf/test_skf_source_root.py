@@ -498,6 +498,14 @@ def test_a_path_alone_is_found_behind_a_third_link(tmp_path, monkeypatch):
     assert mod.in_file(f"no {text}", project) == f"no {text}", "in a sentence such a link is not followed"
 
 
+def test_a_blank_in_the_folder_s_own_name_does_not_make_a_path_a_sentence(monkeypatch):
+    """The blank goes with the folder: what is left of the path is one word, and reads as outputs[].path does."""
+    _as(monkeypatch, posixpath, "/home/jane doe")
+    assert [mod.in_file(text, "/home/jane doe/my app", posixpath) for text in (
+        "/home/jane doe/my app/skills/zod", "/home/jane doe/.skf/lib", "no /home/jane doe/my app/skills")] == [
+        "skills/zod", "~/.skf/lib", "no ./skills"]
+
+
 def test_a_text_the_system_refuses_as_a_path_stays_a_text(tmp_path, monkeypatch):
     _home(monkeypatch, tmp_path / "jane")
     outside, inside = f"{tmp_path / 'srv'}\0b", f"{tmp_path / 'jane' / 'a'}\0b"
