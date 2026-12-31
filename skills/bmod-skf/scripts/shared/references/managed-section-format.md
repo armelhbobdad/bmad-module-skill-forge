@@ -64,7 +64,7 @@ All other IDEs use AGENTS.md as the context file, each with its own skill direct
 
 ### Resolution rules
 
-`resolve-targets` returns one target per context file, with the warnings and notes to show: IDEs that share a context file take the first configured IDE's skill root, and an absent, empty or unknown IDE resolves to AGENTS.md with `.agents/skills/`. To add an IDE, add it to the shared mapping; no workflow setting changes the mapping.
+`resolve-targets` returns one target per context file, with the warnings and notes to show: IDEs that share a context file take the first configured IDE's skill root, and an absent, empty or unknown IDE resolves to AGENTS.md with `.agents/skills/`. With `--project-root`, two names that are one file in the project (a `CLAUDE.md` that is a link to `AGENTS.md`) give one target too: the first by the order of `ides`, with its skill root, the IDEs of both and a warning. To add an IDE, add it to the shared mapping; no workflow setting changes the mapping.
 
 **`snippet_skill_root_override` (optional):** Authoring repos where all skills live under one shared on-disk directory (e.g. skills/) that does not match any per-IDE skill root may set `snippet_skill_root_override = "skills/"` under `[modules.skf]` in `{project-root}/_bmad/custom/config.toml`. When set:
 
@@ -96,4 +96,4 @@ drop-skill and rename-skill rewrite only a section that exists: they leave a mis
 
 ## Safety Rules
 
-Only the bytes between the `<!-- SKF:BEGIN` and `<!-- SKF:END -->` markers are SKF's to rewrite. Everything above and below them is the user's own file (their CLAUDE.md, AGENTS.md or .cursorrules) and must survive byte-for-byte. That includes the `@AGENTS.md` line Export's create case writes above the section: once written, it is the user's line like any other outside the markers. Route every write through `skf-rebuild-managed-sections.py`: it writes atomically and reads the file back to check the markers and the bytes outside them, so no separate hand-check is needed. On a write failure, report and stop.
+Only the bytes between the `<!-- SKF:BEGIN` and `<!-- SKF:END -->` markers are SKF's to rewrite. Everything above and below them is the user's own file (their CLAUDE.md, AGENTS.md or .cursorrules) and must survive byte-for-byte. That includes the `@AGENTS.md` line Export's create case writes above the section: once written, it is the user's line like any other outside the markers. Route every write through `skf-rebuild-managed-sections.py`: it writes atomically and reads the file back to check the markers and the bytes outside them, so no separate hand-check is needed. A context file that is a link stays one, and the file it leads to is written with the mode it has; the helper refuses a link that leads out of the project, since other projects may read that file. On a write failure, report and stop.

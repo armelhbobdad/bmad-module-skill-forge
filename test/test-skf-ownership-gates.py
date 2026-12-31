@@ -1762,6 +1762,51 @@ def test_export_drop_and_rename_write_byte_identical_sections(tmp_path, override
         assert "gone" not in body and "old-beta" not in body
 
 
+@pytest.mark.parametrize("skill", ["export", "drop", "rename"])
+def test_a_context_file_that_is_a_link_stays_one_and_gets_one_section(tmp_path, skill, monkeypatch):
+    """The documented calls on a project whose CLAUDE.md is a link to AGENTS.md: one file, written once, for both IDEs."""
+    make = _lifecycle_project
+
+    def linked(root, name):
+        made = make(root, name)
+        (root / "AGENTS.md").write_bytes((root / "CLAUDE.md").read_bytes())
+        (root / "CLAUDE.md").unlink()
+        try:
+            (root / "CLAUDE.md").symlink_to("AGENTS.md")
+        except OSError:
+            pytest.skip("this user cannot make a link here")
+        return made
+
+    monkeypatch.setattr(sys.modules[__name__], "_lifecycle_project", linked)
+    bodies = _run_lifecycle(tmp_path, skill, None)
+    assert list(bodies) == ["CLAUDE.md"] and (tmp_path / "CLAUDE.md").is_symlink()
+    assert "|[alpha v1.0.0]|root: .claude/skills/alpha/" in bodies["CLAUDE.md"]
+    text = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
+    assert bodies["CLAUDE.md"] in text and text.startswith("# Project\n\nUser notes.\n") and "## Team rules" in text
+
+
+def test_every_resolve_call_names_the_project():
+    """Without it the helper cannot see that two context files are one, and a stale-section clear could take a target's."""
+    for skill in ("export", "drop", "rename"):
+        assert _call(skill, "resolve", "resolve-targets").endswith('--project-root "{project-root}"'), skill
+    load = _section(_read(EXPORT_LOAD), "**Context File Resolution:**", "### 1b.")
+    assert ("Keep in `{other_context_files}` only the files this call's `other_context_files` lists too, so no name of "
+            "that file stays in it") in load
+    assert "each `warnings[]` line the first call did not give" in load
+
+
+def test_export_stops_at_a_target_that_leads_out_of_the_project():
+    update = _read(EXPORT_UPDATE)
+    orphaned = _section(update, "#### 3b. Detect Orphaned Platform Files", "### 4. ")
+    assert "A file whose result has `outside_project` is a link that leads out of the project: leave it as it is" in orphaned
+    check = _section(update, "### 5. Check Each Target File", "### 6. ")
+    [rule] = [line for line in check.splitlines() if line.startswith("- **`outside_project`:**")]
+    assert 'HALT (exit code 4, `halt_reason: "context-rebuild-failed"`, phase `update-context §5`) with its text' in rule
+    assert "Write nothing to any target" in rule and "in a dry run too" in rule
+    envelope = _read("skills/skf-export-skill/references/result-envelope.md")
+    assert "§5 (a target is a link that leads out of the project)" in envelope
+
+
 def test_drop_and_rename_calls_name_what_the_operation_removed():
     """Without --dropped or --renamed, the removed skill's old rows would stay as orphan rows."""
     assert "--dropped='{target_skill}'" in _call("drop", "rebuild", "rebuild")

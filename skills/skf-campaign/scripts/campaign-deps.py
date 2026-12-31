@@ -80,10 +80,14 @@ import heapq
 from pathlib import Path
 from typing import Any, Dict, List
 
-import yaml
-
 # Shipped scripts are consumer files, not a place for interpreter caches.
 sys.dont_write_bytecode = True
+
+# What a message says of broken YAML, with no login in it.
+_spec = importlib.util.spec_from_file_location(
+    "campaign_messages", Path(__file__).resolve().with_name("campaign-messages.py"))
+messages = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(messages)
 
 MANIFEST_SCRIPT = Path(__file__).resolve().with_name("campaign-parse-manifest.py")
 
@@ -97,13 +101,13 @@ def _dependency_problems(skills: List[Dict[str, Any]]) -> Dict[str, List[Dict[st
 
 
 def _emit_error(message: str, code: str) -> None:
-    json.dump({"error": message, "code": code}, sys.stderr)
+    json.dump({"error": messages.quoted(message), "code": code}, sys.stderr)
     sys.stderr.write("\n")
 
 
 def _load_yaml(path: Path) -> Any:
     with open(path, encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        return messages.load_yaml(f.read())
 
 
 def _build_skill_map(skills: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
