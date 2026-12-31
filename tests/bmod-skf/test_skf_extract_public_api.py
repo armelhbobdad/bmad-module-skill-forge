@@ -5642,11 +5642,15 @@ UNLISTED = {
         {**_PY_SUB, "pkg/__init__.py": "from .m import *\n", "pkg/m.py": "from .n import *\n",
          "pkg/n.py": "from .a import a\nfrom other import *\n"},
         ["a"], [f"pkg/n.py line 2: `from other import *` {_NO_FILE}"]),
+    "star-of-a-sibling-in-a-namespace-package": (
+        {"acme/cloud/__init__.py": "from acme.store import *\nfrom .a import a\n", "acme/cloud/a.py": _PY_SUB["pkg/a.py"],
+         "acme/store/__init__.py": "def s():\n    return 1\n\n\n__all__ = []\n"},
+        ["a"], [f"acme/cloud/__init__.py line 1: `from acme.store import *` {_NO_FILE}"]),
     # The library's own modules, so no text may call them another package's.
-    "star-of-its-own-module-in-a-namespace-package": (
-        {"acme/cloud/__init__.py": "from acme.cloud.m import *\nfrom .a import a\n", "acme/cloud/a.py": _PY_SUB["pkg/a.py"],
-         "acme/cloud/m.py": "def m():\n    return 1\n"},
-        ["a"], [f"acme/cloud/__init__.py line 1: `from acme.cloud.m import *` {_NO_FILE}"]),
+    "star-of-its-own-compiled-module-in-a-namespace-package": (
+        {"acme/cloud/__init__.py": "from acme.cloud._native import *\nfrom .a import a\n",
+         "acme/cloud/a.py": _PY_SUB["pkg/a.py"]},
+        ["a"], [f"acme/cloud/__init__.py line 1: `from acme.cloud._native import *` {_NO_FILE}"]),
     "star-of-its-own-compiled-module": (
         {**_PY_SUB, "pkg/__init__.py": "from pkg._native import *\nfrom .a import a\n"},
         ["a"], [f"pkg/__init__.py line 1: `from pkg._native import *` {_NO_FILE}"]),
@@ -5705,12 +5709,109 @@ LISTED = {
          "index.d.ts": "declare const pk: () => number;\nexport default pk;\n", "index.mjs": "export default () => 1;\n"},
         ["default"]),
     "star-of-the-package-itself": ({**_PY_SUB, "pkg/__init__.py": "from pkg.a import *\n"}, ["a"]),
+    "star-of-its-own-module-in-a-namespace-package": (
+        {"acme/cloud/__init__.py": "from acme.cloud.m import *\nfrom .a import a\n", "acme/cloud/a.py": _PY_SUB["pkg/a.py"],
+         "acme/cloud/m.py": "def m():\n    return 1\n"}, ["a", "m"]),
     "named-default": ({"src/index.ts": "export default function run() {}\n"}, ["default"]),
     "default-in-a-template": ({"src/index.ts": "export const s = `\nexport default {};\n`;\n"}, ["s"]),
     "default-of-another-module": (
         {"src/index.ts": "export * from './m';\n", "src/m.ts": "export const k = 1;\nexport default {};\n"}, ["k"]),
 }
 _PACKAGE_JSON = '{"name": "pk", "version": "1.0.0", "exports": {".": "./src/index.ts"}}'
+
+
+def _namespace_package(folder: str, name: str, listed: str = "") -> dict[str, str]:
+    """A package in `folder` whose __init__.py imports its own modules by the dotted `name`."""
+    return {f"{folder}/__init__.py": f"from {name}.main import *\nfrom {name}.nodes import Node as N\n"
+                                     f"from {name}.deep import Deep\nfrom .rel import Rel\n{listed}",
+            f"{folder}/main.py": f"from {name}.more import *\n\n\ndef load():\n    pass\n",
+            f"{folder}/more.py": "def dump():\n    pass\n",
+            f"{folder}/nodes.py": "\n\nclass Node:\n    pass\n",
+            f"{folder}/deep/__init__.py": f"from {name}.deep.impl import Deep\n",
+            f"{folder}/deep/impl.py": "class Deep:\n    pass\n",
+            f"{folder}/rel.py": "class Rel:\n    pass\n"}
+
+
+@needs_ast_grep
+class TestAPackageThatImportsItselfByName:
+    """A Python package names its own modules by any trailing run of its folders, in full mode as in quick mode. 14.6.4
+    compared the last folder alone, so a namespace package such as `ruamel.yaml` lost the names it imports this way."""
+
+    @pytest.mark.parametrize("listed", ["", "__all__ = ['load', 'dump', 'N', 'Deep', 'Rel']\n"], ids=["bound", "all"])
+    @pytest.mark.parametrize("folder, name", [
+        ("acme", "acme"), ("src/acme", "acme"), ("src/acme", "src.acme"), ("ruam/yaml", "ruam.yaml"),
+        ("src/ruam/yaml", "ruam.yaml"), ("python/goo/cloud/store", "goo.cloud.store"),
+    ])
+    def test_every_name_is_traced_to_its_file(self, tmp_path, capsys, folder, name, listed) -> None:
+        code, out = _full(capsys, _tree(tmp_path, _namespace_package(folder, name, listed)))
+        assert (code, out["warnings"], out["entry_points"]["unresolved"]) == (0, [], [])
+        assert {n: f for n, (f, _, _) in _public(out).items()} == {
+            "load": f"{folder}/main.py", "dump": f"{folder}/more.py", "N": f"{folder}/nodes.py",
+            "Deep": f"{folder}/deep/impl.py", "Rel": f"{folder}/rel.py"}
+        assert (out["counts"]["exports_public_api"], out["counts"]["effective_denominator"]) == (5, 5)
+
+    def test_a_sibling_under_the_namespace_stays_another_library(self, tmp_path, capsys) -> None:
+        out = _full(capsys, _tree(tmp_path, {
+            "goo/cloud/store/__init__.py": "from goo.cloud.store.blob import Blob\nfrom goo.cloud.query.job import Job\n",
+            "goo/cloud/store/blob.py": "class Blob:\n    pass\n",
+            "goo/cloud/query/__init__.py": "from goo.cloud.query.job import Query\n",
+            "goo/cloud/query/job.py": "class Job:\n    pass\n\n\nclass Query:\n    pass\n"}))[1]
+        assert {n: f for n, (f, _, _) in _public(out).items()} == {
+            "Blob": "goo/cloud/store/blob.py", "Query": "goo/cloud/query/job.py"}
+
+    def test_a_library_named_like_the_last_folder_is_not_the_package(self, tmp_path, capsys) -> None:
+        """llama_index/llms/openai imports itself by its full name, and `openai`, whose names it passes on: they have no
+        file here. As a package's own, `Client` was the plugin's module and `Raw` the plugin's class `Model`."""
+        out = _full(capsys, _tree(tmp_path, {
+            "lib/llms/openai/__init__.py": "from lib.llms.openai.base import Client, Model, Raw\n",
+            "lib/llms/openai/base.py": "from lib.llms.openai.utils import helper\nfrom openai import Client\n"
+                                       "from openai import Model as Raw\n\n\nclass Model:\n    pass\n",
+            "lib/llms/openai/utils.py": "def helper():\n    pass\n"}))[1]
+        assert {n: f for n, (f, _, _) in _public(out).items()} == {
+            "Client": None, "Model": "lib/llms/openai/base.py", "Raw": None}
+
+    @pytest.mark.parametrize("above, names", [
+        # Both names are right, and the condition cannot tell: the module loses what the shorter one gives.
+        ("lib", ["B", "C"]),
+        # A checkout's `src` is no library's name, so nothing is taken from its shorter names.
+        ("src", ["A", "B", "C"]),
+    ])
+    def test_a_module_that_names_its_package_both_ways(self, tmp_path, capsys, above, names) -> None:
+        out = _full(capsys, _tree(tmp_path, {
+            f"{above}/acme/__init__.py": f"from acme.a import A\nfrom {above}.acme.b import B\nfrom .c import C\n",
+            f"{above}/acme/a.py": "class A:\n    pass\n", f"{above}/acme/b.py": "class B:\n    pass\n",
+            # another module's names are its own to read: one name for the package here
+            f"{above}/acme/c.py": "from acme.d import C\n", f"{above}/acme/d.py": "class C:\n    pass\n"}))[1]
+        assert sorted(_public(out)) == names
+        assert _public(out)["C"][0] == f"{above}/acme/d.py"
+
+    def test_a_longer_name_that_is_no_file_here_is_no_sign(self, tmp_path, capsys) -> None:
+        """`lib.acme.gone` names no module of the package, so `acme.a` stays its own."""
+        out = _full(capsys, _tree(tmp_path, {
+            "lib/acme/__init__.py": "from lib.acme.gone import G\nfrom acme.a import A\n",
+            "lib/acme/a.py": "class A:\n    pass\n"}))[1]
+        assert {n: f for n, (f, _, _) in _public(out).items()} == {"A": "lib/acme/a.py"}
+
+    def test_of_two_files_a_name_can_mean_the_one_of_the_shorter_run_is_taken(self, tmp_path, capsys) -> None:
+        """14.6.4 took this one, the only one it saw."""
+        out = _full(capsys, _tree(tmp_path, {
+            "cloud/cloud/__init__.py": "from cloud.cloud.x import X\n", "cloud/cloud/x.py": "class X:\n    long = 1\n",
+            "cloud/cloud/cloud/__init__.py": "", "cloud/cloud/cloud/x.py": "class X:\n    short = 1\n"}))[1]
+        assert _public(out)["X"][0] == "cloud/cloud/cloud/x.py"
+
+    @pytest.mark.parametrize("folder, name", [("acme", "acme"), ("ruam/yaml", "ruam.yaml"), ("src/ruam/yaml", "ruam.yaml")])
+    def test_quick_mode_follows_the_star_import(self, tmp_path, capsys, folder, name) -> None:
+        """One star import deep, in a namespace package as in a plain one: main.py's own star gives nothing here."""
+        files = _namespace_package(folder, name)
+        root, listing = _tree(tmp_path / "r", files), tmp_path / "tree.txt"
+        listing.write_text("".join(f"{f}\n" for f in files), encoding="utf-8")
+        code = mod.main(["--language", "python", "--source-root", str(root), "--tree-file", str(listing),
+                         "--entry-file", f"{folder}/__init__.py", "--follow"])
+        out = json.loads(capsys.readouterr().out)
+        assert (code, out["warnings"]) == (0, ["no manifest content provided; metadata will be empty"])
+        assert {e["name"]: e.get("defined_in") for e in out["exports"]} == {
+            "load": f"{folder}/main.py", "N": f"{folder}/nodes.py", "Deep": f"{folder}/deep/impl.py",
+            "Rel": f"{folder}/rel.py"}
 
 
 @needs_ast_grep

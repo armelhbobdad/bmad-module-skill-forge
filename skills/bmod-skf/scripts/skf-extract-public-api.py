@@ -550,7 +550,8 @@ file, less the subpaths a `null` target takes out), else its
 types/module/main fields, else index.* or src/index.*; a Python package's
 top __init__.py (its __all__ when it has one and every part of it is a
 string literal, else the public names it defines or imports from the
-package, and those its star imports give; for `__all__ = _target.__all__
+package (relatively, or by any trailing run of the package's folders, as
+quick mode reads them), and those its star imports give; for `__all__ = _target.__all__
 + ["X"]`, X and the names read the second way, as its literal part alone
 would miss _target's); a
 crate's lib.rs (its `pub use` items, globs included, and column-0
@@ -1791,13 +1792,10 @@ def scan_exports_python(content: str, source_file: str, warnings: list[str] | No
     # The package an __init__.py opens, whose own modules its absolute imports
     # can name: by any trailing run of its folders, as a nested or namespace
     # package is imported (storage, cloud.storage, acme.cloud.storage).
-    packages: list[str] = []
-    if posixpath.basename(source_file) == "__init__.py":
-        folders = [p for p in posixpath.dirname(source_file).split("/") if p and p != "."]
-        packages = [".".join(folders[i:]) for i in range(len(folders))]
+    package = posixpath.dirname(source_file) if posixpath.basename(source_file) == "__init__.py" else ""
 
     def own(module: str | None, level: int) -> bool:
-        return level > 0 or bool(module and any(module == p or module.startswith(p + ".") for p in packages))
+        return level > 0 or bool(_py_own_roots(package, module))
 
     unread = _py_all_unread_line(content)
     if unread is not None:
@@ -5519,6 +5517,14 @@ def _py_text_bindings(text: str, whole: bool = True) -> tuple[list[str] | None, 
     return all_names, bound, stars
 
 
+def _py_own_roots(pkg_dir: str, module: str | None) -> list[str]:
+    """The folders the absolute name `module` starts from when it names the package in `pkg_dir` or a module of it: by
+    any trailing run of its folders, the shortest first (storage, cloud.storage, acme.cloud.storage). None: another's."""
+    folders = [p for p in pkg_dir.split("/") if p and p != "."]
+    return ["/".join(folders[:i]) for i in reversed(range(len(folders)))
+            if f"{module or ''}.".startswith(".".join(folders[i:]) + ".")]
+
+
 def _py_module_file(pkg_dir: str, level: int, module: str | None, tree: set[str]) -> str | None:
     """The file of the module `from <level dots><module> import` names, from
     a module of the package in `pkg_dir`: relative imports, or an absolute
@@ -5529,13 +5535,13 @@ def _py_module_file(pkg_dir: str, level: int, module: str | None, tree: set[str]
             if not base:
                 return None
             base = posixpath.dirname(base)
+        bases = [base]
     else:
-        top = posixpath.basename(pkg_dir)
-        if not top or not module or module.split(".")[0] != top:
-            return None
-        base = posixpath.dirname(pkg_dir)
-    path = "/".join(p for p in (base, *(module.split(".") if module else [])) if p)
-    candidates = ([f"{path}.py"] if module else []) + [f"{path}/__init__.py" if path else "__init__.py"]
+        bases = _py_own_roots(pkg_dir, module)
+    candidates = []
+    for base in bases:
+        path = "/".join(p for p in (base, *(module.split(".") if module else [])) if p)
+        candidates += ([f"{path}.py"] if module else []) + [f"{path}/__init__.py" if path else "__init__.py"]
     return next((c for c in candidates if c in tree), None)
 
 
@@ -5571,6 +5577,7 @@ def _py_surface(root: Path, entries: list[dict], tree_set: set[str], surface: _S
     namespace, which makes reachable the names it exports, traced the same
     way, and those of the submodules among them."""
     parsed: dict[str, tuple] = {}
+    own_root: dict[tuple[str, str], str] = {}  # (module, top): the folder its longest own import starts from
 
     def bindings(rel: str) -> tuple[list[str] | None, dict[str, dict], list[dict]]:
         if rel not in parsed:
@@ -5586,8 +5593,20 @@ def _py_surface(root: Path, entries: list[dict], tree_set: set[str], surface: _S
     def module_file(rel: str, level: int, module: str | None, top: str) -> str | None:
         """The module `from <level dots><module> import` names in module
         `rel`: relative to its package, or absolute within the package in
-        folder `top`."""
-        return _py_module_file(posixpath.dirname(rel) if level else top, level, module, tree_set)
+        folder `top`. Beside an own import by a longer run of `top`'s
+        folders, a shorter one names another library: `openai` beside
+        `llama_index.llms.openai.utils`. So a module that names its own
+        package both ways loses what the shorter one gives, unless the
+        longer one starts with `src`, which no library is called."""
+        if level:
+            return _py_module_file(posixpath.dirname(rel), level, module, tree_set)
+        found = _py_module_file(top, 0, module, tree_set)
+        if found and (rel, top) not in own_root:
+            _, bound, stars = bindings(rel)
+            names = [b["module"] for b in (*bound.values(), *stars) if b.get("module") and not b["level"]]
+            own_root[(rel, top)] = min((_py_own_roots(top, n)[-1] for n in names if not n.startswith("src.")
+                                        and _py_module_file(top, 0, n, tree_set)), key=len, default=top)
+        return found if found and len(_py_own_roots(top, module)[-1]) <= len(own_root[(rel, top)]) else None
 
     def packaged(rel: str, binding: dict, top: str) -> bool:
         """A binding module `rel` defines, or imports from the package in
@@ -5599,9 +5618,9 @@ def _py_surface(root: Path, entries: list[dict], tree_set: set[str], surface: _S
 
     def warn_unlisted(rel: str, top: str, is_entry: bool) -> None:
         """Name what gives an entry point names this trace cannot list: an absolute star import that names no file the
-        trace finds (another package, a compiled module, one inside a namespace package), and a `__getattr__`, which
-        serves names at run time to who imports the entry point, or a star import of a module whose `__all__` it
-        cannot read whole. A module whose `__all__` it reads whole leaves out none."""
+        trace finds (another package, a compiled module), and a `__getattr__`, which serves names at run time to who
+        imports the entry point, or a star import of a module whose `__all__` it cannot read whole. A module whose
+        `__all__` it reads whole leaves out none."""
         listed, bound, stars = bindings(rel)
         if _listed_all(listed) is not None:
             return
