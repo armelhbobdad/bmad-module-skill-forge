@@ -45,7 +45,7 @@ SHARED_SCRIPTS = Path(__file__).resolve().parent.parent.parent / "bmod-skf" / "s
 ADDRESS_SCRIPT = "skf-source-root.py"
 BRIEF_SCRIPT = "skf-resolve-authoritative-files.py"
 # An address that was given as a file: a Path keeps one slash of its `//`, a backslash on Windows, two in a repr.
-_AS_PATH_RE = re.compile(r"\b((?:[a-z]+\+)?(?:https?|ssh|git|ftps?):)[\\/]{1,2}(?=[^\s'\"`<>/?#\\]+@)", re.IGNORECASE)
+_AS_PATH_RE = re.compile(r"\b((?:https?|ssh|git|ftps?):)[\\/]{1,2}(?=[^\s'\"`<>/?#\\]+@)", re.IGNORECASE)
 # What a word with a `:` starts with when no user does: a package (`npm:react@18.2`), a mail address, a file or a drive.
 NO_USER = r"(?!(?:npm|pypi|pip|docker|mailto|file):|[A-Za-z]:[\\/])"
 # The logins the partial install knows. `git@` is none, nor are a port, `npm:@scope` and `https://<host>/@user`. The

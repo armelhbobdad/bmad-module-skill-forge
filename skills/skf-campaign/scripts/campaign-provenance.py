@@ -298,8 +298,8 @@ def run(state_file: str, brief_file: str, runner: Runner = _default_runner) -> i
         shown = parse_owner_repo(record["repo_url"])
         record["owner"], record["repo"] = shown or (None, None)
         # gh is asked for what the brief names, on the host it names. What is said of it holds no login and no key.
-        shown_host = parse_host(record["repo_url"]) or "<host>"
-        known += [(f"{owner}/{repo}", "/".join(shown or ("<owner>", "<repo>"))), (host, shown_host)]
+        known += [(f"{owner}/{repo}", "/".join(shown or ("<owner>", "<repo>"))),
+                  (host, parse_host(record["repo_url"]) or "<host>")]
         api = ["gh", "api", "--hostname", host]
 
         # One REST call proves access and names the default branch.
@@ -307,7 +307,7 @@ def run(state_file: str, brief_file: str, runner: Runner = _default_runner) -> i
         if rc != 0:
             error = err.strip() or f"gh api repos/{owner}/{repo} failed"
             if host != "github.com":
-                error = f"{shown_host}: a campaign reads repositories on github.com. gh said: {error}"
+                error = f"{host}: a campaign reads repositories on github.com. gh said: {error}"
             fail(error, _classify_error(rc, err))
             continue
 

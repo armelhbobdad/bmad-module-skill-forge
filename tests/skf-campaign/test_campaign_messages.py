@@ -93,6 +93,8 @@ def _brief(url, **fields) -> dict:
         # A slip in the address, which the shared rule does not read as one.
         (f"https:/ada:{SECRET}@github.com/a/b", "https:/github.com/a/b", "does not say which host"),
         (f"https:/{SECRET}@github.com/a/b", "https:/github.com/a/b", "does not say which host"),
+        (f"http:/{SECRET}@github.com/a/b", "http:/github.com/a/b", "does not say which host"),
+        (f"https:/{SECRET}%40github.com/a/b", "https:/github.com/a/b", "does not say which host"),
         (f"https//ada:{SECRET}@github.com/a/b", "https//github.com/a/b", "does not say which host"),
         (f"//ada:{SECRET}@github.com/a/b", "//github.com/a/b", "does not say which host"),
         (f"file://ada:{SECRET}@github.com/a/b", "file://github.com/a/b", "is no GitHub URL"),
@@ -103,6 +105,7 @@ def _brief(url, **fields) -> dict:
         (f"ada:{SECRET}@github.com", "github.com", "is not on GitHub"),
         # The message loses the login, not the address alone.
         (f"git clone {LOGIN}", f"git clone {CLEAN}", "is no GitHub URL"),
+        ("https:/git@github.com/a/b", CLEAN, "does not say which host"),
     ],
 )
 def test_a_refused_address_is_shown_without_its_login(tmp_path, call, typed, shown, reason):
@@ -147,6 +150,7 @@ def test_a_refused_address_that_is_well_formed_reads_as_before(tmp_path, call, t
     # A package, whose version can end as a host does.
     "npm:react@18.x", "npm:/lodash@4.17.21", "npm:@acme.io/web", "npm:foo@1.0.0-rc.beta", "pypi:foo@1.0.0-rc.beta",
     "pip:foo@1.0.0-rc.beta", "docker:foo@1.0.0-rc.beta", "react//foo@1.2.0", "crate:foo@1.x",
+    "crate:foo@18.beta.2", "acme/web:1.2@sha256",
     # A path of Windows, a file and a mail address.
     "C:\\Users\\jane@corp.com\\x", "C:\\Users\\jane@corp.com/src/lib", "file:C:\\Users\\jane@corp.com\\x",
     "file://C:\\Users\\jane@corp.com\\x", "file:///ada@corp.com/x", "mailto:ada@corp.com",
@@ -223,6 +227,19 @@ def test_an_address_given_as_a_file_is_named_without_its_login(tmp_path, call, s
     assert code or word == "context.json"
     said = json.loads(err)["error"] if err else json.loads(out)["errors"][0]["message"]
     assert "https://files.acme.com/x" in re.sub(r"\\+", "/", said), said  # Windows writes the path with backslashes
+
+
+@pytest.mark.parametrize("option, code, said", [
+    ("--output", "BATCH_UNWRITABLE", "Batch file cannot be written: "), ("--map", "MAP_UNWRITABLE", "Batch map cannot be written: ")])
+def test_a_batch_file_that_cannot_be_written_is_an_error(tmp_path, call, option, code, said):
+    """It was a traceback, with the same exit code."""
+    _write(tmp_path, "state.yaml", _state("B"))
+    _write(tmp_path, "brief.yaml", _brief(CLEAN))
+    (tmp_path / "folder").mkdir()
+    files = {"--output": "batch.txt", "--map": "lines.json", option: "folder"}
+    got, _, err = call("render-batch", *BOTH, *(word for pair in files.items() for word in pair))
+    error = json.loads(err)
+    assert (got, error["code"]) == (1, code) and error["error"].startswith(said), error
 
 
 # --- broken YAML --------------------------------------------------------------
@@ -580,6 +597,15 @@ def test_an_address_that_a_path_shortened_loses_its_login(slashes):
     for scheme, user in (("https", ""), ("HTTP", ""), ("ftps", ""), ("git", ""), ("git+https", ""), ("ssh", "ada@"), ("git+ssh", "ada@")):
         typed = slashes.join((f"{scheme}:", f"ada:{SECRET}@files.acme.com", "x"))
         assert messages.quoted(f"No such file: '{typed}'") == f"No such file: '{scheme}://{user}files.acme.com{slashes}x'"
+    short = slashes.join(("https:", "files.acme.com", "x"))
+    assert messages.quoted(f"'{short}' for {LOGIN}") == f"'{short}' for {CLEAN}", "a path with no login stays as it is typed"
+
+
+def test_a_known_address_loses_its_key_beside_a_login_and_as_a_path():
+    known = (f"a/b?token={SECRET}", "a/b")
+    assert messages.quoted(f"{LOGIN}: repos/a/b?token={SECRET} failed", known) == f"{CLEAN}: repos/a/b failed"
+    typed = f"ssh:/git@github.com/a/b?token={SECRET}"
+    assert messages.quoted(f"see {typed}", (typed, "ssh:/git@github.com/a/b")) == "see ssh:/git@github.com/a/b"
 
 
 @pytest.fixture
