@@ -3,4 +3,4 @@ scope: skf-update-skill
 summary: |
   When a source file was only moved or renamed, `skf-update-skill` dropped the provenance map entries its recipes never report, such as a class member (`App.update`) or `__version__`, and said nothing. It now looks these entries up in the file at its new path: one the file still declares keeps its entry, with the new path and line, and one it does not declare is reported as a deleted export. When the file was edited as well and the update pairs the old file with the new one, an entry with no record at the new path is still removed, but now with a warning that names it. When it does not pair them, the old file and its entries still read as deleted. An entry an earlier update dropped does not come back by itself.
 
-# prs: [<pull request number>]
+prs: [1535]

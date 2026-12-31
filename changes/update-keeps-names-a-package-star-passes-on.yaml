@@ -3,4 +3,4 @@ scope: skf-update-skill
 summary: |
   When a TypeScript/JavaScript file that passes on another package's names (`export * from '<package>'` or `export type * from '<package>'`) changed, `skf-update-skill` reported each documented name the file passes on as a deleted export and dropped its provenance map entry. It now keeps the entry and cites the `export *` line, since the source does not show whether the package still has the name: check such names yourself when the package moves to a new version. A name the file declared itself and dropped is still reported as deleted when the source is a git checkout that holds the commit the skill was built from, or when ast-grep recorded the name. Otherwise it is kept as well, and so is a dropped name the file only re-exported from another file.
 
-# prs: [<pull request number>]
+prs: [1535]
