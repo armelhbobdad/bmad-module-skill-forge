@@ -524,6 +524,13 @@ PEM_LINE = re.compile(r"[A-Za-z0-9+/=]+")
 # The lines an encrypted key has before its key material (Proc-Type, DEK-Info), a PGP block its Version or Comment.
 PEM_HEADER = re.compile(r"[A-Za-z][A-Za-z0-9-]{0,40}: ?\S.{0,200}")
 PEM_MAX_HEADERS = 8
+PEM_NAME = re.compile(r"""["']?[A-Za-z][\w-]{0,40}["']?: """)
+
+
+def _is_key_line(line: str) -> bool:
+    """Does a line of a private key block hold key material? Any other line of it is text the rules read."""
+    line = line.strip()
+    return not PEM_NAME.match(line) and bool(PEM_LINE.fullmatch(line) or PEM_BODY.search(line))
 
 
 def _shannon(text: str) -> float:
@@ -1398,7 +1405,7 @@ class Scan:
         is_markdown = suffix in MARKDOWN_EXT
         is_script = suffix in SCRIPT_EXT or (bool(lines) and lines[0].startswith("#!"))
         fenced = _fences(lines) if is_markdown else [False] * len(lines)
-        key_lines = range(0)
+        key_lines: set[int] = set()
         for index, line in enumerate(lines):
             if index % DEADLINE_EVERY_LINES == 0:
                 self.check_time()
@@ -1444,9 +1451,9 @@ class Scan:
         if suffix in COMMENT_EXT:
             self.scan_comments(rel, text, fenced)
 
-    def check_secrets(self, rel: str, lines: list[str], index: int, in_code: bool, shown) -> range:
-        """Report the secrets of a line; the range is the lines of key material that follow it, which no rule reads."""
-        line, key_lines = lines[index], range(0)
+    def check_secrets(self, rel: str, lines: list[str], index: int, in_code: bool, shown) -> set[int]:
+        """Report the secrets of a line, and return the lines of key material that follow it: no rule reads them."""
+        line, key_lines = lines[index], set()
         spans = _secret_spans(line)
         kinds = list(dict.fromkeys(kind for _s, _e, kind, _sev in spans))
         severity = "high" if any(sev == "high" for *_rest, sev in spans) else "review"
@@ -1462,11 +1469,10 @@ class Scan:
             severity = "high"
             if not PEM_END.search(line, m.end()):  # a key on one line hides no line after it
                 last = min(len(lines), index + 1 + PEM_MAX_LINES)
-                until = next((n for n in range(index + 1, last) if PEM_END.search(lines[n])), body - 1)
-                if until < body:  # no END: skip the key lines only
-                    while until + 1 < last and PEM_LINE.fullmatch(lines[until + 1].strip()):
-                        until += 1
-                key_lines = range(body, until + 1)  # the header lines in front are text like any other
+                until = next((n + 1 for n in range(index + 1, last) if PEM_END.search(lines[n])), None)
+                if until is None:  # no END: the key goes as far as its lines of base64 do
+                    until = next((n for n in range(body, last) if not PEM_LINE.fullmatch(lines[n].strip())), last)
+                key_lines = {n for n in range(index + 1, until) if _is_key_line(lines[n])}
         if not kinds and not line.isascii():
             stripped = _strip_hidden(line)
             if stripped != line and _secret_spans(stripped):
