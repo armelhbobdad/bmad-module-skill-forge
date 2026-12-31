@@ -5738,11 +5738,11 @@ class TestAMovedFileKeepsItsEntries:
         assert not out["warnings"]
 
     @pytest.mark.parametrize("same", [True, False], ids=["moved", "paired"])
-    def test_a_reexported_as_that_is_no_string_is_no_name(self, tmp_path: Path, same: bool) -> None:
-        """A list (a map edited by hand) stopped the update with a traceback."""
+    def test_an_entry_edited_by_hand_does_not_stop_the_update(self, tmp_path: Path, same: bool) -> None:
+        """A `reexported_as` that is a list is no name, and an entry with no name goes with the old path."""
         files = {"a.py": "b.py"}
         out = self._run(tmp_path, files if same else {}, [
-            ("_I", "variable", "a.py", 4, {"reexported_as": ["Impl", "Base"]})],
+            (None, "variable", "a.py", 3, {}), ("_I", "variable", "a.py", 4, {"reexported_as": ["Impl", "Base"]})],
             [("Impl", "variable", "b.py", 4)], paired={} if same else files)
         assert set(out["map"]) == {("Impl", "b.py"), *([("_I", "b.py")] if same else [])}
         assert len(out["warnings"]) == (0 if same else 1)
