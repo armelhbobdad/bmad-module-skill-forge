@@ -151,7 +151,7 @@ def test_merge_stages_copies_publishes_and_rebinds_in_order():
                   "HALT with status `halted-for-manual-mismatch` before the version is published",
                   '`phase: "merge:verify-manual-integrity"`', "its rollback removes `{version_staging}`"):
         assert token in staged, token
-    for token in ("When `counts.exports_moved` of `{run_dir}/change-manifest.json` is above 0",
+    for token in ("When `counts.exports_moved` or `counts.files_moved` of `{run_dir}/change-manifest.json` is above 0",
                   '--skill-dir "{version_staging}/{skill_name}"', '`phase: "merge:move-citations"`',
                   "skf-verify-provenance-completeness.py is missing; ask the bmad skill to run bmad setup skf from "
                   "the project root"):

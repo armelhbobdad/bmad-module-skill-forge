@@ -74,6 +74,7 @@ Apply merge in the following priority order.
 
 **Priority 2: Process MOVED exports:**
 - merge-write.md §6b moves each `MOVED_EXPORT`'s citations (in gap-driven mode, each record marked `moved`) by script: never move a citation by hand. The script moves each `[AST:]` or `[SRC:]` citation of the export's old line to its `new_line`, and, when the change manifest gives it an `old_file` (a move across files), to the file its `per_file` item names, keeping its prefix; a citation another export also claims, or one inside a [MANUAL] block, stays where it is with a `provenance:` warning. A `MODIFIED_EXPORT` with an `old_file` (it also changed) is rewritten whole by Priority 4.
+- **A file that only moved** (a MOVED `per_file` item with `same_content`): the same script takes every citation of its `old_path`, with a line or without one, to its `file_path`, and leaves only one inside a [MANUAL] block, with a warning. The citations of a file paired by its likeness alone (no `same_content`) stay as they are: its lines may differ.
 - **Gap-driven:** move citations only for an export whose gap-spot-check.md §4 spot-check recorded `moved`. A `MOVED_EXPORT` that recorded `unknown` (the drift override among the causes), `verified` or `missing` moves none: write.md §3 leaves its line as it is.
 - Update provenance map file references
 - [MANUAL] blocks unaffected (content unchanged)
