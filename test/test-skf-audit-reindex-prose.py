@@ -631,7 +631,10 @@ def test_a_public_api_build_marks_the_surface_and_warns_once_without_one() -> No
         assert token in doc, token
     schema = json.loads((SRC / "bmod-skf" / "scripts" / "schemas" / "skf-audit-result-envelope.v1.json")
                         .read_text(encoding="utf-8"))
-    assert "public_surface_not_applied (with the rule's problem)" in schema["properties"]["warnings"]["description"]
+    said = schema["properties"]["warnings"]["description"]
+    assert "public_surface_not_applied (with the rule's problem)" in said
+    assert ("reported every export the provenance map does not hold as added unless the source read was the commit the "
+            "skill was built from, ") in said
 
 
 def test_a_baseline_gap_is_read_with_the_kind_its_declaration_has() -> None:
@@ -647,10 +650,11 @@ def test_a_baseline_gap_is_read_with_the_kind_its_declaration_has() -> None:
     assert ("Item 3 reads the gaps once: when `complete` is true and `extraction_gaps` still lists a name after "
             "that read (one the reader could not place), go on to §4 without reading again, with one warning for "
             "each. For a gap whose `entry` is null, a provenance map entry: \"**Extraction gap:** {name} "
-            "({file}:{line}) was not found by eye; step 3 reports it as removed.\"") in build
+            "({file}:{line}) was not found by eye; step 3 {reports it as removed, or, when the gap has `at_map_commit`: "
+            "lists it as read differently from the map}.\"") in build
     # an entry point's gap can have no file, and the map need not hold its name: it is no removal then
     assert ("For a gap with an `entry`: \"**Extraction gap:** {entry} exports {name}, which neither a recipe nor the "
-            "read by eye found{ in {file}, when the gap names one}; step 3 reports it as removed only when the "
+            "read by eye found{ in {file}, when the gap names one}; step 3 {the same choice} only when the "
             "provenance map holds it, and otherwise this audit does not cover it.\"") in build
     leaves = _flow(_slice(text, "**3. What the runner leaves.**", SNAPSHOT_WRITE))
     assert ("a gap whose `entry` is null is a provenance map entry the runner leaves out (a Python or Rust "
@@ -658,8 +662,14 @@ def test_a_baseline_gap_is_read_with_the_kind_its_declaration_has() -> None:
             "`App.update` included") in leaves
     # an entry no rule can check has no line: the read settles it, and the last build's warnings name it
     assert "- **`to_read`, `extraction_gaps` or `unchecked` is not empty**" in build
-    assert ("An `unchecked` entry that read did not find is gone: step 3 reports it as removed, and the `warnings` of "
-            "the last build name it.") in build
+    assert ("Step 3 makes the same choice for an `unchecked` entry that read did not find, and the `warnings` of the "
+            "last build name it.") in build
+    # at the commit the skill was built from nothing can have been removed, and the helper marks it so
+    assert ("The helper sets `at_map_commit` when the source read is the commit the skill was built from, where nothing "
+            "can have been removed.") in build
+    assert "what step 3 may not find though no rule could check it, and what the runner warned of." in build
+    assert ("which step 3 reports as removed, or, at the commit the skill was built from, as read differently)"
+            ) in _flow(text)
     assert "without a warning" not in build
     assert ("each name in `unchecked`, in its `file`: a provenance map entry no rule could check, so it has no line. "
             "Record it as a gap whose `entry` is null, at the line that declares it, only when the file still declares "
@@ -724,8 +734,22 @@ def test_a_clean_audit_says_how_many_entries_it_could_not_confirm() -> None:
     docs = (SRC.parent / "docs" / "workflows.md").read_text(encoding="utf-8")
     assert ("is listed in a **Read differently from the map** note, and the run warns `map_entries_not_confirmed` with "
             "the count") in docs
-    assert "Neither is graded or counted in Total Drift Items. A file the commit does not hold as it is" in docs
+    assert ("checks the file and line of such an entry in Python, TypeScript and JavaScript, but not those of a package "
+            "entry, nor any entry's kind. Neither is graded or counted in Total Drift Items. A file the commit does not "
+            "hold as it is, such as a generated one or a symbolic link, is compared as at any other commit, and so is "
+            "every file of a local folder or of a source with uncommitted changes.") in docs
     assert "With `map_entries_not_confirmed`, the source did not change, but the audit could not confirm" in docs
+
+
+def test_the_step_names_each_note_the_renderer_prints_from_a_set() -> None:
+    """One left out of the list would read as a stray line of the report, and the step counts them."""
+    renderer = _read(AUDIT / "scripts" / "render-drift-tables.py")
+    printed = set(re.findall(r"\\n\\n\*\*([A-Z][^*:]+):\*\*", _slice(renderer, "def render_structural", "\n\n\n")))
+    assert "Read differently from the map" in printed
+    step = _flow(_slice(_read(STRUCTURAL_DIFF), "It prints the section's tables", "A rollup changes no count"))
+    named = set(re.findall(r"\*\*([A-Z][^*:]+):\*\*", step))
+    assert named == printed - {"Signatures not compared"} and "five notes under the Summary" in step
+    assert len(named) == 5
 
 
 def test_the_comparison_line_binds_both_dates(tmp_path: Path) -> None:

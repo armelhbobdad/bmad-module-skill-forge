@@ -71,7 +71,7 @@ Add `--ccc` unless `{source_tree}` is set: the helper then searches each name wi
 ```bash
 rm -f "{auditDataFolder}/relocations.json"
 uv run {extractPublicApiHelper} --mode full --source-root "{source_root}" --files-from "{auditDataFolder}/relocation-candidates.json" --head-cap 0 -o "{auditDataFolder}/relocations.json"
-uv run {extractionSnapshotHelper} relocate "{extractionSnapshot}" --diff "{auditDataFolder}/structural-diff.json" --extraction "{auditDataFolder}/relocations.json"
+uv run {extractionSnapshotHelper} relocate "{extractionSnapshot}" --diff "{auditDataFolder}/structural-diff.json" --extraction "{auditDataFolder}/relocations.json" --source-root "{source_root}" --provenance-map "{provenanceMap}"
 ```
 
 `relocate` adds each export the runner found under one of those names in a file outside the bounded scan list (with the entry's `source_library` for a stack), recounts the snapshot and prints `added`: never edit the snapshot by hand. Of a name whose entry names no file it adds the export only when it is the single one; with several, nothing says which the entry is, so it adds none, lists the name with its files in the snapshot's `found_in_several` and counts it in `in_several_places`.

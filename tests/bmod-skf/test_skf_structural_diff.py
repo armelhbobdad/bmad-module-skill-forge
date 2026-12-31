@@ -1495,9 +1495,12 @@ class TestReadAtTheBaselinesOwnCommit:
         assert [(row["read_as"], row["name"], row.get("field")) for row in r["read_differently"]] == [
             ("removed", "gone", None), ("changed", "kept", "type"), ("changed", "kept", "line"),
             ("moved", "went", None), ("changed", "went", "type")]
-        for kind in ("removed", "changed", "moved"):  # nothing of a row is lost
-            assert [{k: v for k, v in row.items() if k != "read_as"} for row in r["read_differently"]
+        for kind in ("removed", "changed", "moved"):  # nothing of a row is lost, and each says the map's type
+            added = {"read_as", "type"} if kind != "removed" else {"read_as"}
+            assert [{k: v for k, v in row.items() if k not in added} for row in r["read_differently"]
                     if row["read_as"] == kind] == plain[kind] != []
+        types = {entry["export_name"]: entry["export_type"] for entry in self.BASE}
+        assert all(row["type"] == types[row["name"]] for row in r["read_differently"])
         # the summary counts exports, as it does for changed
         counts = r["summary"]
         assert (counts["removed"], counts["changed"], counts["moved"]) == (0, 0, 0)

@@ -1342,7 +1342,8 @@ def _fileless(tmp_path, then: dict[str, str], now: dict[str, str | None], name="
 
 def _rediff(entries: list[dict], snap: dict) -> dict:
     return diff_mod.diff_inventories(entries, snap["exports"], variants=diff_mod.variants_from_data(snap),
-                                     unsourced=diff_mod.unsourced_from_data(snap))
+                                     unsourced=diff_mod.unsourced_from_data(snap),
+                                     at_commit=diff_mod.at_commit_from_data(snap))
 
 
 @pytest.mark.parametrize("then, now, name, held", [
@@ -2205,11 +2206,79 @@ def test_a_name_read_by_eye_is_marked_at_the_maps_commit(tmp_path):
     assert [e.get("exported_at_commit") for e in snap["exports"]] == [True]
 
 
-@pytest.mark.parametrize("change", ["edited", "staged", "newer commit", "file not in the commit", "local folder",
-                                    "no commit in the map", "commit not in the clone", "a stack's commits", "no map"])
+def test_a_file_the_maps_commit_does_not_hold_takes_no_mark(tmp_path):
+    """One git ignores, and the only one in scope: the list says so, and a relocation can still add to it."""
+    clone = tmp_path / CLONE
+    sha = _committed(clone, {**ONE, ".gitignore": "gen.ts\n"})
+    _write(clone / "gen.ts", ONE["a.ts"])
+    snap, marked = _names_build(clone, sha, ("gen.ts",))
+    assert snap["files_at_map_commit"] == [] and marked == []
+
+
+ADDRESS = "https://example.com/acme/ui"
+
+
+def _at_an_address(tree: Path, commit: str, address: str = ADDRESS, **source) -> dict:
+    """A build of the private `tree` an audit opened for a skill whose map records a web address as its source."""
+    provenance = {"source_repo": SOURCE_REPO, "source_commit": commit, **source,
+                  "entries": [{"export_name": "kept", "source_file": "a.ts"}]}
+    return mod.build(tree, "Quick", "t", provenance, {"status": "ok", "exports": [_export("old", "a.ts", 2)]}, [], [],
+                     root_text=address, recorded_root=Path(address))
+
+
+@pytest.mark.parametrize("address, source", [
+    (ADDRESS, {}), ("https://Example.com/Acme/UI.git", {}), (ADDRESS, {"source_repo": "git@example.com:acme/ui.git"}),
+    ("https://github.com/acme/ui", {"source_repo": "acme/ui"}), (ADDRESS, {"source_ref": "v1.0.0"}),
+], ids=["as written", "another case", "another form", "the short form", "with a ref"])
+def test_a_skill_read_from_a_web_address_is_told_apart_at_its_own_commit(tmp_path, address, source):
+    """Quick tier reads github.com without a clone: the tree step 1 opens at that commit is what it read."""
+    sha = _committed(tmp_path / "tree", ONE)
+    snap = _at_an_address(tmp_path / "tree", sha, address, **source)
+    assert snap["files_at_map_commit"] == ["a.ts"] and [e["exported_at_commit"] for e in snap["exports"]] == [True]
+
+
+def test_the_recorded_address_reaches_the_build_from_the_command_line(tmp_path):
+    """As step 2 calls it: `--source-path` is what the map records, `--source-root` the private tree."""
+    sha = _committed(tmp_path / "tree", ONE)
+    provenance = _write(tmp_path / "map.json", {"source_repo": SOURCE_REPO, "source_commit": sha, "entries": [
+        _entry("kept", "a.ts", "const")]})
+    out = tmp_path / "snapshot.json"
+    code, line = _run("build", "--source-root", str(tmp_path / "tree"), "--source-path", ADDRESS, "--project-root",
+                      str(tmp_path), "--tier", "Quick", "--date", "t", "--provenance-map", str(provenance), "-o", str(out))
+    assert code == 0, line
+    snap = json.loads(out.read_text(encoding="utf-8"))
+    assert (snap["source_root"], snap["files_at_map_commit"]) == (ADDRESS, ["a.ts"])
+
+
+@pytest.mark.parametrize("change", ["newer commit", "edited", "another repository", "short commit", "a local ref",
+                                    "a folder", "no repository"])
+def test_a_web_address_proves_nothing_of_any_other_tree(tmp_path, change):
+    tree = tmp_path / "tree"
+    sha = commit = _committed(tree, ONE)
+    address, source = ADDRESS, {}
+    if change == "newer commit":
+        _committed(tree, {"b.ts": "export const b = 1;\n"})
+    elif change == "edited":
+        _write(tree / "a.ts", ONE["a.ts"] + "export const more = 1;\n")
+    elif change == "another repository":
+        source = {"source_repo": "https://example.com/acme/other"}
+    elif change == "short commit":
+        commit = sha[:12]
+    elif change == "a local ref":
+        source = {"source_ref": "local"}
+    elif change == "a folder":
+        address = "acme/ui"  # a source beside the project, though `owner/repo` can name a repository too
+        source = {"source_repo": "https://github.com/acme/ui"}
+    else:
+        source = {"source_repo": None}
+    assert _says_nothing_of_the_commit(_at_an_address(tree, commit, address, **source))
+
+
+@pytest.mark.parametrize("change", ["edited", "staged", "newer commit", "local folder", "no commit in the map",
+                                    "commit not in the clone", "a branch of that name", "a stack's commits", "no map"])
 def test_any_other_source_says_nothing_of_the_commit(tmp_path, change):
     clone = tmp_path / ("mine" if change == "local folder" else CLONE)
-    sha = commit = _committed(clone, {**ONE, ".gitignore": "gen.ts\n"})
+    sha = commit = _committed(clone, ONE)
     file = "a.ts"
     if change in ("edited", "staged"):
         _write(clone / "a.ts", ONE["a.ts"] + "export const more = 1;\n")
@@ -2217,12 +2286,13 @@ def test_any_other_source_says_nothing_of_the_commit(tmp_path, change):
             _git(clone, "add", "-A")
     elif change == "newer commit":
         _committed(clone, {"b.ts": "export const b = 1;\n"})
-    elif change == "file not in the commit":
-        file = _write(clone / "gen.ts", ONE["a.ts"]).name
     elif change == "no commit in the map":
         commit = ""
     elif change == "commit not in the clone":
         commit = ("0" if sha[0] != "0" else "1") + sha[1:]
+    elif change == "a branch of that name":  # git reads `deadbeef` as the branch, whatever it stands at
+        commit = "deadbeef" if not sha.startswith("deadbeef") else "beefdead"
+        _git(clone, "branch", commit)
     elif change == "a stack's commits":
         commit = {SOURCE_REPO: sha}
     source = {"source_root": str(clone)} if change == "local folder" else {"source_repo": SOURCE_REPO}
@@ -2241,6 +2311,99 @@ def test_the_check_of_the_maps_commit_writes_nothing_into_the_clone(tmp_path):
     before = index.read_bytes()
     assert _names_build(clone, sha)[1] == [("old", "a.ts")]
     assert index.read_bytes() == before
+
+
+@pytest.mark.parametrize("read", ["own", "newer"])
+def test_the_build_says_what_step_3_does_with_an_entry_it_lacks(tmp_path, read):
+    """At the map's own commit nothing can have been removed: such an entry is listed as read differently, but for one
+    of a file that commit does not hold. At any other commit each is reported removed, word for word as before."""
+    clone = tmp_path / CLONE
+    files, passed_on = ("src/mock.ts", "src/two.ts", "gen.ts"), MOCK + "export * from 'zod';\n"  # may give any name
+    sha = _committed(clone, {"src/mock.ts": passed_on, "src/two.ts": passed_on, "x.go": "package x\n",
+                             ".gitignore": "gen.*\n"})
+    for file, held in (("gen.ts", MOCK), ("gen.go", "package gen\n")):
+        _write(clone / file, held)
+    if read == "newer":
+        _committed(clone, {"b.ts": "export const b = 1;\n"})
+    entries = [_entry("mockChannel_def", file, "function") for file in files]
+    entries += [_entry("_hidden", file, "function") for file in ("x.go", "gen.go")]
+    snap = mod.build(clone, "Forge", "t", {"source_repo": SOURCE_REPO, "source_commit": sha, "entries": entries},
+                     {"status": "ok", "exports": [_export("mockChannel", file, 1) for file in files]}, [], [])
+    second = [w.partition(", so ")[2] for w in snap["warnings"] if "another name of an export" in w]
+    no_rule = [w.partition("), so ")[2] for w in snap["warnings"] if "no rule can check" in w]
+    mock, two, gen = (f"mockChannel_def for mockChannel ({file})" for file in files)
+    if read == "own":
+        assert second == [f"step 3 reports it removed: {gen}",
+                          f"step 3 lists them as read differently from the map: {mock}, {two}"]
+        assert no_rule == ["step 3 may report it removed: _hidden (gen.go)",
+                           "step 3 may list it as read differently from the map: _hidden (x.go)"]
+    else:
+        assert second == [f"step 3 reports them removed: {mock}, {two}, {gen}"]
+        assert no_rule == ["step 3 may report them removed: _hidden (x.go), _hidden (gen.go)"]
+    assert [(u["file"], u.get("at_map_commit")) for u in snap["unchecked"]] == [
+        ("x.go", True if read == "own" else None), ("gen.go", None)]
+    gone = {(e["name"], e["file"]) for e in _rediff(entries, snap)["removed"]}
+    assert gone == {("_hidden", "gen.go"), ("mockChannel_def", "gen.ts")} | (
+        set() if read == "own" else {("_hidden", "x.go"), ("mockChannel_def", files[0]), ("mockChannel_def", files[1])})
+
+
+@pytest.mark.parametrize("read", ["own", "newer"])
+def test_a_gap_to_read_by_eye_says_when_nothing_can_have_been_removed(tmp_path, read):
+    clone = tmp_path / CLONE
+    sha = _committed(clone, {"a.py": "_SECRET = 1\n", ".gitignore": "gen.py\n"})
+    _write(clone / "gen.py", "_SECRET = 1\n")
+    if read == "newer":
+        _committed(clone, {"b.py": "b = 1\n"})
+    runner = {"status": "ok", "exports": [], "entry_point_diff": {"extraction_gaps": [
+        {"name": "Drop", "language": "python", "entry": "a.py", "file": None, "line": None}]}}
+    snap = mod.build(clone, "Forge", "t", {"source_repo": SOURCE_REPO, "source_commit": sha, "entries": [
+        _entry("_SECRET", file, "constant") for file in ("a.py", "gen.py")]}, runner, [], [])
+    own = True if read == "own" else None
+    assert {(g["name"], g["file"]): g.get("at_map_commit") for g in snap["extraction_gaps"]} == {
+        ("Drop", None): own, ("_SECRET", "a.py"): own, ("_SECRET", "gen.py"): None}
+
+
+@pytest.mark.parametrize("case", ["own", "newer", "ignored file", "no file in scope", "moved on since", "no arguments"])
+def test_an_export_relocated_at_the_maps_own_commit_is_no_drift(tmp_path, case):
+    """An entry that names no file is searched for outside the scan list, where the source declares it as another kind.
+    The commit holds that file too, so the kind did not change: the two readings differ."""
+    clone, file = tmp_path / CLONE, "lib/z.ts"
+    sha = _committed(clone, {**ONE, ".gitignore": "gen/\n", file: "export class Nowhere {}\nexport class Other {}\n"})
+    if case == "ignored file":
+        file = _write(clone / "gen" / "z.ts", "export class Nowhere {}\n").relative_to(clone).as_posix()
+    if case == "newer":
+        _committed(clone, {"b.ts": "export const b = 1;\n"})
+    entries = [{"export_name": "Nowhere", "export_type": "interface"}]
+    entries += [] if case == "no file in scope" else [_entry("kept", "a.ts", "const", source_line=1)]
+    provenance = _write(tmp_path / "map.json", {"source_repo": SOURCE_REPO, "source_commit": sha, "entries": entries})
+    snapshot, diff = tmp_path / "snapshot.json", tmp_path / "diff.json"
+    kept = {**_export("kept", "a.ts", 1), "export_type": "const"}
+    line = _run("build", "--source-root", str(clone), "--tier", "Forge+", "--date", "t", "--provenance-map",
+                str(provenance), "--extraction", str(_write(tmp_path / "x.json", {"status": "ok", "exports": [kept]})),
+                "-o", str(snapshot))
+    assert line[0] == 0, line
+    snap = json.loads(snapshot.read_text(encoding="utf-8"))
+    _write(diff, {"removed": [], "no_source_file": [{"name": "Nowhere", "file": None}]})
+    found = _write(tmp_path / "found.json", {"status": "ok", "exports": [
+        {**_export("Nowhere", file, 1), "export_type": "class"}]})
+    if case == "moved on since":  # another run moved the clone between the two commands
+        _committed(clone, {file: "export class Nowhere { x = 1 }\n"})
+    root = [] if case == "no arguments" else ["--source-root", str(clone), "--provenance-map", str(provenance)]
+    code, line = _run("relocate", str(snapshot), "--diff", str(diff), "--extraction", str(found), *root)
+    assert (code, line["added"]) == (0, 1), line
+    after = json.loads(snapshot.read_text(encoding="utf-8"))
+    result = _rediff(entries, after)
+    rows = [(row["name"], row["field"], row["baseline_value"], row["current_value"])
+            for row in result["changed"] + result.get("read_differently", [])]
+    assert rows == [("Nowhere", "type", "interface", "class")]
+    if case in ("own", "no file in scope"):
+        assert result["changed"] == [] and after["files_at_map_commit"] == sorted({*snap["files_at_map_commit"], file})
+        assert [e.get("exported_at_commit") for e in after["exports"] if e["file"] == file] == [True]
+    else:
+        assert len(result["changed"]) == 1 and after.get("files_at_map_commit") == snap.get("files_at_map_commit")
+        assert ("files_at_map_commit" in after) is (case != "newer")
+        assert all("exported_at_commit" not in e for e in after["exports"])
+
 
 
 PY = "def kept() -> None:\n    pass\n\n\ndef old() -> None:\n    pass\n"
@@ -2328,14 +2491,17 @@ def test_a_runner_without_warnings_adds_none(tmp_path):
 
 @pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
 def test_the_runners_own_words_for_an_entry_point_are_read(tmp_path):
-    """The runner writes the sentence, this script reads it: a change of its words must fail here."""
-    root = _tree(tmp_path / "src", {"package.json": '{"name": "p", "exports": "./index.ts"}',
+    """The runner writes the sentence, this script reads it: a change of its words must fail here. It writes one for
+    each subpath, and a file behind two of them is one file."""
+    root = _tree(tmp_path / "src", {"package.json": '{"name": "p", "exports": {".": "./index.ts", "./b": "./index.ts"}}',
                                     "index.ts": "export * from './a';\n", "a.ts": "export const a = 1;\n"})
     out = tmp_path / "x.json"
     subprocess.run([sys.executable, str(RUNNER), "--mode", "full", "--source-root", str(root), "--files-from",
                     str(_write(tmp_path / "scan.json", ["a.ts"])), "--head-cap", "0", "-o", str(out)],
                    capture_output=True, timeout=300, check=True)
-    snap = mod.build(root, "Forge", "t", None, json.loads(out.read_text(encoding="utf-8")), [], [])
+    runner = json.loads(out.read_text(encoding="utf-8"))
+    assert len([w for w in runner["warnings"] if "entry point" in w]) == 2
+    snap = mod.build(root, "Forge", "t", None, runner, [], [])
     assert [w for w in snap["warnings"] if "entry point" in w] == [
         "1 public entry point of the source is not in the provenance map, so this audit does not read what it "
         "declares: index.ts"]

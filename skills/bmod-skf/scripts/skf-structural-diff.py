@@ -287,7 +287,8 @@ Output:
                         that pair with no baseline entry
     read_differently:   list of the removed, changed and moved rows of files
                         that are what the baseline's commit holds, each with
-                        read_as, the name of its list; the summary counts
+                        read_as, the name of its list, and type, the
+                        baseline's; the summary counts
                         their exports. Both only for an inventory read at
                         the baseline's own commit (see there). Not drift,
                         never in the exit code
@@ -1247,8 +1248,8 @@ def _diff_records(
 
         if no_drift and (moves or changes):
             read_exports += 1
-            read_differently += [{"read_as": "moved", **row} for row in moves]
-            read_differently += [{"read_as": "changed", **row} for row in changes]
+            read_differently += [{"read_as": "moved", "type": base_rec["type"], **row} for row in moves]
+            read_differently += [{"read_as": "changed", "type": base_rec["type"], **row} for row in changes]
         else:
             moved += moves
             changed += changes

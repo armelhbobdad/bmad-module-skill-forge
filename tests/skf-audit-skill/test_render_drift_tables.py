@@ -385,8 +385,7 @@ def test_one_export_the_skill_never_recorded_reads_in_the_singular(tmp_path):
 
 
 OWN = "The source is the commit the skill was built from, so this is no drift: "
-LOOK = ("Either the map's entry is wrong or this audit read the source in another way. Test Skill checks the recorded file "
-        "and line of such an entry in Python, TypeScript and JavaScript. ")
+LOOK = "Either the map's entry is wrong or this audit read the source in another way. "
 
 
 def test_a_map_read_differently_at_its_own_commit_is_a_note_not_drift(tmp_path):
@@ -402,7 +401,9 @@ def test_a_map_read_differently_at_its_own_commit_is_a_note_not_drift(tmp_path):
     assert "| **Total Drift Items** | 0 |" in out
     assert ("**Read differently from the map:** 4 exports of the provenance map do not read as the map says "
             f"(`read_differently[]` in the saved diff). {OWN}they are not reported as removed, moved or changed and "
-            f"are excluded from Total Drift Items. {LOOK}`gone` (`pkg/a.py:3`): not found; `Row` (`pkg/a.py`): type "
+            f"are excluded from Total Drift Items. {LOOK}Test Skill checks the recorded file and line of 3 of them, but "
+            "not of a package's entry or of one in another language, nor any other difference. "
+            "`gone` (`pkg/a.py:3`): not found; `Row` (`pkg/a.py`): type "
             "`dataclass` in the map, `class` in the source, line `5` in the map, `4` in the source; `run` "
             "(`pkg/b.py`): other parameters, another return type; `went` (`pkg/a.py:9`): found in `pkg/b.py:7`."
             ) in _section(
@@ -415,9 +416,61 @@ def test_one_entry_read_differently_reads_in_the_singular(tmp_path):
     out = render.render_structural(diff)
     assert ("**Read differently from the map:** 1 export of the provenance map does not read as the map says "
             f"(`read_differently[]` in the saved diff). {OWN}it is not reported as removed, moved or changed and is "
-            f"excluded from Total Drift Items. {LOOK}`gone` (`pkg/a.py:3`): not found.") in out
+            f"excluded from Total Drift Items. {LOOK}Test Skill checks the recorded file and line of it. `gone` "
+            "(`pkg/a.py:3`): not found.") in out
     assert "**Read differently from the map:**" not in render.render_structural(
         _diff(tmp_path, entries, [_export("keep", "pkg/a.py", 1)]))
+
+
+@pytest.mark.parametrize("entry, export, checked", [
+    (_entry("x", "a.py", 3), None, True), (_entry("x", "a.MTS", 3), None, True),
+    (_entry("x", "a.py", 3), _export("x", "a.py", 4), True), (_entry("x", "a.py", 3), _export("x", "b.go", 4), True),
+    (_entry("x", "a.go", 3), None, False), (_entry("x", "a.go", 3), _export("x", "b.py", 4), False),
+    (_entry("x", None, None), None, False),
+    (_entry("x", "a.py", 1, export_type="package"), None, False),
+    (_entry("x", "a.py", 3, export_type="module"), _export("x", "a.py", 4, type="module"), False),
+    (_entry("x", "a.py", 3, export_type="class"), _export("x", "a.py", 3, type="interface"), False),
+    (_entry("x", "a.py", 3, signature="x(a)"), _export("x", "a.py", 3, signature="x(b)"), False),
+], ids=["not found", "not found in ts", "another line", "found elsewhere", "another language", "from another language",
+        "no file", "a package", "a module's line", "another kind", "another signature"])
+def test_the_note_sends_to_test_skill_for_what_it_checks(tmp_path, entry, export, checked):
+    """It looks for the declaration at the recorded file and line, in Python, TypeScript and JavaScript, of an entry
+    that has one: it can say nothing of another kind or signature, nor of a package."""
+    others = [_entry("gone", "c.py", 9), _entry("keep", "c.py", 1)]
+    held = {"files_at_map_commit": ["a.py", "a.MTS", "a.go", "b.go", "b.py", "c.py"]}
+    exports = [_export("keep", "c.py", 1)] + ([export] if export else [])
+    alone = render.render_structural(_diff(tmp_path, [entry, others[1]], exports, snapshot=held))
+    assert "**Read differently from the map:** 1 export of" in alone
+    assert ("Test Skill checks the recorded file and line of it. " in alone) is checked is ("Test Skill" in alone)
+    both = render.render_structural(_diff(tmp_path, [entry, *others], exports, snapshot=held))
+    assert ("recorded file and line of each. " in both) is checked
+    assert ("recorded file and line of 1 of them, but not of a package's entry" in both) is not checked
+
+
+def test_the_note_knows_what_test_skill_checks():
+    """Test Skill's helper has the languages and the entries with no declaration: a change there must fail here."""
+    spec = importlib.util.spec_from_file_location("verifier_for_render", SCRIPTS / "skf-verify-provenance-completeness.py")
+    verifier = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = verifier
+    spec.loader.exec_module(verifier)
+    assert set(render.DEFINITION_SUFFIXES) == verifier.PYTHON_EXTENSIONS | verifier.TSJS_EXTENSIONS
+    assert set(render.NO_DEFINITION_TYPES) == verifier.NO_DEFINITION_EXPORT_TYPES
+
+
+def test_another_signature_is_said_in_words(tmp_path):
+    diff = _diff(tmp_path, [_entry("x", "a.py", 3, signature="x(a)")], [_export("x", "a.py", 3, signature="x(b)")],
+                 snapshot={"files_at_map_commit": ["a.py"]})
+    assert "`x` (`a.py`): another signature." in render.render_structural(diff)
+
+
+def test_an_ambiguous_name_at_the_maps_own_commit_was_not_removed(tmp_path):
+    """The table stays, under headings that are true there."""
+    entries = [_entry("GET", "a.ts", 1), _entry("GET", "b.ts", 1)]
+    for held, head in ((["a.ts", "b.ts", "c.ts"], "| Export | In the Map | In the Source |"),
+                       ([], "| Export | Removed At | Added At |")):
+        out = render.render_structural(_diff(tmp_path, entries, [_export("GET", "c.ts", 1)],
+                                             snapshot={"files_at_map_commit": held}))
+        assert head in _section(out, "### Ambiguous Names (1)") and "`a.ts:1`, `b.ts:1` | `c.ts:1`" in out
 
 
 def test_the_note_names_ten_exports_whatever_rows_they_have(tmp_path):

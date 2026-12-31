@@ -155,9 +155,17 @@ build
   it under `not_recorded[]`, not `added[]`, and reports nothing of those
   files as removed, changed or moved. A file git does not hold as it is, a
   link, a generated file or one git was told not to look at, is not listed.
-  At any other commit neither is written. That a file declared a name at
-  the map's commit does not say the name was public then: another file can
-  make it so later.
+  An entry of `extraction_gaps` or `unchecked` in such a file carries
+  `at_map_commit: true`, since step 3 does not report it removed either.
+  At any other commit none of these is written. That a file declared a name
+  at the map's commit does not say the name was public then: another file
+  can make it so later.
+  The map's source has to be the clone SKF keeps of its repository, or the
+  web address of that repository, as Quick tier records it. An address
+  names no folder: the skill was read from that commit, so a tree at the
+  same whole commit id holds what it was built from. A local folder is left
+  out at its own commit too: the skill can have been built from files that
+  were never committed, and no commit id says so.
 
   Warnings of the runner. Its `warnings` join the snapshot's, the public
   entry points outside the files in scope as one line: the bounded scan
@@ -176,9 +184,10 @@ build
                       skf-source-root.py records: relative to
                       --project-root inside it, else ~/... under the home
                       folder, else as given>",
-      "files_at_map_commit"?: [the files in scope the map's `source_commit`
-                               holds; only when --source-root is that commit
-                               with no change of its own and it holds any],
+      "files_at_map_commit"?: [the files in scope, and those relocate adds,
+                               the map's `source_commit` holds; only when
+                               --source-root is that commit with no change
+                               of its own],
       "bounded_scan": true | false,
       "bounded_scan_source": "provenance-map" | "source-tree-fallback",
       "runner_status": "ok" | "incomplete" | "no-ast-grep" | null,
@@ -192,8 +201,9 @@ build
                           "parse-failed": N, "unread": N},
       "ast_fallback_files": ["<file>", ...],
       "extraction_gaps": [{"name", "file", "line", "entry",
-                           "export_type"?}, ...],
-      "unchecked": [{"name", "file", "export_type"}, ...],
+                           "export_type"?, "at_map_commit"?}, ...],
+      "unchecked": [{"name", "file", "export_type",
+                     "at_map_commit"?}, ...],
       "variants": [{"name", "base", "file"}, ...],
       "same_declarations": [{"name", "file"}, ...],
       "unsourced": [{"name", "held_at_commit": bool}, ...],
@@ -313,7 +323,10 @@ relocate
   entries all name no source file (in a map where others do) is added only
   when the snapshot and the runner hold it in one file between them: with
   more, nothing says which the entry is, so `found_in_several` lists the
-  name and the files, and no export joins. Prints {"status": "ok",
+  name and the files, and no export joins. When the snapshot was read at
+  the map's own commit, a file that commit holds (asked of --source-root,
+  with the commit of --provenance-map) joins `files_at_map_commit`, and its
+  export is marked as build marks one. Prints {"status": "ok",
   "output", "added": N, "names": [...], "in_several_places": N}; with both
   counts 0 nothing changes.
 
@@ -368,6 +381,7 @@ BLOB_TIMEOUT = 60
 ENTRY_OUTSIDE_RE = re.compile(r"public entry point (?P<file>.+?) \(subpath .*\) is outside the files in scope")
 ENTRIES_NAMED = 3
 COMMIT_RE = re.compile(r"[0-9a-fA-F]{7,64}")
+WHOLE_COMMIT = (40, 64)  # the digits of a whole id: SHA-1, SHA-256
 # A star import or export, a CommonJS module passed on whole, or a name made at
 # run time: the file gives names its text does not hold.
 UNSEEN_NAMES_RE = re.compile(
@@ -452,7 +466,7 @@ def _runner_rules():
 
 def _source_root():
     """skf-source-root.py, for the form of the recorded source root and the folder it names."""
-    return _sibling("skf-source-root.py", "record", "resolve")
+    return _sibling("skf-source-root.py", "record", "resolve", "is_url")
 
 
 def _public_api(scope_type: str | None) -> bool:
@@ -677,20 +691,44 @@ def _module_export(gap: dict, line: int) -> dict:
     }
 
 
+def _commit(provenance: dict) -> str | None:
+    """The one commit the map records, None for none and for a stack's."""
+    commit = provenance.get("source_commit")
+    return commit.strip() if isinstance(commit, str) and COMMIT_RE.fullmatch(commit.strip()) else None
+
+
+def _repository(provenance: dict, address: object) -> list[str] | None:
+    """The host, owner and name of the remote repository `address` names, without their case. None for any other value,
+    for a map of a local folder, and when the helper that reads a remote cannot load."""
+    try:
+        parsed = _sibling("skf-source-tree.py", "parse_remote").parse_remote(address) \
+            if isinstance(address, str) else None
+    except SnapshotError:
+        return None
+    if parsed is None or str(provenance.get("source_ref") or "").strip().lower() == "local":
+        return None
+    return [part.casefold() for part in (parsed[0], *parsed[1], parsed[2])]
+
+
 def _cloned(provenance: dict, recorded_root: Path) -> bool:
     """True when the map's source was read from a clone SKF keeps of the
     remote repository it names (`repos/<host>/<owner>/<repo>`): a local
     folder's map may hold uncommitted edits that no commit shows. False
     too when the helper that reads a remote cannot load."""
-    repo = provenance.get("source_repo")
-    try:
-        parsed = _sibling("skf-source-tree.py", "parse_remote").parse_remote(repo) if isinstance(repo, str) else None
-    except SnapshotError:
+    named = _repository(provenance, provenance.get("source_repo"))
+    if named is None:
         return False
-    if parsed is None or str(provenance.get("source_ref") or "").strip().lower() == "local":
-        return False
-    tail = [part.casefold() for part in ("repos", parsed[0], *parsed[1], parsed[2])]
+    tail = ["repos", *named]
     return [part.casefold() for part in Path(os.path.normpath(recorded_root)).parts][-len(tail):] == tail
+
+
+def _read_at_its_address(provenance: dict, address: str | None) -> bool:
+    """True when the map's source is the web address of the repository it names: a skill read from there, never from a
+    folder that may hold edits, so the tree an audit opens at its commit is what it was built from."""
+    if address is None or not _source_root().is_url(address):
+        return False
+    named = _repository(provenance, address)
+    return named is not None and named == _repository(provenance, provenance.get("source_repo"))
 
 
 class _Pinned:
@@ -699,10 +737,12 @@ class _Pinned:
     records) whose repository holds it. Nothing is fetched: a clone without
     the commit's blobs proves nothing, and neither does a local folder."""
 
-    def __init__(self, provenance: dict, roots: list[Path]) -> None:
-        commit = provenance.get("source_commit")
-        self.commit = commit.strip() if isinstance(commit, str) and COMMIT_RE.fullmatch(commit.strip()) \
-            and _cloned(provenance, roots[-1]) else None
+    def __init__(self, provenance: dict, roots: list[Path], address: str | None = None) -> None:
+        commit = _commit(provenance)
+        self.commit = commit if commit is not None and _cloned(provenance, roots[-1]) else None
+        # The commit files_read compares with. No folder ties the tree read to an address: only a whole id counts there.
+        self.own = self.commit or (commit if commit is not None and len(commit) in WHOLE_COMMIT
+                                   and _read_at_its_address(provenance, address) else None)
         self.roots = roots
         self.texts: dict[str, str | None] = {}
 
@@ -713,16 +753,20 @@ class _Pinned:
         return self.texts.get(file)
 
     def files_read(self) -> set[str]:
-        """The files the source read (the first root) has as that commit holds them: none unless it is that commit with
-        no change of its own. `git status`, since `git diff` rewrites the index of a clone other runs read too. It is
-        silent on a file marked assume-unchanged or skip-worktree, which `ls-files -v` lists by another letter, and on
-        what a link points to: `-s` gives a file's mode, 100644 or 100755, and 120000 for a link."""
-        root, quiet = self.roots[0], ("-c", "core.fsmonitor=")
-        if (self.commit is None
-                or not self._git(root, "rev-parse", "--verify", "HEAD")[1].lower().startswith(self.commit.lower())
-                or self._git(root, *quiet, "status", "--porcelain", "--untracked-files=no")[:2] != (0, "")):
+        """The files the source read (the first root) has as that commit holds them."""
+        return self.files_at(self.roots[0], self.own) if self.own is not None else set()
+
+    @staticmethod
+    def files_at(root: Path, commit: str) -> set[str]:
+        """The files `root` has as `commit` holds them: none unless it is that commit with no change of its own. `git
+        status`, since `git diff` rewrites the index of a clone other runs read too. It is silent on a file marked
+        assume-unchanged or skip-worktree, which `ls-files -v` lists by another letter, and on what a link points to:
+        `-s` gives a file's mode, 100644 or 100755, and 120000 for a link."""
+        git, quiet = _Pinned._git, ("-c", "core.fsmonitor=")
+        if (not git(root, "rev-parse", "--verify", "HEAD")[1].lower().startswith(commit.lower())
+                or git(root, *quiet, "status", "--porcelain", "--untracked-files=no")[:2] != (0, "")):
             return set()
-        listed = self._git(root, *quiet, "ls-files", "-v", "-s", "-z")[1]
+        listed = git(root, *quiet, "ls-files", "-v", "-s", "-z")[1]
         return {row.partition("\t")[2] for row in listed.split("\0") if row.startswith("H 100")}
 
     def holders(self, words: set[str]) -> list[str] | None:
@@ -992,10 +1036,21 @@ def _mark_exported_then(exports: list[dict], provenance: dict, held: set[str]) -
             export["exported_at_commit"] = True
 
 
+def _by_proof(entries: list[dict], held: set[str]):
+    """Map entries the snapshot lacks, in the two parts step 3 tells apart: (the entries, what it does and may do with
+    them, `it` or `them`) of those in no `held` file, then of the others. No empty part."""
+    for at_commit, says in ((False, ("reports {} removed", "report {} removed")),
+                            (True, ("lists {} as read differently from the map",
+                                    "list {} as read differently from the map"))):
+        part = [entry for entry in entries if (entry["file"] in held) is at_commit]
+        if part:
+            yield part, says, "it" if len(part) == 1 else "them"
+
+
 def _runner_warnings(runner: dict) -> list[str]:
     """The runner's warnings, the entry points outside the files in scope as one."""
     said = [w for w in runner.get("warnings") or [] if isinstance(w, str)]
-    outside = [m["file"] for m in map(ENTRY_OUTSIDE_RE.match, said) if m]
+    outside = list(dict.fromkeys(m["file"] for m in map(ENTRY_OUTSIDE_RE.match, said) if m))  # a file, not a subpath
     kept = [w for w in said if not ENTRY_OUTSIDE_RE.match(w)]
     if outside:
         more = f" and {len(outside) - ENTRIES_NAMED} more" if len(outside) > ENTRIES_NAMED else ""
@@ -1118,10 +1173,12 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
     same: list[dict] = []
     unsourced: list[dict] = []
     unseen: list[dict] = []
+    held: set[str] = set()
     if provenance is not None:
         statuses = {f["file"]: f["status"] for f in files}
         pinned = _Pinned(provenance, [source_root] + ([recorded_root] if recorded_root not in (None, source_root)
-                                                      else []))
+                                                      else []), root_text)
+        held = pinned.files_read()
         variants, unproven = _variants(provenance, pinned, statuses, ordered)
         same = _same_declarations(provenance, pinned, source_root, variants, {
             (e["name"], e["file"]): e["signature"] for e in runner_exports if e["type"] == "function"})
@@ -1132,14 +1189,15 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         lines = _module_lines(provenance, source_root, found)
         modules = [_module_export(g, lines.get((g["name"], g["file"]), 1)) for g in found]
         gaps += [g for g in baseline if not _module_type(g)]
-        if unproven:
-            one = len(unproven) == 1
-            warnings.append(f"{len(unproven)} map entr{'y' if one else 'ies'} may be another name of an export the "
-                            f"snapshot holds, but the source at the map's commit does not prove it (the commit "
+        for item in gaps + unchecked:
+            if held and (not item.get("file") or item["file"] in held):
+                item["at_map_commit"] = True
+        for part, (does, _), them in _by_proof(unproven, held):
+            warnings.append(f"{len(part)} map entr{'y' if len(part) == 1 else 'ies'} may be another name of an export "
+                            f"the snapshot holds, but the source at the map's commit does not prove it (the commit "
                             f"cannot be read, the skill was built from a local folder, or the file makes or passes "
-                            f"on names it does not hold), so step 3 reports "
-                            f"{'it' if one else 'them'} removed: "
-                            + ", ".join(f"{u['name']} for {u['base']} ({u['file']})" for u in unproven))
+                            f"on names it does not hold), so step 3 {does.format(them)}: "
+                            + ", ".join(f"{u['name']} for {u['base']} ({u['file']})" for u in part))
         if modules:
             for record in modules:
                 library = libraries.get(record["file"])
@@ -1149,15 +1207,13 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
             per_file = Counter(e["file"] for e in ordered)
             for entry in files:
                 entry["exports"] = per_file[entry["file"]]
-        if unchecked:
-            warnings.append(f"{len(unchecked)} map entr{'y' if len(unchecked) == 1 else 'ies'} the snapshot "
+        for part, (_, may), them in _by_proof(unchecked, held):
+            warnings.append(f"{len(part)} map entr{'y' if len(part) == 1 else 'ies'} the snapshot "
                             f"lacks that no rule can check (in a file neither Python nor TS/JS, a file the "
                             f"declaration lookup does not read, a dotted module name, or a class member its file "
-                            f"neither declares nor proves gone), so step 3 may report "
-                            f"{'it' if len(unchecked) == 1 else 'them'} removed: "
-                            + ", ".join(f"{u['name']} ({u['file']})" for u in unchecked))
+                            f"neither declares nor proves gone), so step 3 may {may.format(them)}: "
+                            + ", ".join(f"{u['name']} ({u['file']})" for u in part))
     surface_state = _mark_public(ordered, runner, scope_type)
-    held = pinned.files_read() if provenance is not None else set()
     if held:
         _mark_exported_then(ordered, provenance, held)
     at_commit = [f["file"] for f in files if f["file"] in held]
@@ -1166,7 +1222,7 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         "extraction_date": _run_date(date),
         "confidence_tier": tier,
         "source_root": root_text if root_text is not None else str(source_root),
-        **({"files_at_map_commit": at_commit} if at_commit else {}),
+        **({"files_at_map_commit": at_commit} if held else {}),
         "bounded_scan": provenance is not None,
         "bounded_scan_source": "provenance-map" if provenance is not None else "source-tree-fallback",
         "runner_status": runner_status,
@@ -1299,12 +1355,13 @@ def relocation_candidates(diff: dict, root: Path, scan_list: list[str], ccc: boo
     return sorted({_posix(f) for f in found} - scanned), len(names)
 
 
-def relocate(snapshot: dict, diff: dict, runner: dict) -> list[dict]:
+def relocate(snapshot: dict, diff: dict, runner: dict, at_commit: set[str] = frozenset()) -> list[dict]:
     """Add to `snapshot` each export `runner` found under one of the
     `removed_names` of `diff` in a file outside the snapshot's scope; the
     exports added. A name whose entries all name no file takes the export
     that is the only one of its name: with more than one nothing says which
-    it was, so they go to the snapshot's `found_in_several`."""
+    it was, so they go to the snapshot's `found_in_several`. `at_commit`:
+    the files the map's own commit holds, when the snapshot was read there."""
     removed: dict[str, dict] = {}
     located = set()
     for item in _unfound(diff):
@@ -1334,10 +1391,15 @@ def relocate(snapshot: dict, diff: dict, runner: dict) -> list[dict]:
         for record in records.values():
             if isinstance(library, str):
                 record["source_library"] = library
+            if record["file"] in at_commit:
+                record["exported_at_commit"] = True
             added.append(record)
     if several:
         snapshot["found_in_several"] = several
     if added:
+        proven = {e["file"] for e in added if e["file"] in at_commit}
+        if proven:
+            snapshot["files_at_map_commit"] = sorted(proven.union(snapshot.get("files_at_map_commit") or []))
         snapshot["exports"] = _ordered(exports + added)
         snapshot["counts"] = _counts(snapshot["exports"])
         snapshot["relocations"] = list(snapshot.get("relocations") or []) + [
@@ -1402,8 +1464,12 @@ def _cmd_relocate(args: argparse.Namespace) -> dict:
     path = Path(args.snapshot)
     snapshot = _read_object(path, "snapshot")
     before = snapshot.get("found_in_several") or []
+    at_commit: set[str] = set()
+    if "files_at_map_commit" in snapshot and args.source_root and args.provenance_map:
+        commit = _commit(_read_object(Path(args.provenance_map), "provenance map"))
+        at_commit = _Pinned.files_at(Path(args.source_root), commit) if commit is not None else set()
     added = relocate(snapshot, _read_object(Path(args.diff), "structural diff"),
-                     _read_object(Path(args.extraction), "runner result"))
+                     _read_object(Path(args.extraction), "runner result"), at_commit)
     several = snapshot.get("found_in_several") or []
     if added or several != before:
         _write(path, snapshot)
@@ -1457,6 +1523,9 @@ def _build_parser() -> argparse.ArgumentParser:
     move.add_argument("--diff", required=True, help="the structural diff whose removed[] and no_source_file[] names to "
                                                      "look for")
     move.add_argument("--extraction", required=True, help="the runner's JSON over the candidate files")
+    move.add_argument("--source-root", help="the source tree the snapshot was read from")
+    move.add_argument("--provenance-map", help="the provenance map: with --source-root, for a snapshot read at the "
+                                               "map's own commit")
     move.set_defaults(func=_cmd_relocate)
     return parser
 
