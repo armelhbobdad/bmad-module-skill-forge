@@ -53,13 +53,19 @@ A helper reports candidate pairs with their evidence; a candidate becomes an int
 
 Then go on to [Read the VS Verdicts](#2-read-the-vs-verdicts).
 
-**No architecture document.** Find the candidates in the constituents themselves, with the `{comentionHelper}` resolved above:
+**No architecture document.** Find the candidates in the constituents themselves. A skill's docs name another by its product too (`gh`, seldom `gh-cli`), so first write the aliases of the confirmed skills, with item 3's `{enumerateStackSkillsHelper}` and `<confirmed names>`:
+
+```bash
+uv run {enumerateStackSkillsHelper} terms --skill-docs --inventory "{stackInventoryFile}" --only='<confirmed names>' -o "{run_dir}/skill-terms.json"
+```
+
+This call never halts: when the helper is missing, `uv` cannot run it or it exits non-zero, go on with no `aliases` and append one `workflow_warnings[]` entry (`step: "step-05"`, `severity: "warn"`, `code: "infer-aliases-unavailable"`, `message`: the reason). Then find the candidates, with the `{comentionHelper}` resolved above:
 
 ```bash
 uv run {comentionHelper} infer --skills - --top-k 20
 ```
 
-piping one object per confirmed skill on stdin: `{"name": "<skill>", "keywords": ["<keyword>", ...], "language": "<language>", "docs": ["<path>", ...]}`. Its `keywords` are its bundle entry's `description_keywords`, `language` is its step 2 entry's `language`, and `docs` are its `SKILL.md` and the `.md` files in its `references/`, under `skill_package_path`, which the helper reads. A pair is a candidate only on this evidence, never on a shared language alone, and each candidate is judged like a co-mention:
+piping one object per confirmed skill on stdin: `{"name": "<skill>", "aliases": ["<alias>", ...], "keywords": ["<keyword>", ...], "language": "<language>", "docs": ["<path>", ...]}`. Its `aliases` are those of its entry in `{run_dir}/skill-terms.json`, as written. Its `keywords` are its bundle entry's `description_keywords`, `language` is its step 2 entry's `language`, and `docs` are its `SKILL.md` and the `.md` files in its `references/`, under `skill_package_path`, which the helper reads. A pair is a candidate only on this evidence, never on a shared language alone, and each candidate is judged like a co-mention:
 
 - **`docs-mention`:** one skill's own docs name the other; `excerpt` quotes the first such line (`doc`, `line`). Keep the pair as a `constituent-documented-contract` integration only when that line says how the two work together, never on a "see also" or "unlike" line.
 - **`shared-keywords`:** the two share a domain keyword. Keep the pair as an `inferred-shared-domain` integration only when both skills' `description_keywords`, `usage_patterns` and `exports` in `{bundleFile}` show how that domain makes them work together (one feeds, wraps, configures or consumes the other), never for two libraries that do the same job, such as `zod` and `yup` or `express` and `fastify`.

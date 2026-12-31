@@ -3655,6 +3655,19 @@ class TestClassifyStale:
         assert out["entries"] == [{"source_file": rel, "source_line": line, "line_check": "checked",
                                    "definition_lines": [], **({"star": star} if star else {})}]
 
+    def test_star_lines_are_the_lines_that_pass_every_name_on(self) -> None:
+        text = self.STAR_TS + "export * from './near';\n"
+        assert mod.star_lines(text.split("\n")) == [
+            (4, "@vitest/spy"), (5, "x"), (6, "x"), (12, "x"), (13, "x"), (text.count("\n"), "./near")]
+        assert mod.star_lines([]) == []
+
+    @pytest.mark.parametrize("name, forms", [
+        ("Splitter", ["Splitter"]), ("text", ["text", ""]), ("ops.text", ["ops.text", "text", ""]),
+        ("ops.text.Splitter.run", ["ops.text.Splitter.run", "text.Splitter.run", "Splitter.run"]),
+        ("text.ops.x", ["text.ops.x", "ops.x"]), ("other.Splitter", ["other.Splitter"])])
+    def test_unprefixed_takes_off_what_the_path_names_in_order(self, name: str, forms: list) -> None:
+        assert mod.unprefixed(name, "pkg/ops/text.py") == forms
+
     def test_a_star_line_with_no_rule_or_beside_a_file_less_entry(self, tmp_path: Path, capsys) -> None:
         """A file no rule checks, and an entry no rule checks (a `module` one), get no `star`; an `unchecked` name
         (another entry has no file) keeps it on the entry at the star line."""

@@ -28,8 +28,9 @@ Classification rules (per step 3 §2):
               `qmd collection show <name>` (run for an empty name only)
               gives its Path (`empty_paths`), a Path that is no
               directory is listed under `empty_folder_missing`, and one
-              outside --project-root under `empty_outside_project`
-              (another project's folder: QMD's index is shared). A name
+              outside --project-root, or in a git worktree nested in it,
+              under `empty_outside_project` (another project's folder or
+              another checkout's: QMD's index is shared). A name
               qmd cannot show has no Path and is in neither list.
   Pending:  name in {forge-suffix-matched live} AND in registry, whose
               registry entry holds `status: "pending"` (exactly that
@@ -100,8 +101,9 @@ Subcommands:
 
     --project-root <path>
                   The project whose orphans may be offered for removal.
-                  An empty collection whose Path lies outside it is
-                  listed under `empty_outside_project`.
+                  An empty collection whose Path lies outside it, or in a
+                  git worktree nested in it, is listed under
+                  `empty_outside_project`.
 
     --live-names  Comma-separated list of collection names currently
                   in QMD. If omitted, the script invokes `qmd collection
@@ -336,8 +338,8 @@ def classify(live: list[str], registry: list[str], project_root=None,
     `paths` also maps each empty name to the Path `qmd collection show`
     gave it. `empty_paths` holds the empty names with a Path,
     `empty_folder_missing` those whose Path is no directory, and
-    `empty_outside_project` those whose Path lies outside `project_root`
-    ([] without one), each in `empty` order. A name with no Path is in
+    `empty_outside_project` those whose Path is not this checkout's (_is_ours;
+    [] without `project_root`), each in `empty` order. A name with no Path is in
     none of the three.
 
     `pending` names the registry entries whose `status` is "pending"
@@ -377,11 +379,11 @@ def classify(live: list[str], registry: list[str], project_root=None,
     unembedded = [n for n in still_pending if embedded is not None and n in embedded and embedded[n] is None]
     healthy = [n for n in registered if files.get(n) != 0 and n not in still_pending]
     # Its folder says why: re-indexing cannot refill a folder that is gone,
-    # and a folder outside this project belongs to another project.
+    # and a folder outside this checkout belongs to another project or checkout.
     empty_paths = {n: paths[n] for n in empty if paths.get(n)}
     folder_missing = [n for n, path in empty_paths.items() if not os.path.isdir(path)]
     outside_project = ([] if project_root is None
-                       else [n for n, path in empty_paths.items() if not is_inside(path, project_root)])
+                       else [n for n, path in empty_paths.items() if not _is_ours(path, project_root)])
     candidates = sorted(forge_live_set - registry_set)
     if project_root is None:
         orphaned = candidates

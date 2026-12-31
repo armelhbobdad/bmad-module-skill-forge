@@ -461,6 +461,15 @@ class TestFetchCli:
         assert _mod().main(["fetch", "--repo", "acme/lib", "--feeder", str(feeder), "--exports", "-"]) == 0
         assert "search:draw" in fake.keys()
 
+    def test_takes_every_repository_the_repo_command_gives(self, tmp_path, gh, capsys):
+        """An account a company manages has an underscore in its name: `repo` gave it and `fetch` then refused it."""
+        gh()
+        mod = _mod()
+        assert mod.main(["fetch", "--repo", "jane_acme/lib", "--feeder", str(_feeder(tmp_path))]) == 0
+        assert json.loads(capsys.readouterr().out)["status"] == "replaced"
+        for bad in ("_jane/lib", "jane.acme/lib", "jane_acme", "ghe.example.com/jane_acme/lib", "jane_acme/lib;id"):
+            assert not mod._REPO_RE.match(bad), bad
+
     def test_nothing_fetched_exits_3(self, tmp_path, gh, capsys):
         gh(**_all_failing())
         assert _mod().main(["fetch", "--repo", "acme/lib", "--feeder", str(_feeder(tmp_path))]) == 3
