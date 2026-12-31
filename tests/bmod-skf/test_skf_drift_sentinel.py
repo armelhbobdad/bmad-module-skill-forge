@@ -464,8 +464,9 @@ WIDE = "{ " + "; ".join(f"option{i}: string" for i in range(90)) + " }"
 ICONS = "export type T = " + " | ".join(f"'icon-{i}'" for i in range(900)) + ";"
 FEWER = ICONS[:ICONS.index(" | 'icon-750'")] + ";"
 BODIES = ";".join(f"function h{i}(a) {{ return a + {i} }}" for i in range(450))
-BESIDE = f"export function f(options: {WIDE}): void {{ }};{BODIES};export class T extends One {{ a = 1 }};"
-MINIFIED = f"function a(e){{return e}};{BODIES};class b extends c{{}};export{{a as f,b as T}};"
+BESIDE = f"export function f(options: {WIDE}): void {{ }};{BODIES};export class T extends One {{ a = 1 }};export const C: One = one as C;"
+MINIFIED = f"function a(e){{return e}};{BODIES};class b extends c{{}};export{{a as f,h1 as Tall,b as T}};"
+TYPED = ICONS.replace("export type T =", "export const T:").replace(";", " = load();")
 
 
 @needs_ast_grep
@@ -476,15 +477,19 @@ class TestALineTheExtractionHoldsAPartOf:
         (BESIDE, BESIDE.replace("return a + 449", "return a - 449")),
         (BESIDE, BESIDE.replace("a = 1", "a = 2")),
         (BESIDE, BESIDE + "\nconst later = 1;"),
+        (BESIDE, BESIDE.replace("one as C", "two as C")),
         (BESIDE, BESIDE.replace("option89: string", "option89: /* new */ string")),
+        (BESIDE, BESIDE.replace("): void", "): /* new */ void")),
         (ICONS, ICONS),
         (ICONS, ICONS.replace("'", '"')),
         (ICONS, ICONS.replace(" | ", "  |  ")),
+        (TYPED, TYPED.replace("'", '"')),
         (FEWER.replace(" | ", "|"), FEWER.replace(" | ", "  |  ")),
         (MINIFIED, MINIFIED),
         (MINIFIED, MINIFIED.replace(";function", "; function")),
-    ], ids=["another-body", "its-body", "one-more-line", "a-comment", "the-same", "only-quotes", "only-spacing",
-            "past-the-limit-by-spacing", "a-list", "a-list-only-spacing"])
+    ], ids=["another-body", "its-body", "one-more-line", "its-value", "a-comment", "a-comment-in-the-return-type", "the-same",
+            "only-quotes", "only-spacing", "only-quotes-of-a-stated-type", "past-the-limit-by-spacing", "a-list",
+            "a-list-only-spacing"])
     def test_no_change(self, pinned, upstream, tmp_path) -> None:
         assert max(map(len, upstream.split("\n"))) > 10000
         result = _compare(tmp_path, _ts(index=pinned + "\n"), _ts(index=upstream + "\n"))
@@ -499,9 +504,11 @@ class TestALineTheExtractionHoldsAPartOf:
         (BESIDE, BESIDE.replace("extends One", "extends Two"), "T"),
         (ICONS, ICONS.replace("'icon-3'", "'icon-3x'"), "T"),
         (ICONS, ICONS.replace("'icon-890'", "'icon-890x'"), "T"),
+        (TYPED, TYPED.replace("'icon-890'", "'icon-890x'"), "T"),
+        (BESIDE, BESIDE.replace("C: One", "C: Two"), "C"),
         (FEWER, ICONS, "T"),
     ], ids=["a-parameter", "the-return-type", "async", "a-type-parameter", "what-it-extends", "in-the-kept-part",
-            "past-the-cut", "grown-past-the-limit"])
+            "past-the-cut", "a-stated-type-past-the-cut", "a-stated-type", "grown-past-the-limit"])
     def test_a_change_of_the_name_itself(self, pinned, upstream, name, tmp_path) -> None:
         result = _compare(tmp_path, _ts(index=pinned + "\n"), _ts(index=upstream + "\n"))
         assert _names(result, "changed") == [name]
@@ -520,9 +527,14 @@ class TestALineTheExtractionHoldsAPartOf:
         """Beside `export { a as f }` no parameters are recorded, so a line that changed settles nothing for `f`; the
         class it lists is read at its own declaration."""
         result = _compare(tmp_path, _ts(index=MINIFIED + "\n"), _ts(index=MINIFIED.replace("a(e)", "a(e,t)") + "\n"))
-        assert (_names(result, "changed"), _names(result, "unread")) == ([], ["f"])
+        assert (_names(result, "changed"), _names(result, "unread")) == ([], ["Tall", "f"])
         result = _compare(tmp_path / "2", _ts(index=MINIFIED + "\n"), _ts(index=MINIFIED.replace("extends c", "extends d") + "\n"))
-        assert (_names(result, "changed"), _names(result, "unread")) == (["T"], ["f"])
+        assert (_names(result, "changed"), _names(result, "unread")) == (["T"], ["Tall", "f"])
+
+    def test_a_name_the_file_declares_no_more_is_compared_with_nothing(self, tmp_path) -> None:
+        now = MINIFIED.replace("function a(e){return e}", "import{a}from'./other.js'")
+        result = _compare(tmp_path, _ts(index=MINIFIED + "\n"), _ts(index=now + "\n"))
+        assert "f" not in _names(result, "changed")
 
 
 @needs_ast_grep

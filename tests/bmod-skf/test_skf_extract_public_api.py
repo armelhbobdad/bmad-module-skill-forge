@@ -6284,9 +6284,12 @@ class TestALineTooLongToHoldWhole:
             line, line.replace("'", '"'), line.replace("'", "`"), line.replace(" | ", "\t|\u00a0"))}
         assert said == {mod.line_hash(line)}
         assert mod.line_hash(line.replace("icon-990'", "icon-990 b'")) not in said
+        assert mod.CUT_MARK_RE.search(mod.cut_line(line, 12) + " and more") is None  # a line that names a mark has none
 
     @needs_ast_grep
-    @pytest.mark.parametrize(("field", "cut"), [("x" * 300, False), ("x" * 10000, True)], ids=["ordinary", "one-long"])
+    @pytest.mark.parametrize(("field", "cut"), [
+        ("x" * 300, False), ("x" * (10000 - len("last: { : string },")), False), ("x" * 10000, True),
+    ], ids=["ordinary", "one-at-the-limit", "one-long"])
     def test_a_declaration_joined_from_ordinary_lines_is_whole_at_any_length(self, field, cut, tmp_path, capsys) -> None:
         rows = [f"  param{i}: {{ {'x' * 300}: string }}," for i in range(35)] + [f"  last: {{ {field}: string }},"]
         source = "export function wide(\n" + "\n".join(rows) + "\n): void {}\n"

@@ -913,6 +913,14 @@ def test_the_spacing_of_a_cut_declaration_makes_no_other_one(tmp_path):
     assert _same(tmp_path, then, now, signature=signature) == ([{"name": "Card", "file": "src/Card.tsx"}], [])
 
 
+def test_a_long_declaration_on_ordinary_lines_is_the_same_one(tmp_path):
+    """The runner keeps it whole, however long it is."""
+    text = "export function Card(\n" + "".join(f"  a{i}: {{ {'x' * 300}: string }},\n" for i in range(35)) + "): void {}\n"
+    signature, wide = runner_mod._joined_declaration(text.split("\n"), 0, "tsx")
+    assert len(signature) > 10000 and not wide
+    assert _same(tmp_path, text, text, signature=signature) == ([{"name": "Card", "file": "src/Card.tsx"}], [])
+
+
 @pytest.mark.parametrize("cut", [False, True])
 def test_beside_a_cut_signature_stands_what_was_read_from_the_whole_line(cut):
     runner = _export("go", "src/a.ts", 1, params=[{"name": "a"}], return_type="void", **({"signature_cut": True} if cut else {}))
