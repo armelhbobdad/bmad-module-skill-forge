@@ -713,7 +713,9 @@ Subcommands:
     Python one on another name than `self` (`obj.phrase = ...` in
     `__new__`), a member of a value (`client.get` of `client = Client()`:
     what a value is made of is not followed), of a function or of a TS/JS
-    `type`, and one of a nested class that only a base holds (`App.Meta.x`).
+    `type`, one of a nested class that only a base holds (`App.Meta.x`), and
+    one whose entry cites a file that only re-exports the class
+    (`export { App } from './app'`).
     Otherwise the reason is `defined` (a cited file defines the name, or a
     TS/JS one holds it only on an import-list line that reads like a
     declaration, which `definition_lines` leaves out, so the list may be

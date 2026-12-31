@@ -1138,18 +1138,17 @@ class TestCoverageAdapter:
             f"{still}, so do not remove it for this gap alone"
             f"{'' if item.get('defined_at') else '; remove it only when the source lacks it'}.")
 
-    def test_a_member_of_pythons_own_class_stays(self):
-        """`MyError.args`: no source of the skill holds it, so the source is no reason to remove it."""
-        item = {"name": "MyError.args", "fabricated": False, "reason": "defined", "source": "pkg/app.py:4", "defined_at": None,
+    @pytest.mark.parametrize("name", ["MyError.args", "Color.value", "Point._asdict"], ids=["exception", "enum", "namedtuple"])
+    def test_a_member_of_pythons_own_class_stays(self, name: str):
+        """No source of the skill holds the member, so the source is no reason to remove it."""
+        item = {"name": name, "fabricated": False, "reason": "defined", "source": "pkg/app.py:4", "defined_at": None,
                 "declared_in": None, "entries": [], "python_class": True}
-        [record] = mod.from_coverage({"branch": "enumerated", "missing": [], "stale": ["MyError.args"]}, stale=[item])
-        assert brief([record]) == [("Medium", "stale-documentation", "Stale documentation: MyError.args", "SKILL.md",
-                                    "MyError.args")]
-        still = "a class of Python itself that `MyError` inherits from declares it"
-        assert record["issue"] == ("the skill documents `MyError.args`, which the enumerated source API surface lacks, "
-                                   f"though {still}")
+        [record] = mod.from_coverage({"branch": "enumerated", "missing": [], "stale": [name]}, stale=[item])
+        assert brief([record]) == [("Medium", "stale-documentation", f"Stale documentation: {name}", "SKILL.md", name)]
+        still = f"a class of Python itself that `{name.partition('.')[0]}` inherits from declares it"
+        assert record["issue"] == (f"the skill documents `{name}`, which the enumerated source API surface lacks, though {still}")
         assert record["remediation"] == (
-            "Check `MyError.args` against the Python documentation and correct its documentation at SKILL.md only where it "
+            f"Check `{name}` against the Python documentation and correct its documentation at SKILL.md only where it "
             f"differs: {still}, so do not remove it for this gap alone.")
 
     @pytest.mark.parametrize("name, unread, named", [
