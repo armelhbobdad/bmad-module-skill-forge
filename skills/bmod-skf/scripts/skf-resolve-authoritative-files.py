@@ -285,8 +285,10 @@ def scope_match(
 
 # A piece that PyYAML quotes in its words for a problem, and the ones that hold nothing of the text it read: one
 # character, and the name of a token, such as `<block end>`.
-_QUOTED_RE = re.compile(r"""\s?(?<!\w)(['"])(.*?)\1""", re.S)
+_QUOTED_RE = re.compile(r"""\s?(?<!\w)(['"])((?:\\.|(?!\1)[^\\])*)\1""", re.S)
 _PLAIN_PIECE_RE = re.compile(r"\\(?:x..|u.{4}|U.{8}|.)|.|<[a-z ]+>", re.S)
+# The ends of a line, as PyYAML's own marks count them.
+_LINE_END_RE = re.compile("\r\n?|[\n\x85\u2028\u2029]")
 
 
 def yaml_problem(exc: yaml.YAMLError, text: str) -> str:
@@ -295,7 +297,7 @@ def yaml_problem(exc: yaml.YAMLError, text: str) -> str:
     PyYAML's own message it quotes nothing of the text, which can hold the login
     of an address."""
     if isinstance(exc, yaml.reader.ReaderError):  # it counts characters, not lines
-        return f"{str(exc).splitlines()[0]} at line {text.count(chr(10), 0, exc.position) + 1}"
+        return f"{str(exc).splitlines()[0]} at line {len(_LINE_END_RE.findall(text, 0, exc.position)) + 1}"
     if not isinstance(exc, yaml.MarkedYAMLError):
         return str(exc)
     return ", ".join(

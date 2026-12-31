@@ -414,6 +414,9 @@ def test_a_documentation_brief_keeps_its_page(tmp_path):
     (tmp_path / "old.yaml").write_text(text.replace(page, given), encoding="utf-8")
     shown = json.loads(_run("skf-validate-brief-schema.py", tmp_path / "old.yaml").stdout)["brief"]
     assert shown == brief
+    (tmp_path / "old.yaml").write_text(text.replace(page, given).replace("label: c", f"label: 'c, {given}'"), encoding="utf-8")
+    shown = json.loads(_run("skf-validate-brief-schema.py", tmp_path / "old.yaml").stdout)["brief"]
+    assert shown["doc_urls"] == [{**brief["doc_urls"][0], "label": f"c, {page}"}]
 
 
 def test_an_amended_brief_and_its_copy_hold_none(tmp_path):
@@ -1173,6 +1176,20 @@ def test_a_stack_takes_its_own_version_from_the_text_the_scan_prints(text, versi
     assert json.loads(ran.stdout)["version"] == version, ran.stderr
 
 
+@pytest.mark.parametrize("text", ["github:user:s3cr-3t@a/acme-ui#v1.2.0", "file:/srv/acme-ui-1.2.0.tgz"])
+def test_a_stack_can_take_the_version_of_another_library_on_a_tie(text, tmp_path):
+    """Up to 14.6.2 the text named no version, so the other library, imported as often, gave the stack its version."""
+    (tmp_path / "package.json").write_text(json.dumps({"dependencies": {"acme-ui": text, "react": "^18.2.0"}}), encoding="utf-8")
+    deps = json.loads(_run("skf-scan-manifests.py", "scan", tmp_path).stdout)["manifests"][0]["deps"]
+    for react, version in ((7, "1.2.0"), (8, "18.2.0")):
+        counts = {"acme-ui": 7, "react": react}
+        bundle = {"mode": "code", "per_library_extractions": [
+            {"library": dep["name"], "file_count": counts[dep["name"]], "version": dep["version"]} for dep in deps]}
+        (tmp_path / "bundle.json").write_text(json.dumps(bundle), encoding="utf-8")
+        ran = _run("skf-skill-inventory.py", "version", "primary", "--bundle", tmp_path / "bundle.json")
+        assert json.loads(ran.stdout)["version"] == version, ran.stderr
+
+
 def test_a_scan_goes_on_without_the_rules_of_versions(tmp_path):
     scripts = shutil.copytree(SCRIPTS, tmp_path / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
     (scripts / "skf-library-versions.py").unlink()
@@ -1188,10 +1205,13 @@ def test_a_scan_goes_on_without_the_rules_of_versions(tmp_path):
      "while parsing a flow sequence at line 3, expected ',' or ']', but got ':' at line 4"),
     (f'source_repo: "{LOGIN}\n', "while scanning a quoted scalar at line 1, found unexpected end of stream at line 2"),
     (f"source_repo: {LOGIN}\n---\na: 1\n", "a skill brief is a single document; this text holds 2"),
-    (f"source_repo: {LOGIN}\x07\n", "special characters are not allowed at line 1")])
+    (f"source_repo: {LOGIN}\x07\n", "special characters are not allowed at line 1"),
+    (f"a: 1\rb: 2\r\nc:\n  {LOGIN}\x07\n", "special characters are not allowed at line 4"),
+    # PyYAML writes the first of the two quotes as `\\'` between its own, and prints the rest of the tag behind it.
+    (f"a: 1\nsource_repo: !https://user:s3%27x%22s3cr-3t@{HOST}/a x\n", "could not determine a constructor for the tag at line 2")])
 def test_a_brief_that_is_not_yaml_is_named_by_its_lines_alone(text, said, tmp_path):
     brief = tmp_path / "skill-brief.yaml"
-    brief.write_text(text, encoding="utf-8")
+    brief.write_bytes(text.encode("utf-8"))
     for command in ("resolve", "keep-login"):
         ran = _run("skf-source-tree.py", command, "--brief", brief)
         shown = json.loads(ran.stderr.splitlines()[0])["message"]
