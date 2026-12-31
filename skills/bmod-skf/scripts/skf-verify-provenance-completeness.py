@@ -706,9 +706,10 @@ Subcommands:
     but a method of a Python class read sets on `self` (`self.status = 1`) is
     `unchecked` too, with no `unread_classes` and the first such line as its
     `defined_at`. With every base read any other name stays fabricated, and
-    so does a member of a function, a TS/JS `type` or a variable, one a JS
-    method only sets on `this`, and a member of a nested class that only a
-    base holds (`App.Meta.x`).
+    so do, right or not, a member of a function or a TS/JS `type`, one of a
+    value (`client.get` of `client = Client()`: what a value is made of is
+    not followed), one a JS method only sets on `this`, and a member of a
+    nested class that only a base holds (`App.Meta.x`).
     Otherwise the reason is `defined` (a cited file defines the name, or a
     TS/JS one holds it only on an import-list line that reads like a
     declaration, which `definition_lines` leaves out, so the list may be
@@ -3617,7 +3618,7 @@ def _js_shared_line(
         plain = _js_blanked(line).replace("=>", "  ").replace("<<", "  ")  # no angle brackets of a type
         for ch, bare in zip(line + "\n", plain + "\n"):
             ends, level = False, 2 if made else 1  # how deep the members, or the parameters, lie
-            if not piece.strip():
+            if not piece:
                 began = at + 1
             if bare in ")]}":
                 depth -= 1
@@ -4712,7 +4713,8 @@ class _DeclarationLookup:
         name. Per file it is the one rule of `baseline_gaps` (`_py_member`,
         `_js_member`), a prefix that names the file included. With several
         bases the line is of one that declares it, not always the one the
-        language picks. Not found, so gone: a member of a class in a
+        language picks. Not found, so gone: a member of a value (what
+        `client = Client()` is made of is not followed), of a class in a
         TS `namespace`, one a `declare module` adds, and one of a class the
         TS/JS file only passes on (`export { App } from`). Not read: a Python
         base in a package with no `__init__.py`, or beside the file in a
@@ -4777,7 +4779,7 @@ class _DeclarationLookup:
                 return _MEMBER_NO_OWNER  # a value or a type made from others
             answers = self._tsjs_leads(parts, path, cited) if answer is None else []
         if not answers and answer is None:
-            return _MEMBER_NO_OWNER if cited or self._declares(parts, path[0]) else _MEMBER_NO_FILE
+            return _MEMBER_NO_OWNER if self._declares(parts, path[0]) else _MEMBER_NO_FILE
         # `class Mixin(Mixin)`: whether the import of that name has answered for the base
         led = any(a not in (_MEMBER_ASKED, _MEMBER_NO_OWNER) for a in answers)
         if answer is not None:

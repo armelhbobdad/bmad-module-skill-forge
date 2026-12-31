@@ -6067,12 +6067,13 @@ SHARED_LINES = {
     "interface": ("export interface Base { id: string }\n", {"id": 1, "string": None, "ghost": None}),
     "class": ("export class Base { update() { this.ghost(); } stop() {} }\n", {"update": 1, "stop": 1, "ghost": None}),
     "enum": ("export enum Base { Red = 'ghost', Green }\n", {"Red": 1, "Green": 1, "ghost": None}),
-    "two-on-a-line": ("export class Base {\n  a: string; b: Map<x, ghost, y>; c = [ghost, 1]\n  get<K, V>(): V {} last\n}\n",
-                      {"a": 2, "b": 2, "c": 2, "get": 3, "last": 3, "ghost": None, "V": None}),
-    "type-arguments": ("export interface Base {\n  a: Map<{ b: 1 }, ghost>; c: Map<() => void, ghost>, d: 1 }\n",
+    "two-on-a-line": ("export class Base {\n  a: string; b: Map<x, ghost, y>; c = [ghost, 1]\n  get<K, V>(): V {} last\n  z\n}\n",
+                      {"a": 2, "b": 2, "c": 2, "get": 3, "last": 3, "z": 4, "ghost": None, "V": None}),
+    "type-arguments": ("export interface Base {\n  a: Map<{ b: 1 }, ghost, V>; c: Map<() => void, ghost, V>, d: 1 }\n",
                        {"a": 2, "c": 2, "d": 2, "b": None, "ghost": None}),
-    "an-initializer-with-an-angle": ("export class Base {\n  a = 1 > 2; b: Map<x, ghost>; c = 1 < 2; d: 1\n}\n",
+    "an-initializer-with-an-angle": ("export class Base {\n  a = 1 > 2; b: Map<x, ghost, y>; c = 1 < 2; d: 1\n}\n",
                                      {"a": 2, "b": 2, "c": 2, "d": 2, "ghost": None}),
+    "an-angle-before-the-last-brace": ("export class Base { a = 1 < 2 }\n", {"a": 1, "ghost": None}),
     "flags": ("export enum Base { Red = 1 << 0, Green = 1 << 1, Blue }\n", {"Red": 1, "Green": 1, "Blue": 1}),
     "two-on-one-line": ("export interface Base { id: string } export interface Own { ghost: 1 }\n", {"id": 1, "ghost": None}),
     "commas": ("export interface Base {\n  a: string, 'b': number,\n  f: (x: ghost) => void, 'c-d': 1, e?: 2 }\n",
@@ -6081,9 +6082,9 @@ SHARED_LINES = {
                                   {"a": 1, "b": 2, "c": 2, "ghost": None, "x": None}),
     "type-parameters": ("export class Base<T extends { ghost: 1 }> extends Own<{ no: 1 }> { id = 1 }\nclass Own<T> { up() {} }\n",
                         {"id": 1, "up": 2, "ghost": None, "no": None}),
-    "a-text-over-lines": ("export class Base {\n  a = `\n  ghost; stop }\n  `; b = 1\n  c = 2; d = '; ghost;'\n}\n",
+    "a-text-over-lines": ("export class Base {\n  a = `\n  {{ ghost; }} stop }\n  `; b = 1\n  c = 2; d = '; ghost;'\n}\n",
                           {"a": 2, "c": 5, "d": 5, "ghost": None, "stop": None}),
-    "constructor": ("export class Base {\n  constructor(public name: string, private readonly id = 1, plain: ghost) {}\n  run() {} go() {}\n}\n",
+    "constructor": ("export class Base {\n  constructor(@Log public name: string, private readonly id = 1, plain: ghost) {}\n  run() {} go() {}\n}\n",
                     {"name": 2, "id": 2, "run": 3, "go": 3, "readonly": None, "plain": None, "ghost": None}),
     "constructor-over-lines": (
         "export class Base {\n  private constructor(\n    @Inject(TOKEN) private readonly id: Map<K, V>,\n    @Optional()\n"
@@ -6413,7 +6414,11 @@ class TestAnInheritedMember:
         src, rel, line = self._app(tmp_path, _py_app("from pkg import Base", __init__="from .base import *\n") | _ts_app(
             "import { Base } from './Base';"))
         (src / "src/app.ts").write_text((src / "src/app.ts").read_text() + (
-            "import { Far } from './Lib/far';\nexport class Low extends Far {\n}\n"), encoding="utf-8")
+            "import { Far } from './Lib/far';\nexport class Low extends Far {\n}\n"
+            "import { Base as Pack } from 'acme/Base';\nexport class Own extends Pack {\n}\n"), encoding="utf-8")
+        for name, text in _package("{}", "node_modules/acme", base=_TS_BASE).items():
+            (src / name).parent.mkdir(parents=True, exist_ok=True)
+            (src / name).write_text(text, encoding="utf-8")
         (src / "src/lib").mkdir()
         (src / "src/lib/far.ts").write_text(_TS_BASE.replace("Base", "Far"), encoding="utf-8")
         real = Path.is_file
@@ -6427,8 +6432,9 @@ class TestAnInheritedMember:
 
         monkeypatch.setattr(Path, "is_file", found)
         assert self._classified(self._entries(rel, line, "App.update", "App.ghost"), src) == {"App.update": _PY_AT, "App.ghost": None}
-        assert self._classified(self._entries("src/app.ts", 3, "App.update", "Low.update"), src) == {
-            "App.update": _unread("Base", "./Base"), "Low.update": _unread("Far", "./Lib/far")}
+        assert self._classified(self._entries("src/app.ts", 3, "App.update", "Low.update", "Own.update"), src) == {
+            "App.update": _unread("Base", "./Base"), "Low.update": _unread("Far", "./Lib/far"),
+            "Own.update": _unread("Base", "acme/Base")}
 
     def test_a_chain_too_long_or_a_file_not_read_proves_nothing(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         links = {f"m{i}": f"from .m{i + 1} import *\n" for i in range(600)}
