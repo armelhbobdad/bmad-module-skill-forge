@@ -1369,7 +1369,8 @@ def test_quick_skill_walkthrough_names_the_registry_lookup():
         assert token in resolve, token
     step = _paragraph(_read(HOW_IT_WORKS), "Ferris turns your input into a GitHub repository.")
     for token in ("looked up on every registry of npm, PyPI and crates.io",
-                  "(a language hint asks only that language's registry)", "an interactive run lists every candidate",
+                  "(a language hint asks only that language's registry)", "When more than one registry answers and at least one gives a GitHub repository, an "
+                  "interactive run lists every candidate",
                   "keeps the first registry's pick (npm, then PyPI, then crates.io)", "an `also_found_in` warning",
                   "For a Go module path such as `go.uber.org/zap`, he asks the path's own host and takes a GitHub repository only "
                   "when that host names it."):
@@ -2015,6 +2016,7 @@ def test_quick_skill_documents_the_registry_lookup_and_the_hints():
     lookup = _paragraph(section, "**Package names:**")
     for token in ("every registry of npm, PyPI and crates.io",
                   "a JavaScript, TypeScript, Python or Rust language hint asks only that language's registry",
+                  "When more than one registry answers and at least one gives a GitHub repository, an interactive run "
                   "lists every candidate and asks which project to build",
                   "keeps the first registry's pick (npm, then PyPI, then crates.io)", "`also_found_in` warning",
                   "a project on another host; a skill of that one takes Brief Skill on a local clone",
