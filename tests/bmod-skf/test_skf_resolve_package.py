@@ -681,7 +681,8 @@ class TestReproducedCases:
         assert result["name_found_in"] == ["npm", "pypi"]
         assert result["registry_outcomes"] == {"npm": "no-github-link", "pypi": "ok", "crates": "404"}
         assert result["also_found_in"] == [{"registry": "npm", "outcome": "no-github-link", "resolved_url": None,
-                                            "repo_owner": None, "repo_name": None, "source_subdir": None}]
+                                            "repo_owner": None, "repo_name": None, "source_subdir": None,
+                                            "other_host": None}]
         assert result["warning"] == ("also_found_in: next resolved on pypi (https://github.com/dheerajmpai/saenews); "
                                      "also on npm (no GitHub repository)")
 
@@ -734,7 +735,8 @@ class TestResolvePackage:
         assert result["name_found_in"] == ["npm", "pypi"]
         assert result["also_found_in"] == [{"registry": "pypi", "outcome": "ok",
                                             "resolved_url": "https://github.com/numpy/numpy",
-                                            "repo_owner": "numpy", "repo_name": "numpy", "source_subdir": "numpy"}]
+                                            "repo_owner": "numpy", "repo_name": "numpy", "source_subdir": "numpy",
+                                            "other_host": None}]
         assert result["warning"] == ("also_found_in: numpy resolved on npm (https://github.com/tensjs/numpy); "
                                      "also on pypi (https://github.com/numpy/numpy)")
 
@@ -779,6 +781,45 @@ class TestResolvePackage:
         assert result["registry_used"] == "crates"
         assert result["registry_outcomes"] == {"npm": "timeout", "pypi": "404", "crates": "ok"}
         assert result["name_found_in"] == ["crates"]
+
+    @pytest.mark.parametrize("outcomes, warning", [
+        # npm holds many names an unrelated project took: when it is silent, the run says whose project it builds.
+        (("timeout", "ok", "404"), "registry_not_read: r resolved on pypi (https://github.com/pypi/r); npm did not answer in "
+                                   "time and may hold that name too"),
+        (("ok", "404", "timeout"), "registry_not_read: r resolved on npm (https://github.com/npm/r); crates did not answer in "
+                                   "time and may hold that name too"),
+        (("timeout", "timeout", "ok"), "registry_not_read: r resolved on crates (https://github.com/crates/r); npm and pypi did "
+                                       "not answer in time and may hold that name too"),
+        (("ok", "ok", "timeout"), "also_found_in: r resolved on npm (https://github.com/npm/r); also on pypi "
+                                  "(https://github.com/pypi/r); crates did not answer in time and may hold that name too"),
+        (("error", "ok", "404"), "also_found_in: r resolved on pypi (https://github.com/pypi/r); also on npm (could not be read)"),
+        (("404", "ok", "404"), None),
+    ])
+    def test_the_warning_names_a_registry_that_gave_no_answer(self, monkeypatch, outcomes, warning):
+        self._answers(monkeypatch, outcomes)
+        result = mod.resolve_package("r")
+        assert result["warning"] == warning
+        # A timeout moves nothing else: the status goes by the registries that answered.
+        assert result["status"] == ("ambiguous" if warning and warning.startswith("also_found_in") else "ok")
+        silent = [name for name, outcome in zip(("npm", "pypi", "crates"), outcomes) if outcome == "timeout"]
+        assert not set(silent) & {*result["name_found_in"], *(e["registry"] for e in result["also_found_in"])}
+
+    @staticmethod
+    def _answers(monkeypatch, outcomes):
+        for name, outcome in zip(("npm", "pypi", "crates"), outcomes):
+            found = (f"https://github.com/{name}/r", name, "r", None) if outcome == "ok" else None
+            monkeypatch.setattr(mod, f"try_{name}", lambda n, t, answer=(found, outcome): answer)
+
+    @pytest.mark.parametrize("registry", ["npm", "pypi", "crates"])
+    def test_a_registry_that_was_not_asked_is_not_named(self, monkeypatch, registry):
+        self._answers(monkeypatch, ["ok" if name == registry else "timeout" for name in ("npm", "pypi", "crates")])
+        result = mod.resolve_package("r", registry=registry)
+        assert (result["status"], result["warning"]) == ("ok", None)
+
+    def test_no_pick_has_no_warning(self, monkeypatch):
+        self._answers(monkeypatch, ("timeout", "no-github-link", "404"))
+        result = mod.resolve_package("r")
+        assert result["status"] == "fallthrough" and "warning" not in result
 
     @pytest.mark.parametrize("earlier", ["no-github-link", "error"])
     def test_an_earlier_answer_makes_it_ambiguous(self, monkeypatch, earlier):
@@ -932,15 +973,29 @@ class TestResolvePackage:
         assert (result["status"], result["other_host"]) == ("fallthrough", None)
 
     def test_another_registry_s_github_repository_leaves_the_result_as_it_was(self, monkeypatch):
-        """The ambiguous gate reads what it always read."""
+        """The pick, the status and the outcomes; the entry carries the address, without its login, and the warning names it."""
         _registries(monkeypatch, {
-            "https://registry.npmjs.org/widgets": {"repository": "https://gitlab.com/acme/widgets"},
+            "https://registry.npmjs.org/widgets": {"repository": "https://bob:s3cret@gitlab.com/acme/widgets"},
             "https://pypi.org/pypi/widgets/json": {"info": {"home_page": "https://github.com/acme/widgets"}}})
         result = mod.resolve_package("widgets")
         assert (result["status"], result["registry_used"]) == ("ambiguous", "pypi") and "other_host" not in result
         assert result["registry_outcomes"] == {"npm": "no-github-link", "pypi": "ok", "crates": "404"}
-        assert [(e["registry"], e["outcome"], e["resolved_url"]) for e in result["also_found_in"]] == [
-            ("npm", "no-github-link", None)]
+        assert result["also_found_in"] == [{"registry": "npm", "outcome": "no-github-link", "resolved_url": None,
+                                            "repo_owner": None, "repo_name": None, "source_subdir": None,
+                                            "other_host": self.GITLAB}]
+        assert result["warning"] == ("also_found_in: widgets resolved on pypi (https://github.com/acme/widgets); "
+                                     "also on npm (https://gitlab.com/acme/widgets, not on GitHub)")
+
+    def test_each_registry_keeps_its_own_address_on_another_host(self, monkeypatch):
+        _registries(monkeypatch, {
+            "https://registry.npmjs.org/widgets": {"repository": "https://github.com/acme/widgets"},
+            "https://pypi.org/pypi/widgets/json": {"info": {"home_page": "https://gitlab.com/acme/widgets"}},
+            "https://crates.io/api/v1/crates/widgets": {"crate": {"repository": "https://codeberg.org/other/widgets"}}})
+        result = mod.resolve_package("widgets")
+        assert [(e["registry"], e["other_host"]) for e in result["also_found_in"]] == [
+            ("pypi", self.GITLAB), ("crates", {"url": "https://codeberg.org/other/widgets", "host": "codeberg.org"})]
+        assert result["warning"].endswith("; also on pypi (https://gitlab.com/acme/widgets, not on GitHub), "
+                                          "crates (https://codeberg.org/other/widgets, not on GitHub)")
 
     @pytest.mark.parametrize("address, url, host", [
         ("https://gitlab.com/acme/widgets.git", "https://gitlab.com/acme/widgets.git", "gitlab.com"),
