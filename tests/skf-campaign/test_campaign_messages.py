@@ -125,7 +125,7 @@ def test_a_refused_address_is_shown_without_its_login(tmp_path, call, typed, sho
                                               "GitHub URL or `owner/repo`)"),
         ("https://github.com/a/b@1.2.0", "`repo_url` `https://github.com/a/b@1.2.0` names no repository (use a GitHub URL "
                                          "or `owner/repo`)"),
-        ("a/b@1.2.0", "`repo_url` `a/b@1.2.0` names no repository (use a GitHub URL or `owner/repo`)"),
+        ("acme/web@1.2.0", "`repo_url` `acme/web@1.2.0` names no repository (use a GitHub URL or `owner/repo`)"),
         ("npm:lodash@4.17.21", "`repo_url` `npm:lodash@4.17.21` is not on GitHub: the pin and provenance stages read "
                                "GitHub repositories only"),
         ("@acme/web", "`repo_url` `@acme/web` names no repository (use a GitHub URL or `owner/repo`)"),
@@ -520,6 +520,11 @@ def test_an_address_without_a_login_and_any_other_value_stay():
     assert messages._helper("skf-source-root.py") is messages._helper("skf-source-root.py"), "read once, not for every message"
 
 
+def test_a_drive_is_one_letter():
+    """A user with a password that starts with a backslash is still one."""
+    assert messages.quoted(f"no answer from ada:\\{SECRET}@files.acme.com/a/b") == "no answer from files.acme.com/a/b"
+
+
 @pytest.mark.parametrize("slashes", ["/", "\\", "\\\\"])
 def test_an_address_that_a_path_shortened_loses_its_login(slashes):
     """A Path writes `https://` with one slash, one backslash on Windows, and an error of the system doubles that one."""
@@ -539,7 +544,8 @@ def test_a_partial_install_keeps_the_message_and_leaves_the_login_out(tmp_path):
     assert alone.quoted(f"see `{LOGIN}` here") == f"see `{CLEAN}` here"
     assert alone.quoted(f"gh api repos/a/b?token={SECRET} failed", (f"a/b?token={SECRET}", "a/b")) == "gh api repos/a/b failed"
     for text in ("npm:@acme/web and https://medium.com/@ada/x", "State file not found: /home/ada@corp.com/x/state.yaml",
-                 "git@github.com:a/b", "ssh://git@github.com/a/b", "C:\\Users\\ada@corp.com/x", "http://localhost:8080/a@b"):
+                 "git@github.com:a/b", "git@github.com:a/b@1.2.0", "ssh://git@github.com/a/b",
+                 "C:\\Users\\ada@corp.com/x", "http://localhost:8080/a@b"):
         assert alone.quoted(text) == alone.address(text) == text
     for text, problem in ((BROKEN_BRIEF, "it cannot be read at line 4"), (f"a: 1\nb: !{LOGIN} x", "it cannot be read at line 2"),
                           ("a: \x07", "it cannot be read")):
