@@ -446,8 +446,9 @@ class TestTheStepsWriteAndReadBothForms:
         coverage = _read(self.REFS / "skf-test-skill" / "references" / "coverage-check.md")
         # an older metadata.json records an absolute path, so the report takes the helper's short form of it
         assert "`{source_path_record}` ← its `short`" in init
+        assert "(both null for a docs-only skill and a stack skill, and without a call when §2 found no metadata.json)" in init
         lines = [line for line in coverage.splitlines() if line.startswith("**Source Path:**")]
-        assert lines == ["**Source Path:** {source_path_record, never the absolute {source_path}}"]
+        assert lines == ["**Source Path:** {source_path_record, as the helper printed it, also when it is absolute}"]
         calls = [line for line in coverage.splitlines() if line.startswith("uv run {gapLedgerScript} append")
                  and re.search(r"--from (coverage|guards|numerator|metadata-coherence) ", line)]
         # each reads its --input from {run_dir}, whose place gives gap-ledger the project root

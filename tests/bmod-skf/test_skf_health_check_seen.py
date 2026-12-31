@@ -2968,12 +2968,12 @@ class TestCheckDraft:
         ("/home/john-doe", "/home/john\\-doe"), ("/home/john.doe", "/home/john\\.doe/x"),
         ("/home/_john_", "/home/\\_john\\_/x"), ("/home/john_doe", "\\home\\john\\_doe\\x"),
         ("/home/John Doe", "/home/John\\ Doe/x"), ("/home/J (Doe)", "/home/J\\ \\(Doe\\)/x"),
-        ("/home/it's", "/home/it\\'s/x"), ("/home/john_doe", json.dumps("/home/john\\_doe/x")),
+        ("/home/it's", "/home/it\\'s/x"), ("/home/a+b", "/home/a\\+b/x"), ("/home/a@b,c&d", "/home/a\\@b\\,c\\&d"), ("/home/john_doe", json.dumps("/home/john\\_doe/x")),
         ("/home/john_doe", _nested("/home/john\\_doe/x", 2)), ("/home/ren\u00e9_d", json.dumps("/home/ren\u00e9\\_d")),
         ("/home/john_doe", "\\/home\\/john\\_doe"), ("/home/my_name", "file:///home/my\\_name/a%20b"),
         ("/home/a b_c", "file:///home/a%20b\\_c/x"), ("/home/john_doe", "\\~/x.md"), ("/home/john_doe", "\\$HOME/x.md")],
         ids=["markdown", "sentence-end", "hyphen", "period", "both-ends", "windows-separators", "shell-blank",
-             "shell-brackets", "shell-quote", "json", "json-in-json", "json-accent", "escaped-slashes", "address",
+             "shell-brackets", "shell-quote", "plus", "other-signs", "json", "json-in-json", "json-accent", "escaped-slashes", "address",
              "address-with-codes", "tilde", "variable"])
     def test_a_folder_with_a_backslash_before_a_sign_is_found(self, tmp_path, posix, monkeypatch, home, text):
         """Markdown writes john\\_doe for john_doe, and a shell John\\ Doe."""

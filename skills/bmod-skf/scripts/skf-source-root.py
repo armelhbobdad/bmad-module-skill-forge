@@ -95,7 +95,8 @@ Subcommand:
         }
 
       Each is null when metadata.json records no source_root (null, empty,
-      absent, or no string: a docs-only skill and a stack skill).
+      absent, or no string: a docs-only skill and a stack skill). `short` is
+      also null for a path the system cannot look up.
       `short` is what a file the user commits may hold, a test report say:
       an older metadata.json records an absolute path, so `recorded` can
       name the home folder.
@@ -592,8 +593,12 @@ def main(argv: list[str] | None = None) -> int:
     if not isinstance(recorded, str) or not recorded.strip():
         recorded = None
     project_root = args.project_root or os.getcwd()
+    try:
+        short = record(recorded, project_root)
+    except (OSError, ValueError):  # a path the system cannot look up, such as one with a NUL character
+        short = None
     print(json.dumps({"status": "ok", "source_root": resolve(recorded, project_root), "recorded": recorded,
-                      "short": record(recorded, project_root)}, ensure_ascii=False))
+                      "short": short}, ensure_ascii=False))
     return 0
 
 

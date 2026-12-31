@@ -1585,28 +1585,48 @@ def fields_with_a_path_of_this_machine(prov: dict, project_root: str) -> list[st
     return [field for field, value in prov.items() if held and held.search(json.dumps(value, ensure_ascii=False))]
 
 
+def _name_pattern(name: str) -> str:
+    """A folder's name as plain text, JSON, an address (%20), Markdown (john\\_doe) or a shell (John\\ Doe) has it."""
+    parts = []
+    for part in re.findall(r" +|[^ ]", name):  # a report joins the blanks of a line
+        plain = r"\s+" if part[0] == " " else re.escape(part)
+        if not (part.isascii() and part.isalnum()):
+            address = "".join(f"%{octet:02X}" for octet in part.encode("utf-8", "replace"))
+            plain = rf"(?:\\?{plain}|(?i:{address}|{re.escape(json.dumps(part)[1:-1])}))"
+        parts.append(plain)
+    return "".join(parts)
+
+
 def _without_folders(text: str, project_root: str | None, pathmod=os.path) -> str:
-    """`text` with the project root as `.` and the home folder as `~`, each where a path starts with it: a helper's
-    error names a file in full, and the report that quotes it is shared with others. Both of a folder's paths are found, as
-    given and through its links, a name also with the letter codes of JSON, and on Windows in any letter case, with
-    either separator, doubled too, and as Git Bash writes its drive (`/c/Users`)."""
+    """`text` with the project root as `.` (`./` where no path follows) and the home folder as `~`, each where a path
+    starts with it: a helper's error names a file in full, and the report that quotes it is shared with others. Both of
+    a folder's paths are found, as given and through its links, its names in each form of _name_pattern, and on Windows
+    in any letter case, with either separator, doubled too, behind `\\\\?\\`, and as Git Bash writes its drive
+    (`/c/Users`). A folder of one level can also be a route: `GET /home` is shortened where that is the home folder."""
     windows = pathmod is ntpath
     between, forms = (r"[\\/]+" if windows else "/"), {}
     for folder, sign in ((pathmod.expanduser("~"), "~"), (project_root and pathmod.abspath(project_root), ".")):
         for path in (folder, pathmod.realpath(folder)) if folder and pathmod.isabs(folder) else ():
+            if windows:  # the same folder as Windows writes it word for word: \\?\C:\work
+                path = re.sub(r"^\\\\[?.]\\(?=[A-Za-z]:)", "", path)
             drive, rest = pathmod.splitdrive(path)
             names = [name for name in (re.split(r"[\\/]", rest) if windows else rest.split("/")) if name]
             if not names:  # a root folder names nobody
                 continue
-            start = rf"(?:{drive}|[\\/]{drive[0]}){between}" if drive.endswith(":") else (
-                between + "".join(re.escape(name) + between for name in re.split(r"[\\/]", drive) if name))
-            forms[start + between.join(
-                f"(?:{'|'.join(re.escape(form) for form in dict.fromkeys((name, json.dumps(name)[1:-1])))})"
-                for name in names).replace(r"\ ", r"\s+")] = (len(path), sign)
+            start = (rf"(?:(?:[\\/]+[?.][\\/]+)?{re.escape(drive)}|[\\/]{{1,2}}{re.escape(drive[0])}){between}"
+                     if drive.endswith(":") else  # a share, or no drive
+                     between + "".join(re.escape(name) + between for name in re.split(r"[\\/]", drive) if name))
+            # /app alone is also a part of a glob (*/app), an import alias (@/app) or a closing tag (</app>).
+            signs = "" if drive or names[1:] else r"*})\]@<^"
+            forms[rf"(?:(?<![\w.~/\\{signs}-])|(?<=file://)|(?<=file:///)|(?<=\\[nrt])){start}"
+                  + between.join(map(_name_pattern, names))] = (len(path), sign)
+
     # The longer folder first, as one may lie in the other. A period ends the name only where it ends the sentence.
     for form, (_, sign) in sorted(forms.items(), key=lambda item: -item[1][0]):
-        text = re.sub(rf"(?:(?<![\w.~-])|(?<=\\[nrt])){form}(?![\w-]|\.[\w-])", sign, text,
-                      flags=re.IGNORECASE if windows else 0)
+        flags = re.IGNORECASE if windows else 0
+        if sign == ".":  # alone at the end of a sentence it would read `..`
+            text = re.sub(rf"{form}(?![\w-]|\.[\w-]|{between})", "./", text, flags=flags)
+        text = re.sub(rf"{form}(?![\w-]|\.[\w-])", sign, text, flags=flags)
     return text
 
 
