@@ -4811,7 +4811,9 @@ def _git_lines(source_root: Path, commit: object, path: str) -> list[str] | None
     if not isinstance(commit, str) or not commit:
         return None
     try:
+        # a partial clone fetches a blob it lacks: with no terminal, a private remote refuses instead of asking
         proc = subprocess.run(["git", "-C", str(source_root), "cat-file", "blob", f"{commit}:./{path}"],
+                              stdin=subprocess.DEVNULL, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
                               capture_output=True, encoding="utf-8-sig", errors="replace", timeout=30, check=False)
     except (OSError, subprocess.SubprocessError):
         return None

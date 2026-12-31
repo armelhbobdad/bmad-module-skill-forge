@@ -37,6 +37,7 @@ import ast
 import importlib.util
 import inspect
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -5820,6 +5821,21 @@ class TestANameAPackageStarPassesOn:
     def test_a_name_the_file_passes_on_is_unchecked(self, tmp_path: Path, line: int, known: bool) -> None:
         assert self._unchecked(tmp_path, self.AFTER, {"export_name": "Mocked", "source_line": line}, known=known) == (
             [], [{"name": "Mocked", "file": "src/spy.ts", "export_type": "type", "passed_on": self.LINE}])
+
+    def test_git_never_waits_for_a_login(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A partial clone fetches the blob it lacks, and a private remote would ask for a login."""
+        calls = []
+
+        def run(args: list, **options: object) -> subprocess.CompletedProcess:
+            calls.append(options)
+            return subprocess.CompletedProcess(args, 128, "", "fatal: could not read Username")
+
+        monkeypatch.setenv("GIT_TERMINAL_PROMPT", "1")
+        monkeypatch.setattr(mod.subprocess, "run", run)
+        assert mod._git_lines(tmp_path, "0" * 40, "src/spy.ts") is None
+        [options] = calls
+        assert options["stdin"] == subprocess.DEVNULL and options["env"]["GIT_TERMINAL_PROMPT"] == "0"
+        assert options["env"]["PATH"] == os.environ["PATH"] and options["timeout"] == 30
 
     @pytest.mark.parametrize("before, after", [
         (BEFORE, AFTER + "export * from 'other';\n"), (BEFORE.replace("  type Mocked", "type Mocked"), AFTER),
