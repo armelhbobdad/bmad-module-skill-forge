@@ -61,7 +61,7 @@
     },
     "skill_name": {
       "type": ["string", "null"],
-      "description": "The stack's published name, {stack_name}, as step 1 bound it. Null for a halt before step 1 bound it (config-missing, config-legacy, or a stack_name step 1 refused)."
+      "description": "The stack's published name, {stack_name}, as step 1 bound it. Null for a halt before step 1 bound it (config-missing, config-legacy, a stack_name step 1 refused, or a project name that gives none)."
     },
     "stack_libraries": {
       "type": "array",

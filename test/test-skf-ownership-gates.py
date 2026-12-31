@@ -890,7 +890,7 @@ def test_stack_gate_runs_in_two_phases():
     zero = _section(init, "### 0. Validate Project Config", "### 0b. ")
     phase_1 = zero.index("uv run {skillInventoryHelper} \"{skills_output_folder}\" --skill '{stack_name}' --write-check "
                          "--forge-data-folder \"{forge_data_folder}\"\n")
-    assert zero.index("uv run {frontmatterValidator} --check-name '{stack_name}'") < phase_1
+    assert zero.index("uv run {frontmatterValidator} --check-name='{stack_name}'") < phase_1
     assert "--write-version" not in init, "step 1 checks the stack's folder, not a version"
     for needle in ("`{write_verdict}` ← `write_check.verdict`", "`{write_folder}` ← `write_check.folder`",
                    "`{write_detail}` ← `write_check.detail`",
