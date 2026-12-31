@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-create-stack-skill
+summary: |
+  When you compose a stack from skills without an architecture document, Create Stack Skill now also finds two skills whose docs name each other by the product's name and not by the skill's (`gh` for `gh-cli`, "shadcn/ui" for `shadcn-ui`). It used to look for the skill's own name only and missed such a pair. More pairs can be proposed, and each is still kept only when a line of the docs says how the two work together; a kept pair becomes an integration entry of the new stack, which Test Skill checks like the others. There is nothing to do for the stacks you have: such a pair can appear the next time you compose one.
+# prs: [<pull request number>]
