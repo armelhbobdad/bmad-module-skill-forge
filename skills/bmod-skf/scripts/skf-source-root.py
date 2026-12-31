@@ -237,7 +237,9 @@ def cut(text: str, *known) -> str:
         written, clean = written.strip(), clean.strip()
         front, login, rest = _parts(written)
         user = _user(login) if login and rest.startswith(_user(login)) else ""
-        for was, now in ((written, clean), (quote(written, safe=""), quote(clean, safe=""))):
+        # A YAML `\ud83d\ude00` escape gives two characters that UTF-8 has no form for: quote them all the same.
+        for was, now in ((written, clean), (quote(written, safe="", errors="surrogatepass"),
+                                            quote(clean, safe="", errors="surrogatepass"))):
             text = re.sub(re.escape(was) + r"(?![\w%+-]|\.\w)", lambda _, now=now: now, text)
         if login:
             host = re.split("[/?#]", rest.removeprefix(user), maxsplit=1)[0]

@@ -456,6 +456,34 @@ def test_a_step_reads_an_old_brief_without_its_login(tmp_path):
     assert json.loads(ran.stdout)["brief"]["source_repo"] == CLEAN
 
 
+@pytest.mark.parametrize("login, path", [("s3cr-3t\\ud83d\\ude00", ""), ("s3cr-3t", "\\ud83d\\ude00"), ("s3cr-3t\\ud83d", "")],
+                         ids=["in-the-login", "in-the-path", "one-alone"])
+@pytest.mark.parametrize("field", ["source_repo", "doc_urls"])
+def test_an_address_with_a_character_utf_8_cannot_hold_ends_in_no_traceback(tmp_path, field, login, path):
+    """YAML's `\\ud83d\\ude00` gives the two halves of one character, not the character."""
+    address = f'"https://user:{login}@{HOST}/acme/widgets{path}"'
+    lines = ["name: widgets", 'version: "1.0.0"', "source_type: source", "language: js", "description: Use when needed.",
+             "forge_tier: Quick", 'created: "2026-12-30"', "created_by: a",
+             'scope: {type: full-library, include: ["src/**"], exclude: [], notes: ""}',
+             f"source_repo: {address if field == 'source_repo' else CLEAN}",
+             *([f"doc_urls: [{{url: {address}, label: Guide}}]"] if field == "doc_urls" else [])]
+    (tmp_path / "b.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    ran = _run("skf-validate-brief-schema.py", tmp_path / "b.yaml")
+    assert ran.returncode == 0 and "cr-3t" not in ran.stdout + ran.stderr, ran.stderr
+    shown = json.loads(ran.stdout)["brief"]
+    shown = shown["source_repo"] if field == "source_repo" else shown["doc_urls"][0]["url"]
+    # JSON's own escapes join the two halves. In ASCII, so that a report of a failure can hold it.
+    assert ascii(shown) == ascii(f"https://{HOST}/acme/widgets" + ("\U0001f600" if path else ""))
+
+
+def test_a_text_with_such_an_address_loses_its_login():
+    given = f"https://user:s3cr-3t\ud83d@{HOST}/a/\ude00"
+    text = f"see {given} and {quote(given, safe='', errors='surrogatepass')}."
+    clean = f"https://{HOST}/a/\ude00"
+    left = f"see {clean} and {quote(clean, safe='', errors='surrogatepass')}."
+    assert ascii(ROOT.cut(text, (given, clean))) == ascii(left)
+
+
 def test_old_and_clean_addresses_name_one_source(tmp_path):
     drafts = load("skf-brief-drafts")
     assert {drafts.target_key(form) for form in (LOGIN, CLEAN)} == {drafts.target_key(CLEAN)}
