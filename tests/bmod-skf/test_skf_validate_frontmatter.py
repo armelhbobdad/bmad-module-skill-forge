@@ -664,9 +664,11 @@ class TestDefaultStackName:
     def test_a_name_that_stays_needs_no_other_script(self, tmp_path, monkeypatch):
         monkeypatch.setattr(mod, "INVENTORY_HELPER", tmp_path / "missing.py")
         self._stack(tmp_path, "acme-web-stack")
-        assert mod.check_default_stack_name("acme-web", str(tmp_path))["name"] == "acme-web-stack"
         with pytest.raises(FileNotFoundError):
             mod.check_default_stack_name("my_app", str(tmp_path))
+        # No older stack is looked for either, which would load that script and swallow its absence.
+        monkeypatch.setattr(mod, "earlier_stack", lambda *_: pytest.fail("looked for an older stack"))
+        assert mod.check_default_stack_name("acme-web", str(tmp_path))["name"] == "acme-web-stack"
 
     def test_a_missing_skills_folder_holds_no_earlier_stack(self, tmp_path):
         result = mod.check_default_stack_name("my_app", str(tmp_path / "skills"))
