@@ -234,7 +234,7 @@ On `ok` (exit 0), continue to §9. On any other exit, or no JSON on stdout (exit
 
 ### 9. Move the Workspace Clone to the Recorded Commit
 
-Run only when `{source_tree_status}` is `ready` and `{workspace_clone}` is not null. test-skill and audit-skill read the skill's source from metadata.json `source_root`, the clone SKF keeps for this repository, and test-skill compares its HEAD with the `source_commit` write.md §3b just wrote. From `{project-root}`, use `{sourceTreeHelper}` (SKF's `skf-source-tree.py` helper under the module root), `{cccGitHygieneHelper}` (SKF's `skf-ccc-git-hygiene.py` helper under the module root) and `{checkWorkspaceDriftHelper}` (SKF's `skf-check-workspace-drift.py` helper under the module root), then run:
+Run only when `{source_tree_status}` is `ready` and `{workspace_clone}` is not null. test-skill and audit-skill read the skill's source from metadata.json `source_root`, the clone SKF keeps for this repository (audit-skill from a tree of its own when the clone is at another commit), and test-skill compares its HEAD with the `source_commit` write.md §3b just wrote. From `{project-root}`, use `{sourceTreeHelper}` (SKF's `skf-source-tree.py` helper under the module root), `{cccGitHygieneHelper}` (SKF's `skf-ccc-git-hygiene.py` helper under the module root) and `{checkWorkspaceDriftHelper}` (SKF's `skf-check-workspace-drift.py` helper under the module root), then run:
 
 ```bash
 uv run {sourceTreeHelper} advance \

@@ -37,7 +37,8 @@ Payload (written to --output, UTF-8 JSON):
 
 audit_ref is the ref the audit read, as step 1 recorded it: `audit_ref` is
 `baseline_ref` when the audit stayed on the baseline, `upstream_ref` when
-the operator chose `[C]`. It is null when empty, upstream_ref is null
+the operator chose `[C]`, and the commit of the source folder when step 1
+could not read the skill's own commit. It is null when empty, upstream_ref is null
 unless upstream moved, and upstream_moved is true or false when the
 frontmatter holds one (a YAML bool, or the word as text), else null.
 

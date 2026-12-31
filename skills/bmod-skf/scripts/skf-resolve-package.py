@@ -18,7 +18,8 @@ The first registry in that order that gives a GitHub repository is the
 pick; every other registry that holds the name is listed beside it, so a
 bare name such as `numpy`, which npm and PyPI both hold, never resolves to
 one project without the other being named. Per-call timeout (default
-10s); a timeout is treated as a soft failure, like a 404. Web-search
+10s); a timeout is treated as a soft failure, like a 404, but the
+`warning` names it when another registry gives the pick. Web-search
 fallback is intentionally NOT in this helper: registries are
 deterministic; web search is judgment, and stays in the LLM step
 (`skills/skf-quick-skill/references/resolve-target.md` §3).
@@ -138,11 +139,15 @@ resolve output (stdout JSON):
   also_found_in:     every other registry that answered for the name, in
                      chain order (ok, ambiguous; empty for ok): {registry,
                      outcome, resolved_url, repo_owner, repo_name,
-                     source_subdir}, the repository fields null unless its
-                     outcome is ok
-  warning:           the one-line warning a run that keeps the pick of an
-                     ambiguous name records, `also_found_in: ...` (null
-                     unless ambiguous)
+                     source_subdir, other_host}, the repository fields null
+                     unless its outcome is ok; other_host is {url, host}
+                     when its entry names a repository on another host
+                     (outcome no-github-link), else null
+  warning:           the one-line warning a run that keeps the pick records:
+                     `also_found_in: ...` for an ambiguous name, which names
+                     every other registry that answered and any that timed
+                     out; `registry_not_read: ...` for status ok when a
+                     registry timed out; else null (ok, ambiguous)
   name_found_in:     the registries that answered for the name with
                      anything other than a 404 or a timeout (outcome ok,
                      no-github-link or error), in chain order
@@ -164,6 +169,9 @@ resolve output (stdout JSON):
                 package's own entry names its repository on another host, and
                 the caller searches for no other. Without, the LLM step
                 falls back to web search.
+
+  In an ambiguous result each entry of also_found_in has its own other_host,
+  and registry_outcomes keeps no-github-link for it.
 
   An entry names a repository on another host in its repository field (npm's
   and crates.io's repository, PyPI's source labels), else in its homepage, else
@@ -191,7 +199,8 @@ resolve output (stdout JSON):
   since that registry may still hold the name: while npm cannot be read,
   a name PyPI resolves is ambiguous. A timeout does not count (#582's
   rule, accepted): a registry that times out is left out of
-  name_found_in, and registry_outcomes shows the timeout.
+  name_found_in and changes no status; registry_outcomes shows the timeout,
+  and warning names the registry.
 
   --registry queries that registry alone. --language picks the registry
   of a language hint (LANGUAGE_REGISTRIES, any letter case: javascript,
@@ -919,11 +928,24 @@ _RESOLVER_NAMES: tuple[tuple[str, str], ...] = (
 _NO_REPOSITORY = {"no-github-link": "no GitHub repository", "error": "could not be read"}
 
 
-def _also_found_warning(package_name: str, registry_used: str, url: str, also: list[dict]) -> str:
-    """The one line a run that keeps the pick of an ambiguous name records as a warning."""
-    others = ", ".join(f"{entry['registry']} ({entry['resolved_url'] or _NO_REPOSITORY[entry['outcome']]})"
-                       for entry in also)
-    return f"also_found_in: {package_name} resolved on {registry_used} ({url}); also on {others}"
+def _also_found(entry: dict) -> str:
+    """How the also_found_in warning names one other registry and what it gave."""
+    other = entry["other_host"]
+    gave = entry["resolved_url"] or (f"{other['url']}, not on GitHub" if other else _NO_REPOSITORY[entry["outcome"]])
+    return f"{entry['registry']} ({gave})"
+
+
+def _pick_warning(package_name: str, registry_used: str, url: str, also: list[dict], silent: list[str]) -> Optional[str]:
+    """The one line a run that keeps the pick records as a warning: the other registries that answered for the name
+    (`also`) and those that timed out (`silent`). None when there are neither."""
+    if not also and not silent:
+        return None
+    said = [f"{package_name} resolved on {registry_used} ({url})"]
+    if also:
+        said.append("also on " + ", ".join(map(_also_found, also)))
+    if silent:
+        said.append(f"{' and '.join(silent)} did not answer in time and may hold that name too")
+    return f"{'also_found_in' if also else 'registry_not_read'}: {'; '.join(said)}"
 
 
 def resolve_package(package_name: str, timeout: float = REGISTRY_TIMEOUT_SECONDS,
@@ -964,7 +986,8 @@ def resolve_package(package_name: str, timeout: float = REGISTRY_TIMEOUT_SECONDS
         if name != picked:
             other = found.get(name) or (None, None, None, None)
             also.append({"registry": name, "outcome": outcomes[name], "resolved_url": other[0],
-                         "repo_owner": other[1], "repo_name": other[2], "source_subdir": other[3]})
+                         "repo_owner": other[1], "repo_name": other[2], "source_subdir": other[3],
+                         "other_host": elsewhere[name]._asdict() if name in elsewhere else None})
     return {
         "status": "ambiguous" if also else "ok",
         "package_name": package_name,
@@ -975,7 +998,8 @@ def resolve_package(package_name: str, timeout: float = REGISTRY_TIMEOUT_SECONDS
         "registry_used": picked,
         "source_subdir": subdir,
         "also_found_in": also,
-        "warning": _also_found_warning(package_name, picked, url, also) if also else None,
+        "warning": _pick_warning(package_name, picked, url, also,
+                                 [n for n in registries_tried if outcomes[n] == "timeout"]),
         "name_found_in": name_found_in,
         "registries_tried": registries_tried,
         "registry_outcomes": outcomes,

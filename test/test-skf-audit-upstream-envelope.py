@@ -215,7 +215,9 @@ def test_every_halt_after_the_tree_closes_it():
     rules = _flow(_slice(_read(SKILL), "## Workflow Rules", "## Stages"))
     assert ("every HALT after it first runs `uv run {sourceTreeHelper} close --tree \"{source_tree}\"` from "
             "`{project-root}`") in rules
-    assert "every step reads the source there, never at the recorded `source_path`" in rules
+    assert "every later step reads the source there, never at the recorded `source_path`" in rules
+    assert ("Once step 1 §5 (the skill's own commit) or the [C] of `references/upstream-checkout.md` (the upstream ref) "
+            "has bound `{source_tree}`, a private tree") in rules
     for path in (INIT, RE_INDEX, STRUCTURAL, SEVERITY, REPORT):
         envelope = _flow(_slice(_read(path), "**Halt envelope.**", "```bash"))
         assert 'first run `uv run {sourceTreeHelper} close --tree "{source_tree}"`' in envelope, path.name
@@ -239,7 +241,7 @@ def test_the_upstream_gate_is_loaded_only_when_upstream_moved():
     assert "nextStepFile" not in checkout and checkout["resumeStepFile"] == INIT.name
     assert checkout["sourceTreeHelper"] == "{project-root}/_bmad/skf/scripts/skf-source-tree.py"
     init = _read(INIT)
-    for moved in ("**User gate: upstream moved.**", "**Gate handling:**", "{sourceTreeHelper} resolve",
+    for moved in ("**User gate: upstream moved.**", "**Gate handling:**", "--target-ref='{upstream_ref}'",
                   "upstream_drift_choice", "**Select:** [C] / [S] / [X]"):
         assert moved not in init, moved
         assert moved in _read(CHECKOUT), moved
@@ -269,9 +271,10 @@ def test_every_citation_of_the_c_names_the_checkout(path):
 def test_each_halt_names_the_file_that_reads_the_tree():
     for path in (INIT, RE_INDEX, STRUCTURAL, SEVERITY, REPORT):
         envelope = _flow(_slice(_read(path), "**Halt envelope.**", "```bash"))
-        assert "When `{source_tree}` is set (the [C] of `upstream-checkout.md`)" in envelope, path.name
-    assert "the [C] of `upstream-checkout.md` read the source there" in _read(REPORT)
-    assert "is the private tree the [C] of `upstream-checkout.md` read, which has no ccc index" in _flow(
+        own = "§5" if path is INIT else "step 1 §5"
+        assert f"When `{{source_tree}}` is set ({own}, or the [C] of `upstream-checkout.md`)" in envelope, path.name
+    assert "(step 1 §5 or the [C] of `upstream-checkout.md` read the source there)" in _read(REPORT)
+    assert "is the private tree step 1 §5 or the [C] of `upstream-checkout.md` read, which has no ccc index" in _flow(
         _read(STRUCTURAL))
     row = _slice(_read(HEADLESS), "| 6    | user-cancelled", "\n")
     assert "step 1's upstream-drift gate `[X]` (`upstream-checkout.md`)" in row
@@ -374,7 +377,7 @@ def upstream(tmp_path, monkeypatch):
         _git(work, "push", "-q", str(bare), "main", f"refs/tags/{tag}")
         return _git(work, "rev-parse", "HEAD")
 
-    def run(line: str, values: dict[str, str]) -> dict:
+    def run(line: str, values: dict[str, str], code: int = 0) -> dict:
         words = shlex.split(line)
         assert words[:2] == ["uv", "run"]
         script = {"{checkWorkspaceDriftHelper}": DRIFT, "{sourceTreeHelper}": TREE}[words[2]]
@@ -387,7 +390,7 @@ def upstream(tmp_path, monkeypatch):
         proc = subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True,
                               encoding="utf-8", timeout=180, check=False, cwd=str(tmp_path),
                               stdin=subprocess.DEVNULL)
-        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert proc.returncode == code, proc.stdout + proc.stderr
         return json.loads(proc.stdout)
 
     baseline = _git(clone, "rev-parse", "HEAD")
@@ -417,6 +420,278 @@ def test_a_tag_pinned_clone_reads_unchanged_then_moved_and_c_leaves_it_alone(ups
     assert _git(clone, "status", "--porcelain") == ""
     closed = run('uv run {sourceTreeHelper} close --tree "{source_tree}"', {"{source_tree}": tree["tree"]})
     assert closed["status"] == "removed" and not Path(tree["tree"]).exists()
+
+
+# --------------------------------------------------------------------------
+# The baseline commit, when the recorded source is not at it
+# --------------------------------------------------------------------------
+
+
+def _baseline() -> str:
+    """Step 1 §5's paragraph on the baseline commit, up to its Validate."""
+    return _slice(_slice(_read(INIT), "### 5. Resolve Source Path", "### 5b. "), "**The baseline commit.**", "**Validate:**")
+
+
+def _baseline_calls(package: Path, root: str, commit: str | None, ref: str | None,
+                    metadata: dict | None = None) -> tuple[list[str], dict[str, str]]:
+    """The three commands of that paragraph, for a skill of `commit` whose source root is `root`. The last keeps its
+    bracketed option only for a folder, as the step says. `metadata` replaces values metadata.json holds."""
+    record = {"source_commit": commit, "source_ref": ref, "source_repo": URL, "source_root": root}
+    _line, values = _upstream_call(package, record, record | (metadata or {}))
+    calls = [_fenced(_baseline(), call) for call in ("{checkWorkspaceDriftHelper}", "{sourceTreeHelper} classify",
+                                                     "{sourceTreeHelper} resolve")]
+    calls[2] = re.sub(r" \[(--source-root [^\]]*)\]", r" \1" if Path(root).is_dir() else "", calls[2])
+    return calls, values | {"{source_root}": root, "{baseline_sha}": commit or "", "{tree_timeout}": "100",
+                            "{baseline_record}": values["{provenanceMap}"]}
+
+
+def _asked_through(run, values: dict[str, str], root: str) -> dict:
+    """§5b's call for that skill, with `root` as the source root."""
+    line = _fenced(_upstream(), "{checkWorkspaceDriftHelper}")
+    return run(re.sub(r" \[(--metadata [^\]]*)\]", r" \1", line), values | {"{source_root}": root})
+
+
+def test_a_moved_clone_is_replaced_by_a_tree_of_the_skills_commit(upstream, tmp_path):
+    """Another skill of the repository left SKF's clone at v1.0.0, and this one was built from v1.1.0. The upstream check
+    says `unchanged` and nothing else, so the audit took b(), which the clone lacks, for a removed export."""
+    clone, old, release, run, _values = upstream
+    commit = release("v1.1.0")
+    (check, classify, resolve), values = _baseline_calls(tmp_path / "pkg", str(clone), commit, "v1.1.0")
+    asked = _asked_through(run, values, str(clone))
+    assert (asked["status"], asked["audit_commit"], asked["warnings"]) == ("unchanged", commit, [])
+    found = run(check, values)
+    assert (found["status"], found["head_sha"], found["head_short_sha"]) == ("overridden", old, old[:7])
+    assert run(classify, values)["usable"] is True
+    read = run(resolve, values)
+    assert (read["status"], read["source_commit"], read["warnings"]) == ("ready", commit, [])
+    assert b"def b():" in (Path(read["tree"]) / "lib.py").read_bytes()
+    assert (_git(clone, "rev-parse", "HEAD"), _git(clone, "status", "--porcelain")) == (old, "")
+    assert run('uv run {sourceTreeHelper} close --tree "{source_tree}"', {"{source_tree}": read["tree"]})["status"] == "removed"
+
+
+def test_a_skill_that_records_no_ref_is_read_at_its_commit(upstream, tmp_path):
+    """A skill made before SKF recorded source_ref: the commit is enough, and classify tells SKF's clone from a folder
+    of the user's own."""
+    clone, _old, release, run, _values = upstream
+    commit = release("v1.1.0")
+    calls, values = _baseline_calls(tmp_path / "pkg", str(clone), commit, None)
+    assert [run(calls[0], values)["status"], run(calls[1], values)["usable"]] == ["overridden", True]
+    assert run(calls[2], values)["source_commit"] == commit
+
+
+@pytest.mark.parametrize("held", ["nothing", "another commit"])
+def test_the_folder_is_compared_with_the_commit_of_the_map(upstream, tmp_path, held):
+    """The baseline is the map's commit. A metadata.json that lacks it, or holds another, left a moved clone unseen."""
+    clone, old, release, run, _values = upstream
+    commit = release("v1.1.0")
+    calls, values = _baseline_calls(tmp_path / "pkg", str(clone), commit, "v1.1.0",
+                                    {"source_commit": None if held == "nothing" else old})
+    assert run(calls[0], values)["status"] == "overridden"
+    by_metadata = values | {"{baseline_record}": str(tmp_path / "pkg" / "metadata.json")}
+    assert run(calls[0], by_metadata)["status"] == ("skipped" if held == "nothing" else "ok")
+    assert ("bind `{baseline_record}` to the file that records the commit, `{provenanceMap}`, or "
+            "`{resolved_skill_package}/metadata.json` when the map records none") in _flow(_baseline())
+
+
+def test_a_short_commit_is_completed_by_the_clone_that_holds_it(upstream, tmp_path):
+    clone, old, release, run, _values = upstream
+    commit = release("v1.1.0")
+    [line] = re.findall(r"`(git -C [^`]*)`", _baseline())
+
+    def completed(short: str) -> str:
+        words = [w.replace("{source_root}", str(clone)).replace("{short_commit}", short) for w in shlex.split(line)]
+        return subprocess.run(words, capture_output=True, text=True, check=False).stdout.strip()
+
+    assert completed(commit[:8]) == "", "a shallow clone at v1.0.0 does not hold it"
+    _git(clone, "fetch", "-q", "--depth", "1", "origin", commit)
+    assert completed(commit[:8]) == commit and completed(old[:8]) == old
+    calls, values = _baseline_calls(tmp_path / "pkg", str(clone), commit[:8], "v1.1.0")
+    assert run(calls[0], values)["status"] == "overridden"
+    assert run(calls[2], values | {"{baseline_sha}": completed(commit[:8])})["source_commit"] == commit
+    # Typed as it is recorded, the helper reads the default branch in its place.
+    assert run(calls[2], values)["tag_resolution"]["status"] == "fallback-head"
+    flow = _flow(_baseline())
+    assert ("The command takes a full commit only. Bind `{baseline_sha}`, in lower case, to: - `{baseline_commit}`, when it "
+            "is 40 hex digits - what `") in flow
+    assert ("prints, when `{baseline_commit}` is 7 to 39 hex digits (`{short_commit}`), `{source_root}` is a folder, and the "
+            "40 hex digits it prints begin with them With neither, run nothing more: bind `{baseline_unread}` ← "
+            "`short-commit` and `{why}` ← \"the skill records `{baseline_commit}`, which this run cannot complete to a full "
+            "commit; with the full commit in the provenance map, or in metadata.json when the map records none, an audit can "
+            "read it\", and go on with **Validate**.") in flow
+    assert "If `{baseline_commit}` is null in the projection, fall back to `metadata.source_commit`." in _flow(_read(INIT))
+
+
+def test_a_clone_at_the_skills_commit_keeps_its_index(upstream, tmp_path):
+    """The first command says `ok`, and the step opens a tree on `overridden` alone: a private tree has no ccc index."""
+    clone, baseline, _release, run, _values = upstream
+    calls, values = _baseline_calls(tmp_path / "pkg", str(clone), baseline, "v1.0.0")
+    assert run(calls[0], values)["status"] == "ok"
+    flow = _flow(_baseline())
+    assert ("On any `status` but `overridden`, and when the command fails or prints no JSON, the audit reads the folder as it "
+            "is: go on with **Validate**. On `overridden`, the folder is at another commit: bind `{folder_commit}` ← "
+            "`head_sha` and `{head_short_sha}` ← `head_short_sha`, leave its `halt_message` unshown") in flow
+
+
+def test_a_folder_that_is_not_skfs_clone_is_read_as_it_is(upstream, tmp_path):
+    """Whatever ref the skill records, that folder is its source and Update Skill reads it: its drift is real, so the
+    step binds no code, the run gives no warning and the report recommends the update."""
+    clone, _old, release, run, _values = upstream
+    commit = release("v1.1.0")
+    _git(tmp_path, "clone", "-q", str(clone), "mine")
+    calls, values = _baseline_calls(tmp_path / "pkg", str(tmp_path / "mine"), commit, "v1.1.0")
+    assert run(calls[0], values)["status"] == "overridden"
+    assert run(calls[1], values)["usable"] is False
+    flow = _flow(_baseline())
+    routes = flow[flow.index("- **`usable` is true:**"):flow.index("2. **Read that commit")].strip()
+    assert routes == (
+        "- **`usable` is true:** the folder is SKF's clone. Go on with item 2. "
+        "- **`usable` is false:** the folder is the skill's own source, not SKF's clone, and Update Skill reads it as it is. "
+        "So does the audit: go on with **Validate**. "
+        "- **The helper is missing, or the command fails or prints no JSON:** bind `{baseline_unread}` ← "
+        "`helper-unavailable` and `{why}` ← what failed. Go on with **Validate**.")
+
+
+def test_a_skill_with_no_source_folder_asks_upstream_through_skfs_clone(upstream, tmp_path):
+    """Quick tier records the address of a github.com repository. The audit stopped there with `source-dir-missing`; read
+    at its own commit alone, it would be CLEAN whatever upstream released."""
+    clone, old, release, run, _values = upstream
+    newer = release("v1.1.0")
+    calls, values = _baseline_calls(tmp_path / "pkg", URL, old, "v1.0.0")
+    assert "--source-root" not in calls[2]
+    read = run(calls[2], values)
+    assert (read["status"], read["source_commit"], read["clone"], read["warnings"]) == ("ready", old, str(clone), [])
+    asked = _asked_through(run, values, read["clone"])
+    assert (asked["status"], asked["upstream_ref"], asked["upstream_commit"]) == ("moved", "v1.1.0", newer)
+    assert _asked_through(run, values, URL)["skip_reason"] == "not-a-git-tree"
+    assert _git(clone, "rev-parse", "HEAD") == old
+    assert ("§5b asks the remote through SKF's clone, so leave `{source_root}` as it is when it is a folder; when it is none, "
+            "bind it to `clone` unless that is null. §6 then binds it to the tree.") in _flow(_baseline())
+
+
+@pytest.mark.parametrize("root", ["a web address", "a clone that is gone"])
+def test_a_skill_with_no_source_folder_is_read_at_its_commit(upstream, tmp_path, root):
+    """With no clone either, the commit is read all the same, and the upstream check says that it did not ask."""
+    clone, _old, release, run, _values = upstream
+    commit = release("v1.1.0")
+    clone.rename(tmp_path / "gone")
+    calls, values = _baseline_calls(tmp_path / "pkg", URL if root == "a web address" else str(clone), commit, "v1.1.0")
+    read = run(calls[2], values)
+    assert (read["status"], read["source_commit"], read["warnings"]) == ("ready", commit, [])
+    asked = _asked_through(run, values, read["clone"])
+    assert (asked["status"], asked["skip_reason"], asked["audit_commit"]) == ("skipped", "not-a-git-tree", commit)
+    flow = _flow(_baseline())
+    assert ("When `{source_root}` is no folder this run can read, go on with item 2; but when `{baseline_ref}` is null and "
+            "`{source_root}` is a path, not a web address, the folder may have been one of the user's own: bind "
+            "`{baseline_unread}` ← `no-ref` and `{why}` ← \"the skill records no ref, so the missing folder may be one of "
+            "your own\", and go on with **Validate**.") in flow
+    assert "From `{project-root}`, run, with `--source-root` only when `{source_root}` is a folder:" in flow
+
+
+def test_a_commit_that_cannot_be_read_warns_and_goes_on(upstream, tmp_path):
+    """No new stop: with a folder the audit compares that, and says so where a caller reads it. With no folder the stop
+    of before stays, with the reason."""
+    clone, _old, _release, run, _values = upstream
+    calls, values = _baseline_calls(tmp_path / "pkg", str(clone), "d" * 40, "v1.1.0")
+    assert run(calls[0], values)["status"] == "overridden" and run(calls[1], values)["usable"] is True
+    read = run(calls[2], values, code=3)
+    assert (read["status"], read["reason"], read["tree"]) == ("unavailable", "fetch-failed", None)
+    assert re.search(r": the commit could not be fetched: (?:fatal|error): ", read["message"]), read["message"]
+    baseline = _baseline()
+    assert "HALT" not in baseline
+    ready = _flow(_slice(baseline, "Display each entry of its `warnings`, then:", "- **Anything else:**")).rstrip()
+    assert ready == ("Display each entry of its `warnings`, then: - **`status` is `ready` and `source_commit` is "
+                     "`{baseline_sha}`:** bind `{source_tree}` ← `tree`. §5b asks the remote through SKF's clone, so leave "
+                     "`{source_root}` as it is when it is a folder; when it is none, bind it to `clone` unless that is null. "
+                     "§6 then binds it to the tree.")
+    failed = _flow(baseline.split("- **Anything else:**", 1)[1]).strip()
+    assert failed == (
+        "bind `{baseline_unread}` ← the code of the row below, and `{why}` ← the `message` it printed, else that row in your "
+        "words. | What came back | Code | |---|---| | `unavailable` | its `reason` | | `skipped`: the source is no remote "
+        "repository | `skipped` | | `ready` at another commit: first run `uv run {sourceTreeHelper} close --tree "
+        "\"<tree>\"` | `other-ref` | | a missing helper, or a command that fails or prints no JSON | `helper-unavailable` |")
+    section = _flow(_slice(_read(INIT), "### 5. Resolve Source Path", "### 5b. "))
+    assert section[section.index("**Validate:**"):].strip() == (
+        "**Validate:** With no `{source_tree}`, confirm the source directory exists and is accessible. If it is missing or "
+        "unreadable → HALT with **exit 3**, `halt_reason: \"source-dir-missing\"`, phase `init:source-dir`, `\"path\": "
+        "\"{source_root}\"`: \"The source of `{skill_name}`, `{source_root}`, is not a folder this run can read.\" Add the "
+        "sentence that applies: - `{baseline_unread}` is set: \"The commit it was built from could not be read in its place: "
+        "{why}.\" - `{baseline_commit}` is null: \"The skill records no commit that could be read in its place.\"")
+
+
+def test_an_audit_of_another_commit_says_so_wherever_it_is_read():
+    """The step's display, the run's warning, the gate of a moved upstream and the saved report."""
+    settled = _flow(_slice(_read(INIT), "### 6. Create Drift Report", "Create `{outputFile}`")).split("Report ", 1)[1].strip()
+    assert settled == (
+        "**What the later steps read.** When `{source_tree}` is set, bind `{source_root}` ← `{source_tree}`; `source_path` "
+        "below stays the recorded one. When it is null and `{baseline_unread}` is set, the audit reads the source folder at "
+        "another commit than the skill's: - bind `{baseline_commit_short}` ← the first seven characters of "
+        "`{baseline_commit}`, since §5b can leave it null - set `audit_ref` and `audit_commit` to `{folder_commit}`, and "
+        "`audit_ref_source = \"source-folder\"` - display \"This audit does not compare `{skill_name}` with `{baseline_commit_short}`, the commit "
+        "it was built from ({why}). It compares the skill with `{source_root}` as it is, at `{head_short_sha}`. That commit "
+        "alone can account for the drift it reports.\" - run `uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" "
+        "--warning \"baseline_tree_unavailable: <code>, read {head_short_sha} instead\"`, the code being "
+        "`{baseline_unread}`")
+    gate = _flow(_read(CHECKOUT))
+    assert ("- **[S] Stay on the baseline**: audit {the unchanged tree at `{baseline_ref}`; when `{baseline_unread}` is set, "
+            "write in its place: the source folder as it is, at `{head_short_sha}`, since step 1 did not read the skill's own "
+            "commit}.") in gate
+    assert ("auditing {the baseline, or, when `{baseline_unread}` is set, the source folder at `{head_short_sha}`} "
+            "instead.") in gate
+    report = _read(REPORT)
+    note = _flow(_slice(report, "{IF `audit_ref_source` is `source-folder`:}", "{IF {next_workflow} is update-skill"))
+    assert "it compared the skill with the source folder as it was, at `{audit_commit_short}`" in note
+    assert ("That commit alone can account for any drift above, so do not update the skill for it yet: audit it again once "
+            "its own commit can be read.") in note
+    assert "{IF {next_workflow} is update-skill, and `audit_ref_source` is not `source-folder`:}\n**Recommended:** Run" in report
+    assert ("{IF only MEDIUM or LOW findings, and {next_workflow} is null, and no `stack-citations.json`, and "
+            "`audit_ref_source` is not `source-folder`:}\n**Optional:**") in report
+    assert "this audit read the source folder at `{audit_commit_short}`, when it is `source-folder`" in report
+    clean = _slice(report, "{IF CLEAN, with no `stack-citations.json`:}", "### 3. Add Provenance Section")
+    assert "; upstream was not checked ({upstream_fetch}), when it is null;" in clean
+    fields = _schema()["properties"]
+    assert "baseline_tree_unavailable (with why, and the commit read instead)" in fields["warnings"]["description"]
+    assert "(warning baseline_tree_unavailable)" in fields["audit_ref"]["description"]
+
+
+def test_a_local_folder_and_a_stack_open_no_tree():
+    flow = _flow(_baseline())
+    assert ("Skip the rest of this for a stack, and for a skill whose `{source_root}` or `{baseline_commit}` is null or whose "
+            "`{baseline_ref}` is `local`: a skill of a local folder is compared with its folder as it is.") in flow
+    assert "Set `{source_tree}` and `{baseline_unread}` to null." in flow
+
+
+def test_the_docs_say_what_an_audit_of_a_moved_clone_reads():
+    contract = _read(AUDIT / "references" / "headless-contract.md")
+    assert ("an audit of a newer upstream ref, or of a skill whose commit the clone is not at, reads a private tree; when the "
+            "skill's commit cannot be read, the audit reads the clone as it is and warns `baseline_tree_unavailable`.") in contract
+    assert ("step 1 §5 (the source folder is missing or cannot be read, and neither can the skill's commit in its place → "
+            "`source-dir-missing`)") in contract
+    page = _read(REPO / "docs" / "workflows.md")
+    baseline = _flow(_slice(page, "**Baseline:** An audit compares", "An interactive audit shows"))
+    for said in ("when it is not at this skill's commit, the audit reads that commit into a private tree of its own",
+                 "and for a skill that records a commit but no ref. To ask whether upstream moved, the audit needs the recorded "
+                 "ref and Skill Forge's clone of the repository; without either, the report says that upstream was not checked.",
+                 "When the skill's commit cannot be read, the audit compares the skill with the clone as it is and warns "
+                 "`baseline_tree_unavailable`. The report then recommends no update for that drift, but `next_workflow` still "
+                 "names one, so a `maintain` run goes on as before. With no source folder to read in its place, the audit stops "
+                 "with `source-dir-missing` (exit `3`). A skill whose source is a folder of your own is compared with that "
+                 "folder as it is."):
+        assert said in baseline, said
+    assert "With the warning `baseline_tree_unavailable`, that is the commit Skill Forge's clone was at." in page
+    assert "it skips too, and its message says that upstream was not checked" in page
+    assert ("Audit Skill does not stop there when Skill Forge's clone of the repository is on that machine: it warns, and "
+            "compares the skill with the version it was built from when the clone holds it, else with the clone as it is. "
+            "Without a clone it stops with `source-dir-missing`.") in _read(REPO / "docs" / "troubleshooting.md")
+
+
+def test_the_gate_closes_the_baseline_tree():
+    """[C] replaces it by the tree of the new ref, [X] ends the run, and [S] goes on reading it."""
+    close = 'first run `uv run {sourceTreeHelper} close --tree "{source_tree}"`'
+    ready = _flow(_slice(_checkout(), "- **`status` is `ready`", "- **Anything else**"))
+    assert ready.index("when `{source_tree}` is already set") < ready.index(close) < ready.index("Then bind `{source_tree}` ← `tree`")
+    halt = _flow(_slice(_read(CHECKOUT), "**Halt envelope.**", "```bash"))
+    assert f"When `{{source_tree}}` is set (step 1 §5 read the baseline commit into it), {close}" in halt
+    assert "`{source_tree}`" not in _slice(_checkout(), "- **[S]:**", "- **[X]:**")
 
 
 # --------------------------------------------------------------------------
@@ -752,7 +1027,6 @@ def test_skill_md_names_every_stage_and_folder_it_uses():
     assert "**Record for report:**" in _slice(_read(INIT), "### 5b.", "### 6.")
     assert "nextStepFile" not in _frontmatter(CHECKOUT)
     rules = _flow(_slice(skill, "## Workflow Rules", "## Stages"))
-    assert "Once the [C] of `references/upstream-checkout.md` has bound `{source_tree}`" in rules
     assert ("step 1's gates (manifest-vs-link, only when the `active` link's version has no provenance map and the "
             "manifest's has one; upstream-drift; baseline confirm) also record theirs") in rules
     assert "§5b has bound" not in rules and "init.md §5b" not in skill
