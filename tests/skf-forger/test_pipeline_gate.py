@@ -452,6 +452,20 @@ def test_a_clean_audit_of_a_current_skill_passes_over_us_ts_and_ex(tmp_path):
     assert mod.current_skill(**folders)["name"] == "demo"
 
 
+def test_a_clean_skip_says_when_upstream_was_not_checked(tmp_path):
+    """A skill with no clone to ask through read CLEAN on every `maintain` run, and nothing said that a newer upstream
+    would not show. An envelope that holds no `upstream_moved` at all gets the message of before."""
+    unasked = " The audit did not check whether upstream moved."
+    folders = current_project(tmp_path)
+    for moved, added in ((None, unasked), (False, "")):
+        d = decide("AS", as_envelope("CLEAN", upstream_moved=moved, upstream_ref=None), next_code="US")
+        assert (d["decision"], d["skip"], d["message"]) == ("skip", "US", "No drift detected: skipping update." + added)
+        d = decide("AS", as_envelope("CLEAN", upstream_moved=moved, upstream_ref=None), next_code="US", **folders)
+        assert (d["decision"], d["skip"], d["message"]) == ("skip", "US TS EX", CURRENT_MESSAGE + added)
+    for severity in ("MINOR", "CRITICAL"):
+        assert unasked not in decide("AS", as_envelope(severity, upstream_moved=None), next_code="US")["message"]
+
+
 def test_a_tier_file_written_at_the_verdicts_time_still_counts_as_unchanged(tmp_path):
     folders = current_project(tmp_path, tier_at=TESTED)
     assert decide("AS", as_envelope("CLEAN"), next_code="US", **folders)["skip"] == "US TS EX"

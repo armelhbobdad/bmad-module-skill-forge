@@ -98,11 +98,14 @@ Append to {outputFile}:
 
 ### Workflow Recommendation
 
-{IF {next_workflow} is update-skill:}
+{IF `audit_ref_source` is `source-folder`:}
+**Not compared with the skill's own commit.** This run did not read the commit the skill was built from, `{baseline_commit_short}`: it compared the skill with the source folder as it was, at `{audit_commit_short}`. That commit alone can account for any drift above, so do not update the skill for it yet: audit it again once its own commit can be read. The warning `baseline_tree_unavailable` in this run's result says what kept it from being read.
+
+{IF {next_workflow} is update-skill, and `audit_ref_source` is not `source-folder`:}
 **Recommended:** Run `[US] Update Skill`{ with `--target-ref {upstream_ref}`, when the frontmatter's `upstream_moved` is true}{ to apply the Priority Actions above, when that table has rows}.
 
 {IF the frontmatter's `upstream_moved` is true:}
-**Upstream moved.** The skill is built from `{baseline_ref}` and upstream is now at `{upstream_ref}`{; this audit read `{upstream_ref}`, when `audit_ref_source` is `checkout-latest`; this audit read SKF's clone at `{audit_commit_short}`, when it is `source-folder`; this audit read the baseline, otherwise}. Run `[US] Update Skill` with `--target-ref {upstream_ref}`, so the update compares the ref upstream moved to rather than the one the skill is pinned to.
+**Upstream moved.** The skill is built from `{baseline_ref}` and upstream is now at `{upstream_ref}`{; this audit read `{upstream_ref}`, when `audit_ref_source` is `checkout-latest`; this audit read the source folder at `{audit_commit_short}`, when it is `source-folder`; this audit read the baseline, otherwise}. Run `[US] Update Skill` with `--target-ref {upstream_ref}`, so the update compares the ref upstream moved to rather than the one the skill is pinned to.
 
 {IF the frontmatter's `audit_ref_source` is `checkout-latest` (the [C] of `upstream-checkout.md` audited a newer upstream ref than the baseline) or its `upstream_moved` is true:}
 **Version preservation (non-destructive).** `update-skill` keeps the audited version (`{audited_version}`) unchanged, writes the new version in a folder of its own beside it, leaving the previous version on disk, and repoints the skill's `active` link at it. On the next export, the prior version's export-manifest entry becomes `status: archived`, its files kept for rollback. Do **not** recommend `skf-drop-skill` + `skf-create-skill` for a version bump: that destroys the prior version's artifacts.
@@ -116,7 +119,7 @@ Append to {outputFile}:
 {IF `{auditDataFolder}/stack-citations.json` exists (a code-mode stack), and there is a finding or a `beside_score`:}
 **Recommended:** Read the tables of the Structural Drift section. When a change there matters to the skill, run `[SS] Create Stack Skill` to build the stack again from the project as it is now: `[US] Update Skill` does not take a stack.
 
-{IF only MEDIUM or LOW findings, and {next_workflow} is null, and no `stack-citations.json`:}
+{IF only MEDIUM or LOW findings, and {next_workflow} is null, and no `stack-citations.json`, and `audit_ref_source` is not `source-folder`:}
 **Optional:** Minor drift detected. Manual updates sufficient, or run `[US] Update Skill` for automated remediation.
 
 {IF CLEAN, with `stack-citations.json`:}

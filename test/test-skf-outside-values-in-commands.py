@@ -409,7 +409,7 @@ FOLDERS = frozenset({
     "<source folder>", "<source root>", "<staging-skill-dir>", "<summary_path>", "<that file>", "<the JSON>",
     "<the brief>", "<the path's scan root>", "<the runner's JSON>", "<tree>", "{analysis_doc}", "{applyResult}",
     "{architecture_doc_path}", "{architecture_doc}", "{auditDataFolder}", "{backupFile}", "{batchFile}",
-    "{batchMapFile}", "{batchOutputPath}", "{batchResultsFile}", "{batch_dir}", "{briefFile}", "{brief_file}",
+    "{baseline_record}", "{batchMapFile}", "{batchOutputPath}", "{batchResultsFile}", "{batch_dir}", "{briefFile}", "{brief_file}",
     "{brief_path}", "{bundleFile}", "{campaignWorkspacePath}", "{cccGitHygieneHelper}", "{ccc_root}",
     "{checkWorkspaceDriftHelper}", "{claimsLedgerFile}", "{co_imports_json}", "{component_scan}", "{components_json}",
     "{composeEntriesFile}", "{content_file}", "{context_file_1}", "{context_file_2}", "{context_file}",

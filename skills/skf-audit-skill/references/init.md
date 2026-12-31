@@ -191,32 +191,48 @@ If `{legacy_stack_provenance}` is true: log a note that this stack uses the v1 p
 
 **Every other skill** uses `{source_root}`, which §4's normalize call extracted. `{baseline_commit}` and `{baseline_ref}` are already populated by §4. If `{source_root}` is null in the projection (a map create-skill wrote records none), fall back to `{recorded_source_root}` (§3). If `{baseline_commit}` is null in the projection, fall back to `metadata.source_commit`. `{baseline_ref}` may be a tag, branch, `HEAD`, or `"local"`.
 
-**The baseline commit.** SKF keeps one clone per repository, so building another skill can have moved it off this skill's commit; and a skill that Quick tier read from github.com records a web address, not a folder. Set `{source_tree}` and `{baseline_unread}` to null. Skip the rest of this for a stack, and for a skill whose `{source_root}`, `{baseline_commit}` or `{baseline_ref}` is null or whose `{baseline_ref}` is `local`: a skill of a local folder is compared with its folder as it is. For any other skill, use `{checkWorkspaceDriftHelper}` (SKF's `skf-check-workspace-drift.py` helper under the module root) and `{sourceTreeHelper}` (SKF's `skf-source-tree.py` helper under the module root; it stays bound for the rest of the run):
+**The baseline commit.** SKF keeps one clone per repository, so building another skill can have moved it off this skill's commit; and a skill that Quick tier read from github.com records a web address, not a folder. Set `{source_tree}` and `{baseline_unread}` to null. Skip the rest of this for a stack, and for a skill whose `{source_root}` or `{baseline_commit}` is null or whose `{baseline_ref}` is `local`: a skill of a local folder is compared with its folder as it is. For any other skill, use `{checkWorkspaceDriftHelper}` (SKF's `skf-check-workspace-drift.py` helper under the module root) and `{sourceTreeHelper}` (SKF's `skf-source-tree.py` helper under the module root; it stays bound for the rest of the run).
 
-1. **`{source_root}` is a folder this run can read:** from `{project-root}`, run:
+1. **Is the source folder at that commit?** When `{source_root}` is no folder this run can read, go on with item 2; but when `{baseline_ref}` is null and `{source_root}` is a path, not a web address, the folder may have been one of the user's own: bind `{baseline_unread}` ← `no-ref` and `{why}` ← "the skill records no ref, so the missing folder may be one of your own", and go on with **Validate**. When it is a folder, bind `{baseline_record}` to the file that records the commit, `{provenanceMap}`, or `{resolved_skill_package}/metadata.json` when the map records none, and from `{project-root}` run:
 
    ```bash
-   uv run {checkWorkspaceDriftHelper} "{source_root}" --metadata "{resolved_skill_package}/metadata.json" --allow-drift
+   uv run {checkWorkspaceDriftHelper} "{source_root}" --metadata "{baseline_record}" --allow-drift
    ```
 
-   On `overridden`, the folder is at another commit: bind `{folder_commit}` ← `head_sha` and `{head_short_sha}` ← `head_short_sha`, leave its `halt_message` unshown (it speaks to Update Skill), and run:
+   On any `status` but `overridden`, and when the command fails or prints no JSON, the audit reads the folder as it is: go on with **Validate**. On `overridden`, the folder is at another commit: bind `{folder_commit}` ← `head_sha` and `{head_short_sha}` ← `head_short_sha`, leave its `halt_message` unshown (it speaks to Update Skill), and run:
 
    ```bash
    uv run {sourceTreeHelper} classify --metadata "{resolved_skill_package}/metadata.json" --source-root "{source_root}"
    ```
 
-   When its `usable` is true, the folder is SKF's clone: go on with item 2. On any other result of either command, the audit reads the folder as it is: go on with **Validate**.
-2. **The folder is SKF's clone at another commit, or there is no such folder:** read the baseline commit into a private tree of this run's own. When `{baseline_commit}` is 40 hex digits, bind `{baseline_sha}` to it and `{tree_timeout}` to `100`, or to a little under your shell tool's limit when that is longer than two minutes, and give the command a shell timeout longer than `{tree_timeout}`. From `{project-root}`, run, with `--source-root` only when there is a folder:
+   - **`usable` is true:** the folder is SKF's clone. Go on with item 2.
+   - **`usable` is false:** the folder is not SKF's clone, so the audit reads it as it is. When `{baseline_ref}` is set, bind `{baseline_unread}` ← `not-skf-clone` and `{why}` ← "the folder is not SKF's clone of the repository"; when it is null, the skill may be one of a local folder, so bind neither. Go on with **Validate**.
+   - **The helper is missing, or the command fails or prints no JSON:** bind `{baseline_unread}` ← `helper-unavailable` and `{why}` ← what failed. Go on with **Validate**.
+2. **Read that commit into a private tree of this run's own.** The command takes a full commit only. Bind `{baseline_sha}`, in lower case, to:
+   - `{baseline_commit}`, when it is 40 hex digits
+   - what `git -C "{source_root}" rev-parse --verify '{short_commit}^{commit}'` prints, when `{baseline_commit}` is 7 to 39 hex digits (`{short_commit}`), `{source_root}` is a folder, and the 40 hex digits it prints begin with them
+
+   With neither, run nothing more: bind `{baseline_unread}` ← `short-commit` and `{why}` ← "the skill records `{baseline_commit}`, which this run cannot complete to a full commit", and go on with **Validate**. Otherwise bind `{tree_timeout}` to `100`, or to a little under your shell tool's limit when that is longer than two minutes, and give the command a shell timeout longer than `{tree_timeout}`. From `{project-root}`, run, with `--source-root` only when `{source_root}` is a folder:
 
    ```bash
    uv run {sourceTreeHelper} resolve --metadata "{resolved_skill_package}/metadata.json" [--source-root "{source_root}"] --target-ref='{baseline_sha}' --timeout "{tree_timeout}"
    ```
 
    Display each entry of its `warnings`, then:
-   - **`status` is `ready`:** bind `{source_tree}` ← `tree`. Leave `{source_root}` as it is: §5b asks the remote through SKF's clone, and §6 then binds it to the tree.
-   - **Anything else:** no tree was opened. Bind `{baseline_unread}` ← the `reason` of an `unavailable` result, `skipped`, `short-commit` (`{baseline_commit}` is not 40 hex digits, so nothing was run) or `helper-unavailable` (a missing helper, or a command that fails or prints no JSON), and `{why}` ← its `message`, else that code in your words.
+   - **`status` is `ready` and `source_commit` is `{baseline_sha}`:** bind `{source_tree}` ← `tree`. §5b asks the remote through SKF's clone, so leave `{source_root}` as it is when it is a folder; when it is none, bind it to `clone` unless that is null. §6 then binds it to the tree.
+   - **Anything else:** bind `{baseline_unread}` ← the code of the row below, and `{why}` ← the `message` it printed, else that row in your words.
 
-**Validate:** With no `{source_tree}`, confirm the source directory exists and is accessible. If it is missing or unreadable → HALT with **exit 3**, `halt_reason: "source-dir-missing"`, phase `init:source-dir`, `"path": "{source_root}"`: "The source of `{skill_name}`, `{source_root}`, is not a folder this run can read{, and the commit the skill was built from could not be read in its place: {why}, when `{baseline_unread}` is set}{, and the skill does not record both the commit and the ref it was built from, so nothing can be read in its place, when `{baseline_commit}` or `{baseline_ref}` is null}."
+   | What came back | Code |
+   |---|---|
+   | `unavailable` | its `reason` |
+   | `skipped`: the source is no remote repository | `skipped` |
+   | `ready` at another commit: first run `uv run {sourceTreeHelper} close --tree "<tree>"` | `other-ref` |
+   | a missing helper, or a command that fails or prints no JSON | `helper-unavailable` |
+
+**Validate:** With no `{source_tree}`, confirm the source directory exists and is accessible. If it is missing or unreadable → HALT with **exit 3**, `halt_reason: "source-dir-missing"`, phase `init:source-dir`, `"path": "{source_root}"`: "The source of `{skill_name}`, `{source_root}`, is not a folder this run can read." Add the sentence that applies:
+
+- `{baseline_unread}` is set: "The commit it was built from could not be read in its place: {why}."
+- `{baseline_commit}` is null: "The skill records no commit that could be read in its place."
 
 ### 5b. Detect Upstream Drift
 
@@ -240,10 +256,10 @@ Never compare refs by hand. Bind from its JSON `latest_tag` ← `latest_tag`, `r
 
 ### 6. Create Drift Report
 
-**What the later steps read.** When `{source_tree}` is set, bind `{source_root}` ← `{source_tree}`; `source_path` below stays the recorded one. When it is null and `{baseline_unread}` is set, the audit reads SKF's clone at another commit than the skill's:
+**What the later steps read.** When `{source_tree}` is set, bind `{source_root}` ← `{source_tree}`; `source_path` below stays the recorded one. When it is null and `{baseline_unread}` is set, the audit reads the source folder at another commit than the skill's:
 
 - set `audit_ref` and `audit_commit` to `{folder_commit}`, and `audit_ref_source = "source-folder"`
-- display "Could not read `{baseline_commit_short}`, the commit `{skill_name}` was built from ({why}), so this audit compares the skill with `{source_root}` as it is, at `{head_short_sha}`. That commit alone can account for the drift it reports."
+- display "This audit does not compare `{skill_name}` with `{baseline_commit_short}`, the commit it was built from ({why}). It compares the skill with `{source_root}` as it is, at `{head_short_sha}`. That commit alone can account for the drift it reports."
 - run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "baseline_tree_unavailable: <code>, read {head_short_sha} instead"`, the code being `{baseline_unread}`
 
 Create `{outputFile}` from `{templateFile}`:

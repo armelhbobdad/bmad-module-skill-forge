@@ -17,9 +17,10 @@ SHA prefix matching and skip-paths for non-git workspaces. This script bakes
 the dispatch in. test-skill runs the same guard (`--workflow test-skill`,
 one call per repository of a stack skill), update-skill's
 load-baseline.md §6b runs it with --allow-drift on a local folder to read
-the commit the folder is on, which the update records, and audit-skill asks
-the `upstream` command below whether the remote moved past the skill's
-commit.
+the commit the folder is on, which the update records. audit-skill's step 1
+runs it with --allow-drift to learn whether the source folder is at the
+skill's commit (it reads status, head_sha and head_short_sha), and asks the
+`upstream` command below whether the remote moved past that commit.
 
 git runs with the git location variables (GIT_DIR, GIT_INDEX_FILE, ...)
 removed from its environment. A git hook or `git rebase --exec` exports
@@ -37,8 +38,9 @@ Inputs:
   source_root       Filesystem path to the workspace under test (a leading
                     `~/` is the home folder, so the `git -C` the messages
                     print always names the absolute path).
-  --metadata        The skill's metadata.json, whose `source_commit` and
-                    `source_ref` are the two values below: a step passes
+  --metadata        The skill's metadata.json, or its provenance map, whose
+                    `source_commit` and `source_ref` are the two values
+                    below: a step passes
                     the file, so its command need not hold them. A stack
                     skill records one of each per repository, and the pair
                     read is the one under <source-root> as given.
