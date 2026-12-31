@@ -44,7 +44,7 @@ Compare current source code state against the provenance map to produce a comple
 ## Rules
 
 - Focus only on detecting and classifying changes: extract only what Category B's diff reads (step 3 reuses it), and merge nothing
-- Run §2.1's categories in order, A, then B, then C: each reads the one before. Fan Category B's reading out in parallel batches (Pattern 4) only when its file list is long
+- Run §2.1's categories in order, A, then B, then C: each reads the one before.
 - When a helper is not bound, read it again from this file's frontmatter: `{emitEnvelopeHelper}` and `{runStateHelper}`.
 
 ## Steps
@@ -96,7 +96,7 @@ Bind `{brief_path}` ← `{run_dir}/skill-brief.yaml` when that copy exists (reco
 
 #### 2.0 Change-Detection Excludes
 
-`promoted_docs_new[]` (reconcile-scope.md §1b) holds documents that reach the provenance map as `file_entries[]` rows through step 5's `apply`, never through code extraction. Category A leaves each out with `--exclude-file`: it is in scope and not yet in the map, so it would read as ADDED, and step 3 would make ghost entries of it. A path a `file_entries[]` row already names needs none: Category A never lists one, and Category D compares its hash.
+`promoted_docs_new[]` (reconcile-scope.md §1b) holds documents that reach the provenance map as `file_entries[]` rows through step 5's `apply`, never through code extraction. Category A leaves each out with `--exclude-file`: it is in scope and not yet in the map, so it would read as ADDED, and step 3 would make ghost entries of it.
 
 #### 2.1 Categories A, B and C, in Order
 
@@ -142,14 +142,14 @@ Pass `--provenance-map` whenever load-baseline.md §4 found one; `--brief` (as r
    uv run {buildChangeManifestHelper} baseline-gaps \
        --provenance-map "{provenance_map_path}" \
        --extraction "{run_dir}/extraction.json" \
-       --files "{run_dir}/modified-files.json" \
+       --files "{run_dir}/category-a.json" \
        --source-root "{source_root}" \
        -o "{run_dir}/baseline-gaps.json"
    ```
 
-   It writes `{"gaps": [{name, file, line, entry, export_type}], "unchecked": [{name, file, export_type}]}`: in `gaps[]` each entry of a modified file that no export of `{run_dir}/extraction.json` holds and whose file still declares it, at its line (a member by its own class or one of the file it extends), and in `unchecked[]` each such entry no rule can check (in a file neither Python nor TS/JS or that the rule will not read, such as a test file; a dotted module name; or a member the file neither declares nor proves gone), which step 2 reads by eye. A member in neither list is gone. Never add a gap or drop one by eye. On exit 1 (an unreadable input or a `skf-verify-provenance-completeness.py` beside it that cannot be loaded), no JSON, or the helper is missing: HALT with status `blocked` (halt procedure: `phase: "detect-changes:category-b"`, its stderr as `reason`).
+   It writes `{"gaps": [{name, file, line, entry, export_type}], "unchecked": [{name, file, export_type}]}`: in `gaps[]` each entry of a modified file, or of a moved one (looked up at its new path, the item's `file`; the map holds it at `old_file`), that no export of `{run_dir}/extraction.json` holds and whose file still declares it, at its line (a member by its own class or one of the file it extends), and in `unchecked[]` each such entry no rule can check (in a file neither Python nor TS/JS or that the rule will not read, such as a test file; a dotted module name; or a member the file neither declares nor proves gone), which step 2 reads by eye, or that the file may pass on from a package (`passed_on`: its `export * from` line). A member in neither list is gone. Never add a gap or drop one by eye. On exit 1 (an unreadable input or a `skf-verify-provenance-completeness.py` beside it that cannot be loaded), no JSON, or the helper is missing: HALT with status `blocked` (halt procedure: `phase: "detect-changes:category-b"`, its stderr as `reason`).
 
-2. **What the recipes do not record.** Workers, in parallel batches (Pattern 4) when the list is long, read the modified and added files and each return ONLY `{"exports": [...]}`, with no prose and no fences. For each function export the runner found whose `params` it left null (it could not read the signature): `export_name` and `source_file` as it wrote them, with `params` (each parameter as the source writes it, `name: type`, the form the map's `params` hold, and a Python def's `/` and bare `*` markers as items of their own where the def writes them) and `return_type` (null when there is none), read at its `source_line`. For each export it could not find (a name `entry_point_diff.extraction_gaps[]` lists, a name `{run_dir}/baseline-gaps.json` lists in `gaps[]`, a form Known Limitation #11 in `{extractionPatternsData}` lists, an export of a file `file_issues[]` names or that was read by eye): the same, plus `export_type`, `source_line`, `confidence: T1-low` and `extraction_method: source-read`. Record a baseline gap at its `file` and `line` (`source_line`), with, as `export_type`, its `export_type` while the declaration there still has that kind, else the kind it has now (a `variable` now declared by a `def` is a `function`), and the declaration's kind when the gap gives none; `params` and `return_type` as the declaration writes them, null when it has none (a module, an alias or a variable); leave out a member's receiver (`self`, `cls`, `this`) unless the entry's `params` in `{provenance_map_path}` hold it. For each `unchecked[]` entry, read its file by eye and record it the same way, at the line that declares it, only when the file still declares it. A class member counts when its own class or one it extends declares it, here or in the file that class is imported from (open it; start from the file the map cites for the class when this one does not name it), never when only an unrelated class does: record it at the entry's own recorded file, at the line that declares it or, when another file does, names its class, with the kind, `params` and `return_type` of the member's own declaration, wherever it is: only `source_file` and `source_line` stay with the entry. Record each name and file once: when a file read by eye whole (at Quick tier, or when the runner could not run or left the file unread) holds a name a gap or an `unchecked[]` entry lists, that read's record stands and the gap adds none. Write the union of their `exports` arrays to `{run_dir}/export-details.json`.
+2. **What the recipes do not record.** Workers, in parallel batches (Pattern 4) when the list is long, read the modified, added and moved files and each return ONLY `{"exports": [...]}`, with no prose and no fences. For each function export the runner found whose `params` it left null (it could not read the signature): `export_name` and `source_file` as it wrote them, with `params` (each parameter as the source writes it, `name: type`, the form the map's `params` hold, and a Python def's `/` and bare `*` markers as items of their own where the def writes them) and `return_type` (null when there is none), read at its `source_line`. For each export it could not find (a name `entry_point_diff.extraction_gaps[]` lists, a name `{run_dir}/baseline-gaps.json` lists in `gaps[]`, a form Known Limitation #11 in `{extractionPatternsData}` lists, an export of a file `file_issues[]` names or that was read by eye): the same, plus `export_type`, `source_line`, `confidence: T1-low` and `extraction_method: source-read`. Record a baseline gap at its `file` and `line` (`source_line`), with, as `export_type`, its `export_type` while the declaration there still has that kind, else the kind it has now (a `variable` now declared by a `def` is a `function`), and the declaration's kind when the gap gives none; `params` and `return_type` as the declaration writes them, null when it has none (a module, an alias or a variable); leave out a member's receiver (`self`, `cls`, `this`) unless the entry's `params` in `{provenance_map_path}` hold it. For each `unchecked[]` entry, read its file by eye and record it the same way, at the line that declares it, only when the file still declares it; record one with `passed_on` at that `line` with the entry's own `export_type`, `params` and `return_type`, since no file here shows whether the package still has it. A class member counts when its own class or one it extends declares it, here or in the file that class is imported from (open it; start from the file the map cites for the class when this one does not name it), never when only an unrelated class does: record it at the entry's own recorded file, at the line that declares it or, when another file does, names its class, with the kind, `params` and `return_type` of the member's own declaration, wherever it is: only `source_file` and `source_line` stay with the entry. Record each name and file once: when a file read by eye whole (at Quick tier, or when the runner could not run or left the file unread) holds a name a gap or an `unchecked[]` entry lists, that read's record stands and the gap adds none. Write the union of their `exports` arrays to `{run_dir}/export-details.json`.
 
 3. **The diff.** Use `{structuralDiffHelper}` (SKF's `skf-structural-diff.py` helper under the module root) and, from `{project-root}`, run:
 
@@ -192,19 +192,6 @@ uv run {hashContentHelper} compare "{source_root}" \
 ```
 
 On exit 1, no JSON, or the helper is missing: HALT with status `blocked` (halt procedure: `phase: "detect-changes:category-d"`, its stderr as `reason`).
-
-The helper emits:
-
-```json
-{
-  "comparisons": [
-    {"source_file": "...", "classification": "UNCHANGED|MODIFIED_FILE|DELETED_FILE",
-     "stored_hash": "sha256:...", "current_hash": "sha256:..."|null,
-     "current_size_bytes": N|null}, ...
-  ],
-  "stats": {"total": N, "unchanged": U, "modified": M, "deleted": D}
-}
-```
 
 A map with no `file_entries` field, or a null one (a skill with no script, asset or promoted document, or a map written before the field existed), tracks no file: the comparison lists no row and the set difference below subtracts nothing.
 
@@ -277,12 +264,12 @@ SKF_JSON
 **Apply decision:**
 
 - **[C] Continue:** unless the headless branch above appended its record, append `scope_reconciliation_post: {trigger: "deletion-ratio", ratio: X, decision: "continue"}` to `{run_dir}/evidence-records.jsonl` the same way, and proceed to §3.
-- **[B] Brief:** HALT with status `halted-for-brief-refinement` (halt procedure: `phase: "detect-changes:deletion-ratio"`, `reason: "the user chose to refine the brief's scope: {deleted_export_count} of {total_provenance_exports} exports deleted"`). Display: `"Halting update-skill. Re-run skf-brief-skill to refine scope for {skill_name}, then re-run skf-update-skill."` The change manifest is discarded: no partial writes.
-- **[A] Audit:** HALT with status `halted-for-audit` (halt procedure: `phase: "detect-changes:deletion-ratio"`, `reason: "the user chose to audit the new surface first"`). Display: `"Halting update-skill. Run skf-audit-skill against {skill_name} to map the new surface: its drift report will feed reconcile-scope.md §1c on the next update-skill run."` The change manifest is discarded.
+- **[B] Brief:** HALT with status `halted-for-brief-refinement` (halt procedure: `phase: "detect-changes:deletion-ratio"`, `reason: "the user chose to refine the brief's scope: {deleted_export_count} of {total_provenance_exports} exports deleted"`). Display: `"Halting update-skill. Re-run skf-brief-skill to refine scope for {skill_name}, then re-run skf-update-skill."`
+- **[A] Audit:** HALT with status `halted-for-audit` (halt procedure: `phase: "detect-changes:deletion-ratio"`, `reason: "the user chose to audit the new surface first"`). Display: `"Halting update-skill. Run skf-audit-skill against {skill_name} to map the new surface: its drift report will feed reconcile-scope.md §1c on the next update-skill run."`
 
 ### 3. Build Change Manifest
 
-Hand the helper files and the category JSON to the helper, which takes Category A from the classify output, maps the diff onto Category B, and takes each Category C pair out of the lists it was found in:
+Hand the helper files and the category JSON to the helper, which takes Category A from the classify output, maps the diff onto Category B, lists as deleted each entry of a moved file that step 2's files no longer hold at the new path, and takes each Category C pair out of the lists it was found in:
 
 ```bash
 uv run {buildChangeManifestHelper} build \
@@ -291,6 +278,7 @@ uv run {buildChangeManifestHelper} build \
     [--category-c "{run_dir}/category-c.json"] \
     [--ccc-pairs "{run_dir}/ccc-pairs.json"] \
     [--file-compare "{run_dir}/category-d-compare.json" --provenance-map "{provenance_map_path}"] \
+    [--extraction "{run_dir}/extraction.json"] [--export-details "{run_dir}/export-details.json"] \
     [--new-files "{run_dir}/new-files.json"] \
     --input "{run_dir}/categories.json" \
     > "{run_dir}/change-manifest.json"

@@ -298,7 +298,7 @@ class TestCategoryDFromFiles:
 
     @pytest.mark.parametrize("args, message", [
         (("--file-compare", "compare.json"), "--file-compare needs --provenance-map"),
-        (("--provenance-map", "map.json"), "--provenance-map goes with --file-compare"),
+        (("--provenance-map", "map.json"), "--provenance-map goes with --file-compare or --extraction"),
     ], ids=["compare-without-map", "map-without-compare"])
     def test_the_compare_and_the_map_go_together(self, tmp_path: Path, args: tuple, message: str) -> None:
         for name in ("compare.json", "map.json"):
@@ -5591,8 +5591,9 @@ class TestBaselineGaps:
         assert [g["name"] for g in json.loads(paths["out"].read_bytes())["gaps"]] == [
             "__version__", "visualize", "add", "session", "pipelines"]
 
-    @pytest.mark.parametrize("verifier", [None, "raise RuntimeError('broken install')\n", "def other():\n    pass\n"],
-                             ids=["missing", "raises", "no-baseline-gaps"])
+    @pytest.mark.parametrize("verifier", [None, "raise RuntimeError('broken install')\n", "def other():\n    pass\n",
+                                          "def baseline_gaps():\n    pass\n"],
+                             ids=["missing", "raises", "no-baseline-gaps", "no-package-stars"])
     def test_a_verifier_that_cannot_load_is_an_error(self, tmp_path: Path, verifier: str | None) -> None:
         """Unlike gap-records' spot-checks, baseline-gaps never goes on without the verifier: an empty list would
         read every runner-skipped name as deleted. The step HALTs on its exit 1 (detect-changes:category-b)."""
@@ -5610,13 +5611,14 @@ class TestBaselineGaps:
         assert not paths["out"].exists()
 
     @pytest.mark.parametrize("bad, content, message", [
-        ("files", b'{"nope": 1}', "must hold a JSON array of paths"),
+        ("files", b'{"nope": 1}', "must hold a JSON array of paths or classify's output"),
+        ("files", b'{"category_a": {"modified": null}}', "must hold a JSON array of paths or classify's output"),
         ("extraction", b'{"nope": 1}', "has no `exports` array"),
         ("extraction", b"null", "has no `exports` array"),
         ("map", b"[]", "must hold a JSON object"),
         ("map", b'{"entries": {"a": 1}}', "provenance `entries` must be an array"),
         ("root", None, "is not a folder"),
-    ], ids=["files", "extraction", "extraction-null", "map", "map-entries", "root"])
+    ], ids=["files", "files-classify", "extraction", "extraction-null", "map", "map-entries", "root"])
     def test_an_input_it_cannot_use_exits_1(self, tmp_path: Path, bad: str, content: bytes | None,
                                             message: str) -> None:
         paths = _cognee_run(tmp_path)
@@ -5649,6 +5651,200 @@ class TestBaselineGaps:
         assert _baseline_gaps(paths).returncode == 0
         assert json.loads(paths["out"].read_bytes())["unchecked"] == [
             {"name": "_X", "file": "docs in rust/lib.rs", "export_type": "constant"}]
+
+
+class TestAMovedFileKeepsItsEntries:
+    """An update looked at no map entry of a file that only moved: what the runner never reports (a class member, a
+    dunder) left the map with no DELETED_EXPORT and no warning."""
+
+    PY = ("from .base import Far\n\n__all__ = []\n\n\nclass App:\n    def update(self):\n        pass\n\n\n"
+          "class Sub(Far):\n    pass\n")
+    TS = "export class App {\n  update(): void {}\n}\nexport { impl as shown };\nconst impl = 1;\n"
+
+    @staticmethod
+    def _run(tmp_path: Path, old: str, new: str, text: str, entries: list, runner: list, read: tuple = ()) -> dict:
+        """One update in which `old` only moved to `new`: the gaps, the manifest, the new map and its warnings.
+        `runner` is what the recipe runner reports at `new`, `read` the unchecked names the reader finds there."""
+        def put(name: str, data: object) -> Path:
+            (tmp_path / name).write_text(json.dumps(data), encoding="utf-8")
+            return tmp_path / name
+
+        path = tmp_path / "src" / new
+        path.parent.mkdir(parents=True)
+        path.write_bytes(text.encode("utf-8"))
+        rows = [{"export_name": n, "export_type": kind, "source_file": old, "source_line": line, "params": ["kept"],
+                 "return_type": None, "note": n, **extra} for n, kind, line, extra in entries]
+        paths = {"map": put("map.json", {"entries": rows}), "root": tmp_path / "src", "out": tmp_path / "gaps.json",
+                 "extraction": put("extraction.json", {"exports": [
+                     {"export_name": n, "export_type": kind, "source_file": new, "source_line": line, "params": None,
+                      "return_type": None, "extraction_method": "ast-grep", "confidence": "T1"}
+                     for n, kind, line in runner]}),
+                 "files": put("category-a.json", {"category_a": {"modified": [], "added": [], "deleted": []},
+                                                  "moved_files": [{"old_path": old, "new_path": new}]})}
+        result = _baseline_gaps(paths)
+        assert result.returncode == 0, result.stderr
+        gaps = json.loads(paths["out"].read_bytes())
+        details = put("details.json", {"exports": [
+            {"export_name": g["name"], "source_file": g["file"], "export_type": g["export_type"], "params": None,
+             "return_type": None, "source_line": g.get("line", 1), "confidence": "T1-low",
+             "extraction_method": "source-read"}
+            for g in gaps["gaps"] + [u for u in gaps["unchecked"] if u["name"] in read]]})
+        built = _run_cli("build", "--category-a", str(paths["files"]), "--provenance-map", str(paths["map"]),
+                         "--extraction", str(paths["extraction"]), "--export-details", str(details), stdin="{}")
+        assert built.returncode == 0, built.stderr
+        manifest = json.loads(built.stdout)
+        doc, summary = mod.apply_update(
+            update_type="incremental", provenance={"entries": rows}, manifest=manifest, skill_name="lib",
+            extraction=json.loads(paths["extraction"].read_bytes()), details=json.loads(details.read_bytes()),
+            test_report_run_id=None, **BLOCK)
+        return {"gaps": gaps, "manifest": manifest, "map": doc["entries"], "warnings": summary["warnings"]}
+
+    PY_ENTRIES = [("App", "class", 6, {}), ("App.update", "method", 7, {}), ("App.never", "method", 6, {}),
+                  ("__all__", "variable", 3, {}), ("app", "module", 1, {}), ("Sub", "class", 11, {}),
+                  ("Sub.far", "method", 11, {}), ("Sub.lost", "method", 11, {})]
+    PY_RUNNER = [("App", "class", 6), ("Sub", "class", 11)]
+
+    def test_what_the_file_still_declares_keeps_its_entry_and_the_rest_reads_as_deleted(self, tmp_path: Path) -> None:
+        out = self._run(tmp_path, "pkg/app.py", "pkg/core/main.py", self.PY, self.PY_ENTRIES, self.PY_RUNNER,
+                        read=("Sub.far",))
+        where = {"file": "pkg/core/main.py", "old_file": "pkg/app.py"}
+        assert out["gaps"]["gaps"] == [
+            {"name": "App.update", "line": 7, "entry": None, "export_type": "method", **where},
+            {"name": "__all__", "line": 3, "entry": None, "export_type": "variable", **where}]
+        # the base stands in another file, so the reader opens it: it finds `far` and not `lost`
+        assert out["gaps"]["unchecked"] == [{"name": n, "export_type": "method", **where} for n in ("Sub.far", "Sub.lost")]
+        kept = {e["export_name"]: e for e in out["map"]}
+        assert {n: (e["source_file"], e["source_line"]) for n, e in kept.items()} == {
+            "App": ("pkg/core/main.py", 6), "App.update": ("pkg/core/main.py", 7), "__all__": ("pkg/core/main.py", 3),
+            "Sub": ("pkg/core/main.py", 11), "Sub.far": ("pkg/core/main.py", 1)}
+        assert kept["App.update"]["note"] == "App.update" and kept["App.update"]["params"] == ["kept"]
+        # gone: never declared there, a module named after the old file, and the member no base declares
+        (item,) = out["manifest"]["per_file"]
+        assert (item["status"], item["file_path"], item["old_path"]) == ("MOVED", "pkg/core/main.py", "pkg/app.py")
+        assert item["exports_affected"] == [
+            {"name": n, "change_type": "DELETED_EXPORT", "old_line": line, "new_line": None, "old_file": "pkg/app.py"}
+            for n, line in (("App.never", 6), ("app", 1), ("Sub.lost", 11))]
+        assert out["manifest"]["counts"]["exports_deleted"] == out["manifest"]["total_export_changes"] == 3
+        assert not [w for w in out["warnings"] if "entry removed" in w]
+
+    def test_a_typescript_file_and_a_name_the_runner_reports_as_exposed(self, tmp_path: Path) -> None:
+        entries = [("App", "class", 1, {}), ("App.update", "method", 2, {}), ("App.never", "method", 1, {}),
+                   ("impl", "variable", 5, {"reexported_as": "shown"})]
+        out = self._run(tmp_path, "src/app.ts", "src/core/app.ts", self.TS, entries,
+                        [("App", "class", 1), ("shown", "variable", 4)])
+        assert [(g["name"], g["line"]) for g in out["gaps"]["gaps"]] == [("App.update", 2)]
+        (item,) = out["manifest"]["per_file"]
+        assert [c["name"] for c in item["exports_affected"]] == ["App.never"]  # `impl` is held as `shown`
+        assert {e["export_name"] for e in out["map"]} == {"App", "App.update", "shown"}
+        assert not [w for w in out["warnings"] if "entry removed" in w]
+
+    def test_deletion_ratio_and_a_build_with_no_map_stay_as_they_were(self, tmp_path: Path) -> None:
+        for name, data in (("a.json", {"category_a": {}, "moved_files": [{"old_path": "a.py", "new_path": "b.py"}]}),
+                           ("map.json", {"entries": [{"export_name": "A.x", "source_file": "./a.py"}]}),
+                           ("null.json", {"entries": None}), ("x.json", {"exports": []})):
+            (tmp_path / name).write_text(json.dumps(data), encoding="utf-8")
+        at = {name: str(tmp_path / f"{name}.json") for name in ("a", "map", "null", "x")}
+
+        def deleted(*args: str) -> int:
+            result = _run_cli("build", "--category-a", at["a"], *args, stdin="{}")
+            assert result.returncode == 0, result.stderr
+            return json.loads(result.stdout)["counts"]["exports_deleted"]
+
+        assert deleted("--provenance-map", at["map"], "--extraction", at["x"]) == 1
+        assert deleted("--extraction", at["x"]) == 0  # degraded mode: no map
+        assert deleted("--provenance-map", at["null"], "--extraction", at["x"]) == 0
+        ratio = _run_cli("deletion-ratio", "--category-a", at["a"], "--provenance-map", at["map"], stdin="{}")
+        assert json.loads(ratio.stdout)["deleted_export_count"] == 0
+
+    @pytest.mark.parametrize("rows, warned", [([], ["A.x", "A.y"]), (["A.x"], ["A.y"])], ids=["none", "one"])
+    def test_a_renamed_file_no_lookup_read_names_each_entry_it_loses(self, rows: list, warned: list) -> None:
+        """Category C pairs an edited file after the lookup ran, so no step looked its members up."""
+        old = {"entries": [_entry("A", "a.py", 1), _entry("A.x", "a.py", 2), _entry("A.y", "a.py", 3),
+                           _entry("_I", "a.py", 4, reexported_as="I")]}
+        extraction = {"exports": [_runner("A", "b.py", 1), _runner("I", "b.py", 4)]}
+        manifest = {"per_file": [{"file_path": "b.py", "old_path": "a.py", "status": "MOVED", "exports_affected": [
+            {"name": n, "change_type": "DELETED_EXPORT", "old_line": 2, "new_line": None} for n in rows]}]}
+        doc, summary = mod.apply_update(update_type="incremental", provenance=old, manifest=manifest, skill_name="lib",
+                                        extraction=extraction, test_report_run_id=None, **BLOCK)
+        assert {e["export_name"] for e in doc["entries"]} == {"A", "I"}
+        assert [w for w in summary["warnings"] if "entry removed" in w] == [
+            f"provenance: {n} in a.py: no extraction record at b.py, where the file moved, entry removed" for n in warned]
+
+
+class TestANameAPackageStarPassesOn:
+    """storybook 10.3.5 to 11.0.7: `src/spy.ts` passes the types of `@vitest/spy` on with `export type * from`, and
+    the update read each one the map cites there as a deleted export."""
+
+    BEFORE = ("import {\n  type Mocked,\n} from '@vitest/spy';\n\nexport type * from '@vitest/spy';\n\n"
+              "export type Own = 1;\nexport function fn(): void {}\n")
+    AFTER = ("import {\n  type MockOption,\n  type Mocked,\n} from '@vitest/spy';\n\n// what follows is not ours\n"
+             "export type * from '@vitest/spy';\n\nexport function fn(): void {}\n")
+    LINE = {"line": 7, "module": "@vitest/spy"}
+
+    @staticmethod
+    def _git(root: Path, *args: str) -> str:
+        return subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                               "-c", "core.autocrlf=false", *args],
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    def _unchecked(self, tmp_path: Path, after: str, entry: dict, *, known: bool = True, new: str = "src/spy.ts",
+                   root: str = "repo") -> tuple[list, list]:
+        """(gaps, unchecked) for one map entry of src/spy.ts, written at BEFORE's commit, when the file holds `after`."""
+        repo, src = tmp_path / "repo", tmp_path / root
+        (src / "src").mkdir(parents=True)
+        self._git(repo, "init", "-q")
+        (src / "src" / "spy.ts").write_bytes(self.BEFORE.encode("utf-8"))
+        self._git(repo, "add", "-A")
+        self._git(repo, "commit", "-qm", "before")
+        commit = self._git(repo, "rev-parse", "HEAD")
+        (src / "src" / "spy.ts").unlink()
+        (src / new).write_bytes(after.encode("utf-8"))
+        moved = [] if new == "src/spy.ts" else [{"old_path": "src/spy.ts", "new_path": new}]
+        paths = {"map": tmp_path / "map.json", "extraction": tmp_path / "x.json", "files": tmp_path / "a.json",
+                 "root": src, "out": tmp_path / "gaps.json"}
+        paths["map"].write_text(json.dumps({"source_commit": commit if known else "0" * 40, "entries": [
+            {"export_type": "type", "source_file": "src/spy.ts", "extraction_method": "source-read", **entry}]}),
+            encoding="utf-8")
+        paths["extraction"].write_text(json.dumps({"exports": [
+            {"export_name": "fn", "source_file": new, "source_line": 9}]}), encoding="utf-8")
+        paths["files"].write_text(json.dumps({"category_a": {"modified": [] if moved else [new]},
+                                              "moved_files": moved}), encoding="utf-8")
+        result = _baseline_gaps(paths)
+        assert result.returncode == 0, result.stderr
+        out = json.loads(paths["out"].read_bytes())
+        return out["gaps"], out["unchecked"]
+
+    @pytest.mark.parametrize("line", [5, 2], ids=["cited-at-the-star", "cited-at-the-import"])
+    @pytest.mark.parametrize("known", [True, False], ids=["commit-read", "commit-not-read"])
+    def test_a_name_the_file_passes_on_is_unchecked(self, tmp_path: Path, line: int, known: bool) -> None:
+        assert self._unchecked(tmp_path, self.AFTER, {"export_name": "Mocked", "source_line": line}, known=known) == (
+            [], [{"name": "Mocked", "file": "src/spy.ts", "export_type": "type", "passed_on": self.LINE}])
+
+    def test_a_moved_file_and_a_source_folder_below_the_repository(self, tmp_path: Path) -> None:
+        entry = {"export_name": "Mocked", "source_line": 5}
+        assert self._unchecked(tmp_path / "1", self.AFTER, entry, new="src/kept.ts")[1] == [
+            {"name": "Mocked", "file": "src/kept.ts", "export_type": "type", "passed_on": self.LINE,
+             "old_file": "src/spy.ts"}]
+        # `Own` was declared in the file, which git reads below the source folder too
+        own = {"export_name": "Own", "source_line": 7}
+        assert self._unchecked(tmp_path / "2", self.AFTER, own, root="repo/code") == ([], [])
+        assert self._unchecked(tmp_path / "3", self.AFTER, own, new="src/kept.ts") == ([], [])
+
+    @pytest.mark.parametrize("after, entry, known", [
+        (AFTER, {"export_name": "Own", "source_line": 7}, True),
+        (AFTER, {"export_name": "Own", "source_line": 7, "extraction_method": "ast-grep"}, False),
+        (AFTER.replace("export type *", "// export type *"), {"export_name": "Mocked", "source_line": 5}, True),
+        (AFTER.replace("export type * from '@vitest/spy'", "export type * from './spy-types'"),
+         {"export_name": "Mocked", "source_line": 5}, True),
+        (AFTER, {"export_name": "helpers", "source_line": 1, "export_type": "module"}, True),
+    ], ids=["declared-before", "matched-by-the-runner", "star-gone", "relative-star", "module"])
+    def test_a_name_the_file_dropped_still_reads_as_deleted(self, tmp_path: Path, after: str, entry: dict,
+                                                            known: bool) -> None:
+        assert self._unchecked(tmp_path, after, entry, known=known) == ([], [])
+
+    def test_a_name_the_runner_holds_under_its_target_is_not_listed(self, tmp_path: Path) -> None:
+        entry = {"export_name": "_fn", "source_line": 8, "reexported_as": "fn"}
+        assert self._unchecked(tmp_path, self.AFTER, entry) == ([], [])
 
 
 class TestAnInheritedMemberKeepsItsLine:

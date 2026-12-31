@@ -2925,6 +2925,21 @@ _JS_STAR_LINE_RE = re.compile(
 )
 
 
+def _star_module(text: str, code: str) -> str | None:
+    """The module a TS/JS line's `export *` or `export type *` statement names, None for any other line: `text`
+    is the line as written, `code` the same one without its comments."""
+    match = _JS_STAR_LINE_RE.fullmatch(code.strip()) if _is_column_0(text) else None
+    return match.group(2) if match else None
+
+
+def package_stars(lines: list[str]) -> list[tuple[int, str]]:
+    """(line, module) of each `export *` or `export type *` statement of a TS/JS file whose module is no relative
+    path: the names it passes on stand in a package, not in the file. For skf-build-change-manifest.py's
+    `baseline-gaps`."""
+    return [(number, module) for number, (text, code) in enumerate(zip(lines, _js_code_lines(lines)), start=1)
+            if (module := _star_module(text, code)) is not None and not module.startswith((".", "/"))]
+
+
 def _star_line(entry: dict, source_root: Path) -> str | None:
     """The module the `export *` or `export type *` statement at an entry's
     cited TS/JS line names, else None (#1070): the line as written at
@@ -2941,11 +2956,7 @@ def _star_line(entry: dict, source_root: Path) -> str | None:
     lines = _read_lines(source_root / rel)
     if lines is None or not 1 <= line <= len(lines):
         return None
-    if not _is_column_0(lines[line - 1]):
-        return None
-    code = _js_code_lines(lines)[line - 1].strip()
-    match = _JS_STAR_LINE_RE.fullmatch(code)
-    return match.group(2) if match else None
+    return _star_module(lines[line - 1], _js_code_lines(lines)[line - 1])
 
 
 # The folders and files the `defined_at` walk leaves out, judged

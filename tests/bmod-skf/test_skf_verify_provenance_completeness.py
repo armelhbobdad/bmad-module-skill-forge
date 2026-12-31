@@ -3655,6 +3655,12 @@ class TestClassifyStale:
         assert out["entries"] == [{"source_file": rel, "source_line": line, "line_check": "checked",
                                    "definition_lines": [], **({"star": star} if star else {})}]
 
+    def test_package_stars_are_the_star_lines_whose_module_is_a_package(self) -> None:
+        text = self.STAR_TS + "export * from './near';\nexport * from '../up';\nexport * from '/abs';\nexport * from '.';\n"
+        assert mod.package_stars(text.split("\n")) == [
+            (4, "@vitest/spy"), (5, "x"), (6, "x"), (12, "x"), (13, "x")]
+        assert mod.package_stars([]) == []
+
     def test_a_star_line_with_no_rule_or_beside_a_file_less_entry(self, tmp_path: Path, capsys) -> None:
         """A file no rule checks, and an entry no rule checks (a `module` one), get no `star`; an `unchecked` name
         (another entry has no file) keeps it on the entry at the star line."""
