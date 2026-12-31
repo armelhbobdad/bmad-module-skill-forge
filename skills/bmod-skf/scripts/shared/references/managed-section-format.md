@@ -81,7 +81,7 @@ Workflows that resolve context files through `resolve-targets`: `export-skill/st
 
 `skf-rebuild-managed-sections.py "{context_file}" check` reports the case of each context file as `case`, and the case picks the write. Both writes take only the body between the markers, as `assemble` stages it:
 
-- **Create** (no file): `insert`, which creates the file with the section. Export's create case for a `CLAUDE.md` beside an `AGENTS.md` (`check` gives `hides_agents_md: true`) runs `insert --import-agents-md`, which writes an `@AGENTS.md` line above the section, so Claude Code keeps reading `AGENTS.md`.
+- **Create** (no file): `insert`, which creates the file with the section. Export's create case for a `CLAUDE.md` beside an `AGENTS.md` (`check` gives `hides_agents_md: true`) runs `insert --import-agents-md`, which writes an `@AGENTS.md` line above the section, so Claude Code keeps reading `AGENTS.md`. A `CLAUDE.md` that is a link into another folder gets no such line (`check` gives `import_refused`), and Export warns.
 - **Append** (a file with no `<!-- SKF:BEGIN` marker): `insert`, which adds the section at the end of the file.
 - **Regenerate** (a file with a section): `replace`, which swaps the old section for the new one and writes both markers itself.
 - **Malformed** (a `<!-- SKF:BEGIN` with no `<!-- SKF:END -->` closing it): HALT and leave the file untouched. `check` names the line; the user restores the end marker, or deletes the stray begin marker, and re-runs.
