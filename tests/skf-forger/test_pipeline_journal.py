@@ -1719,8 +1719,8 @@ def test_the_texts_say_that_the_result_holds_the_steps_warnings():
 @pytest.mark.parametrize("provenance,code", [({"entries": []}, "SS acme-stack"),
                                              ({"constituents": []}, "SS acme-stack mode=compose")])
 def test_the_step_call_names_create_stack_skill_for_a_stack(chain, provenance, code):
-    """The folders Pipeline Mode passes reach the gate after AS and after an AN redirect: the message names SS, the
-    decision and the chain's own steps stay."""
+    """The folders Pipeline Mode passes reach the gate after AS and after an AN redirect: the message names SS and the
+    decision stays. The chain stops before the US step (test_stack_chain.py)."""
     package = chain.skills / "acme-stack" / "1.0.0" / "acme-stack"
     for path, value in ((package / "metadata.json", {"name": "acme-stack", "version": "1.0.0", "skill_type": "stack",
                                                      "generated_by": "create-stack-skill"}),
@@ -1732,7 +1732,7 @@ def test_the_step_call_names_create_stack_skill_for_a_stack(chain, provenance, c
     folders = ("--forge-data-folder", chain.forge, "--skills-output-folder", chain.skills, "--sidecar", chain.sidecar)
     chain.start("maintain acme-stack")
     out = chain.envelope("AS", envelope("AS", skill_name="acme-stack", drift_score="MINOR"), *folders)
-    assert (out["gate"]["decision"], out["next"]["code"]) == ("continue", "US")
+    assert (out["gate"]["decision"], out["next"]) == ("continue", None)
     assert out["gate"]["message"].endswith(f": run {code} in place of US, with the inputs the stack was built with.")
     chain.start(FORGE_AUTO)
     line = _merged(envelope_payload("AN"), {"status": "redirect", "redirect_to": "US", "skill_name": "acme-stack",
@@ -2023,11 +2023,12 @@ def test_a_gate_that_cannot_load_records_nothing(chain, monkeypatch, tmp_path):
 
 
 def test_the_journal_loads_the_gate_only_when_a_step_needs_it():
-    """forge-status.py imports the journal: the gate loads in `step --envelope` for a gated code, never at
-    import (a gate gone missing breaks no import and no other step, above)."""
+    """forge-status.py imports the journal: the gate loads in `step --envelope` for a gated code, and before a US to
+    say whether its skill is a stack, never at import (a gate gone missing breaks no import and no other step, above)."""
     source = _read(SCRIPT)
     calls = [m.start() for m in re.finditer(r"(?<!def )_load_gate\(\)", source)]
-    assert len(calls) == 1 and source.index("def cmd_step") < calls[0] < source.index("def _claim_result_path")
+    places = [source.index(f"def {name}(") for name in ("_stop_for_a_stack", "cmd_step", "_claim_result_path")]
+    assert len(calls) == 2 and places[0] < calls[0] < places[1] < calls[1] < places[2]
 
 
 def test_step_prints_the_decision_it_recorded(chain):
@@ -2153,7 +2154,9 @@ def test_the_gated_codes_and_decisions_are_the_gates():
 def test_the_repair_routes_table_is_the_scripts():
     rows = _table(_section(_read(CONTRACTS), "### Repair Routes"))
     table, actions, by_hand = {}, {}, {}
-    for codes, reasons, repair, user_action, pickup in rows:
+    [stack] = [row for row in rows if row[2] == f"`{mod.REBUILD}`"]  # by the skill, not by a reason of REPAIRS
+    assert stack[0] == "AS, US, TS" and stack[3].replace("`", "") == mod.USER_ACTIONS[mod.REBUILD]
+    for codes, reasons, repair, user_action, pickup in (row for row in rows if row is not stack):
         where = None if pickup == "no resume" else "next" if pickup.startswith("the step after") else "same"
         if where == "same":
             assert pickup.startswith(codes), pickup
@@ -2166,7 +2169,7 @@ def test_the_repair_routes_table_is_the_scripts():
     assert table == mod.REPAIRS
     stops = {reason for reason, route in mod._load_loop().ROUTES.items() if route == "stop"}
     assert by_hand == {("TS", reason): mod.BY_HAND for reason in {"fail"} | stops}  # a FAIL a repair loop ended on
-    assert actions == mod.USER_ACTIONS
+    assert {**actions, mod.REBUILD: mod.USER_ACTIONS[mod.REBUILD]} == mod.USER_ACTIONS
     fail = next(r for r in rows if r[1] == "`FAIL`")
     assert "`US <skill> --from-test-report`" in fail[3]
     assert mod.REPAIR_STEPS == {"update-from-test-report": ("US", ("--from-test-report",))}
@@ -2242,9 +2245,9 @@ def test_the_pipeline_state_table_names_every_journal_field(chain):
     rows = _table(_section(_read(CONTRACTS), "## Pipeline State"))
     fields = [name for row in rows for name in re.findall(r"`([a-z_]+)`", row[0])]
     chain.start("TS[cognee] EX --repair=gaps")
-    assert fields == list(chain.data())
+    assert fields == [*chain.data(), "rebuild"]  # which only a chain stopped for a stack skill has (test_stack_chain.py)
     chain.start("QS TS EX")  # the repair loop's field is in no other chain
-    assert fields == [*chain.data(), "repair"]
+    assert fields == [*chain.data(), "repair", "rebuild"]
 
 
 def test_the_step_shape_is_the_one_the_contracts_show():
