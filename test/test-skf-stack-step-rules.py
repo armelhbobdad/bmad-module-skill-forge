@@ -2702,8 +2702,8 @@ def test_the_stack_name_names_every_path_and_envelope():
     holders = {path.relative_to(STACK).as_posix(): _read(path).count("{project_name}-stack")
                for path in sorted(STACK.rglob("*.md"))
                if "{project_name}-stack" in _read(path) or "{project}-stack" in _read(path)}
-    # Only the default itself, in step 1 §0 and the contract, names the old form.
-    assert holders == {"references/invocation-contract.md": 1, "references/init.md": 1}, holders
+    # Only the default itself, in step 1 §0 and the contract, and what step 1 says of it name the old form.
+    assert holders == {"references/invocation-contract.md": 1, "references/init.md": 3}, holders
     # Every staged halt payload names the stack by {stack_name}; the emitter types no other name.
     for path in sorted(REFS.glob("*.md")):
         for payload in re.findall(r'`(\{"phase": "<phase>".*?\})`', _read(path)):
@@ -2731,6 +2731,7 @@ def test_every_envelope_carries_the_quality_score():
     pytest.param("a" * 60, 1, id="66-chars-with-suffix"),
     pytest.param("acme--web", 1, id="two-hyphens"),
     pytest.param("Acme-web", 1, id="upper-case"),
+    pytest.param("-foo", 1, id="leading-hyphen"),
 ])
 def test_the_stack_name_check_runs_as_written(given, verdict):
     # Step 7's pre-commit check refuses these names for the stack's folder, which
@@ -2738,8 +2739,8 @@ def test_the_stack_name_check_runs_as_written(given, verdict):
     init = _read(INIT)
     zero = _sections(_body(init))["0"]
     assert _helper_script(init, "frontmatterValidator") == FRONTMATTER
-    call = _call(zero, "frontmatterValidator", "--check-name")
-    assert call.strip() == "uv run {frontmatterValidator} --check-name '{stack_name}'"
+    [call] = [line for line in _fence_lines(zero) if "--check-name" in line]
+    assert call.strip() == "uv run {frontmatterValidator} --check-name='{stack_name}'"
     stack_name = given if given.endswith("-stack") else f"{given}-stack"
     argv = _argv(call, "frontmatterValidator", {"{stack_name}": stack_name})
     result = subprocess.run([sys.executable, str(FRONTMATTER), *argv], capture_output=True, text=True)
@@ -2800,7 +2801,10 @@ def test_step_1_names_a_changed_default_once_and_an_earlier_stack():
     assert "When neither the input nor a bare name gave the name" in zero
     # No new stop: without the helper, or with an older one, the run goes on as it did.
     assert "go on with the name unchecked, as step 7 checks it again" in zero
-    assert init.count("This stack is named `{stack_name}`, since the project's name, `{project_name}`, is not a skill name") == 1
+    # Of the stack's name, not of the project's: one of 59 to 64 characters can be a skill name itself.
+    assert init.count("This stack is named `{stack_name}`, since `{project_name}-stack` is not a skill name.") == 1
+    assert "{when `{stack_name}` is `{project_name}-stack`: , or leave the name out: SKF then makes a valid one of the " \
+           "project's name}" in zero
     [changed] = [line for line in zero.splitlines() if line.startswith("- **`changed` is true, with a `name`:**")]
     assert "say once, in one line" in changed and "workflow_warnings" not in changed
     [earlier] = [line for line in zero.splitlines() if line.startswith("- **`earlier_stack` is not null:**")]
@@ -4422,7 +4426,7 @@ def test_step_1_reads_the_published_stack():
     assert _helper_script(init, "skillInventory") == INVENTORY
     zero = _sections(_body(init))["0"]
     phase_1 = _paragraph(zero, "**Ownership, phase 1.**")
-    assert zero.index("--check-name '{stack_name}'") < zero.index("**Ownership, phase 1.**")
+    assert zero.index("--check-name='{stack_name}'") < zero.index("**Ownership, phase 1.**")
     assert "`{skill_group}` (`{skills_output_folder}/{stack_name}/`)" in phase_1
     (binds,) = [p for p in zero.split("\n\n") if p.startswith("Bind `{write_verdict}`")]
     for token in ("`{prior_active_version}` ← `write_check.marked_active_version`",

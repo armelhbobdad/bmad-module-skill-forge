@@ -601,21 +601,57 @@ class TestDefaultStackName:
         self._stack(tmp_path, "my-app-stack")
         assert mod.check_default_stack_name("my_app", str(tmp_path))["earlier_stack"] == "my_app-stack"
 
-    def test_a_stack_whose_active_version_cannot_be_read_is_not_named(self, tmp_path):
+    @staticmethod
+    def _unlink(link):
+        try:
+            link.unlink()
+        except OSError:
+            link.rmdir()  # a Windows junction
+
+    @pytest.mark.parametrize("left", [None, "1.0.0"], ids=["no-link", "text-file"])
+    def test_an_earlier_stack_with_no_usable_active_link_is_named(self, tmp_path, left):
+        # A failed link only warned, and a Git checkout without symbolic links leaves a text file in its place.
+        self._stack(tmp_path, "my_app-stack")
+        active = tmp_path / "my_app-stack" / "active"
+        self._unlink(active)
+        if left:
+            active.write_text(left, encoding="utf-8")
+        assert mod.check_default_stack_name("my_app", str(tmp_path))["earlier_stack"] == "my_app-stack"
+
+    def test_a_stack_whose_version_has_no_metadata_is_not_named(self, tmp_path):
         self._stack(tmp_path, "my_app-stack")
         (tmp_path / "my_app-stack" / "2.0.0" / "my_app-stack").mkdir(parents=True)
         active = tmp_path / "my_app-stack" / "active"
-        for link_to in (None, "2.0.0"):  # no active version, then one without metadata.json
-            try:
-                active.unlink()
-            except OSError:
-                active.rmdir()  # a Windows junction
-            if link_to:
-                self._link(active, link_to)
-            assert mod._inventory().scan_inventory(str(tmp_path))["skills"][0]["skf_skill"] is True
-            assert mod.check_default_stack_name("my_app", str(tmp_path))["earlier_stack"] is None
-            if not link_to:
-                self._link(active, "1.0.0")
+        self._unlink(active)
+        self._link(active, "2.0.0")
+        assert mod._inventory().scan_inventory(str(tmp_path))["skills"][0]["skf_skill"] is True
+        assert mod.check_default_stack_name("my_app", str(tmp_path))["earlier_stack"] is None
+
+    @pytest.mark.parametrize("locked", ["earlier-stack", "another-link", "skills-folder"])
+    def test_a_folder_that_cannot_be_read_costs_no_name(self, tmp_path, locked):
+        import os
+        skills, other = tmp_path / "skills", tmp_path / "other" / "tool"
+        self._stack(skills, "my_app-stack")
+        other.mkdir(parents=True)
+        if locked == "another-link":
+            self._link(skills / "tool", str(other))
+        folder = {"earlier-stack": skills / "my_app-stack", "another-link": other.parent, "skills-folder": skills}[locked]
+        folder.chmod(0)
+        try:
+            if os.access(folder, os.R_OK):
+                pytest.skip("this user reads every folder")
+            assert mod.check_default_stack_name("my_app", str(skills)) == {
+                **mod.check_name("my-app-stack"), "changed": True, "earlier_stack": None}
+        finally:
+            folder.chmod(0o755)
+
+    def test_an_error_in_the_lookup_costs_no_name(self, tmp_path, monkeypatch):
+        def refused(*_):
+            raise PermissionError(13, "Permission denied")
+
+        monkeypatch.setattr(mod, "earlier_stack", refused)
+        assert mod.check_default_stack_name("my_app", str(tmp_path)) == {
+            **mod.check_name("my-app-stack"), "changed": True, "earlier_stack": None}
 
     def test_one_folder_under_both_names_is_no_earlier_stack(self, tmp_path):
         # macOS and Windows ignore case, so the new name finds the old folder: to remove the "old" stack would remove

@@ -175,7 +175,7 @@ Each workflow is also a skill you can run directly, without Ferris: `/skf-init-f
 
 **Halts:** SS stops with exit `3` (`helper-missing`) when a shared helper it needs is missing, with exit `2` (`empty-scope`) when a headless run finds no library in scope (pass `scope_overrides` with `<name>: include` for each library the stack should cover), and with exit `2` (`unknown-verdict-token`) when a Verify Stack report holds a verdict token outside the schema's set.
 
-**Safety:** Writes the stack only into the folder `stack_name` names (by default `<project>-stack`) when SKF generated it, or a new one; otherwise it stops with exit `5` (`not-skf-output` or `flat-layout`) at its first step, before counting or writing anything, and checks the version folder it writes again before writing. Compose-mode loads only the skills SKF generated.
+**Safety:** Writes the stack only into the folder `stack_name` names (by default `<project>-stack`, or a skill name made of it) when SKF generated it, or a new one; otherwise it stops with exit `5` (`not-skf-output` or `flat-layout`) at its first step, before counting or writing anything, and checks the version folder it writes again before writing. Compose-mode loads only the skills SKF generated.
 
 **Agent:** Ferris (Architect mode)
 

@@ -2147,7 +2147,9 @@ def test_stack_skill_documents_its_inputs_run_state_and_result_fields():
         assert token in reruns, token
     assert "`prior_kept`" not in state and "already published" not in state
     safety = _paragraph(section, "**Safety:**")
-    assert "the folder `stack_name` names (by default `<project>-stack`) when SKF generated it" in safety
+    assert "the folder `stack_name` names (by default `<project>-stack`, or a skill name made of it) when SKF generated " \
+           "it" in safety
+    assert "(`<project_name>-stack`, or a skill name made of it)" in _read(GETTING_STARTED)
     workflows = _read(WORKFLOWS)
     assert "or a skill name made of it when that is none, which SS tells you: `my_app` gives `my-app-stack`" in workflows
     assert "So does a headless run with no `stack_name` when SS can make no skill name of the project's name" in workflows

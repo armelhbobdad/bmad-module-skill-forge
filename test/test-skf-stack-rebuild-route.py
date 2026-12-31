@@ -197,7 +197,8 @@ def test_the_name_of_a_stack_without_the_ending_is_taken_as_it_stands(tmp_path):
             "names) lists it under `skills` with `skf_skill` true, and the `metadata.json` in its `active_path` has "
             "`skill_type` `\"stack\"`. Any other bare name that the run does not take for `skills` or "
             "`project_path` (`SS hono` can name a library, `SS apps/web` a folder), such as one the helper fails on or does "
-            "not list, does not name the stack: say in one line \"SKF could not confirm `{the name}` as a stack it made, so this run uses the stack "
+            "not list, does not name the stack: once the **Default name** call below has bound `{stack_name}`, say in one "
+            "line \"SKF could not confirm `{the name}` as a stack it made, so this run uses the stack "
             "name `{stack_name}`.\" and append `{step: \"step-01\", severity: \"warn\", code: \"stack-name-not-used\", "
             "message: <that line>}` to `workflow_warnings[]`. When the input or a bare name gave the bound name, check "
             "it with the name rule step 7's pre-commit check applies to the stack's folder.")

@@ -337,15 +337,19 @@ def default_stack_name(project_name: str) -> str:
 def earlier_stack(skills_folder: str, project_name: str, name: str) -> str | None:
     """`<project_name>-stack` when SKF wrote a stack under it, else None.
 
-    Releases before 1.7.0 checked no name. None too when that folder is the one `name` gives: where the file system
-    ignores case, `MyApp-stack` and `myapp-stack` are one folder, and nothing stays behind.
+    Releases before 1.7.0 checked no name. The version is the one resolve_skill finds, so a stack with no usable
+    `active` link counts too. None when that folder is the one `name` gives: where the file system ignores case,
+    `MyApp-stack` and `myapp-stack` are one folder, and to remove the earlier stack would remove the new one. An export
+    manifest that lists the earlier name keeps that entry beside the new one, and nothing here says so.
     """
     earlier = project_name + STACK_SUFFIX
     inventory = _inventory()
     entry = next(iter(inventory.scan_inventory(skills_folder, skill_filter=earlier).get("skills", [])), None)
-    if entry is None or not entry["skf_skill"] or not entry["active_path"]:
+    if entry is None or not entry["skf_skill"]:
         return None
-    metadata, _ = inventory.read_json_file(Path(entry["active_path"]) / "metadata.json")
+    # The last argument is the forge folder, of which nothing is used here.
+    found = inventory.resolve_skill(skills_folder, earlier, skills_folder)["paths"]["metadata"]["path"]
+    metadata, _ = inventory.read_json_file(found) if found else (None, None)
     if not isinstance(metadata, dict) or metadata.get("skill_type") != "stack":
         return None
     folder = Path(skills_folder) / name
@@ -358,8 +362,13 @@ def check_default_stack_name(project_name: str, skills_folder: str | None = None
     """The default stack name of a project, checked as `check_name` checks a given one."""
     name = default_stack_name(project_name)
     changed = name != project_name + STACK_SUFFIX
-    return {**check_name(name), "changed": changed,
-            "earlier_stack": earlier_stack(skills_folder, project_name, name) if changed and skills_folder else None}
+    earlier = None
+    if changed and skills_folder:
+        try:
+            earlier = earlier_stack(skills_folder, project_name, name)
+        except OSError:  # a folder that cannot be read costs the warning, never the name
+            pass
+    return {**check_name(name), "changed": changed, "earlier_stack": earlier}
 
 
 def validate_frontmatter(
