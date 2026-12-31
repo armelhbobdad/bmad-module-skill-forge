@@ -4053,7 +4053,7 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
                   "- **A stack skill:** its `metadata.json` names no repository and no commit.",
                   "- **A skill built from any other local folder:**",
                   "`source_commit` is the commit its git repository was on, or `null` outside git. Changes you had not committed are read too; "
-                  "when a file the skill cites holds some, its evidence report says so. A folder that git ignores, unless it is a git repository of its own, gets the "
+                  "when a file the skill cites holds some, Create Skill's evidence report says so, and Update Skill's does not. A folder that git ignores, unless it is a git repository of its own, gets the "
                   "commit of the project around it, which holds none of its files.",
                   "- **A skill built from a repository that Create Skill did not clone:** its files were read from GitHub one by one. At Quick tier, they "
                   "come from the default branch, and `source_commit` is the commit GitHub gave for that branch, if it gave one. After a failed clone, they "
@@ -4095,7 +4095,7 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
     why = _slice(_read(DOCS / "why-skf.md"), "## How you check a citation", "\n## ")
     for token in (f"no provenance map and no citations for its exports, and its `source_commit` {ref_only}",
                   "A stack skill (SS) records no repository and no commit in its `metadata.json`",
-                  "`source_commit` is `null` outside git, and the evidence report says when a cited file held changes you had not committed.",
+                  "`source_commit` is `null` outside git, and only Create Skill's evidence report says when a cited file held changes you had not committed.",
                   "the commit Create Skill recorded for it (`source_commit`)",
                   "When Create Skill did not clone the repository, it read the files from GitHub one by one. At Quick tier, they come from the default "
                   "branch, and `source_commit` is the commit GitHub gave for that branch, if it gave one. After a failed clone, they come from the ref Create "
