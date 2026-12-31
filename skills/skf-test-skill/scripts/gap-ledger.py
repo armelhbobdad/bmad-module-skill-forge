@@ -182,9 +182,11 @@ cites (never read; default `metadata.json`):
             name, else `SKILL.md`. One whose `reason` is `unchecked`, or a
             dotted name's `defined`, is told to check and keep it, not to
             remove it, with its `defined_at` when it has one (an `unchecked`
-            dotted name's is the line that sets it on `self`); one with an
-            `unread_classes` is `Not checked by script: {name} (class not
-            read)`, and names each such class. That line is one the --inventory
+            dotted name's is the line that sets it on `self`) and, with
+            `python_class`, as a member that a class of Python itself
+            declares; one with an `unread_classes` is `Not checked by
+            script: {name} (class not read)`, and names each such class.
+            That line is one the --inventory
             result records for the name when it records any (below). With
             --skill-dir, the text gives a line too: the
             first that writes it as an export, the first tier that holds
