@@ -1580,7 +1580,7 @@ def _build_of(skills_output_folder, skill: str) -> str | None:
     """What tells one build of the skill's active version from the next, which may have the same version: the hash of
     its metadata.json, where each build writes its date. None when there is none to read."""
     group = Path(skills_output_folder) / skill
-    for package in (group / "active" / skill, group / "active", group):  # the last for a skill in the flat layout
+    for package in (group / "active" / skill, group):  # the second for a skill in the flat layout
         try:
             return f"sha256:{hashlib.sha256((package / 'metadata.json').read_bytes()).hexdigest()}"
         except OSError:
