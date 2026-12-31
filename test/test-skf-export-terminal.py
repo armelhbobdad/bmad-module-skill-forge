@@ -933,7 +933,7 @@ def test_each_orphan_rule_has_one_home():
 def test_the_exit_4_row_names_the_preview_and_the_clear():
     exit_4 = next(line for line in _read(ENVELOPE).splitlines() if line.startswith("| 4 "))
     assert ("step 3 §4b (the body cannot be built, for example a context file that is not UTF-8 text), §4c "
-            "(`assemble` refuses the snippet draft of a skill of the batch), §6 (the change preview cannot be built) "
+            "(`assemble` refuses the snippet draft of a skill of the batch), §5 (a target is a link that leads out of the project), §6 (the change preview cannot be built) "
             "or §9 (a write fails its check, or an orphaned file's clear fails) → `context-rebuild-failed`") in exit_4
     assert "§3b" not in exit_4, "§3b runs nothing that can fail on a clear"
 
