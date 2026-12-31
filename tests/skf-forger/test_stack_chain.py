@@ -5,7 +5,8 @@ stack, and asks for Create Stack Skill.
 A chain runs through the journal's own commands, on a stack that is on disk, with the envelope each workflow prints:
   - before a US on a stack the chain stops, for a code-mode and a composed stack, given by its name or by a path; the
     US step is `halted` with the reason, and the offer `rebuild-stack` names the SS to run
-  - once SS ran, `reopen` goes on at TS, on the stack by its name, and the chain can end `success`
+  - once SS ran, `reopen` goes on at TS, on the stack by its name, and the chain can end `success`; it refuses the stack
+    the chain stopped on, and a headless resume, which asks nothing, goes on as well once the stack is another build
   - a halt whose offer led to US (AS CRITICAL, TS FAIL, US itself) keeps its reason and gets that offer; so does an audit
     with no baseline, which a stack gets only when it is built again
   - `reopen` makes the same check, so a chain an earlier version parked or stopped gets it too
@@ -16,9 +17,11 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -55,7 +58,8 @@ class Chain(journal.Chain):
     def skill(self, name: str = STACK, *, skill_type="stack", composed=False, by="create-stack-skill") -> str:
         """A skill on disk; returns the code that builds it again when it is a stack."""
         package = self.skills / name / "1.0.0" / name
-        metadata = {"name": name, "version": "1.0.0", "skill_type": skill_type, "generated_by": by}
+        metadata = {"name": name, "version": "1.0.0", "skill_type": skill_type, "generated_by": by,
+                    "generation_date": "2026-03-01T09:00:00Z"}
         held = {"entries": [], **({"constituents": [{"skill_name": "hono"}]} if composed else {})}
         for path, value in ((package / "metadata.json", metadata),
                             (self.forge / name / "1.0.0" / "provenance-map.json", held)):
@@ -64,6 +68,18 @@ class Chain(journal.Chain):
         (package / "SKILL.md").write_text(f"---\nname: {name}\n---\n# {name}\n", encoding="utf-8")
         journal._link_active(self.skills / name / "active", "1.0.0")
         return f"SS {name} mode=compose" if composed else f"SS {name}"
+
+    def built(self, name: str = STACK, version: str = "1.0.0") -> None:
+        """What a run of Create Stack Skill changes: it writes the same version again, or another one, with its date."""
+        group = self.skills / name
+        if version != "1.0.0":
+            shutil.copytree(group / "1.0.0", group / version)
+            active = group / "active"
+            active.unlink() if active.is_symlink() else active.rmdir()  # a junction on Windows
+            journal._link_active(active, version)
+        path = group / version / name / "metadata.json"
+        path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "version": version,
+                                    "generation_date": "2026-03-02T09:00:00Z"}), encoding="utf-8")
 
     def given(self, by: str, name: str = STACK) -> str:
         """The skill as a bracket holds it: its name, or the path of its folder or of its package."""
@@ -75,9 +91,14 @@ class Chain(journal.Chain):
         line = {"AS": as_line, "TS": ts_line, "US": us_line}.get(code, lambda **f: envelope(code, **f))(**fields)
         return self.envelope(code, line, *(self.folders if folders is None else folders), rc=rc)
 
-    def reopened(self, folders: tuple | None = None) -> dict:
+    def reopened(self, folders: tuple | None = None, rc: int = 0) -> dict:
         self.clock.tick()
-        return self.cli("reopen", "--journal", self.journal, *(self.folders if folders is None else folders))
+        return self.cli("reopen", "--journal", self.journal, *(self.folders if folders is None else folders), code=rc)
+
+    def rebuilt(self, name: str = STACK) -> dict:
+        """`reopen` once Create Stack Skill ran."""
+        self.built(name)
+        return self.reopened()
 
     def ended(self) -> dict:
         """The chain's end: what `finish` prints, which `resume` offers again when something is left to resume."""
@@ -146,7 +167,8 @@ def test_the_chain_stops_before_update_skill(chain, invocation, by, composed):
     assert (out["recorded"]["status"], out["next"], out["boundary"], out["handoff"]) == ("completed", None, None, None)
     asked = f"run {run}, {INPUTS}"
     assert out["gate"]["message"].endswith(f": run {run} in place of US, {INPUTS}.")
-    assert list(chain.data())[-1] == "rebuild" and chain.data()["rebuild"] == {"skill": STACK, "run": run, "at": 2}
+    kept = chain.data()["rebuild"]
+    assert list(chain.data())[-1] == "rebuild" and kept == {"skill": STACK, "run": run, "at": 2, "built": kept["built"]}
     assert chain.states() == [("AS", "completed", None), ("US", "halted", f"user-action-required: {asked}"),
                               ("TS", "pending", None), ("EX", "pending", None)]
     done = chain.ended()
@@ -156,7 +178,7 @@ def test_the_chain_stops_before_update_skill(chain, invocation, by, composed):
         "route": f"{asked}, then TS EX", "halted_on": {"index": 1, "code": "US", "reason": done["halt_reason"]},
         "resume_at": {"index": 2, "code": "TS"}, "threshold": None}
     assert chain.offered["skill_name"] == STACK
-    reopened = chain.reopened()
+    reopened = chain.rebuilt()
     assert chain.states()[:2] == [("AS", "completed", None), ("US", "skipped", "rebuild-stack")]
     goes_on_at_ts(chain, reopened)
 
@@ -199,7 +221,7 @@ def test_any_step_before_update_skill_stops_the_chain(chain, by, stops):
         assert chain.record("US")["next"] is None
     done = chain.ended()
     assert (done["pipeline_status"], done["repair"], done["resume_at"]["code"]) == ("partial", "rebuild-stack", "TS")
-    goes_on_at_ts(chain, chain.reopened())
+    goes_on_at_ts(chain, chain.rebuilt())
 
 
 @pytest.mark.parametrize("severity", ["MINOR", "CRITICAL"])
@@ -241,6 +263,7 @@ def test_the_update_of_another_skill_behind_the_audit_is_kept(chain, halt, repai
     chain.start(f"AS[{STACK}] US[hono] TS EX")
     chain.record("AS", **halt)
     assert chain.ended()["repair"] == repair
+    chain.built()
     assert (chain.reopened()["next"]["code"], chain.states()[:2]) == ("US", [left, ("US", "pending", None)])
 
 
@@ -256,7 +279,7 @@ def test_a_critical_audit_keeps_its_halt_and_names_the_rebuild(chain, by, compos
     assert (done["pipeline_status"], done["halt_reason"], done["repair"], done["user_action"], done["route"]) == (
         "failed", "CRITICAL", "rebuild-stack", asked, f"{asked}, then TS EX")
     assert (done["halted_on"]["code"], done["resume_at"]) == ("AS", {"index": 2, "code": "TS"})
-    reopened = chain.reopened()
+    reopened = chain.rebuilt()
     assert chain.states()[:2] == [("AS", "completed", "CRITICAL"), ("US", "skipped", "rebuild-stack")]
     goes_on_at_ts(chain, reopened)
 
@@ -286,7 +309,7 @@ def test_a_failed_test_keeps_its_halt_and_names_the_rebuild(chain, invocation, t
     assert (done["halt_reason"], done["repair"], done["route"], done["threshold"]) == (
         "FAIL", "rebuild-stack", f"run {run}, {INPUTS}, then TS EX{at}", threshold)
     assert done["resume_at"]["code"] == "TS"
-    goes_on_at_ts(chain, chain.reopened())
+    goes_on_at_ts(chain, chain.rebuilt())
 
 
 @pytest.mark.parametrize("gaps,repair", [([], "fix-by-hand"), (["a"], "rebuild-stack")], ids=["score", "blocking-gap"])
@@ -310,6 +333,8 @@ def test_only_an_offer_that_led_to_update_skill_changes_after_a_repair_loop(tmp_
     assert (done["repair"], done["user_action"]) == (repair, f"run {run}, {INPUTS}" if gaps else (
         f"fix by hand what the last test report still lists ({held['line']})"))
     # A person went on, so the next test starts a new loop.
+    if gaps:
+        chain.built("demo")
     assert chain.reopened()["next"]["code"] == "TS" and chain.data()["repair"]["stop"] is None
 
 
@@ -323,7 +348,7 @@ def test_a_chain_that_starts_with_update_skill_still_starts_it(chain, by, compos
     done = chain.ended()
     assert (done["pipeline_status"], done["halt_reason"], done["repair"], done["route"]) == (
         "failed", BLOCKED, "rebuild-stack", f"run {run}, {INPUTS}, then TS EX")
-    goes_on_at_ts(chain, chain.reopened())
+    goes_on_at_ts(chain, chain.rebuilt())
 
 
 @KINDS
@@ -340,7 +365,7 @@ def test_an_audit_with_no_baseline_asks_for_the_rebuild(chain, invocation, steps
     done = chain.ended()
     assert (done["pipeline_status"], done["halt_reason"], done["repair"], done["route"]) == (
         "failed", "no-baseline", "rebuild-stack", f"run {run}, {INPUTS}, then TS EX")
-    reopened = chain.reopened()
+    reopened = chain.rebuilt()
     assert chain.states()[:len(steps)] == steps
     assert chain.data()["history"][0]["reason"] == "no-baseline"
     goes_on_at_ts(chain, reopened)
@@ -376,7 +401,7 @@ def test_reopen_stops_before_the_update_of_another_stack(chain):
     assert (out["next"], out["run"], chain.data()["status"]) == (None, [], "halted")
     done = chain.ended()
     assert (done["pipeline_status"], done["repair"], chain.offered["skill_name"]) == ("partial", "rebuild-stack", STACK)
-    reopened = chain.reopened()
+    reopened = chain.rebuilt()
     assert chain.states()[:2] == [("AS", "completed", "CRITICAL"), ("US", "skipped", "rebuild-stack")]
     goes_on_at_ts(chain, reopened)  # the stack, not the skill the audit named
 
@@ -408,7 +433,7 @@ def test_a_chain_an_earlier_version_left_stops_at_reopen(chain, left):
     assert ("US", "halted", reason) in chain.states()
     done = chain.ended()
     assert (done["halt_reason"], done["repair"], done["resume_at"]["code"]) == (reason, "rebuild-stack", "TS")
-    goes_on_at_ts(chain, chain.reopened())
+    goes_on_at_ts(chain, chain.rebuilt())
 
 
 @pytest.mark.parametrize("left", EARLIER)
@@ -420,6 +445,103 @@ def test_reopen_with_no_folders_goes_on_as_before(chain, left):
         chain.record(code, folders=(), **fields)
     out = chain.reopened(folders=())
     assert (out["next"]["code"], out["run"][0]["code"], chain.data()["status"]) == ("US", "US", "running")
+
+
+# --------------------------------------------------------------------------
+# Whether the stack was built again
+# --------------------------------------------------------------------------
+
+
+def stopped(chain: Chain, how: str) -> None:
+    """A chain on the stack that ended with the offer `rebuild-stack`."""
+    chain.start(f"TS[{STACK}] EX" if how == "failed-test" else f"maintain {STACK}")
+    if how == "failed-test":
+        chain.record("TS", verdict="FAIL")
+    else:
+        chain.record("AS", severity="CRITICAL" if how == "critical" else "MINOR")
+    assert chain.ended()["repair"] == "rebuild-stack"
+
+
+def flat(chain: Chain) -> None:
+    """The stack in the flat layout of SKF's first releases."""
+    group, forge = chain.skills / STACK, chain.forge / STACK
+    active = group / "active"
+    active.unlink() if active.is_symlink() else active.rmdir()  # a junction on Windows
+    for folder, source in ((group, group / "1.0.0" / STACK), (forge, forge / "1.0.0")):
+        for file in source.iterdir():
+            shutil.move(file, folder / file.name)
+        shutil.rmtree(folder / "1.0.0")
+
+
+STOPS = pytest.mark.parametrize("how", ["before-us", "critical", "failed-test"])
+
+
+@KINDS
+@STOPS
+def test_a_resume_refuses_the_stack_the_chain_stopped_on(chain, how, composed):
+    """An outdated stack passes the test it passed before, so the chain would export it."""
+    run = chain.skill(composed=composed)
+    stopped(chain, how)
+    before, offer = chain.journal.read_bytes(), chain.offered
+    out = chain.reopened(rc=1)
+    asked = f"{'review the drift report, then ' if how == 'critical' else ''}run {run}, {INPUTS}"
+    assert (out["status"], out["error"], out["message"]) == (
+        "error", "not-built-again", f"{STACK} was not built again since this chain stopped: {asked}, then resume. To go "
+                                    f"on with the stack as it is, start a new chain, such as `TS[{STACK}] EX`.")
+    assert (chain.journal.read_bytes(), chain.resume()) == (before, offer)
+    assert offer["user_action"] == asked  # so a headless resume ends with user-action-required
+    goes_on_at_ts(chain, chain.rebuilt())
+
+
+@STOPS
+@pytest.mark.parametrize("version", ["1.0.0", "1.1.0"])
+def test_an_offer_asks_for_nothing_once_the_stack_was_built_again(chain, how, version):
+    """A headless resume takes an offer whose `user_action` is null, and an interactive one confirms nothing."""
+    chain.skill()
+    stopped(chain, how)
+    before = chain.journal.read_bytes()
+    chain.built(version=version)
+    for offer in (chain.resume(), chain.resume("--run-id", chain.data()["run_id"])):
+        assert {key: offer[key] for key in ("offer", "repair", "user_action", "route")} == {
+            "offer": "repair", "repair": "rebuild-stack", "user_action": None, "route": "resume at TS: TS EX"}
+    assert chain.journal.read_bytes() == before
+    goes_on_at_ts(chain, chain.reopened())
+
+
+def test_a_flat_stack_goes_on_once_it_was_built_in_a_version_folder(chain):
+    chain.skill()
+    flat(chain)
+    stopped(chain, "before-us")
+    assert chain.reopened(rc=1)["error"] == "not-built-again"
+    chain.skill()
+    chain.built()
+    assert chain.resume()["user_action"] is None
+    goes_on_at_ts(chain, chain.reopened())
+
+
+@pytest.mark.parametrize("gone", ["package", "metadata", "folders-not-passed"])
+def test_a_stack_that_cannot_be_read_goes_on_to_the_test(chain, gone):
+    """Test Skill then says what is wrong. The offer still asks for the rebuild, since nothing shows it was done."""
+    chain.skill()
+    stopped(chain, "before-us")
+    if gone == "package":
+        shutil.rmtree(chain.skills / STACK / "1.0.0")
+    elif gone == "metadata":
+        (chain.skills / STACK / "1.0.0" / STACK / "metadata.json").unlink()
+    assert chain.resume()["user_action"] == f"run SS {STACK}, {INPUTS}"
+    reopened = chain.reopened(folders=() if gone == "folders-not-passed" else None)
+    assert (reopened["repair"], reopened["next"]["code"]) == ("rebuild-stack", "TS")
+
+
+def test_a_chain_an_earlier_version_left_asks_for_a_build_after_its_stop(chain):
+    """Its journal holds no build to compare with until `reopen` stops it."""
+    chain.skill()
+    chain.start(f"maintain {STACK} --split-sessions")
+    chain.record("AS", folders=())
+    chain.built()
+    assert (chain.reopened()["next"], chain.reopened(rc=1)["error"]) == (None, "not-built-again")
+    chain.built(version="1.1.0")
+    goes_on_at_ts(chain, chain.reopened())
 
 
 # --------------------------------------------------------------------------
@@ -477,6 +599,20 @@ def test_a_check_that_cannot_load_loses_no_step(chain, tmp_path, monkeypatch, te
     assert chain.reopened()["next"]["code"] == "US"
 
 
+def test_a_look_up_that_fails_loses_no_step(chain, monkeypatch):
+    chain.skill()
+    chain.start(f"SF US[{STACK}] TS EX")
+
+    def fails(*args):
+        raise PermissionError("no access")
+
+    gate = mod._load_gate()
+    monkeypatch.setattr(gate, "_load_forge_status", lambda: SimpleNamespace(stack_rebuild=fails))
+    monkeypatch.setattr(mod, "_load_gate", lambda: gate)
+    out = chain.record("SF", skf_setup={"status": "success"})
+    assert (out["recorded"]["status"], out["next"]["code"]) == ("completed", "US")
+
+
 # --------------------------------------------------------------------------
 # The cost, and what WS shows
 # --------------------------------------------------------------------------
@@ -529,3 +665,6 @@ def test_the_workflow_status_shows_the_rebuild(chain):
     route = f"run SS {STACK} mode=compose, {INPUTS}, then TS EX"
     assert [(skill["name"], skill["next"]) for skill in shown["skills"]] == [(STACK, route)]
     assert shown["recommended"] == [route]
+    chain.built()
+    shown = status.forge_status(chain.skills, chain.forge, status.SHARED_INVENTORY, chain.run_root, chain.sidecar)
+    assert shown["recommended"] == ["resume at TS: TS EX"]

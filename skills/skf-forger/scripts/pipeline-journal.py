@@ -147,7 +147,8 @@ Subcommands:
            session boundary, whose handed-on values stand). The journal runs
            again, under the session policy --sessions names for this session.
            Before a US on a stack skill the chain stops again, as in `step`:
-           `run` is empty and `next` null.
+           `run` is empty and `next` null. After `rebuild-stack` it refuses
+           (`not-built-again`) while the stack is the one the chain stopped on.
            Prints the steps still to `run`, each with its `skill` and
            `description`, the `sessions` policy, and the `next` entry, the
            first of them. --newest warns of the chains left parked (Which
@@ -306,7 +307,8 @@ the step it stopped on. A halt REPAIRS lists (a quality verdict, a skill
 with no exports, or a step that named no value to hand on, which running
 it again does not change) gets a `repair`, which the user makes first
 unless it is a workflow of its own (USER_ACTIONS). So does a halt that
-leads to US on a stack skill, which Update Skill refuses:
+leads to US on a stack skill, which Update Skill refuses; its `user_action`
+is null, and nothing is left to ask, once the stack was built again:
 
   halted on  reason                        repair                   picks up at
   TS         FAIL                          update-from-test-report  TS, after
@@ -414,6 +416,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import hashlib
 import importlib.util
 import json
 import os
@@ -573,7 +576,8 @@ REPAIRS = {
 # step it repairs, with the journal's skill as its target.
 REPAIR_STEPS = {"update-from-test-report": ("US", ("--from-test-report",))}
 # The repair of a stack skill wherever the chain would run Update Skill on it, which refuses every stack: only the user
-# knows the inputs Create Stack Skill needs. The journal's `rebuild` holds the code to run and where the chain picks up.
+# knows the inputs Create Stack Skill needs. The journal's `rebuild` holds the code to run, where the chain picks up, and
+# what tells the stack it stopped on from the next one built (_build_of).
 REBUILD = "rebuild-stack"
 # The halted step's rule, in REPAIRS' shape, once the repair loop ended with `stop`: the same repair again would not
 # help, so a person goes on, and a headless `resume` in a script's loop ends.
@@ -803,6 +807,8 @@ def _repair_rule(journal: dict, index: int) -> tuple[str, str | None] | None:
 def _user_action(journal: dict, repair: str | None) -> str | None:
     """What the user does before `repair`, with the line that says why the repairs stopped, or None."""
     if repair == REBUILD:
+        if journal["rebuild"].get("done"):
+            return None
         steps = journal["steps"]
         drifted = _reason_key(steps[_first(steps, "halted")]["reason"]) == "critical"
         rebuild = USER_ACTIONS[REBUILD].replace("SS <skill>", journal["rebuild"]["run"])
@@ -1570,6 +1576,25 @@ def _update_behind(journal: dict, index: int) -> bool:
             and _worked_on(journal, index + 1) == _worked_on(journal, index))
 
 
+def _build_of(skills_output_folder, skill: str) -> str | None:
+    """What tells one build of the skill's active version from the next, which may have the same version: the hash of
+    its metadata.json, where each build writes its date. None when there is none to read."""
+    group = Path(skills_output_folder) / skill
+    for package in (group / "active" / skill, group / "active", group):  # the last for a skill in the flat layout
+        try:
+            return f"sha256:{hashlib.sha256((package / 'metadata.json').read_bytes()).hexdigest()}"
+        except OSError:
+            continue
+    return None
+
+
+def _built_again(journal: dict, args) -> bool | None:
+    """Whether the stack the chain stopped for was built again since, or None when that cannot be told."""
+    rebuild = journal.get("rebuild") or {}
+    now = _build_of(args.skills_output_folder, rebuild["skill"]) if rebuild and args.skills_output_folder else None
+    return now != rebuild["built"] if now and rebuild.get("built") else None
+
+
 def _stop_for_a_stack(journal: dict, args, gate=None, skill: str | None = None, result: dict | None = None) -> None:
     """Stop the chain before a US step whose skill is a stack, and note under `rebuild` what its offer names instead.
 
@@ -1592,7 +1617,8 @@ def _stop_for_a_stack(journal: dict, args, gate=None, skill: str | None = None, 
         return
     # Create Stack Skill stands in for the audit and the update; a test runs again.
     resume_at = at if steps[at]["code"] == "TS" else at + (2 if _update_behind(journal, at) else 1)
-    journal["rebuild"] = {"skill": found[0], "run": found[1], "at": resume_at}
+    journal["rebuild"] = {"skill": found[0], "run": found[1], "at": resume_at,
+                          "built": _build_of(args.skills_output_folder, found[0])}
     if steps[at]["status"] == "pending":
         steps[at]["status"] = journal["status"] = "halted"
         steps[at]["reason"] = f"user-action-required: {_user_action(journal, REBUILD)}"
@@ -1924,6 +1950,14 @@ def _choose(found: list, warnings: list) -> dict:
     return result
 
 
+def _look_again(journal: dict, args) -> str | None:
+    """What an offer takes from the disk: whether the stack it asks for was built again, which leaves the user nothing
+    to do (`done`, which no journal keeps), and _drop_replaced, whose line it returns."""
+    if _built_again(journal, args):
+        journal["rebuild"]["done"] = True
+    return _drop_replaced(journal, args)
+
+
 def _resume_run(run_id: str, args) -> dict:
     """The offer of the one chain the caller named, whatever ran since it stopped."""
     if not _RUN_ID_RE.fullmatch(run_id):
@@ -1940,7 +1974,7 @@ def _resume_run(run_id: str, args) -> dict:
                          f"Run {run_id} ended with the pipeline result {record.get('status')} and left no journal.", [])
     if next_action(journal)["offer"] is None:
         return _no_offer("nothing-to-resume", "The journal's chain has nothing left to resume.", [], path)
-    return _offer(path, journal, [], [], _drop_replaced(journal, args))
+    return _offer(path, journal, [], [], _look_again(journal, args))
 
 
 def cmd_resume(args) -> dict:
@@ -1952,7 +1986,7 @@ def cmd_resume(args) -> dict:
         return _no_offer("no-journal", "No stopped pipeline left a journal.", warnings)
     # The newest journal's chain, as one chain alone is offered, and every parked one behind it.
     why = None
-    lines = {path: _drop_replaced(journal, args) for path, journal in found}
+    lines = {path: _look_again(journal, args) for path, journal in found}
     offered = []
     for path, journal in [found[0], *(f for f in found[1:] if is_parked(f[1]))]:
         moved_on = _moved_on(journal, args)
@@ -2032,6 +2066,11 @@ def cmd_reopen(args) -> dict:
     offer = offer_for(journal)
     if offer is None:
         raise JournalError("nothing-to-resume", "The journal's chain has nothing left to resume.")
+    if _built_again(journal, args) is False:
+        skill = journal["rebuild"]["skill"]
+        raise JournalError("not-built-again", f"{skill} was not built again since this chain stopped: "
+                                              f"{_user_action(journal, REBUILD)}, then resume. To go on with the stack "
+                                              f"as it is, start a new chain, such as `TS[{skill}] EX`.")
     rebuild = journal.pop("rebuild", None)
     skills = _load_parser().SKILLS  # before anything changes: a reopen that fails leaves the offer as it was
     steps = journal["steps"]
@@ -2204,7 +2243,8 @@ def _build_parser() -> argparse.ArgumentParser:
                         help="How this session runs the rest of the chain (Sessions in the module docstring).")
     reopen.add_argument("--forge-data-folder",
                         help="With the next one: drop a repair whose test is no longer the newest and test again "
-                             "first, and stop before a US whose skill is a stack.")
+                             "first, stop before a US whose skill is a stack, and refuse a stack that was to be "
+                             "built again and was not.")
     reopen.add_argument("--skills-output-folder", help="The skills output folder, read with the one before.")
     reopen.add_argument("--newest", action="store_true",
                         help="The headless pick named no run id and took the newest chain: warn of each other chain "

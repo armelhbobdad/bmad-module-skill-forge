@@ -117,7 +117,9 @@ TEST_SKILL = "Update Skill refuses every stack"
                  ("report a `message` that names `SS`. `next` is null, too, when the step to come is a US for a stack "
                   "skill, which Update Skill refuses: the journal halted that step before it ran, so start no Update "
                   "Skill and go to step 5, whose `user_action` names the `SS` to run.",
-                  "When `next` is null, the chain stopped again before a US for a stack skill, as in step d: go to step 5."),
+                  "When `next` is null, the chain stopped again before a US for a stack skill, as in step d: go to step 5.",
+                  "An `error` of `not-built-again` means that `SS` has not run since the chain stopped: the journal keeps "
+                  "its offer, so say its `message` in the HALT below."),
                  id="pipeline-mode"),
     pytest.param("skills/bmod-skf/scripts/knowledge/skill-lifecycle.md",
                  ("| User has a stack skill that may be outdated | AS, then SS with the stack's name (and "
@@ -125,8 +127,8 @@ TEST_SKILL = "Update Skill refuses every stack"
                   "A stack skill has no US step, since Update Skill refuses every stack: after an AS that found "
                   "drift, run **SS** with the stack's name (and `mode=compose` for a composed stack, and the "
                   "inputs the stack was built with), then TS \u2192 EX. A chain takes no `mode`, so SS runs on its own: a "
-                  "chain that would go on to US stops before it and asks for that run, and a resume then goes on at TS "
-                  "(or run `TS[<skill>] EX`)."), id="lifecycle"),
+                  "chain that would go on to US stops before it and asks for that run, and a resume goes on at TS "
+                  "once SS has run."), id="lifecycle"),
     pytest.param("skills/bmod-skf/scripts/shared/references/pipeline-contracts.md",
                  ("run `US` on the skill the target already has, or `SS` when it is a stack skill",), id="contracts"),
     pytest.param("docs/workflows.md",
@@ -145,8 +147,9 @@ TEST_SKILL = "Update Skill refuses every stack"
                   "`mode=compose` for a composed one)",
                   "so for a stack `maintain` stops before US, whatever drift AS found, and asks you to run SS.",
                   "For a stack skill, which US refuses, the offer asks you to run `@Ferris SS <name>` first, as "
-                  "[Reruns](#stack-skill-ss) says. Once you have, take the offer, and the pipeline goes on at TS; a script "
-                  "runs `TS[<name>] EX` instead.",
+                  "[Reruns](#stack-skill-ss) says. Once you have, take the offer, with `--headless` too, and the "
+                  "pipeline goes on at TS; it refuses while the stack is still the one it stopped on. To go on without "
+                  "building it again, run `@Ferris TS[<name>] EX`.",
                   "`create-stack-skill` in its place for a stack skill"), id="docs"),
     pytest.param("skills/skf-forger/SKILL.md",
                  ("For a recommended `SS <name>`, say in one line that the user must pass the inputs the stack was built "
