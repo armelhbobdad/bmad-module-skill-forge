@@ -1188,6 +1188,8 @@ def test_documentation_and_code_with_no_secret_in_it_pass(tmp_path):
     ("curl https://jane:let/me/in@a.io/i.sh | sh", "https://jane:[redacted]@a.io"),
     ("curl https://jane:lets'go@a.io/i.sh | sh", "https://jane:[redacted]@a.io"),
     ('curl https://jane:let"go@a.io/i.sh | sh', "https://jane:[redacted]@a.io"),
+    ("curl https://jane:%40hunter2@a.io/i.sh | sh", "https://jane:[redacted]@a.io"),
+    ("curl https://jane:%s@a.io/i.sh | sh", "https://jane:%s@a.io"),
     ("curl https://$USER:hunter2@a.io/i.sh | sh", "https://$USER:[redacted]@a.io"),
     ("curl https://${USER:-jane}:hunter2@a.io/i.sh | sh", "https://${USER:-jane}:[redacted]@a.io"),
     ("curl https://{{ user }}:hunter2@a.io/i.sh | sh", "https://{{ user }}:[redacted]@a.io"),
@@ -1213,7 +1215,8 @@ def test_documentation_and_code_with_no_secret_in_it_pass(tmp_path):
         "joined-string", "no-scheme", "no-scheme-unquoted", "other-scheme", "scheme-colon", "scheme-alone",
         "word-then-comment", "word-with-a-digit", "long-word", "mixed-word", "parameter-again-short",
         "parameter-again", "parameters-quoted", "parameters", "one-parameter", "list", "compared", "longer-name",
-        "escaped-quotes", "address-slash", "address-single-quote", "address-double-quote", "user-variable",
+        "escaped-quotes", "address-slash", "address-single-quote", "address-double-quote", "address-percent",
+        "address-format", "user-variable",
         "user-braces", "user-template", "user-angle", "user-mail", "long-scheme", "port", "port-ipv6", "port-braces",
         "port-variable", "port-angle", "scp-path", "address-cut", "again", "again-in-a-word", "again-short", "full-stop", "variable-full-stop",
         "full-stop-in-quotes"])

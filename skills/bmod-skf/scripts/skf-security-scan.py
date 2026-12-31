@@ -496,7 +496,7 @@ KNOWN_PREFIX = re.compile(_PREFIXES)
 NEXT_LINE = re.compile(r"(?P<joined>\\)?[ \t]*+(?:\r\n|\r|\n)[ \t]*+(?:(?:[*#>]|//)[ \t]++)?(?P<tok>\S++)")
 PARAMETER = re.compile(r"""=\\{0,3}["']?([0-9A-Za-z][^\s"'\\,;]*)""")  # one value of a list, as in response="value"
 MAX_VALUES = 100  # on one line, that a line shown is searched for again
-_REFERENCE = re.compile(r"\$\w+|\$\(.*|\$?\{{1,2}[^{}]*\}{0,2}|<[^<>]*>?|\*+|\.+|%\w+%?|\[redacted\]?")
+_REFERENCE = re.compile(r"\$\w+|\$\(.*|\$?\{{1,2}[^{}]*\}{0,2}|<[^<>]*>?|\*+|\.+|%\w+%|%s|\[redacted\]?")
 # The names a documentation address has (RFC 2606): nothing there is real.
 RESERVED_HOST = re.compile(r"(?i)(?:^|\.)(?:example\.(?:com|net|org)|example|test|invalid)$")
 # A password that holds one of these, digits for letters included, is a sample.
