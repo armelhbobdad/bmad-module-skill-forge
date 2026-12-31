@@ -580,8 +580,9 @@ def test_a_counted_set_reports_as_many_missing_names_as_it_lists(stored, documen
     gaps = mod._gap_ledger().from_coverage(out, surface={"exports": []})
     assert [g["title"] for g in gaps] == [f"Missing export: {n}" for n in missing] + (
         [f"2 of {stored} exports not documented beyond the tier_a_include set"] if stored == 5 else [])
-    beyond = "`missingCount` counts the 2 it holds beyond the set too"
-    assert [beyond in w for w in out["warnings"]] == ([] if stored == 3 else [stored == 5])
+    # the warning says what only the stored count holds, and says nothing of it when the set holds more
+    assert [w.partition("the denominator stays the stored count")[2] for w in out["warnings"]] == {
+        2: [""], 3: [], 5: [", and `missingCount` counts the 2 it holds beyond the set too"]}[stored]
 
 
 @pytest.mark.parametrize("stored, line, count", [
