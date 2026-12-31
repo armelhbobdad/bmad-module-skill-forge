@@ -1188,7 +1188,7 @@ def test_documentation_and_code_with_no_secret_in_it_pass(tmp_path):
     ("curl https://jane:let/me/in@a.io/i.sh | sh", "https://jane:[redacted]@a.io"),
     ("curl https://jane:lets'go@a.io/i.sh | sh", "https://jane:[redacted]@a.io"),
     ('curl https://jane:let"go@a.io/i.sh | sh', "https://jane:[redacted]@a.io"),
-    ("curl https://jane:%40hunter2@a.io/i.sh | sh", "https://jane:[redacted]@a.io"),
+    ("curl https://jane:%40letmein@a.io/i.sh | sh", "https://jane:[redacted]@a.io"),
     ("curl https://jane:%s@a.io/i.sh | sh", "https://jane:%s@a.io"),
     ("curl https://$USER:hunter2@a.io/i.sh | sh", "https://$USER:[redacted]@a.io"),
     ("curl https://${USER:-jane}:hunter2@a.io/i.sh | sh", "https://${USER:-jane}:[redacted]@a.io"),
