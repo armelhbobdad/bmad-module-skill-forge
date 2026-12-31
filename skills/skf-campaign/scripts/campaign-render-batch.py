@@ -72,6 +72,7 @@ Output:
 
 Exit codes:
   0  batch file written (0+ targets), or results joined
+  1  the batch file or its map cannot be written
   2  state file missing / unreadable / bad YAML, a directive that cannot be
      read, a missing or unreadable map, summary or batch.jsonl, or a summary
      or batch.jsonl that does not match the map (SUMMARY_MISMATCH)
@@ -266,10 +267,12 @@ def join_results(batch_map: Dict[str, Any], batch_summary: Dict[str, Any]) -> Di
         if result is not None and result.get("target") != entry["target"]:
             built, mapped = messages.address(result.get("target")), messages.address(entry["target"])
             if built == mapped:
-                holder = "summary" if mapped == entry["target"] else "map"
+                holder, remedy = "map", "take it out of the campaign brief and build the batch again"
+                if mapped == entry["target"]:
+                    holder, remedy = "summary", "the summary comes from an earlier run of the batch, so run the batch again"
                 raise ValueError(
                     f"batch {entry['batch']} is `{mapped}` in the summary and in the map, but the address in the {holder} "
-                    "holds a login or a key, which is left out here: take it out of the campaign brief and build the batch again"
+                    f"holds a login or a key, which is left out here: {remedy}"
                 )
             raise ValueError(
                 f"batch {entry['batch']} is `{built}` in the summary but "
@@ -355,7 +358,10 @@ def run(
         batch_text += "\n"
 
     if output:
-        Path(output).write_text(batch_text, encoding="utf-8")
+        try:
+            Path(output).write_text(batch_text, encoding="utf-8")
+        except OSError as exc:
+            return _err(f"Batch file cannot be written: {exc}", "BATCH_UNWRITABLE", 1)
         summary["written"] = output
     else:
         sys.stdout.write(batch_text)
@@ -371,10 +377,11 @@ def run(
         "dropped_hints": summary["dropped_hints"],
     }
     if map_file:
-        Path(map_file).write_text(
-            json.dumps(build_map(lines, summary, summary["written"]), indent=2) + "\n",
-            encoding="utf-8",
-        )
+        text = json.dumps(build_map(lines, summary, summary["written"]), indent=2) + "\n"
+        try:
+            Path(map_file).write_text(text, encoding="utf-8")
+        except OSError as exc:
+            return _err(f"Batch map cannot be written: {exc}", "MAP_UNWRITABLE", 1)
         ordered["map"] = map_file
     json.dump(ordered, sys.stderr)
     sys.stderr.write("\n")

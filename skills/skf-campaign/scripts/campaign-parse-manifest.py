@@ -112,8 +112,11 @@ CAPSTONE_SUFFIX = "-campaign"
 ALTERNATE_SUFFIX = "-capstone"
 # What a refused address is followed by when the message does not show it as it was typed.
 LOGIN_LEFT_OUT = ". It was given with a login or a key, which is left out here: give the address without it"
-# A login that the shared rule does not read in a refused address: behind a slip in its `://`, or with no path after it.
-SLIP_RE = re.compile(r"\A((?:[A-Za-z][\w+.-]+(?::/|//)|//)/*)(?!git@)[^\s/?#]+(?:@|%40)|\A[^\s/?#:]+:[^\s/?#]*@(?=[\w.-]*\.[A-Za-z])")
+# A login that the shared rule does not read in a refused address: any one behind a slip in `https://`, and a
+# `<user>:<password>@` behind one in another scheme, or before a host that no path follows. `18.x` is no host.
+SLIP_RE = re.compile(r"\A((?:(?i:https?)(?::/|//)|//)/*)(?!git@)[^\s/?#]+(?:@|%40)|"
+                     r"\A([A-Za-z][\w+.-]+(?::/|//)/*)" + messages.NO_USER + r"[^\s/?#:]+:[^\s/?#]*(?:@|%40)|"
+                     r"\A" + messages.NO_USER + r"[^\s/?#:]+:[^\s/?#]*@(?=(?:[\w-]+\.)+[A-Za-z]{2,}(?![\w.-]))")
 # An owner or repository segment of a GitHub URL.
 SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
@@ -137,9 +140,17 @@ MAX_NAME = _FRONTMATTER.MAX_SKILL_NAME_LENGTH
 
 
 def _shown(repo_url: str) -> str:
-    """A refused `repo_url` as its message shows it. A login escapes in a relative path alone (`./ada:...@github.com/a/b`)."""
+    """A refused `repo_url` as its message shows it, without its login and its key.
+
+    These forms still show one: a path, relative or absolute (`./ada:...@github.com/a/b`); a password with a `/` or a
+    `#` in it behind a slip (`https:/ada:x/...@github.com/a/b`); a host with no dot or of numbers alone, when no path
+    follows it (`ada:...@localhost`); an escaped `@` with no scheme (`ada:...%40github.com/a/b`); a user or a token
+    alone in an ssh address, or behind a slip in another scheme than https; what follows a word of NO_USER, such as
+    `npm:`; a user of one letter whose password starts with a backslash; and a key behind a slip or a word
+    (`//github.com/a/b?token=...`).
+    """
     clean = messages.address(repo_url)
-    return clean if clean != repo_url else SLIP_RE.sub(lambda slip: slip[1] or "", repo_url)
+    return clean if clean != repo_url else SLIP_RE.sub(lambda slip: slip[1] or slip[2] or "", repo_url)
 
 
 def canonical_repo_url(repo_url: str) -> Tuple[Optional[str], Optional[str]]:

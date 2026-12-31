@@ -45,10 +45,13 @@ SHARED_SCRIPTS = Path(__file__).resolve().parent.parent.parent / "bmod-skf" / "s
 ADDRESS_SCRIPT = "skf-source-root.py"
 BRIEF_SCRIPT = "skf-resolve-authoritative-files.py"
 # An address that was given as a file: a Path keeps one slash of its `//`, a backslash on Windows, two in a repr.
-_AS_PATH_RE = re.compile(r"\b((?:https?|ftps?):)[\\/]{1,2}(?=[^\s'\"`<>/?#\\]+@)", re.IGNORECASE)
-# The logins the partial install knows. `git@` is none, nor are a drive, a port, `npm:@scope` and `https://<host>/@user`.
-_LOGIN_RE = re.compile(r"(?<=://)(?!git@)[^\s'\"`<>/?#]*@|(?<![^\s'\"`<>/])(?![A-Za-z]:[\\/])[^\s'\"`<>/:@]+:(?!//|\d+/)"
-                       r"[^\s'\"`<>]*[^\s'\"`<>/]@")
+_AS_PATH_RE = re.compile(r"\b((?:[a-z]+\+)?(?:https?|ssh|git|ftps?):)[\\/]{1,2}(?=[^\s'\"`<>/?#\\]+@)", re.IGNORECASE)
+# What a word with a `:` starts with when no user does: a package (`npm:react@18.2`), a mail address, a file or a drive.
+NO_USER = r"(?!(?:npm|pypi|pip|docker|mailto|file):|[A-Za-z]:[\\/])"
+# The logins the partial install knows. `git@` is none, nor are a port, `npm:@scope` and `https://<host>/@user`. The
+# length of a password has a limit, or the time would grow with the square of a long word's length.
+_LOGIN_RE = re.compile(r"(?<=://)(?!git@)[^\s'\"`<>/?#]*@|(?<![^\s'\"`<>/])" + NO_USER + r"[^\s'\"`<>/:@]+:(?!//|\d+/)"
+                       r"[^\s'\"`<>]{0,1000}[^\s'\"`<>/]@")
 
 
 @functools.cache
@@ -63,13 +66,19 @@ def address(value: Any) -> Any:
     if not isinstance(value, str):
         return value
     try:
-        return _helper(ADDRESS_SCRIPT).without_login(value, page=False)
+        helper = _helper(ADDRESS_SCRIPT)
+        return helper.in_message(helper.without_login(value, page=False))  # it can stand behind a word: `git clone <address>`
     except Exception:  # noqa: BLE001 - nothing about the form of an address stops a campaign
         return re.split("[?#]", _LOGIN_RE.sub("", value), maxsplit=1)[0]
 
 
 def quoted(text: str, *known: tuple[str, str]) -> str:
-    text = _AS_PATH_RE.sub(r"\1//", text)
+    whole = _AS_PATH_RE.sub(r"\1//", text)
+    clean = _quoted(whole, *known)
+    return clean if clean != whole else _quoted(text, *known)  # a path with no login in it stays as it was typed
+
+
+def _quoted(text: str, *known: tuple[str, str]) -> str:
     try:
         return _helper(ADDRESS_SCRIPT).in_message(text, *known)
     except Exception:  # noqa: BLE001 - as above
