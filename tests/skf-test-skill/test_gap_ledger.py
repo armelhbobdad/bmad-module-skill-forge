@@ -1138,14 +1138,15 @@ class TestCoverageAdapter:
             f"{still}, so do not remove it for this gap alone"
             f"{'' if item.get('defined_at') else '; remove it only when the source lacks it'}.")
 
-    @pytest.mark.parametrize("name", ["MyError.args", "Color.value", "Point._asdict"], ids=["exception", "enum", "namedtuple"])
+    @pytest.mark.parametrize("name", ["MyError.args", "Color.value", "Point._asdict", "Outer.In.args"],
+                             ids=["exception", "enum", "namedtuple", "nested"])
     def test_a_member_of_pythons_own_class_stays(self, name: str):
         """No source of the skill holds the member, so the source is no reason to remove it."""
         item = {"name": name, "fabricated": False, "reason": "defined", "source": "pkg/app.py:4", "defined_at": None,
                 "declared_in": None, "entries": [], "python_class": True}
         [record] = mod.from_coverage({"branch": "enumerated", "missing": [], "stale": [name]}, stale=[item])
         assert brief([record]) == [("Medium", "stale-documentation", f"Stale documentation: {name}", "SKILL.md", name)]
-        still = f"a class of Python itself that `{name.partition('.')[0]}` inherits from declares it"
+        still = f"a class of Python itself declares it (`{name.rpartition('.')[0]}` or one it inherits from)"
         assert record["issue"] == (f"the skill documents `{name}`, which the enumerated source API surface lacks, though {still}")
         assert record["remediation"] == (
             f"Check `{name}` against the Python documentation and correct its documentation at SKILL.md only where it "

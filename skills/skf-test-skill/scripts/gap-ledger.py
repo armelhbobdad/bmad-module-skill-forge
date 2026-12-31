@@ -2036,7 +2036,7 @@ def _stale_gaps(cov: dict, surface: dict | None, stale: object, scored: set[str]
             by_python, owner = item.get("python_class") is True, name.rpartition(".")[0]
             still = (f"{'a method sets it on `self`' if on_self else 'the source still declares it'} at `{declared}`"
                      if isinstance(declared, str) else
-                     f"a class of Python itself that `{owner}` inherits from declares it" if by_python else
+                     f"a class of Python itself declares it (`{owner}` or one it inherits from)" if by_python else
                      f"the source may still declare it{f' (`{cited}`)' if isinstance(cited, str) and cited else ''}")
             stays = by_python or isinstance(declared, str)
             records.append(_gap(

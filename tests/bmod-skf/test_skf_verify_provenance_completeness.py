@@ -6262,6 +6262,8 @@ INHERITED = {
                                         "src/base.ts:2", None),
     "ts-default-with-no-name-over-lines": (_ts_app("import Base from './base';", base="export default class\n{\n  update() {}\n}\n"),
                                            "src/base.ts:3", None),
+    "ts-default-with-no-name-implements": (_ts_app("import Base from './base';", base=(
+        "export default class implements Shape {\n  update() {}\n}\n")), "src/base.ts:2", None),
     "ts-default-with-no-name-extends": (_ts_app("import Root from './mid';", "extends Root", mid=(
         "import { Base } from './base';\nexport default abstract class extends Base {\n}\n")), _TS_AT, None),
     "ts-default-with-no-name-unread": (_ts_app("import Base from './base';", base=(
@@ -6461,6 +6463,24 @@ class TestAnInheritedMember:
         assert self._classified(self._entries("src/app.ts", 1, *gone, "client.ghost", "Props.ghost", "made.ghost", "Gone.ghost"), src) == {
             **gone, "client.ghost": None, "Props.ghost": None, "made.ghost": None, "Gone.ghost": _unread("Gone", "./index")}
 
+    @pytest.mark.parametrize("value", [
+        "function assertNever(x) {\n}", "function asyncHandler(fn) {\n}", "function satisfies (v) {\n}", "function\n  assertNever(x) {}",
+        "new assets.Loader()", "new as.Loader()", "await asyncInit()", "await as()", "async assets => 1", "async as => 1",
+        "typeof assets", "typeof as", "void as", "assets.Loader", "asserts(1)"])
+    def test_a_default_that_names_no_class_leaves_an_invented_member_gone(self, tmp_path: Path, value: str) -> None:
+        src, _, _ = self._app(tmp_path, {"src/app.ts": "import made from './base';\nexport { made };\nexport class App {}\n",
+                                         "src/base.ts": f"export default {value}\n"})
+        assert self._classified(self._entries("src/app.ts", 2, "made.ghost"), src) == {"made.ghost": None}
+
+    @pytest.mark.parametrize("name, value", [
+        ("Foo", "Foo;"), ("Foo", "Foo"), ("Foo", "Foo as any;"), ("Foo", "Foo satisfies Bar"), ("Foo", "Foo as\n  Bar;"),
+        ("functionName", "functionName as X"), ("newest", "newest as X"), ("async$", "async$ as X")])
+    def test_a_default_that_names_a_class_leads_to_it(self, tmp_path: Path, name: str, value: str) -> None:
+        src, _, _ = self._app(tmp_path, {"src/app.ts": "import made from './base';\nexport { made };\nexport class App {}\n",
+                                         "src/base.ts": f"class {name} {{\n  update() {{}}\n}}\nexport default {value}\n"})
+        assert self._classified(self._entries("src/app.ts", 2, "made.update", "made.ghost"), src) == {
+            "made.update": "src/base.ts:2", "made.ghost": None}
+
     def test_a_file_name_counts_with_its_case_on_every_system(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         # Windows and macOS open base.py for Base.py, where `from pkg import Base` names the class
         src, rel, line = self._app(tmp_path, _py_app("from pkg import Base", __init__="from .base import *\n") | _ts_app(
@@ -6550,15 +6570,16 @@ class TestAnInheritedMember:
             "App.update": update, "App.ghost": update if isinstance(update, list) else None}
 
     @pytest.mark.skipif(os.name == "nt", reason="needs POSIX symlinks")
-    def test_a_manifest_linked_to_itself_hides_no_other(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    @pytest.mark.parametrize("error", [RuntimeError, OSError])  # Python 3.11 and 3.12 raise the first
+    def test_a_manifest_linked_to_itself_hides_no_other(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: type) -> None:
         src, rel, line = self._app(tmp_path, _ts_app(_TS_ACME) | _package(folder="packages/zeta", index=_TS_BASE))
         loop, real = src / "packages" / "alpha" / "package.json", Path.resolve
         loop.parent.mkdir()
         loop.symlink_to(loop)
 
-        def resolve(path: Path, *args: bool) -> Path:  # as Python 3.11 and 3.12 do
+        def resolve(path: Path, *args: bool) -> Path:
             if path.name == "package.json" and path.parent.name == "alpha":
-                raise RuntimeError("Symlink loop")
+                raise error("Symlink loop")
             return real(path, *args)
 
         monkeypatch.setattr(Path, "resolve", resolve)

@@ -703,12 +703,13 @@ Subcommands:
     another Python version, that Python's own class lacks here), and
     `unread_classes` lists each of them, the class the dotted name names or
     one it inherits from: `name` (null for one with none) and `module` (what
-    the file imports it from; null when it imports it from none, or from a
-    file that is read and holds no class of that name; without a `name`, a
-    file that does not parse). An attribute that no class declares but a
-    method of a Python class read sets on `self` (`self.status = 1`) is
-    `unchecked` too, with no `unread_classes` and the first such line as its
-    `defined_at`. With every base read any other name stays fabricated. Some
+    the file imports it from; null when it imports it from none, from
+    itself, or from a file that is read and has something else under that
+    name; without a `name`, a file that does not parse). An attribute that
+    no class declares but a method of a Python class read sets on `self`
+    (`self.status = 1`) is `unchecked` too, with no `unread_classes` and the
+    first such line as its `defined_at`. With every base read any other name
+    stays fabricated. Some
     of them are real: an attribute a JS method only sets on `this`, or a
     Python one on another name than `self` (`obj.phrase = ...` in
     `__new__`), a member of a value (`client.get` of `client = Client()`:
@@ -3769,7 +3770,8 @@ def _py_known(owner: str, member: str) -> str:
 _JS_DEFAULT_NAME_RE = re.compile(
     r"export\s+default\s+(?:(?:abstract\s+)?(?:(?P<kind>class)(?![\w$])|interface(?=\s))\s*"
     r"(?:(?!(?:extends|implements)(?![\w$]))(?P<name>[\w$]+))?|"
-    r"(?P<value>[\w$]+)(?:\s*;?\s*$|\s+(?:as|satisfies)))")
+    r"(?!(?:function|async|new|await|typeof|void|class|abstract)(?![\w$]))"
+    r"(?P<value>[\w$]+)(?:\s*;?\s*$|\s+(?:as|satisfies)(?![\w$])))")
 
 
 class _OnSelf(NamedTuple):

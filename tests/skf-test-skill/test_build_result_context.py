@@ -485,7 +485,8 @@ def test_the_severity_table_says_which_missing_member_is_not_fabricated():
                  "declares it", "`unread_classes`", "One no class declares, with every base read, stays fabricated",
                  "Some real members do too, such as an attribute a JavaScript method only sets on `this`",
                  "a member of a value (`client.get` where `client = Client()`)", "check the source before you remove one",
-                 "but for a class member whose class or base was not read, which keeps the Medium gap that names that class"):
+                 "but for a class member that a class declares or a method only sets on `self`, or whose class or base was not read: "
+                 "the Medium `stale-documentation` row reads those"):
         assert said in row, said
 
 
