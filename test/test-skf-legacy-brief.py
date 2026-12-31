@@ -9,8 +9,10 @@ parse_brief_yaml reads the stream, skips a document that holds no value
 a value.
 
 The parser's rows first, then the scripts that read a brief with it, each
-given a 1.x brief (accepted) and a brief of two documents (refused through
-the script's own error, the text naming "a single document"). The last test
+given a 1.x brief (accepted), a brief of two documents (refused through the
+script's own error, the text naming "a single document") and one that is not
+YAML (refused the same way, by the line's number and without its text, which
+can hold the login of an address). The last test
 finds those scripts by the functions they call (READ_NAMES), so one that
 parses a brief in another way is not checked here.
 """
@@ -72,6 +74,11 @@ LEGACY = "---\n" + BODY + "---\n"
 # A second document that holds something: no reader can tell which is the brief.
 TWO_DOCUMENTS = "---\n" + BODY + "---\nname: other-skill\n"
 SINGLE = "a single document"
+# The quote of its third line is not closed: that line is where the problem starts, and it holds a login, as each address
+# of a brief of 14.6.1 or older can.
+NOT_YAML = BODY.replace("https://github.com/foo/bar", '"https://jane:s3cr-3t@git.example.test/foo/bar')
+REFUSED = {"two-documents": SINGLE, "not-yaml": "while scanning a quoted scalar at line 3, found unexpected end of stream at line "
+           f"{BODY.count(chr(10)) + 1}"}
 
 
 def _write(path: Path, text: str) -> Path:
@@ -93,15 +100,20 @@ def _run(script: Path, *args: str, stdin: str = "") -> subprocess.CompletedProce
                           text=True, encoding="utf-8", timeout=120, check=False)
 
 
-def _refused(proc: subprocess.CompletedProcess, code: int, wording: str) -> None:
-    """The script's own YAML error, with its exit code, naming a single document."""
+def _says(kind: str, said: str) -> bool:
+    """Whether `said` gives the parser's reason for a brief of that kind, and no part of the line that is not YAML."""
+    return REFUSED[kind] in said and "s3cr" not in said and "example.test" not in said
+
+
+def _refused(proc: subprocess.CompletedProcess, code: int, wording: str, kind: str = "two-documents") -> None:
+    """The script's own YAML error, with its exit code, and the parser's reason."""
     assert proc.returncode == code, (proc.returncode, proc.stderr)
-    assert wording in proc.stderr and SINGLE in proc.stderr, proc.stderr
+    assert wording in proc.stderr and REFUSED[kind] in proc.stderr and _says(kind, proc.stdout + proc.stderr), proc.stderr
 
 
-@pytest.fixture(params=["legacy", "two-documents"])
+@pytest.fixture(params=["legacy", *REFUSED])
 def brief(request, tmp_path: Path) -> tuple[str, Path]:
-    text = LEGACY if request.param == "legacy" else TWO_DOCUMENTS
+    text = {"legacy": LEGACY, "two-documents": TWO_DOCUMENTS, "not-yaml": NOT_YAML}[request.param]
     return request.param, _write(tmp_path / "brief" / "skill-brief.yaml", text)
 
 
@@ -131,9 +143,41 @@ def test_a_brief_of_no_document_is_none(text):
     assert resolver.parse_brief_yaml(text) is None
 
 
-def test_text_that_is_not_yaml_is_still_a_yaml_error():
-    with pytest.raises(yaml.YAMLError):
-        resolver.parse_brief_yaml("scope: [unclosed\n")
+@pytest.mark.parametrize("text, said", [
+    (NOT_YAML, REFUSED["not-yaml"]),
+    ("scope: [unclosed\n", "while parsing a flow sequence at line 1, expected ',' or ']', but got '<stream end>' at line 2"),
+    ("a: 1\nb: 'x' https://jane:s3cr-3t@h.test\n",
+     "while parsing a block mapping at line 1, expected <block end>, but found '<scalar>' at line 2"),
+    ("a: 1\nb: https://jane:s3cr-3t@h.test: x\n", "mapping values are not allowed here at line 2"),
+    # What PyYAML quotes: one character and the name of a token stay, and a name that the text gives goes.
+    ("a: 1\nb: !https://jane:s3cr-3t@h.test/x y\n", "could not determine a constructor for the tag at line 2"),
+    ("a: !s3'cr-3t y\n", "could not determine a constructor for the tag at line 1"),
+    ("a: *s3cr-3t\n", "found undefined alias at line 1"),
+    ("a: &s3cr-3t 1\nb: 2\nc: &s3cr-3t 1\n", "found duplicate anchor; first occurrence at line 1, second occurrence at line 3"),
+    ("%TAG !s3cr! x\n%TAG !s3cr! x\n--- a\n", "duplicate tag handle at line 2"),
+    ("a: @s3cr\n", "while scanning for the next token, found character '@' that cannot start any token at line 1"),
+    ('a: "\\s3cr"\n', "while scanning a double-quoted scalar at line 1, found unknown escape character 's' at line 1"),
+    ('a: "\\x\n3cr"\n', "while scanning a double-quoted scalar at line 1, "
+     "expected escape sequence of 2 hexadecimal numbers, but found '\\n' at line 1"),
+    # A character that YAML takes nowhere is given by its place in the whole text.
+    ("a: 1\n\nb: s3cr\x07\n", "unacceptable character #x0007: special characters are not allowed at line 3"),
+    ("\x07s3cr\n", "unacceptable character #x0007: special characters are not allowed at line 1")])
+def test_text_that_is_not_yaml_is_a_yaml_error_that_quotes_none_of_it(text, said):
+    with pytest.raises(yaml.YAMLError) as caught:
+        resolver.parse_brief_yaml(text)
+    assert str(caught.value) == said and caught.value.__cause__ is None and caught.value.__suppress_context__
+
+
+@pytest.mark.parametrize("error, said", [
+    # PyYAML gives no line of the problem for a number of base 60 with too many places, and could give none at all.
+    (yaml.MarkedYAMLError("in a number", yaml.Mark("", 0, 2, 0, "s3cr", 0), "too many places"),
+     "in a number at line 3, too many places"),
+    (yaml.MarkedYAMLError(None, None, "too many places"), "too many places"),
+    (yaml.MarkedYAMLError(None, None, "can't read '\\x07', '\\u2028', '\\U000e0001' or 's3cr'"),
+     "can't read '\\x07', '\\u2028', '\\U000e0001' or"),
+    (yaml.YAMLError("too many documents"), "too many documents")])
+def test_an_error_is_named_by_what_it_has(error, said):
+    assert resolver.yaml_problem(error, "") == said
 
 
 def test_load_brief_reads_a_legacy_brief(tmp_path):
@@ -152,7 +196,7 @@ def test_resolve_authoritative_files(brief, tmp_path):
         assert proc.returncode == 0, proc.stderr
         assert json.loads(proc.stdout)["status"] == "no-candidates"
     else:
-        _refused(proc, 1, "is not valid YAML")
+        _refused(proc, 1, "is not valid YAML", kind)
 
 
 def test_validate_brief_schema(brief):
@@ -166,7 +210,7 @@ def test_validate_brief_schema(brief):
         assert proc.returncode == 1
         assert envelope["halt_reason"] == "brief-malformed"
         message = envelope["errors"][0]["message"]
-        assert message.startswith("Brief is not valid YAML") and SINGLE in message
+        assert message.startswith("Brief is not valid YAML") and _says(kind, message) and _says(kind, proc.stdout + proc.stderr)
 
 
 def test_validate_brief_schema_keeps_its_empty_error_for_markers_only(tmp_path):
@@ -185,7 +229,8 @@ def test_quick_batch_start_briefs(brief, tmp_path):
         assert rejected == []
     else:
         assert [r["error_code"] for r in rejected] == ["brief-malformed"]
-        assert rejected[0]["message"].startswith("Brief is not valid YAML") and SINGLE in rejected[0]["message"]
+        assert rejected[0]["message"].startswith("Brief is not valid YAML") and _says(kind, rejected[0]["message"])
+        assert _says(kind, proc.stdout + proc.stderr)
 
 
 def test_provenance_gap_dispatch(brief, tmp_path):
@@ -200,7 +245,7 @@ def test_provenance_gap_dispatch(brief, tmp_path):
         assert proc.returncode == 0, proc.stderr
         assert json.loads(proc.stdout)["status"] == "candidates-found"
     else:
-        _refused(proc, 1, "is not valid YAML")
+        _refused(proc, 1, "is not valid YAML", kind)
 
 
 def test_derive_assembly_shape(brief):
@@ -210,7 +255,7 @@ def test_derive_assembly_shape(brief):
         assert proc.returncode == 0, proc.stderr
         assert json.loads(proc.stdout) == {"assembly_shape": "standard", "gate_signal": None, "doc_urls": []}
     else:
-        _refused(proc, 2, "Brief is not valid YAML")
+        _refused(proc, 2, "Brief is not valid YAML", kind)
 
 
 def test_write_skill_brief_base_brief(brief, tmp_path):
@@ -224,7 +269,7 @@ def test_write_skill_brief_base_brief(brief, tmp_path):
         assert written.startswith("---\n") and not written.rstrip().endswith("---")
         assert yaml.safe_load(written)["scope"] == BRIEF["scope"]
     else:
-        _refused(proc, 1, "is not YAML")
+        _refused(proc, 1, "is not YAML", kind)
         assert not target.exists()
 
 
@@ -237,8 +282,8 @@ def test_write_skill_brief_amend(brief):
         assert proc.returncode == 0, proc.stderr
         assert yaml.safe_load(path.read_text(encoding="utf-8"))["scope"]["amendments"] == [entry]
     else:
-        _refused(proc, 1, "is not a YAML brief")
-        assert path.read_text(encoding="utf-8") == TWO_DOCUMENTS
+        _refused(proc, 1, "is not a YAML brief", kind)
+        assert path.read_text(encoding="utf-8") == {"two-documents": TWO_DOCUMENTS, "not-yaml": NOT_YAML}[kind]
 
 
 # Which ast-grep the real runs expect: package.json's test:python pin, or
@@ -282,7 +327,7 @@ def test_load_coverage_inputs_surface(brief, tmp_path):
         assert proc.returncode == 0, proc.stderr
         assert json.loads(proc.stdout)["sets"] == {"all": ["hello", "unplaced"], "scope.include": ["hello"]}
     else:
-        _refused(proc, 1, "is not valid YAML")
+        _refused(proc, 1, "is not valid YAML", kind)
 
 
 def test_load_coverage_inputs_without_the_shared_parser_is_an_input_error(tmp_path, monkeypatch):
@@ -291,6 +336,13 @@ def test_load_coverage_inputs_without_the_shared_parser_is_an_input_error(tmp_pa
     monkeypatch.setattr(module, "_SIBLINGS", {})
     with pytest.raises(module.InputError, match="skf-resolve-authoritative-files.py not found"):
         module.read_brief(str(_write(tmp_path / "skill-brief.yaml", LEGACY)))
+
+
+def test_read_command_surface_without_the_shared_parser_is_an_input_error(tmp_path, monkeypatch):
+    module = _load(TEST_SKILL / "read-command-surface.py", "read_command_surface_legacy_brief")
+    monkeypatch.setattr(module._coverage_inputs(), "SHARED_SCRIPTS", tmp_path)
+    with pytest.raises(module.InputError, match="skf-resolve-authoritative-files.py not found"):
+        module.brief_surface(str(_write(tmp_path / "skill-brief.yaml", LEGACY)))
 
 
 def test_classify_changed_files(brief, tmp_path):
@@ -302,7 +354,7 @@ def test_classify_changed_files(brief, tmp_path):
         assert out["mode"] == "full"
         assert out["category_a"]["modified"] == ["src/pkg/__init__.py"]
     else:
-        _refused(proc, 1, "is not valid YAML")
+        _refused(proc, 1, "is not valid YAML", kind)
 
 
 def test_source_tree_resolve(brief, tmp_path):
@@ -313,7 +365,7 @@ def test_source_tree_resolve(brief, tmp_path):
         assert proc.returncode == 0, proc.stderr
         assert json.loads(proc.stdout)["skip_reason"] == "not-remote"
     else:
-        _refused(proc, 1, "is not valid YAML")
+        _refused(proc, 1, "is not valid YAML", kind)
 
 
 def test_count_imports_count(brief, tmp_path):
@@ -330,7 +382,7 @@ def test_count_imports_count(brief, tmp_path):
         [dependency] = json.loads(proc.stdout)["dependencies"]
         assert [entry["path"] for entry in dependency["files"]] == ["src/pkg/a.ts"]
     else:
-        _refused(proc, 1, "is not valid YAML")
+        _refused(proc, 1, "is not valid YAML", kind)
 
 
 def test_detect_registry_demo(brief, tmp_path):
@@ -341,7 +393,7 @@ def test_detect_registry_demo(brief, tmp_path):
         out = json.loads(proc.stdout)
         assert (out["files_listed"], out["files_scanned"]) == (2, 1)
     else:
-        _refused(proc, 2, "is not valid YAML")
+        _refused(proc, 2, "is not valid YAML", kind)
 
 
 # --------------------------------------------------------------------------
@@ -375,24 +427,25 @@ READS = [
     (CREATE_SKILL / "scan-doc-rot.py", "--brief {b} {t}/SKILL.md", "", 1),
     (TEST_SKILL / "stage-helper-payload.py", "detect-workspaces --source-root {t}/source --brief {b}", "", 1),
     (TEST_SKILL / "read-command-surface.py", "read --source-root {t}/source --brief {b} --output {t}/surface.json", "", 1),
+    (TEST_SKILL / "read-command-surface.py", "select --commands {t}/commands.json --brief {b} --output {t}/choice.json", "", 1),
 ]
 
 
-@pytest.mark.parametrize(("script", "arguments", "stdin", "code"), READS, ids=[row[0].stem for row in READS])
+@pytest.mark.parametrize(("script", "arguments", "stdin", "code"), READS, ids=[f"{row[0].stem}-{n}" for n, row in enumerate(READS)])
 def test_each_other_reader(brief, tmp_path, script, arguments, stdin, code):
-    """A 1.x brief is read, and one of two documents is refused by the parser's own message."""
+    """A 1.x brief is read, and the other two are refused by the parser's own message."""
     kind, path = brief
     _source(tmp_path)
     _write(tmp_path / "SKILL.md", "---\nname: my-skill\ndescription: Compiles things.\n---\n# my-skill\n")
     for name, content in (("metadata.json", {"name": "my-skill", "version": "1.0.0"}), ("map.json", {"entries": [ENTRY]}),
                           ("names.json", ["hello"]), ("inventory.json", {"exports": []}), ("stats.json", {"stats": {}, "confidence_distribution": {}}),
-                          ("changes.json", {"entries": []})):
+                          ("changes.json", {"entries": []}), ("commands.json", {"commands": []})):
         _write(tmp_path / name, json.dumps(content))
     argv = [word.replace("{t}", tmp_path.as_posix()).replace("{b}", path.as_posix()) for word in arguments.split()]
     proc = _run(script, *argv, stdin=stdin)
     said = proc.stdout + proc.stderr
     assert proc.returncode == (0 if kind == "legacy" else code), said
-    assert (SINGLE in said) is (kind != "legacy"), said
+    assert not any(reason in said for reason in REFUSED.values()) if kind == "legacy" else _says(kind, said), said
 
 
 def test_the_drafts_script_finds_a_legacy_brief(brief, tmp_path):
@@ -411,8 +464,9 @@ def test_the_repository_probe_reads_the_source_repo_of_a_legacy_brief(brief):
     if kind == "legacy":
         assert module._recorded(str(path), None) == (BRIEF["source_repo"], None)
     else:
-        with pytest.raises(ValueError, match=SINGLE):
+        with pytest.raises(ValueError) as caught:
             module._recorded(str(path), None)
+        assert _says(kind, str(caught.value))
 
 
 def test_the_documentation_detector_reads_the_source_repo_of_a_legacy_brief(brief):
@@ -422,8 +476,9 @@ def test_the_documentation_detector_reads_the_source_repo_of_a_legacy_brief(brie
     if kind == "legacy":
         assert module.brief_source_repo(str(path)) == BRIEF["source_repo"]
     else:
-        with pytest.raises(ValueError, match=SINGLE):
+        with pytest.raises(ValueError) as caught:
             module.brief_source_repo(str(path))
+        assert _says(kind, str(caught.value))
 
 
 def test_every_script_that_calls_one_of_these_functions_is_in_this_file():
