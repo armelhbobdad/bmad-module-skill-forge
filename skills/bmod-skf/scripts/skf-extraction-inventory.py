@@ -170,7 +170,9 @@ Subcommands:
            `unsigned` lists (patch them and run provenance again). An export
            the runner (or an add) recorded with `async` true, an async
            function, gets `async: true` after return_type; any other entry has
-           no `async` key. The inventory is not changed.
+           no `async` key. An `internal: true` export's entry keeps that mark,
+           so skf-verify-provenance-completeness.py counts it as no orphan. The
+           inventory is not changed.
            With --add-entries, stdin holds instead a JSON object with an
            `entries` list, a `file_entries` list or both, appended to the
            map at --target: the entries the inventory does not hold (T2 and
@@ -1030,6 +1032,7 @@ def provenance_entries(data: dict) -> tuple[list[dict], list[str]]:
             "params": params,
             "return_type": export.get("return_type") if params is not None else None,
             **({"async": True} if export.get("async") is True else {}),
+            **({"internal": True} if export.get("internal") is True else {}),
             "source_file": export.get("source_file"),
             "source_line": export.get("source_line"),
             **_labels(export),

@@ -5961,6 +5961,15 @@ class TestAMemberStaysWithItsOwnClass:
         prov = {"entries": [{"export_name": n, "export_type": "method", "source_file": rel, "source_line": line}
                             for n, line in (("UpdateHandle.watch", 6), ("DropHandle.watch", 10), ("UpdateHandle.stats", 5))]}
         result = mod.verify({"exports": [e["export_name"] for e in prov["entries"]]}, prov, src, skill)
+        # the base's file is not there, so whether the class has the member is not checked
+        assert [(s["export_name"], s["definition_lines"]) for s in result["stale"]] == [("UpdateHandle.watch", [7])]
+        assert result["summary"]["line_check_skipped"] == 1
+        plan = mod.plan_fixes(result, prov, skill)
+        assert [e["source_line"] for e in plan["provenance"]["entries"]] == [7, 10, 5]
+        assert plan["left_as_warn"] == []
+        # with a base that lacks it, the entry is listed and still moves nowhere
+        _write_text(src, "stats" + rel[3:], "class _View:\n    pass\n" if rel == "app.py" else "export class View {\n}\n")
+        result = mod.verify({"exports": [e["export_name"] for e in prov["entries"]]}, prov, src, skill)
         assert [(s["export_name"], s["definition_lines"]) for s in result["stale"]] == [
             ("DropHandle.watch", []), ("UpdateHandle.watch", [7])]
         plan = mod.plan_fixes(result, prov, skill)
@@ -5974,16 +5983,820 @@ class TestAMemberStaysWithItsOwnClass:
 
     @pytest.mark.parametrize("rel", sorted(FILES))
     def test_classify_stale_reads_no_class(self, tmp_path: Path, rel: str) -> None:
-        # Test Skill's gate reads its answer: a name no line of the file defines stays fabricated, also when the class
-        # has a base from elsewhere, and another class's line still clears one
+        # Test Skill's gate reads its answer: a name no line of the file defines stays fabricated, save when the class
+        # has a base from a file that is not there, and another class's line still clears one
         src = tmp_path / "src"
         _write_text(src, rel, self.FILES[rel])
         names = ["DropHandle.close", "UpdateHandle.close", "DropHandle.watch"]
         prov = {"entries": [{"export_name": n, "source_file": rel, "source_line": 10} for n in names]}
         found = {r["name"]: (r["fabricated"], r["reason"], r["entries"][0]["definition_lines"])
                  for r in mod.classify_stale(names, prov, src)}
-        assert found == {"DropHandle.close": (True, "not-defined", []), "UpdateHandle.close": (True, "not-defined", []),
+        assert found == {"DropHandle.close": (False, "unchecked", []), "UpdateHandle.close": (True, "not-defined", []),
                          "DropHandle.watch": (False, "defined", [7])}
+
+
+# What a class that inherits gives: (the files, the member `update` of App, the invented member `ghost` of App), each
+# answer a `file:line`, _PYTHON (a class of Python itself declares it), the class that is not read, or None (every base
+# is read, none declares it).
+def _unread(name: str | None, module: str | None = None) -> list[dict]:
+    """What classify-stale says of a member whose class it cannot follow: the classes it did not read."""
+    return [{"name": name, "module": module}]
+
+
+_PYTHON = "declared, with no file:line"
+_PY_BASE = "class Base(object):\n    def update(self): ...\n"
+_PY_AT = "pkg/base.py:2"
+_TS_BASE = "export class Base {\n  update() {}\n}\n"
+_TS_AT = "src/base.ts:2"
+
+
+def _py_app(imports: str, bases: str = "Base", **files: str) -> dict[str, str]:
+    """pkg/app.py with `class App(<bases>)`, beside the modules `files` give and, without a Base.py, pkg/base.py."""
+    return {"pkg/__init__.py": "", **({} if "Base" in files else {"pkg/base.py": _PY_BASE}),
+            "pkg/app.py": f"{imports}\n\n\nclass App({bases}):\n    x = 1\n",
+            **{f"pkg/{name}.py": text for name, text in files.items()}}
+
+
+def _ts_app(imports: str, heritage: str = "extends Base", kind: str = "class", **files: str) -> dict[str, str]:
+    """src/app.ts with `export class App <heritage>`, beside src/base.ts and the other modules `files` give."""
+    return {"src/base.ts": _TS_BASE, "src/app.ts": f"{imports}\n\nexport {kind} App {heritage} {{\n}}\n",
+            **{f"src/{name}.ts": text for name, text in files.items()}}
+
+
+# A base of Python itself: the imports, the bases of App, its members a base has, those none has, those another
+# version may have, and the class these name as not read.
+PYTHON_BASES = {
+    "builtin": ("", "Exception", "args add_note with_traceback __cause__ mro", "ghost", "__notes__", _unread("Exception")),
+    "builtins-module": ("import builtins", "builtins.ValueError", "args", "ghost", "_ghost", _unread("ValueError", "builtins")),
+    "enum": ("from enum import Enum", "Enum", "name value _missing_ __members__ mro", "ghost upper", "_ghost",
+             _unread("Enum", "enum")),
+    "enum-and-a-builtin": ("from enum import Enum", "str, Enum", "value upper", "ghost", "", None),
+    "enum-module": ("import enum as e", "e.IntFlag", "value bit_length", "ghost", "_ghost", _unread("IntFlag", "enum")),
+    "enum-metaclass": ("from enum import EnumMeta", "EnumMeta", "__members__ mro", "ghost", "_ghost", _unread("EnumMeta", "enum")),
+    "a-class-of-an-unread-one": ("from django.db import models", "models.Model.__class__", "", "", "add_to_class ghost",
+                                 _unread("__class__", "django.db.models.Model")),
+    "enum-no-enum": ("from enum import property", "property", "", "", "fget ghost", _unread("property", "enum")),
+    "named-tuple": ("from typing import NamedTuple", "NamedTuple", "_asdict _field_defaults _fields _make _replace count",
+                    "ghost", "_ghost", _unread("NamedTuple", "typing")),
+    "typed-dict": ("from typing_extensions import TypedDict", "TypedDict", "keys", "ghost", "_asdict",
+                   _unread("TypedDict", "typing_extensions")),
+    "typing-other": ("from typing import SupportsInt", "SupportsInt", "", "", "real ghost", _unread("SupportsInt", "typing")),
+    "standard-library-other": ("from threading import Thread", "Thread", "", "", "start ghost", _unread("Thread", "threading")),
+    "another-version": ("", "int", "bit_length", "ghost", "take_bytes", _unread("int")),
+    "no-such-builtin": ("", "NewerError", "", "", "args ghost", _unread("NewerError")),
+    "no-class": ("", "len", "", "", "args ghost", _unread("len")),
+    "assigned": ("Exception = make()", "Exception", "", "", "args ghost", _unread("Exception")),
+    "imported": ("from errors import Exception", "Exception", "", "", "args ghost", _unread("Exception", "errors")),
+}
+# What a method sets on `self` (the files, {member of App: the first line that sets it, or its declaration, or None}).
+_SETS = "    def __init__(self, status):\n        self.status = status\n"
+ON_SELF = {
+    "own": ({"app.py": "class App(Exception):\n" + _SETS + "        self.first, self.second = 1, 2\n        self.bare: int\n"
+             "        other.elsewhere = self.read\n        self.part.inner = 'told'\n"
+             "    if FAST:\n        async def run(self):\n            self.late = self.status = 1\n"
+             "    class Meta:\n        def __init__(self):\n            self.nested = 1\n\n\n"
+             "def patch(self):\n    self.loose = 1\n"},
+            {"status": "app.py:3", "first": "app.py:4", "second": "app.py:4", "bare": "app.py:5", "late": "app.py:10"}
+            | dict.fromkeys(("elsewhere", "read", "part", "inner", "told", "nested", "loose", "ghost"))),
+    "a-base-of-the-file": ({"app.py": "class App(Base):\n    pass\n\n\nclass Base:\n" + _SETS}, {"status": "app.py:7", "ghost": None}),
+    "a-base-of-another-file": (_py_app("from .base import Base", base="class Base:\n" + _SETS),
+                               {"status": "pkg/base.py:3", "ghost": None}),
+    "beside-a-base-not-read": ({"app.py": "from requests import Session\n\n\nclass App(Session):\n" + _SETS},
+                               {"status": "app.py:6"}),
+    "typescript": ({"src/app.ts": "export class App {\n  constructor() {\n    this.status = 1;\n  }\n}\n"}, {"status": None}),
+}
+# What a TS/JS base declares beside something else on the line (the text of src/base.ts, {member of App: its line or None}).
+SHARED_LINES = {
+    "interface": ("export interface Base { id: string }\n", {"id": 1, "string": None, "ghost": None}),
+    "class": ("export class Base { update() { this.ghost(); } stop() {} }\n", {"update": 1, "stop": 1, "ghost": None}),
+    "enum": ("export enum Base { Red = 'ghost', Green }\n", {"Red": 1, "Green": 1, "ghost": None}),
+    "two-on-a-line": ("export class Base {\n  a: string; b: Map<x, ghost, y>; c = [ghost, 1]\n  get<K, V>(): V {} last\n  z\n}\n",
+                      {"a": 2, "b": 2, "c": 2, "get": 3, "last": 3, "z": 4, "ghost": None, "V": None}),
+    "type-arguments": ("export interface Base {\n  a: Map<{ b: 1 }, ghost, V>; c: Map<() => void, ghost, V>, d: 1 }\n",
+                       {"a": 2, "c": 2, "d": 2, "b": None, "ghost": None}),
+    "an-initializer-with-an-angle": ("export class Base {\n  a = 1 > 2; b: Map<x, ghost, y>; c = 1 < 2; d: 1\n}\n",
+                                     {"a": 2, "b": 2, "c": 2, "d": 2, "ghost": None}),
+    "an-angle-before-the-last-brace": ("export class Base { a = 1 < 2 }\n", {"a": 1, "ghost": None}),
+    "flags": ("export enum Base { Red = 1 << 0, Green = 1 << 1, Blue }\n", {"Red": 1, "Green": 1, "Blue": 1}),
+    "two-on-one-line": ("export interface Base { id: string } export interface Own { ghost: 1 }\n", {"id": 1, "ghost": None}),
+    "commas": ("export interface Base {\n  a: string, 'b': number,\n  f: (x: ghost) => void, 'c-d': 1, e?: 2 }\n",
+               {"a": 2, "b": 2, "f": 3, "e": 3, "x": None, "ghost": None}),
+    "a-member-beside-the-brace": ("export interface Base { a: string;\n  b: number; c(ghost: x): void }\n",
+                                  {"a": 1, "b": 2, "c": 2, "ghost": None, "x": None}),
+    "type-parameters": ("export class Base<T extends { ghost: 1 }> extends Own<{ no: 1 }> { id = 1 }\nclass Own<T> { up() {} }\n",
+                        {"id": 1, "up": 2, "ghost": None, "no": None}),
+    "a-lone-brace-in-a-regular-expression": (
+        "export class Base {\n  static V = /\\$\\{([^}]+)\\}/g;\n  constructor(public name: string, readonly id = 1) {}\n"
+        "  esc(s) { return s.replace(/}/g, ''); }\n  run() {} stop() {}\n}\nexport class Own { ghost() {} }\n",
+        {"V": 2, "name": 3, "id": 3, "esc": 4, "run": 5, "stop": 5, "ghost": None}),
+    "constructor-beside-others": ("export class Base { constructor(public id: string) { ghost(); } meth() {} }\n",
+                                  {"constructor": 1, "id": 1, "meth": 1, "ghost": None}),
+    "a-text-over-lines": ("export class Base {\n  a = `\n  {{ ghost; }} stop }\n  `; b = 1\n  c = 2; d = '; ghost;'\n}\n",
+                          {"a": 2, "c": 5, "d": 5, "ghost": None, "stop": None}),
+    "constructor": ("export class Base {\n  constructor(@Log public name: string, private readonly id = 1, public bare, plain: ghost) {}\n"
+                    "  run() {} go() {}\n}\n",
+                    {"name": 2, "id": 2, "bare": 2, "run": 3, "go": 3, "readonly": None, "plain": None, "ghost": None}),
+    "constructor-over-lines": (
+        "export class Base {\n  private constructor(\n    @Inject(TOKEN) private readonly id: Map<K, V>,\n    @Optional()\n"
+        "    public name?: string, plain = { public: 1, ghost },\n    readonly data: {\n      ghost: 1;\n    },\n  ) { this.late = 1; }\n"
+        "  other(public_: X, ghost: Y) {} more: {\n  }\n}\n",
+        {"id": 3, "name": 5, "data": 6, "other": 10, "more": 10, "plain": None, "ghost": None, "TOKEN": None, "late": None, "V": None}),
+    "made-by-a-call": ("export class Base extends mixin(ghost, 1) { a = 1 }\n", {"a": 1, "ghost": _unread(None)}),
+    # what a type or a variable holds is not read there: neither found nor gone
+    "a-type": ("export type Base = { a: 1, b: 2 };\n", {"a": _unread("Base"), "ghost": _unread("Base")}),
+    "a-constant": ("export const Base = { a: 1, b: 2 };\n", {"a": _unread("Base"), "ghost": _unread("Base")}),
+}
+INHERITED = {
+    "py-absolute": (_py_app("from pkg.base import Base"), _PY_AT, None),
+    "py-relative": (_py_app("from .base import Base"), _PY_AT, None),
+    "py-as": (_py_app("from .base import Base as Root", "Root"), _PY_AT, None),
+    "py-module": (_py_app("from . import base", "base.Base"), _PY_AT, None),
+    "py-dotted-module": (_py_app("import pkg.base", "pkg.base.Base"), _PY_AT, None),
+    "py-two-files": (_py_app("from .mid import Mid", "Mid", mid="from .base import Base\n\n\nclass Mid(Base):\n    pass\n"),
+                     _PY_AT, None),
+    "py-package": (_py_app("from pkg import Base", __init__="from .base import Base\n"), _PY_AT, None),
+    "py-package-star": (_py_app("from pkg import Base", __init__="from .base import *\n"), _PY_AT, None),
+    "py-same-file": (_py_app("from .base import Base\n\n\nclass Mid(Base):\n    pass", "Mid"), _PY_AT, None),
+    "py-marker-bases": (_py_app("from typing import Generic, TypeVar\nfrom .base import Base\nT = TypeVar('T')",
+                                "Base, Generic[T]"), _PY_AT, None),
+    "py-parent-package": ({**_py_app(""), "pkg/sub/__init__.py": "", "pkg/app.py": "",
+                           "pkg/sub/app.py": "from ..base import Base\n\n\nclass App(Base):\n    pass\n"}, _PY_AT, None),
+    "py-one-unread": (_py_app("from requests import Session\nfrom .base import Base", "Session, Base"), _PY_AT,
+                      _unread("Session", "requests")),
+    "py-rebound": (_py_app("try:\n    from .base import Base\nexcept ImportError:\n    Base = make()"), _PY_AT, _unread("Base")),
+    "py-package-unread": (_py_app("from requests import Session", "Session"),
+                          *[_unread("Session", "requests")] * 2),
+    "py-package-unread-as": (_py_app("from requests import Session as Http", "Http"), *[_unread("Session", "requests")] * 2),
+    "py-not-in-the-package": (_py_app("from . import Gone", "Gone"), *[_unread("Gone", ".")] * 2),
+    "py-builtin": (_py_app("", "dict"), _PYTHON, None),
+    "py-builtin-a-star-may-hide": (_py_app("from .mid import Mid", "Mid", mid="from .gone import *\n\n\nclass Mid(dict): ...\n"),
+                                   *[_unread("dict")] * 2),
+    "py-call": (_py_app("from .base import make", "make()"), _unread(None), _unread(None)),
+    "py-no-file": (_py_app("from .gone import Base"), _unread("Base", ".gone"), _unread("Base", ".gone")),
+    "py-not-in-the-module": (_py_app("from .other import Base", other="x = 1\n"), *[_unread("Base", ".other")] * 2),
+    "py-a-value": (_py_app("from .other import Base", other="Base = make()\n"), *[_unread("Base")] * 2),
+    "py-two-unread": (_py_app("from requests import Session\nfrom pydantic import BaseModel\nfrom .mid import Mid",
+                              "Session, BaseModel, Mid", mid="from requests import Session\n\n\nclass Mid(Session): ...\n"),
+                      *[_unread("Session", "requests") + _unread("BaseModel", "pydantic")] * 2),
+    "py-package-star-unread": (_py_app("from pkg import Base", __init__="from ._core import *\n"), *[_unread("Base", "pkg")] * 2),
+    "py-beside-a-star-unread": (_py_app("from ._core import Base", __init__="from ._core import *\n"),
+                                *[_unread("Base", "._core")] * 2),
+    "py-named-as-its-unread-module": (_py_app("from pkg import Base", __init__="from .Base import Base\n"),
+                                      *[_unread("Base", ".Base")] * 2),
+    "py-named-as-its-module": (_py_app("from pkg import Base", __init__="from .Base import Base\n", Base=_PY_BASE),
+                               "pkg/Base.py:2", None),
+    "py-named-as-its-module-by-a-star": (_py_app("from . import Base", __init__="from .Base import *\n", Base=_PY_BASE),
+                                         "pkg/Base.py:2", None),
+    "py-module-of-a-package-with-a-star": (_py_app("from . import base", "base.Base", __init__="from .own import *\n", own=(
+        "from . import base\n\n\nclass Own(base.Base): ...\n")), _PY_AT, None),
+    "py-module-in-a-circle-of-stars": (_py_app("from .own import Own", "Own", __init__="from .own import *\n", own=(
+        "from . import base\n\n\nclass Own(base.Base): ...\n")), _PY_AT, None),
+    # the module of an import is asked first, and what it has is the answer
+    "py-module-named-as-a-function": (_py_app("from pkg.base import Base", __init__="def base(): ...\n", base=_PY_BASE), _PY_AT, None),
+    "py-function-over-its-module": (_py_app("from pkg import Base", __init__="def Base(): ...\n", Base="def update(): ...\n"),
+                                    *[_unread("Base")] * 2),
+    "py-builtin-bound-in-a-block": (_py_app("import sys\nif sys.platform == 'x':\n    Warning = make()", "Warning"),
+                                    *[_unread("Warning")] * 2),
+    "py-class-over-its-module": (_py_app("from pkg import Base", __init__="class Base: ...\n", Base="def update(): ...\n"),
+                                 None, None),
+    "py-named-as-its-base": (_py_app("") | {"pkg/base.py": _PY_BASE.replace("Base", "App"),
+                                            "pkg/app.py": "from .base import App\n\n\nclass App(App): ...\n"}, _PY_AT, None),
+    "py-named-as-its-base-beside-a-circle": (_py_app("") | {
+        "pkg/base.py": _PY_BASE.replace("Base", "App"), "pkg/loop.py": "from .app import Loop\n",
+        "pkg/app.py": "from .base import App\nfrom .loop import Loop\n\n\nclass App(App, Loop): ...\n"}, _PY_AT, _unread("Loop")),
+    "py-named-as-its-base-a-value": (_py_app("") | {"pkg/base.py": "App = make()\n",
+                                                    "pkg/app.py": "from .base import App\n\n\nclass App(App): ...\n"},
+                                     *[_unread("App")] * 2),
+    "py-declared-beside-a-star": (_py_app("from .mid import Base", mid="from ._core import *\n\n\ndef Base(): ...\n"),
+                                  *[_unread("Base")] * 2),
+    "py-unparsed": (_py_app("from .base import Base", base="class Base(:\n    def update(self): ...\n"),
+                    *[_unread(None, "pkg/base.py")] * 2),
+    "py-relative-is-not-pythons-own": ({"app.py": "from .builtins import dict\n\n\nclass App(dict):\n    pass\n"},
+                                       *[_unread("dict", ".builtins")] * 2),
+    "py-circle": (_py_app("from .ring import Base", ring="from .app import Base\n"), *[_unread("Base")] * 2),
+    "py-named-as-its-import": ({"app.py": "from app import Base\n\n\nclass App(Base):\n    pass\n"},
+                               *[_unread("Base", "app")] * 2),
+    # a file that imports its own class has answered for it
+    "py-imports-its-own": (_py_app("from .base import Base", base=(
+        _PY_BASE + "\n\nif __name__ == '__main__':\n    from .base import Base as Base\n")), _PY_AT, None),
+    "py-imports-its-own-from-the-package": (_py_app("from .base import Base", base=(
+        _PY_BASE + "\n\nif __name__ == '__main__':\n    from pkg.base import Base\n")), _PY_AT, None),
+    "py-imports-its-own-as": (_py_app("from .base import Own", "Own", base=(
+        _PY_BASE + "\n\nfrom .base import Base as Old\n\n\nclass Own(Old): ...\n")), _PY_AT, None),
+    "py-package-imports-its-own": (_py_app("from pkg import Base", __init__=_PY_BASE + "\n\nfrom . import Base\n"),
+                                   "pkg/__init__.py:2", None),
+    "ts-imports-its-own-as": (_ts_app("import { Own } from './base';", "extends Own", base=(
+        _TS_BASE + "import { Base as Old } from './base';\nexport class Own extends Old {\n}\n")), _TS_AT, None),
+    "ts-imports-itself": (_ts_app("import { Own } from './base';", "extends Own", base=(
+        _TS_BASE + "import * as self from './base';\nexport class Own extends self.Base {\n}\n")), _TS_AT, None),
+    "py-stars-in-order": (_py_app("from pkg import Base", __init__="".join(f"from .m{i} import *\n" for i in range(8)), **{
+        f"m{i}": f"from x{i} import P\n\n\nclass Base(P): ...\n" for i in range(8)}),
+                          *[sum((_unread("P", f"x{i}") for i in range(8)), [])] * 2),
+    "ts-default-as": (_ts_app("import Base from './base';", base=(
+        "class Foo {\n  update() {}\n}\nexport default Foo as any;\n")), "src/base.ts:2", None),
+    "ts-default-satisfies": (_ts_app("import Base from './base';", base=(
+        "class Foo {\n  update() {}\n}\nexport default Foo satisfies Maker<Foo>;\n")), "src/base.ts:2", None),
+    "ts-default-call-named-as": (_ts_app("import Base from './base';", base=(
+        "class Canv {\n  update() {}\n}\nexport default Canvas({});\n")), *[_unread("Base")] * 2),
+    "ts-default-no-name-beside-others": (_ts_app("import Base from './base';", base=(
+        "export class Helper { // the default helper\n  ghost() {}\n}\nexport class extendsOpts { default: string; ghost: string }\n"
+        "export default class {\n  update() {}\n}\n")), "src/base.ts:6", None),
+    "py-no-base": (_py_app("from .base import Base", "object"), None, None),
+    "py-other-class": (_py_app("from .base import Other", "Other", base=_PY_BASE + "\n\nclass Other:\n    pass\n"), None, None),
+    "py-from-the-package": (_py_app("from . import Base", __init__=_PY_BASE), "pkg/__init__.py:2", None),
+    "py-stub": (_py_app("from .base import Base", base="from _fast import Base\n") | {"pkg/base.pyi": _PY_BASE},
+                "pkg/base.pyi:2", _unread("Base", "_fast")),
+    "py-class-before-a-star": (_py_app("from .own import Base", own="from .base import *\n\n\nclass Base:\n    pass\n"),
+                               None, None),
+    "py-marker-of-a-file": (_py_app("from .compat import Generic", "Generic[int]", compat="from typing import Generic\n"),
+                            None, None),
+    "py-a-file-named-typing": (_py_app("from .typing import Generic", "Generic", typing=_PY_BASE.replace("Base", "Generic")),
+                               "pkg/typing.py:2", None),
+    "ts-named": (_ts_app("import { Base } from './base';"), _TS_AT, None),
+    "ts-js-path": (_ts_app("import { Base } from './base.js';"), _TS_AT, None),
+    "ts-type-as": (_ts_app("import type { Base as Root } from './base';", "extends Root<string>"), _TS_AT, None),
+    "ts-namespace": (_ts_app("import * as base from './base';", "extends base.Base"), _TS_AT, None),
+    "ts-default-class": (_ts_app("import Base from './base';", base="export default class Base {\n  update() {}\n}\n"),
+                         _TS_AT, None),
+    "ts-default-name": (_ts_app("import Root from './base';", "extends Root",
+                                base="class Base {\n  update() {}\n}\nexport default Base;\n"), _TS_AT, None),
+    "ts-list": (_ts_app("import { Root } from './base';", "extends Root",
+                        base="class Base {\n  update() {}\n}\nexport { Base as Root };\n"), _TS_AT, None),
+    "ts-barrel": (_ts_app("import { Root } from './index';", "extends Root", index="export { Base as Root } from './base';\n"),
+                  _TS_AT, None),
+    "ts-barrel-star": (_ts_app("import { Base } from '.';", index="export * from './base';\n"), _TS_AT, None),
+    "ts-two-files": (_ts_app("import { Mid } from './mid';", "extends Mid",
+                             mid="import { Base } from './base';\nexport class Mid extends Base {\n}\n"), _TS_AT, None),
+    "ts-interface": (_ts_app("import { Base } from './base';", kind="interface",
+                             base="export interface Base {\n  update(): void;\n}\n"), _TS_AT, None),
+    "ts-package-unread": (_ts_app("import { EventEmitter } from 'events';", "extends EventEmitter"),
+                          *[_unread("EventEmitter", "events")] * 2),
+    "ts-default-unread": (_ts_app("import Widget from 'acme';", "extends Widget"), *[_unread("Widget", "acme")] * 2),
+    "ts-named-as-a-python-builtin": (_ts_app("", "extends Exception"), *[_unread("Exception")] * 2),
+    "ts-builtin": (_ts_app("", "extends Error"), _unread("Error"), _unread("Error")),
+    "ts-call": (_ts_app("import { mixin } from './base';", "extends mixin(Object)"), _unread(None), _unread(None)),
+    "ts-no-file": (_ts_app("import { Base } from './gone';"), _unread("Base", "./gone"), _unread("Base", "./gone")),
+    "ts-require": (_ts_app("import Base = require('base');"), _unread("Base"), _unread("Base")),
+    "ts-barrel-lacks-it": (_ts_app("import { Base } from './index';", index="export * from 'base';\n"),
+                           *[_unread("Base", "./index")] * 2),
+    "ts-unclosed": (_ts_app("import { Base } from './base';", base="export class Base {\n  update() {}\n"),
+                    *[_unread(None, "src/base.ts")] * 2),
+    "ts-no-base": (_ts_app("import { Base } from './base';", ""), None, None),
+    "ts-other-class": (_ts_app("import { Other } from './base';", "extends Other",
+                               base=_TS_BASE + "export class Other {\n}\n"), None, None),
+    "ts-two-stars": (_ts_app("import { Base } from '.';", other="export const x = 1;\n",
+                             index="export * from './other';\nexport * from './base';\n"), _TS_AT, None),
+    "ts-default-beside-a-star": (_ts_app("import { Base } from '.';", other="export class Other {}\n", index=(
+        "import { Other } from './other';\nexport default Other;\nexport * from './base';\n")), _TS_AT, None),
+    "ts-star-circle": (_ts_app("import { Base } from '.';", index="export * from './ring';\nexport * from './base';\n",
+                               ring="import type { Base } from '.';\nexport type Ring = Base;\n"), _TS_AT, None),
+    "ts-list-of-nothing": (_ts_app("import { Base } from './base';", base="export { Root as Base };\n"),
+                           _unread("Root"), _unread("Root")),
+    "ts-extends-a-type": (_ts_app("import type { Base } from './base';", kind="interface",
+                                  base="export type Base = {\n  update(): void;\n};\n"), _TS_AT, None),
+    "ts-made-by-a-call": (_ts_app("import { Base } from './base';", base="export const Base = mixin(Object);\n"),
+                          *[_unread("Base")] * 2),
+    "ts-default-with-no-name": (_ts_app("import Base from './base';", base="export default class {\n  update() {}\n}\n"),
+                                _TS_AT, None),
+    "ts-default-with-no-name-generic": (_ts_app("import Base from './base';", base="export default class<T> {\n  update() {}\n}\n"),
+                                        "src/base.ts:2", None),
+    "ts-default-with-no-name-over-lines": (_ts_app("import Base from './base';", base="export default class\n{\n  update() {}\n}\n"),
+                                           "src/base.ts:3", None),
+    "ts-default-with-no-name-implements": (_ts_app("import Base from './base';", base=(
+        "export default class implements Shape {\n  update() {}\n}\n")), "src/base.ts:2", None),
+    "ts-default-with-no-name-extends": (_ts_app("import Root from './mid';", "extends Root", mid=(
+        "import { Base } from './base';\nexport default abstract class extends Base {\n}\n")), _TS_AT, None),
+    "ts-default-with-no-name-unread": (_ts_app("import Base from './base';", base=(
+        "import { Controller } from 'stimulus';\nexport default class extends Controller {\n}\n")),
+                                       *[_unread("Controller", "stimulus")] * 2),
+    "ts-default-interface": (_ts_app("import Base from './base';", kind="interface", base=(
+        "export default interface Base {\n  update(): void;\n}\n")), _TS_AT, None),
+    "ts-default-made-by-a-call": (_ts_app("import Base from './base';", base=(
+        "import { make } from 'acme';\nexport default make(class {\n  update() {}\n});\n")), *[_unread("Base")] * 2),
+    "ts-default-a-name": (_ts_app("import Root from './base';", "extends Root", base=_TS_BASE.replace(
+        "export ", "") + "export default Base ;  // the root\n"), _TS_AT, None),
+    "ts-default-a-value": (_ts_app("import Base from './base';", base="export default new Base();\nexport * from 'acme';\n"),
+                           *[_unread("Base")] * 2),
+    "ts-no-default": (_ts_app("import Base from './base';", base="export * from './other';\n", other=(
+        "export default class Base {\n  update() {}\n}\n")), *[_unread("Base", "./base")] * 2),
+    # a `type` is no class: its member is judged as before
+    "ts-type-owner": (_ts_app("import { Base } from './base';") | {
+        "src/app.ts": "import { Base } from './base';\n\nexport type App = Base & { x: 1 };\n"}, None, None),
+}
+
+
+def _package(manifest: str = "{}", folder: str = "packages/acme", **files: str) -> dict[str, str]:
+    """A TS/JS package named acme (its package.json with `manifest`'s other keys) with the modules `files` give."""
+    body = json.dumps({"name": "acme"} | json.loads(manifest))
+    return {f"{folder}/package.json": body, **{f"{folder}/{name.replace('__', '/')}.ts": x for name, x in files.items()}}
+
+
+_VENV = ".venv/lib/python3.12/site-packages/acme"
+_PY_ACME = "from acme.base import Base"
+_TS_ACME = "import { Base } from 'acme';"
+_TS_DEEP = "import { Base } from 'acme/base';"
+_EXPORTS = '{"exports": {".": "./dist/index.js", "./base": {"types": "./dist/base.d.ts", "default": "./dist/base.js"}}}'
+# where a base's package is in the source tree -> the files of the case, what the lookup says of App.update
+PACKAGES = {
+    "py-of-the-repository": (_py_app(_PY_ACME) | {"lib/acme/__init__.py": "", "lib/acme/base.py": _PY_BASE}, "lib/acme/base.py:2"),
+    "py-beside-a-folder-with-no-init": (_py_app("") | {
+        "lib/acme/__init__.py": "", "lib/acme/base.py": _PY_BASE,
+        "pkg/app.py": "", "lib/acme/extra/app.py": f"{_PY_ACME}\n\n\nclass App(Base):\n    x = 1\n"}, "lib/acme/base.py:2"),
+    "py-installed": (_py_app(_PY_ACME) | {f"{_VENV}/base.py": _PY_BASE}, f"{_VENV}/base.py:2"),
+    "py-installed-on-windows": (_py_app(_PY_ACME) | {"pkg/venv/Lib/site-packages/acme/base.py": _PY_BASE},
+                                "pkg/venv/Lib/site-packages/acme/base.py:2"),
+    "py-the-repository-s-own-first": (_py_app(_PY_ACME) | {
+        "lib/acme/__init__.py": "", "lib/acme/base.py": _PY_BASE, f"{_VENV}/base.py": "\n" + _PY_BASE}, "lib/acme/base.py:2"),
+    "py-two-of-one-name": (_py_app(_PY_ACME) | {
+        "a/acme/__init__.py": "", "a/acme/base.py": _PY_BASE, "b/acme/__init__.py": "", "b/acme/base.py": _PY_BASE},
+                           _unread("Base", "acme.base")),
+    "py-inside-another-package": (_py_app(_PY_ACME) | {
+        "lib/top/__init__.py": "", "lib/top/acme/__init__.py": "", "lib/top/acme/base.py": _PY_BASE},
+                                  _unread("Base", "acme.base")),
+    "py-below-a-package-s-plain-folder": (_py_app(_PY_ACME) | {
+        "lib/top/__init__.py": "", "lib/top/plain/acme/__init__.py": "", "lib/top/plain/acme/base.py": _PY_BASE},
+                                          _unread("Base", "acme.base")),
+    "py-in-a-hidden-folder": (_py_app(_PY_ACME) | {".old/acme/__init__.py": "", ".old/acme/base.py": _PY_BASE},
+                              _unread("Base", "acme.base")),
+    "py-named-as-the-standard-library": (_py_app("from enum import Base") | {"lib/enum/__init__.py": _PY_BASE},
+                                         _unread("Base", "enum")),
+    "py-the-nearest-module-first": (_py_app("from tools.base import Base") | {
+        "tools/base.py": _PY_BASE, "other/tools/__init__.py": "", "other/tools/base.py": "\n" + _PY_BASE}, "tools/base.py:2"),
+    "py-a-relative-import-is-no-package": (_py_app("from .gone import Base") | {
+        ".venv/lib/python3.12/site-packages/gone.py": _PY_BASE}, _unread("Base", ".gone")),
+    "ts-a-relative-import-is-no-package": (_ts_app("import { Base } from './gone';") | _package(
+        folder="node_modules", gone=_TS_BASE), _unread("Base", "./gone")),
+    "ts-of-the-repository": (_ts_app(_TS_ACME) | _package(src__index=_TS_BASE), "packages/acme/src/index.ts:2"),
+    "ts-scoped": (_ts_app("import { Base } from '@acme/ui';") | _package('{"name": "@acme/ui"}', index=_TS_BASE),
+                  "packages/acme/index.ts:2"),
+    "ts-main-field": (_ts_app(_TS_ACME) | _package('{"main": "./dist/main.js"}', src__main=_TS_BASE),
+                      "packages/acme/src/main.ts:2"),
+    "ts-exports-map": (_ts_app(_TS_DEEP) | _package(_EXPORTS, src__base=_TS_BASE, src__index="export {};\n"),
+                       "packages/acme/src/base.ts:2"),
+    "ts-not-in-the-exports-map": (_ts_app("import { Base } from 'acme/src/base';") | _package(
+        _EXPORTS, src__base=_TS_BASE), _unread("Base", "acme/src/base")),
+    "ts-a-path-with-no-exports-map": (_ts_app("import { Base } from 'acme/src/base';") | _package(src__base=_TS_BASE),
+                                      "packages/acme/src/base.ts:2"),
+    "ts-two-of-one-name": (_ts_app(_TS_ACME) | _package(index=_TS_BASE) | _package(folder="old/acme", index=_TS_BASE),
+                           _unread("Base", "acme")),
+    "ts-a-broken-manifest": (_ts_app(_TS_ACME) | {"a/package.json": "{", "b/package.json": "[]", "c/package.json": '{"name": ["acme"]}'}
+                             | _package(index=_TS_BASE), "packages/acme/index.ts:2"),
+    "ts-installed": (_ts_app(_TS_ACME) | _package('{"types": "index.d.ts"}', "node_modules/acme", **{"index.d": _TS_BASE}),
+                     "node_modules/acme/index.d.ts:2"),
+    "ts-installed-with-no-manifest": (_ts_app("import { Base } from 'acme/base';") | {
+        "node_modules/acme/base.ts": _TS_BASE}, _unread("Base", "acme/base")),
+    "ts-installed-beside-the-file": (_ts_app(_TS_ACME) | _package("{}", "src/node_modules/acme", index=_TS_BASE),
+                                     "src/node_modules/acme/index.ts:2"),
+    "ts-installed-types": (_ts_app("import { Base } from '@acme/ui';") | _package(
+        '{"name": "@types/acme__ui", "types": "index.d.ts"}', "node_modules/@types/acme__ui", **{"index.d": _TS_BASE}),
+                           "node_modules/@types/acme__ui/index.d.ts:2"),
+    "ts-the-repository-s-own-first": (_ts_app(_TS_ACME) | _package(index=_TS_BASE) | _package(
+        "{}", "node_modules/acme", index="\n" + _TS_BASE), "packages/acme/index.ts:2"),
+    "ts-a-path-alias": (_ts_app("import { Base } from '@/base';"), _unread("Base", "@/base")),
+    # a stand-in a test folder holds is no package of the repository
+    "py-a-fake-for-tests": (_py_app(_PY_ACME) | {"tests/fakes/acme/__init__.py": "", "tests/fakes/acme/base.py": "class Base: ...\n",
+                                                 f"{_VENV}/base.py": _PY_BASE}, f"{_VENV}/base.py:2"),
+    "ts-a-fake-for-tests": (_ts_app(_TS_ACME) | _package(folder="test/fixtures/acme", index="export class Base {}\n") | _package(
+        "{}", "node_modules/acme", index=_TS_BASE), "node_modules/acme/index.ts:2"),
+}
+
+
+class TestAnInheritedMember:
+    """A member a class inherits from another file has no line in the file the skill cites: classify-stale called it
+    fabricated, a gap that says to remove it, and verify listed it on every run."""
+
+    @staticmethod
+    def _app(tmp_path: Path, files: dict[str, str]) -> tuple[Path, str, int]:
+        """The source tree, and the file and line of `App`."""
+        # Windows and macOS keep one file for two names that differ only in case
+        assert len({rel.lower() for rel in files}) == len(files), sorted(files)
+        for rel, text in files.items():
+            _write_text(tmp_path / "src", rel, text)
+        rel, text = next((r, t) for r, t in files.items() if re.search(r"\bapp\.\w+$", r) and " App" in t)
+        return tmp_path / "src", rel, next(i for i, x in enumerate(text.split("\n"), 1) if re.search(r"(class|face|type) App", x))
+
+    @staticmethod
+    def _entries(rel: str, line: int, *names: str) -> dict:
+        return {"entries": [{"export_name": n, "export_type": "method", "source_file": rel, "source_line": line}
+                            for n in names]}
+
+    @staticmethod
+    def _classified(prov: dict, src: Path) -> dict[str, object]:
+        """Each name's answer in INHERITED's words, its item's keys held against each other."""
+        found: dict[str, object] = {}
+        for item in mod.classify_stale([e["export_name"] for e in prov["entries"]], prov, src):
+            key = (item["fabricated"], item["reason"], item["defined_at"] is not None, "unread_classes" in item)
+            if key == (False, "unchecked", True, False):
+                found[item["name"]] = f"self at {item['defined_at']}"
+                continue
+            assert key in ((True, "not-defined", False, False), (False, "unchecked", False, True),
+                           (False, "defined", True, False), (False, "defined", False, False)), item
+            assert item["declared_in"] is None and "renames" not in item, item
+            assert item.get("python_class", False) is (key == (False, "defined", False, False)), item
+            found[item["name"]] = item["defined_at"] or item.get("unread_classes") or (
+                None if item["fabricated"] else _PYTHON)
+        return found
+
+    @pytest.mark.parametrize("case", INHERITED)
+    def test_classify_stale_follows_the_bases(self, tmp_path: Path, case: str) -> None:
+        files, update, ghost = INHERITED[case]
+        src, rel, line = self._app(tmp_path, files)
+        assert self._classified(self._entries(rel, line, "App.update", "App.ghost"), src) == {
+            "App.update": update, "App.ghost": ghost}
+
+    @pytest.mark.parametrize("case", INHERITED)
+    def test_verify_accepts_the_class_line_by_the_same_rule(self, tmp_path: Path, case: str) -> None:
+        files, *answers = INHERITED[case]
+        src, rel, line = self._app(tmp_path, files)
+        names = ["App.update", "App.ghost"]
+        result = mod.verify({"exports": names}, self._entries(rel, line, *names), src)
+        assert [s["export_name"] for s in result["stale"]] == [n for n, a in sorted(zip(names, answers)) if a is None]
+        assert all(s["reason"] == "line-not-definition" and s["definition_lines"] == [] for s in result["stale"])
+        assert result["summary"]["line_check_skipped"] == sum(isinstance(a, list) for a in answers)
+        assert result["summary"]["citations_checked"] == 2
+        # a line that is not the class's own is listed as before
+        result = mod.verify({"exports": names}, self._entries(rel, line - 1, *names), src)
+        assert [s["export_name"] for s in result["stale"]] == sorted(names)
+        assert result["summary"]["line_check_skipped"] == 0
+
+    @pytest.mark.parametrize("case", SHARED_LINES)
+    def test_a_member_that_shares_its_line_is_read(self, tmp_path: Path, case: str) -> None:
+        base, members = SHARED_LINES[case]
+        src, rel, line = self._app(tmp_path, _ts_app("import { Base } from './base';", base=base))
+        assert self._classified(self._entries(rel, line, *(f"App.{name}" for name in members)), src) == {
+            f"App.{name}": f"src/base.ts:{at}" if isinstance(at, int) else at for name, at in members.items()}
+
+    def test_a_member_of_the_cited_class_that_shares_its_line_belongs_there(self, tmp_path: Path) -> None:
+        src, rel, _ = self._app(tmp_path, {"src/app.ts": "export class App {\n  constructor(public name: string) {}\n  a = 1; b = 2\n}\n"})
+        entries = [("App.name", 2), ("App.b", 3), ("App.a", 3), ("App.name", 3), ("App.b", 1), ("App.ghost", 2)]
+        prov = {"entries": [e for name, line in entries for e in self._entries(rel, line, name)["entries"]]}
+        assert self._classified({"entries": prov["entries"][:2] + prov["entries"][-1:]}, src) == {
+            "App.name": "src/app.ts:2", "App.b": "src/app.ts:3", "App.ghost": None}
+        # the lines `definition-lines` and the audit's baseline gaps read stay as they are
+        assert [mod._dotted_line(rel, name, src, mod._SourceCache())[0] for name in ("App.a", "App.b", "App.name")] == [3, None, None]
+        result = mod.verify({"exports": []}, prov, src)
+        assert {(s["export_name"], s["source_line"]) for s in result["stale"]} == {("App.name", 3), ("App.b", 1), ("App.ghost", 2)}
+        assert result["summary"]["line_check_skipped"] == 0
+
+    def test_an_enum_of_the_cited_file_is_read(self, tmp_path: Path) -> None:
+        src, rel, _ = self._app(tmp_path, {"src/app.ts": (
+            "export enum Color {\n  Red = 'red',\n  Blue = 'blue',\n}\nexport const enum Flag { On, Off = 2 }\nexport class App {}\n")})
+        names = ("Color.Red", "Color.Blue", "Flag.Off", "Color.ghost", "Flag.ghost")
+        assert self._classified(self._entries(rel, 1, *names), src) == dict(zip(names, (
+            "src/app.ts:2", "src/app.ts:3", "src/app.ts:5", None, None)))
+        prov = {"entries": [e for name, at in (("Color.Red", 2), ("Flag.Off", 5), ("Color.ghost", 1))
+                            for e in self._entries(rel, at, name)["entries"]]}
+        assert [s["export_name"] for s in mod.verify({"exports": []}, prov, src)["stale"]] == ["Color.ghost"]
+
+    def test_a_name_a_file_that_is_read_has_for_something_else_is_no_class(self, tmp_path: Path) -> None:
+        # what the file declares under the name shows it is no class, a name the file lacks shows nothing
+        src, _, _ = self._app(tmp_path, _py_app(
+            "from .base import Client, Gone, VALUE, make\ntry:\n    from .base import opt\nexcept ImportError:\n    opt = None",
+            base="def make(): ...\n\n\ndef opt(): ...\n\n\nclass Client: ...\n\n\nVALUE = 3\n") | _ts_app(
+            "import made, { Gone, Props, VALUE, client, make } from './index';", "", index=(
+                "export * from './other';\nexport * from './base';\nexport { default } from './base';\n"), other="export {};\n", base=(
+                "export function make() {}\nexport const VALUE = 3;\nexport const client = create();\n"
+                "export type Props = Other & { x: 1 };\nexport default create({});\n")))
+        gone = dict.fromkeys(("make.ghost", "VALUE.ghost"))
+        assert self._classified(self._entries("pkg/app.py", 1, *gone, "opt.ghost", "Client.sessions.ghost", "Gone.ghost"), src) == {
+            **gone, "opt.ghost": None, "Client.sessions.ghost": None, "Gone.ghost": _unread("Gone", ".base")}
+        assert self._classified(self._entries("src/app.ts", 1, *gone, "client.ghost", "Props.ghost", "made.ghost", "Gone.ghost"), src) == {
+            **gone, "client.ghost": None, "Props.ghost": None, "made.ghost": None, "Gone.ghost": _unread("Gone", "./index")}
+
+    @pytest.mark.parametrize("value", [
+        "function assertNever(x) {\n}", "function asyncHandler(fn) {\n}", "function satisfies (v) {\n}", "function\n  assertNever(x) {}",
+        "new assets.Loader()", "new as.Loader()", "await asyncInit()", "await as()", "async assets => 1", "async as => 1",
+        "typeof assets", "typeof as", "void as", "delete assets.Loader", "assets.Loader", "asserts(1)"])
+    def test_a_default_that_names_no_class_leaves_an_invented_member_gone(self, tmp_path: Path, value: str) -> None:
+        src, _, _ = self._app(tmp_path, {"src/app.ts": "import made from './base';\nexport { made };\nexport class App {}\n",
+                                         "src/base.ts": f"export default {value}\n"})
+        assert self._classified(self._entries("src/app.ts", 2, "made.ghost"), src) == {"made.ghost": None}
+
+    @pytest.mark.parametrize("name, value", [
+        ("Foo", "Foo;"), ("Foo", "Foo"), ("Foo", "Foo as any;"), ("Foo", "Foo satisfies Bar"), ("Foo", "Foo as\n  Bar;"),
+        ("functionName", "functionName as X"), ("newest", "newest as X"), ("async$", "async$ as X")])
+    def test_a_default_that_names_a_class_leads_to_it(self, tmp_path: Path, name: str, value: str) -> None:
+        src, _, _ = self._app(tmp_path, {"src/app.ts": "import made from './base';\nexport { made };\nexport class App {}\n",
+                                         "src/base.ts": f"class {name} {{\n  update() {{}}\n}}\nexport default {value}\n"})
+        assert self._classified(self._entries("src/app.ts", 2, "made.update", "made.ghost"), src) == {
+            "made.update": "src/base.ts:2", "made.ghost": None}
+
+    def test_a_file_name_counts_with_its_case_on_every_system(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Windows and macOS open base.py for Base.py, where `from pkg import Base` names the class
+        src, rel, line = self._app(tmp_path, _py_app("from pkg import Base", __init__="from .base import *\n") | _ts_app(
+            "import { Base } from './Base';"))
+        (src / "src/app.ts").write_text((src / "src/app.ts").read_text() + (
+            "import { Far } from './Lib/far';\nexport class Low extends Far {\n}\n"
+            "import { Base as Pack } from 'acme/Base';\nexport class Own extends Pack {\n}\n"), encoding="utf-8")
+        for name, text in _package("{}", "node_modules/acme", base=_TS_BASE).items():
+            (src / name).parent.mkdir(parents=True, exist_ok=True)
+            (src / name).write_text(text, encoding="utf-8")
+        (src / "src/lib").mkdir()
+        (src / "src/lib/far.ts").write_text(_TS_BASE.replace("Base", "Far"), encoding="utf-8")
+        real = Path.is_file
+
+        def found(path: Path) -> bool:
+            at = src
+            for name in path.relative_to(src).parts if path.is_relative_to(src) else ():
+                same = [p for p in at.iterdir() if p.name.lower() == name.lower()] if at.is_dir() else []
+                at = same[0] if same else at / name
+            return real(at if path.is_relative_to(src) else path)
+
+        monkeypatch.setattr(Path, "is_file", found)
+        assert self._classified(self._entries(rel, line, "App.update", "App.ghost"), src) == {"App.update": _PY_AT, "App.ghost": None}
+        assert self._classified(self._entries("src/app.ts", 3, "App.update", "Low.update", "Own.update"), src) == {
+            "App.update": _unread("Base", "./Base"), "Low.update": _unread("Far", "./Lib/far"),
+            "Own.update": _unread("Base", "acme/Base")}
+
+    def test_a_chain_too_long_or_a_file_not_read_proves_nothing(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        links = {f"m{i}": f"from .m{i + 1} import *\n" for i in range(600)}
+        src, rel, line = self._app(tmp_path, _py_app("from .m0 import Base", **links, m600=_PY_BASE))
+        prov = self._entries(rel, line, "App.update")
+        assert self._classified(prov, src) == {"App.update": _unread("App")}
+        assert mod.verify({"exports": []}, prov, src)["summary"]["line_check_skipped"] == 1
+        src, rel, line = self._app(tmp_path / "other", _py_app("from .base import Base"))
+        read = mod._read_source
+        monkeypatch.setattr(mod, "_read_source", lambda path: (_ for _ in ()).throw(PermissionError(13, "denied"))
+                            if path.name == "base.py" else read(path))
+        assert self._classified(prov, src) == {"App.update": _unread("App")}
+
+    @pytest.mark.parametrize("case", ON_SELF)
+    def test_an_attribute_a_method_sets_on_self_is_not_checked(self, tmp_path: Path, case: str) -> None:
+        files, members = ON_SELF[case]
+        src, rel, line = self._app(tmp_path, files)
+        wanted = {f"App.{name}": at and f"self at {at}" for name, at in members.items()}
+        prov = self._entries(rel, line, *wanted)
+        assert self._classified(prov, src) == wanted
+        result = mod.verify({"exports": list(wanted)}, prov, src)
+        assert [s["export_name"] for s in result["stale"]] == sorted(name for name, at in wanted.items() if at is None)
+        assert result["summary"]["line_check_skipped"] == sum(at is not None for at in wanted.values())
+
+    def test_the_first_line_that_sets_it_on_self_is_a_right_line_too(self, tmp_path: Path) -> None:
+        src, rel, _ = self._app(tmp_path, ON_SELF["own"][0])
+        for line, listed in ((3, []), (10, ["App.status"]), (2, ["App.status"])):
+            result = mod.verify({"exports": ["App.status"]}, self._entries(rel, line, "App.status"), src)
+            assert [s["export_name"] for s in result["stale"]] == listed
+            assert result["summary"]["line_check_skipped"] == (not listed)
+
+    def test_a_declaration_comes_before_a_line_that_sets_it_on_self(self, tmp_path: Path) -> None:
+        src, rel, line = self._app(tmp_path, _py_app("") | {
+            "pkg/app.py": "from .base import Base\n\n\nclass App(Exception, Base):\n    def stop(self):\n"
+                          "        self.update = self.args = None\n"})
+        assert self._classified(self._entries(rel, line, "App.update", "App.args"), src) == {
+            "App.update": _PY_AT, "App.args": _PYTHON}
+
+    @pytest.mark.parametrize("case", PYTHON_BASES)
+    def test_a_class_of_python_itself_is_read_from_the_interpreter(self, tmp_path: Path, case: str) -> None:
+        imports, bases, has, lacks, unsure, unread = PYTHON_BASES[case]
+        src, rel, line = self._app(tmp_path, _py_app(imports, bases))
+        wanted = {f"App.{name}": answer for names, answer in ((has, _PYTHON), (lacks, None), (unsure, unread))
+                  for name in names.split()}
+        prov = self._entries(rel, line, *wanted)
+        assert self._classified(prov, src) == wanted
+        result = mod.verify({"exports": list(wanted)}, prov, src)
+        assert [s["export_name"] for s in result["stale"]] == sorted(f"App.{name}" for name in lacks.split())
+        assert result["summary"]["line_check_skipped"] == len(unsure.split())
+
+    def test_a_member_only_another_version_or_system_has_is_not_gone(self) -> None:
+        # int has none of these on any version, but for `is_integer`
+        assert {name: mod._py_known("builtins.int", name) for name in mod._PY_ELSEWHERE} == {
+            name: mod._MEMBER_PYTHON if hasattr(int, name) else mod._MEMBER_NO_FILE for name in mod._PY_ELSEWHERE}
+
+    @pytest.mark.parametrize("case", PACKAGES)
+    def test_a_base_in_a_package_the_source_tree_holds_is_read(self, tmp_path: Path, case: str) -> None:
+        files, update = PACKAGES[case]
+        src, rel, line = self._app(tmp_path, files)
+        assert self._classified(self._entries(rel, line, "App.update", "App.ghost"), src) == {
+            "App.update": update, "App.ghost": update if isinstance(update, list) else None}
+
+    @pytest.mark.skipif(os.name == "nt", reason="needs POSIX symlinks")
+    @pytest.mark.parametrize("error", [RuntimeError, OSError])  # Python 3.11 and 3.12 raise the first
+    def test_a_manifest_linked_to_itself_hides_no_other(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: type) -> None:
+        src, rel, line = self._app(tmp_path, _ts_app(_TS_ACME) | _package(folder="packages/zeta", index=_TS_BASE))
+        loop, real = src / "packages" / "alpha" / "package.json", Path.resolve
+        loop.parent.mkdir()
+        loop.symlink_to(loop)
+
+        def resolve(path: Path, *args: bool) -> Path:
+            if path.name == "package.json" and path.parent.name == "alpha":
+                raise error("Symlink loop")
+            return real(path, *args)
+
+        monkeypatch.setattr(Path, "resolve", resolve)
+        assert self._classified(self._entries(rel, line, "App.ghost", "App.update"), src) == {
+            "App.ghost": None, "App.update": "packages/zeta/index.ts:2"}
+
+    @pytest.mark.skipif(os.name == "nt", reason="needs POSIX symlinks")
+    def test_a_linked_package_is_read_only_inside_the_source_tree(self, tmp_path: Path) -> None:
+        store = "node_modules/.pnpm/acme@1.0.0/node_modules/acme"
+        src, rel, line = self._app(tmp_path, _ts_app(_TS_ACME) | _package("{}", store, index=_TS_BASE))
+        (src / "node_modules" / "acme").symlink_to(src / store, target_is_directory=True)
+        prov = self._entries(rel, line, "App.update")
+        assert self._classified(prov, src) == {"App.update": f"{store}/index.ts:2"}
+        (src / store).rename(tmp_path / "acme")
+        (src / "node_modules" / "acme").unlink()
+        (src / "node_modules" / "acme").symlink_to(tmp_path / "acme", target_is_directory=True)
+        assert self._classified(prov, src) == {"App.update": _unread("Base", "acme")}
+
+    @pytest.mark.skipif(os.name == "nt", reason="needs POSIX symlinks")
+    @pytest.mark.parametrize("folder", ["packages/acme", "node_modules/acme"])
+    def test_a_manifest_linked_from_outside_is_not_read(self, tmp_path: Path, folder: str) -> None:
+        src, rel, line = self._app(tmp_path, _ts_app(_TS_ACME) | _package("{}", folder, index=_TS_BASE))
+        manifest, prov = src / folder / "package.json", self._entries(rel, line, "App.update")
+        manifest.rename(src / "manifest.json")
+        manifest.symlink_to(src / "manifest.json")
+        assert self._classified(prov, src) == {"App.update": f"{folder}/index.ts:2"}
+        (src / "manifest.json").rename(tmp_path / "manifest.json")
+        manifest.unlink()
+        manifest.symlink_to(tmp_path / "manifest.json")
+        assert self._classified(prov, src) == {"App.update": _unread("Base", "acme")}
+
+    def test_a_package_is_listed_once(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        # ten files that import three modules of one package
+        src, _, _ = self._app(tmp_path, _ts_app(_TS_ACME) | _package(
+            _EXPORTS, src__index=_TS_BASE, src__base=_TS_BASE) | {f"src/a{i}.ts": _ts_app(
+                (_TS_ACME, _TS_DEEP, "import { Base } from 'acme/gone';")[i % 3])["src/app.ts"] for i in range(10)})
+        real, walked = os.walk, []
+        monkeypatch.setattr(mod.os, "walk", lambda top, **kw: walked.append(top) or real(top, **kw))
+        lookup = mod._DeclarationLookup([{"export_name": "App", "source_file": "src/app.ts"}], src)
+        assert [lookup.member(f"src/a{i}.ts", "App.update") for i in range(10)] == [
+            ("packages/acme/src/index.ts:2", "packages/acme/src/base.ts:2", ((("Base", "acme/gone"),),))[i % 3] for i in range(10)]
+        assert walked == [src, src / "packages" / "acme"]
+
+    def test_a_missing_helper_leaves_the_package_unread(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        def gone(*_):
+            raise ImportError("no such helper")
+
+        src, rel, line = self._app(tmp_path, _ts_app(_TS_ACME) | _package(index=_TS_BASE))
+        monkeypatch.setattr(mod, "_load_sibling_module", gone)
+        assert self._classified(self._entries(rel, line, "App.update"), src) == {"App.update": _unread("Base", "acme")}
+
+    def test_a_class_the_file_imports_is_the_one_not_read(self, tmp_path: Path) -> None:
+        src, _, _ = self._app(tmp_path, _py_app("from requests import Session", ring="from .ring import Ring\n") | _ts_app(
+            "import { Client as Http } from 'acme';\nimport Old = require('old');"))
+        assert self._classified(self._entries("pkg/ring.py", 1, "Ring.get"), src) == {"Ring.get": _unread("Ring")}
+        assert self._classified(self._entries("pkg/app.py", 1, "Session.get"), src) == {
+            "Session.get": _unread("Session", "requests")}
+        assert self._classified(self._entries("src/app.ts", 1, "Http.get", "Old.get"), src) == {
+            "Http.get": _unread("Client", "acme"), "Old.get": _unread("Old")}
+
+    def test_a_circle_of_exports_spoils_no_later_answer(self, tmp_path: Path) -> None:
+        # the first question goes through one.ts to two.ts and back, the second starts at two.ts
+        src, _, _ = self._app(tmp_path, _ts_app("import { Base } from './one';", **{
+            "one": "export * from './two';\nexport * from './base';\n", "two": "export * from './one';\n",
+            "late": "import { Base } from './two';\nexport class Late extends Base {\n}\n"}))
+        prov = {"entries": self._entries("src/app.ts", 3, "App.update", "App.ghost")["entries"]
+                + self._entries("src/late.ts", 2, "Late.update", "Late.ghost")["entries"]}
+        assert self._classified(prov, src) == {"App.update": _TS_AT, "App.ghost": None, "Late.update": _TS_AT, "Late.ghost": None}
+
+    def test_a_class_the_file_imports_or_declares_is_both(self, tmp_path: Path) -> None:
+        src, rel, line = self._app(tmp_path, _py_app("") | {
+            "pkg/app.py": "try:\n    from .base import Base as App\nexcept ImportError:\n    class App:\n        pass\n"})
+        assert self._classified(self._entries(rel, line, "App.update", "App.ghost"), src) == {
+            "App.update": _PY_AT, "App.ghost": None}
+
+    def test_a_module_the_file_imports_owns_its_functions(self, tmp_path: Path) -> None:
+        src, _, _ = self._app(tmp_path, _py_app("from . import base", "base.Base", base="def make(): ...\n") | _ts_app(
+            "import * as base from './base';", base="export function make() {}\n"))
+        assert self._classified(self._entries("pkg/app.py", 1, "base.make", "base.ghost"), src) == {
+            "base.make": "pkg/base.py:1", "base.ghost": None}
+        assert self._classified(self._entries("src/app.ts", 1, "base.make", "base.ghost"), src) == {
+            "base.make": "src/base.ts:1", "base.ghost": None}
+
+    def test_a_name_or_a_file_it_cannot_ask_about_gets_no_answer(self, tmp_path: Path) -> None:
+        src, rel, _ = self._app(tmp_path, _py_app("from requests import Session", "Session"))
+        lookup = mod._DeclarationLookup([{"export_name": "App", "source_file": rel}], src)
+        assert lookup.member(rel, "App.get") == ((("Session", "requests"),),)
+        assert [lookup.member(*asked) for asked in (
+            (rel, "App.get it"), (rel, "App..get"), (rel, "App"), (rel, ""), ("../app.py", "App.get"),
+            (str(src / rel), "App.get"), ("pkg/gone.py", "App.get"))] == [None] * 7
+
+    def test_a_file_that_only_imports_the_class(self, tmp_path: Path) -> None:
+        src, _, _ = self._app(tmp_path, _py_app("from .base import Base", api="from .app import App\n") | _ts_app(
+            "import { Base } from './base';", api=(
+                "export { App } from './app';\nimport { App as Shown } from './app';\nexport * from './base';\n")))
+        assert self._classified(self._entries("pkg/api.py", 1, "App.update", "App.ghost"), src) == {
+            "App.update": _PY_AT, "App.ghost": None}
+        # a TS/JS file that only passes the class on does not hold it
+        names = ["Shown.update", "Shown.ghost", "App.update", "Base.update"]
+        assert self._classified(self._entries("src/api.ts", 2, *names), src) == {
+            "Shown.update": _TS_AT, "Shown.ghost": None, "App.update": None, "Base.update": None}
+
+    def test_a_star_import_clears_the_name_as_before_and_verify_follows_it(self, tmp_path: Path) -> None:
+        # the definition-line rules take a star import's line for any name, so classify-stale has nothing to look up
+        src, rel, line = self._app(tmp_path, _py_app("from .base import *"))
+        prov = self._entries(rel, line, "App.update", "App.ghost")
+        assert [(i["fabricated"], i["reason"], i["defined_at"]) for i in mod.classify_stale(
+            ["App.update", "App.ghost"], prov, src)] == [(False, "defined", None)] * 2
+        assert [s["export_name"] for s in mod.verify({"exports": []}, prov, src)["stale"]] == ["App.ghost"]
+
+    def test_the_first_base_that_declares_it_gives_the_line(self, tmp_path: Path) -> None:
+        src, rel, line = self._app(tmp_path, _py_app(
+            "from .other import Other\nfrom .base import Base", "Other, Base", other=_PY_BASE.replace("Base", "Other")))
+        assert self._classified(self._entries(rel, line, "App.update"), src) == {"App.update": "pkg/other.py:2"}
+
+    def test_a_name_may_carry_the_module_or_a_nested_class(self, tmp_path: Path) -> None:
+        files = _py_app("from .base import Base")
+        files["pkg/app.py"] += "\n    class Meta(Base):\n        pass\n"
+        src, rel, line = self._app(tmp_path, files)
+        names = ["pkg.app.App.update", "app.App.update", "app.App.ghost", "gone.App.update", "App.Meta.update", "App.Meta.ghost"]
+        assert self._classified(self._entries(rel, line, *names), src) == dict(
+            zip(names, [_PY_AT, _PY_AT, None, None, _PY_AT, None]))
+        prov = self._entries(rel, line + 3, "App.Meta.update", "App.update")
+        assert [s["export_name"] for s in mod.verify({"exports": []}, prov, src)["stale"]] == ["App.update"]
+
+    def test_one_entry_that_reaches_it_is_enough(self, tmp_path: Path) -> None:
+        # the name is recorded at a file whose class has an installed base, and at one whose base declares it
+        src, rel, line = self._app(tmp_path, _py_app(
+            "from .base import Base", old="from requests import Base\n\n\nclass App(Base):\n    pass\n"))
+        prov = {"entries": self._entries("pkg/old.py", 4, "App.update", "App.ghost")["entries"]
+                + self._entries(rel, line, "App.update", "App.ghost")["entries"]}
+        assert self._classified(prov, src) == {"App.update": _PY_AT, "App.ghost": _unread("Base", "requests")}
+
+    def test_an_error_in_one_lookup_clears_no_name(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        src, rel, line = self._app(tmp_path, _py_app("from .base import Base"))
+        real = mod._DeclarationLookup.member
+
+        def member(lookup, file, name):
+            if name == "App.ghost":
+                raise OSError("no such disk")
+            return real(lookup, file, name)
+
+        monkeypatch.setattr(mod._DeclarationLookup, "member", member)
+        prov = self._entries(rel, line, "App.ghost", "App.update")
+        assert self._classified(prov, src) == {"App.ghost": None, "App.update": _PY_AT}
+        assert [s["export_name"] for s in mod.verify({"exports": []}, prov, src)["stale"]] == ["App.ghost"]
+
+    def test_a_member_the_file_itself_declares_still_moves_to_its_line(self, tmp_path: Path) -> None:
+        # App inherits it from a class of its own file: that line is known, so the entry belongs there
+        src, rel, line = self._app(tmp_path, {"app.py": "class App:\n    def update(self): ...\n"})
+        result = mod.verify({"exports": []}, self._entries(rel, line, "App.update"), src)
+        assert [(s["export_name"], s["definition_lines"]) for s in result["stale"]] == [("App.update", [2])]
+
+    def test_a_variant_is_checked_as_its_base_name(self, tmp_path: Path) -> None:
+        # a variant folds only where the file has a line for its base name, another class's here
+        files = _py_app("from .base import Base")
+        files["pkg/app.py"] += "\n\nclass Other:\n    def update(self): ...\n\n    def ghost(self): ...\n"
+        src, rel, line = self._app(tmp_path, files)
+        result = mod.verify({"exports": []}, self._entries(rel, line, "App.update_def", "App.ghost_def"), src)
+        assert [(s["export_name"], s["folded_to"]) for s in result["stale"]] == [("App.ghost_def", "App.ghost")]
+
+    def test_the_bases_of_a_name_outside_the_source_root_are_not_read(self, tmp_path: Path) -> None:
+        _write_text(tmp_path, "base.py", _PY_BASE)
+        src, rel, line = self._app(tmp_path, {"app.py": "from ..base import Base\n\n\nclass App(Base):\n    pass\n"})
+        assert self._classified(self._entries(rel, line, "App.update"), src) == {
+            "App.update": _unread("Base", "..base")}
+
+    @pytest.mark.parametrize("suffix", ["py", "ts"])
+    def test_the_lookup_takes_time_in_step_with_the_members(self, tmp_path: Path, cpu_growth, suffix: str) -> None:
+        # n classes, ten to a file, that share a base of another file, then n names recorded at the line of one of them
+        opens, member, close, under, imports = (
+            ("class {}:", "    def m{}(self): ...", "    pass", "{}(Base)", "from .base import Base") if suffix == "py" else
+            ("export class {} {{", "  m{}() {{}}", "}", "{} extends Base", "import { Base } from './base';"))
+
+        def tree(n: int) -> tuple[Path, int]:
+            root = tmp_path / f"{suffix}{n}"
+            _write_text(root, f"base.{suffix}", "\n".join(
+                [opens.format("Base"), *(member.format(i) for i in range(10)), close, ""]))
+            for f in range(n // 10):
+                _write_text(root, f"app{f}.{suffix}", "\n".join(
+                    [imports, *(x for i in range(10) for x in (opens.format(under.format(f"A{i}")), close)), ""]))
+            return root, n
+
+        def run(given: tuple[Path, int]) -> None:
+            root, n = given
+            entries = mod._InheritedMembers([], root, mod._SourceCache())
+            for i in range(n):
+                file, name = f"app{i // 10}.{suffix}", f"A{i % 10}"
+                assert entries.at(file, f"{name}.m{i % 10}", 2 + 2 * (i % 10)) == f"base.{suffix}:{2 + i % 10}"
+                assert entries.at(f"app0.{suffix}", f"A0.ghost{i}", 2) is None
+
+        assert cpu_growth(run, tree(100), tree(800)) < 24
+
+
+class TestAnInternalExportIsNoOrphan:
+    """Create Skill records the exports no entry point gives and keeps them out of `exports[]`: verify listed each."""
+
+    @staticmethod
+    def _orphaned(*entries: dict) -> list[str]:
+        result = mod.verify({"exports": ["shown"]}, {"entries": [{"export_name": "shown"}, *entries]}, None)
+        assert result["missing"] == [] and result["summary"]["orphaned_count"] == len(result["orphaned"])
+        assert result["status"] == ("findings" if result["orphaned"] else "pass")
+        return result["orphaned"]
+
+    def test_the_mark_leaves_it_out(self) -> None:
+        assert self._orphaned({"export_name": "helper", "internal": True}) == []
+
+    @pytest.mark.parametrize("mark", [{}, {"internal": False}, {"internal": None}, {"internal": "true"}, {"internal": 1}])
+    def test_a_map_with_no_mark_lists_it_as_before(self, mark: dict) -> None:
+        assert self._orphaned({"export_name": "helper"} | mark) == ["helper"]
+
+    def test_a_name_with_an_unmarked_entry_is_listed(self) -> None:
+        assert self._orphaned({"export_name": "helper", "internal": True}, {"export_name": "helper"}) == ["helper"]
+
+    def test_a_marked_entry_still_answers_for_a_documented_export(self) -> None:
+        result = mod.verify({"exports": ["helper"]}, {"entries": [{"export_name": "helper", "internal": True}]}, None)
+        assert (result["missing"], result["orphaned"]) == ([], [])
 
 
 class TestLookupSkipsPinnedToTheirSources:
