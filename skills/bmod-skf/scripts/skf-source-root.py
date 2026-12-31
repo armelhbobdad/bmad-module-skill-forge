@@ -158,11 +158,12 @@ _TAIL_RE = re.compile("[?#]|(?:%3F|%23|[;&])(?=[^/?#;&=]{1,64}(?:=|%3D))", re.IG
 # A login in a message: as git quotes one, behind a scheme or before a host that it could not look up; as Python does,
 # which takes a password for a port; and `<user>:<password>@` before a host whose `/` or `:` starts a path. Of that one,
 # _WORD_RE reads the whole word before the `@` and _USER_RE finds the user in it, so a long word is read once and not
-# again from each of its characters.
+# again from each of its characters. The drive of a Windows path is no user, so a user of one letter whose password
+# starts with a backslash stays (`a:\...@host/x`), but behind a scheme.
 _SAID_RE = re.compile(r"(?P<front>(?P<scheme>\b(?:[a-z]+\+)?(?:https?|ssh|git|ftps?)://)|\bnonnumeric port: '|"
                       rf"\blook up (?=[^\s@/]+@{_HOST}(?:[\s:]|\Z)))(?P<login>[^\s'\"`<>/?#]*@)", re.IGNORECASE)
 _WORD_RE = re.compile(rf"(?<![^\s'\"`<>@])[^\s'\"`<>/?#@]+@(?={_HOST}(?::\d+)?(?P<end>[/:]))", re.IGNORECASE)
-_USER_RE = re.compile(r"(?<![\w.%+/@:-])(?!mailto:)[\w.%+-]+:(?!@)")
+_USER_RE = re.compile(r"(?<![\w.%+/@:-])(?!mailto:|[A-Za-z]:[\\/])[\w.%+-]+:(?!@)")
 # A key, by the name of its field, by how the tokens of a git host start, and by its look. A field that names a source
 # holds none by its look (SOURCE_FIELDS of skf-library-versions.py).
 _KEY_NAME_RE = re.compile("token(?![a-z])|secret|pass(?:w|phrase|code)|credential|signature|"
@@ -242,7 +243,9 @@ def cut(text: str, *known) -> str:
         written, clean = written.strip(), clean.strip()
         front, login, rest = _parts(written)
         user = _user(login) if login and rest.startswith(_user(login)) else ""
-        for was, now in ((written, clean), (quote(written, safe=""), quote(clean, safe=""))):
+        # A YAML `\ud83d\ude00` escape gives two characters that UTF-8 has no form for: quote them all the same.
+        for was, now in ((written, clean), (quote(written, safe="", errors="surrogatepass"),
+                                            quote(clean, safe="", errors="surrogatepass"))):
             text = re.sub(re.escape(was) + r"(?![\w%+-]|\.\w)", lambda _, now=now: now, text)
         if login:
             host = re.split("[/?#]", rest.removeprefix(user), maxsplit=1)[0]

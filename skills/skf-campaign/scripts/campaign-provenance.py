@@ -44,6 +44,8 @@ Output (JSON on stdout):
     "systemic_hint": "..." | null
   }
 
+  repo_url is the brief's address without a login or a key in it.
+
   systemic_hint is one root-cause line when every target failed with the
   same class (unauthenticated, rate-limited, forbidden or network), else
   null. It sums up results[]; each result keeps its own error.
@@ -58,6 +60,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -67,20 +70,27 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-import yaml
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
+# What a message says of an address or of broken YAML, with no login in it.
+_spec = importlib.util.spec_from_file_location(
+    "campaign_messages", Path(__file__).resolve().with_name("campaign-messages.py"))
+messages = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(messages)
 
 # A command runner returns (returncode, stdout, stderr). Injectable for tests.
 Runner = Callable[[List[str]], Tuple[int, str, str]]
 
 
 def _emit_error(message: str, code: str) -> None:
-    json.dump({"error": message, "code": code}, sys.stderr)
+    json.dump({"error": messages.quoted(message), "code": code}, sys.stderr)
     sys.stderr.write("\n")
 
 
 def _load_yaml(path: Path) -> Any:
     with open(path, encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        return messages.load_yaml(f.read())
 
 
 def _malformed_target(targets: List[Any]) -> Optional[str]:
@@ -253,7 +263,7 @@ def run(state_file: str, brief_file: str, runner: Runner = _default_runner) -> i
         repo_url = name_to_repo.get(name)
         record: Dict[str, Any] = {
             "name": name,
-            "repo_url": repo_url,
+            "repo_url": messages.address(repo_url),
             "owner": None,
             "repo": None,
             "ref": None,
@@ -263,8 +273,10 @@ def run(state_file: str, brief_file: str, runner: Runner = _default_runner) -> i
             "error_class": None,
         }
 
+        known: List[Tuple[str, str]] = []  # what a message can hold of the address: as the brief has it, and as it is shown
+
         def fail(message: str, error_class: str) -> None:
-            record["error"] = message
+            record["error"] = messages.quoted(message, *known)
             record["error_class"] = error_class
             error_classes.append(error_class)
             results.append(record)
@@ -275,15 +287,19 @@ def run(state_file: str, brief_file: str, runner: Runner = _default_runner) -> i
 
         parsed = parse_owner_repo(repo_url)
         if parsed is None:
-            fail(f"Could not parse owner/repo from '{repo_url}'", "other")
+            fail(f"Could not parse owner/repo from '{record['repo_url']}'", "other")
             continue
         host = parse_host(repo_url)
         if host is None:
-            fail(f"Cannot tell which host '{repo_url}' is on: give it as `owner/repo` for github.com, "
+            fail(f"Cannot tell which host '{record['repo_url']}' is on: give it as `owner/repo` for github.com, "
                  "or with its `https://` address", "other")
             continue
         owner, repo = parsed
-        record["owner"], record["repo"] = owner, repo
+        shown = parse_owner_repo(record["repo_url"])
+        record["owner"], record["repo"] = shown or (None, None)
+        # gh is asked for what the brief names, on the host it names. What is said of it holds no login and no key.
+        known += [(f"{owner}/{repo}", "/".join(shown or ("<owner>", "<repo>"))),
+                  (host, parse_host(record["repo_url"]) or "<host>")]
         api = ["gh", "api", "--hostname", host]
 
         # One REST call proves access and names the default branch.

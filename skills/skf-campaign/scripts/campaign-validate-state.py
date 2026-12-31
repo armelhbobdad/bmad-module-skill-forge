@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -48,6 +49,15 @@ from typing import Any
 
 import yaml
 from jsonschema import Draft7Validator, FormatChecker
+
+# Shipped scripts are consumer files, not a place for interpreter caches.
+sys.dont_write_bytecode = True
+
+# What a message says of an address or of broken YAML, with no login in it.
+_spec = importlib.util.spec_from_file_location(
+    "campaign_messages", Path(__file__).resolve().with_name("campaign-messages.py"))
+messages = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(messages)
 
 DEFAULT_SCHEMA_PATH = Path(__file__).resolve().parent.parent / "assets" / "campaign-state-schema.json"
 
@@ -77,7 +87,7 @@ def _emit(envelope: dict) -> None:
 
 def _load_yaml_text(text: str) -> tuple[Any, str | None]:
     try:
-        data = yaml.safe_load(text)
+        data = messages.load_yaml(text)
     except yaml.YAMLError as exc:
         return None, f"State is not valid YAML: {exc}"
     if data is None:
@@ -162,6 +172,7 @@ def validate_state(state: dict, schema: dict) -> dict:
         _translate(err)
         for err in sorted(validator.iter_errors(state), key=lambda e: list(e.absolute_path))
     ]
+    errors = [{**error, "message": messages.quoted(error["message"])} for error in errors]
     return {"valid": not errors, "errors": errors}
 
 
@@ -171,7 +182,7 @@ def run(state_file: str, schema_file: str | None = None) -> int:
         _emit(
             {
                 "valid": False,
-                "errors": [{"field": "(schema)", "message": f"Schema not found at `{schema_path}`."}],
+                "errors": [{"field": "(schema)", "message": messages.quoted(f"Schema not found at `{schema_file or schema_path}`.")}],
                 "halt_reason": "state-invalid",
             }
         )
@@ -182,7 +193,7 @@ def run(state_file: str, schema_file: str | None = None) -> int:
         _emit(
             {
                 "valid": False,
-                "errors": [{"field": "(schema)", "message": f"Schema unreadable: {exc}"}],
+                "errors": [{"field": "(schema)", "message": messages.quoted(f"Schema unreadable: {exc}")}],
                 "halt_reason": "state-invalid",
             }
         )
@@ -193,7 +204,7 @@ def run(state_file: str, schema_file: str | None = None) -> int:
         _emit(
             {
                 "valid": False,
-                "errors": [{"field": "(file)", "message": f"State not found at `{state_path}`."}],
+                "errors": [{"field": "(file)", "message": messages.quoted(f"State not found at `{state_file}`.")}],
                 "halt_reason": "state-missing",
             }
         )
