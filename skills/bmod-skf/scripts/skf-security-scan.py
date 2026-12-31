@@ -42,9 +42,15 @@ should look at it.
   secret.patterns     high: provider tokens (AWS, GitHub, Slack, OpenAI,
                       Anthropic, Stripe live keys, Google API keys, Hugging
                       Face, GitLab, npm, PyPI, SendGrid, Groq, DigitalOcean,
-                      Shopify), quoted or not, and private key blocks that
-                      hold key material. review: a quoted high-entropy value
-                      assigned to a secret-like name.
+                      Shopify, and the AI and developer tools in KEY_PREFIXES),
+                      quoted or not, and private key blocks that hold key
+                      material, an encrypted one with its header lines too.
+                      review: a high-entropy value assigned to a secret-like
+                      name, quoted or not (.env, a shell line, YAML, a --flag,
+                      a query), a value in an Authorization header, and a
+                      password in an address (scheme://user:password@host).
+                      A value that is a placeholder, a reference, made of
+                      words or counting up gives no finding.
   exec.base64_exec    high: base64-decoded content run as code by a shell,
                       an interpreter, exec/eval or PowerShell, through a
                       pipe or a command or process substitution.
@@ -99,8 +105,10 @@ line end.
 
 Secrets never reach the output: every excerpt, detail, file name, error
 and note, whatever rule it comes from, has each token-shaped value replaced
-by [redacted] (a known prefix such as the AWS or GitHub one is kept),
-private key material is never shown, and a line whose token is split by
+by [redacted] (a known prefix such as the AWS or GitHub one is kept), and so
+has any literal value in an Authorization header or as the password of an
+address, a weak or sample one that gives no finding included; private key
+material is never shown, and a line whose token is split by
 invisible characters is withheld.
 
 Output (stdout, one JSON object with every key in RESULT_KEYS; `parse`
@@ -379,19 +387,82 @@ SECRET_PATTERNS = [
     ("digitalocean_token", re.compile(r"(?<![A-Za-z0-9_])(?P<pfx>do[por]_v1_)(?P<tok>[a-f0-9]{64})")),
     ("shopify_token", re.compile(r"(?<![A-Za-z0-9_])(?P<pfx>shp(?:at|ca|pa|ss)_)(?P<tok>[a-fA-F0-9]{32})")),
 ]
-# One of these is in every text a secret pattern matches: a text holding none is skipped.
+# Keys of AI and developer tools: kind -> (prefix, value). Each has a prefix of its own and a fixed length, or a
+# narrow range of lengths, so one pattern reads them all in one pass.
+KEY_PREFIXES = {
+    "openrouter_key": (r"sk-or-v1-", r"[0-9a-f]{64}"),
+    "langfuse_key": (r"sk-lf-", r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"),
+    "deepseek_key": (r"sk-", r"[0-9a-f]{32}"),
+    "elevenlabs_key": (r"sk_", r"[0-9a-f]{48}"),
+    "perplexity_key": (r"pplx-", r"[0-9A-Za-z]{48}"),
+    "replicate_token": (r"r8_", r"[0-9A-Za-z_-]{37}"),
+    "xai_key": (r"xai-", r"[0-9A-Za-z_]{80}"),
+    "nvidia_key": (r"nvapi-", r"[0-9A-Za-z_-]{64}"),
+    "langsmith_key": (r"lsv2_(?:pt|sk)_", r"[0-9a-f]{32}_[0-9a-f]{10}"),
+    "pinecone_key": (r"pcsk_", r"[0-9A-Za-z]{5,6}_[0-9A-Za-z]{63}"),
+    "bedrock_key": (r"ABSK", r"[0-9A-Za-z+/]{109,269}={0,2}"),
+    "linear_key": (r"lin_api_", r"[0-9A-Za-z]{40}"),
+    "notion_token": (r"ntn_", r"[0-9]{11}[0-9A-Za-z]{35}"),
+    "databricks_token": (r"dapi", r"[0-9a-f]{32}(?:-[0-9])?"),
+    "supabase_token": (r"sbp_(?:oauth_)?", r"[0-9a-f]{40}"),
+    "postman_key": (r"PMAK-", r"[0-9A-Fa-f]{24}-[0-9A-Fa-f]{34}"),
+    "sentry_token": (r"sntry[usm]_", r"(?:[0-9a-f]{64}|[0-9A-Za-z+/=]{40,400}_[0-9A-Za-z+/]{43})"),
+    "grafana_token": (r"glsa_", r"[0-9A-Za-z]{32}_[0-9A-Fa-f]{8}"),
+    "docker_token": (r"dckr_pat_", r"[0-9A-Za-z_-]{27}"),
+    "planetscale_token": (r"pscale_(?:tkn|pw|oauth)_", r"[0-9A-Za-z_=.-]{32,64}"),
+    "doppler_token": (r"dp\.(?:(?:pt|ct|sa|said|scim|audit)\.|st\.(?:[0-9a-z_-]{2,35}\.)?)", r"[0-9A-Za-z]{40,44}"),
+    "resend_key": (r"re_", r"[0-9A-Za-z]{8}_[0-9A-Za-z]{24}"),
+    "rubygems_key": (r"rubygems_", r"[0-9a-f]{48}"),
+    "pulumi_token": (r"pul-", r"[0-9a-f]{40}"),
+    "prefect_token": (r"pnu_", r"[0-9A-Za-z]{36}"),
+    "sourcegraph_token": (r"sgp_(?:(?:[0-9A-Fa-f]{16}|local)_)?", r"[0-9A-Fa-f]{40}"),
+    "vault_token": (r"hvs\.", r"[0-9A-Za-z_-]{24,250}"),
+    "fly_token": (r"fo1_", r"[0-9A-Za-z_-]{43}"),
+}
+PREFIXED_KEY = re.compile(r"(?<![0-9A-Za-z_-])(?:" + "|".join(
+    f"(?P<{kind}>{prefix}){value}" for kind, (prefix, value) in KEY_PREFIXES.items()) + r")(?![0-9A-Za-z_-])")
+# What each group of patterns needs in a text; without it they are not tried. SECRET_PATTERNS need one of
+# SECRET_CUES or NAME_CUES (in any case), PREFIXED_KEY one of SECRET_CUES, a value after a name one of NAME_CUES.
 SECRET_CUES = re.compile(r"AKIA|ASIA|ABIA|ACCA|gh[pousr]_|github_pat_|xox[abposre]-|hooks\.slack\.com|sk-|_live_"
-                         r"|AIza|hf_|glpat-|npm_|pypi-|SG\.|gsk_|_v1_|shp[a-z]{2}_|(?i:key|secret|token|passw)")
+                         r"|AIza|hf_|glpat-|npm_|pypi-|SG\.|gsk_|_v1_|shp[a-z]{2}_|"
+                         + "|".join(prefix for prefix, _value in KEY_PREFIXES.values()))
+NAME_CUES = ("key", "secret", "token", "passw")
 # Prefixes short enough to start an ordinary identifier: the token must also look random.
 NEEDS_ENTROPY = {"huggingface_token", "google_api_key", "gitlab_token", "npm_token", "stripe_live_key",
                  "openai_key", "anthropic_key"}
+# Of those, the ones that come with no digit too: mixed letters count as random.
+MAY_LACK_DIGITS = {"huggingface_token", "stripe_live_key"}
+SECRET_NAME = r"""[a-z0-9_.-]{0,40}(?:api[_-]?key|apikey|secret[_-]?key|secret|client[_-]?secret
+        |access[_-]?token|auth[_-]?token|bearer[_-]?token|private[_-]?key|password|passwd|token)"""
 GENERIC_SECRET = re.compile(
     r"""(?ix)
-    (?<![a-z0-9])(?P<key>[a-z0-9_.-]{0,40}(?:api[_-]?key|apikey|secret[_-]?key|secret|client[_-]?secret
-        |access[_-]?token|auth[_-]?token|bearer[_-]?token|private[_-]?key|password|passwd|token))
+    (?<![a-z0-9])(?P<key>""" + SECRET_NAME + r""")
     ["']?\s*(?::=|=>|=|:)\s*
     (?P<q>["'`])(?P<tok>[A-Za-z0-9_\-+/=.]{16,128})(?P=q)
     """)
+# What may follow an unquoted value: a call, an index, a template or a longer word is no value.
+VALUE_END = r"""(?=$|[\s"'`;,&|)<\]}\\#])"""
+# The same names with no quotes, as a .env file, a shell line, YAML, an HTTP header or a query writes them, or as
+# an option of a command, whose value may be quoted. The value is read once (possessive), never tried shorter.
+UNQUOTED_SECRET = [re.compile(r"(?ix)" + before + r"(?P<tok>[a-z0-9_+/][a-z0-9_+/=.-]{15,127}+)" + VALUE_END)
+                   for before in (r"(?<![a-z0-9])(?P<key>" + SECRET_NAME + r""")["']?[ \t]{0,3}[=:][ \t]{0,3}""",
+                                  r"(?<![a-z0-9-])--(?P<key>" + SECRET_NAME + r""")[ \t]{1,3}["']?""")]
+AUTH_SCHEME = (r"""(?i)\bauthorization\\?["'`]?[ \t]{0,3}[:=,][ \t]{0,3}\\?["'`]?(?:bearer|basic|token|apikey)"""
+               r"""[ \t]{1,3}""")
+AUTH_VALUE = re.compile(AUTH_SCHEME + r"(?P<tok>[a-z0-9_+/][a-z0-9_+/=.~-]{15,}+)" + VALUE_END)
+ADDRESS_LOGIN = r"""(?i)(?<![a-z0-9+.-])[a-z][a-z0-9+.-]{1,20}://[^\s:/?#@"'`<>{}$]{0,64}:"""
+ADDRESS_PASSWORD = re.compile(ADDRESS_LOGIN + r"""(?P<tok>[^\s/?#"'`<>{}$]{8,128})@"""
+                              r"""(?P<host>[^\s:/?#@"'`,;)<>]{1,253})""")
+# Shown in no excerpt, reported or not: any value in those two places that is no reference (_REFERENCE).
+LITERAL_VALUES = (re.compile(AUTH_SCHEME + r"""(?P<tok>[^\s"'`;,&|)\\]++)"""),
+                  re.compile(ADDRESS_LOGIN + r"""(?P<tok>[^\s/"'`]{1,256})@"""))
+_REFERENCE = re.compile(r"\$\w+|\$\(.*|\$?\{{1,2}[^{}]*\}{0,2}|<[^<>]*>?|\*+|\.+|%\w+%?")
+# The names a documentation address has (RFC 2606): nothing there is real.
+RESERVED_HOST = re.compile(r"(?i)(?:^|\.)(?:example\.(?:com|net|org)|example|test|invalid)$")
+# A password that holds one of these, digits for letters included, is a sample.
+COMMON_PASSWORD = re.compile(r"pass|secret|user|token|admin|key|root|test|demo|guest|default|postgres|mysql|redis"
+                             r"|mongo|local|foo|bar")
+_DIGIT_LETTERS = str.maketrans("013457$@", "oleastsa")
 PLACEHOLDER = re.compile(r"(?i)example|x{4,}|\*{3,}|your[_-]|\.\.\.|placeholder|changeme|dummy|redacted|sample"
                          r"|0{8,}|1234567|abcdef|test[_-]?key|fake|insert|replace")
 # Values that are not secrets: URLs, references, and the test and publishable
@@ -406,6 +477,9 @@ PEM_MAX_LINES = 100
 PEM_KEY = re.compile(r"(?P<begin>-----BEGIN [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----)"
                      r"(?:.*?-----END [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----|.+)", re.S)
 PEM_LINE = re.compile(r"[A-Za-z0-9+/=]+")
+# The lines an encrypted key has before its key material (Proc-Type, DEK-Info), a PGP block its Version or Comment.
+PEM_HEADER = re.compile(r"[A-Za-z][A-Za-z0-9-]{0,40}: ?\S.{0,200}")
+PEM_MAX_HEADERS = 8
 
 
 def _shannon(text: str) -> float:
@@ -420,26 +494,102 @@ def _random_looking(value: str) -> bool:
             and _shannon(value) >= 3.0)
 
 
+def _word_share(value: str) -> float:
+    """The part of value that stands in words: three small letters or more, four capitals or more."""
+    return sum(len(word) for word in re.findall(r"[A-Z]?[a-z]{3,}|[A-Z]{4,}", value)) / len(value)
+
+
+def _counts_up(value: str) -> bool:
+    """Each sign the one before it or the next, as in abc123def456 and aaaabbbb: typed, not drawn."""
+    steps = [ord(b) - ord(a) in (0, 1) for a, b in zip(value.lower(), value.lower()[1:])]
+    return sum(steps) >= 0.4 * len(steps)
+
+
+def _digit_changes(value: str) -> int:
+    return sum(a.isdigit() != b.isdigit() for a, b in zip(value, value[1:]))
+
+
+def _mixed_letters(value: str) -> bool:
+    """Letters mixed as in a key: capitals side by side twice or more, and not mostly words."""
+    return (sum(a.isupper() and b.isupper() for a, b in zip(value, value[1:])) >= 2
+            and _word_share(value) < 0.7 and _shannon(value) >= 3.0 and not _counts_up(value))
+
+
+def _is_generic_secret(value: str) -> bool:
+    """Does the value of a secret-like name look like a secret, and not like a placeholder, a name or a path?"""
+    limit = 3.0 if re.fullmatch(r"[0-9a-f]{32,}", value) else 3.5  # 16 signs give a hex value less entropy
+    return not (PLACEHOLDER.search(value) or _shannon(value) < limit or not re.search(r"\d", value)
+                or not re.search(r"[A-Za-z]", value) or re.fullmatch(r"[A-Z0-9_]+", value)
+                or value.count("/") > 2 or value.startswith(PUBLIC_VALUE_PREFIXES))
+
+
+def _is_name(value: str) -> bool:
+    """A value made as names are: of words, of short parts, or with one number in it. With no quotes around it, it is
+    as often a name in code as a value."""
+    parts = re.split(r"[-_.]", value)
+    return (_digit_changes(value) < 3 or (_word_share(value) >= 0.5 and _digit_changes(value) < 0.2 * len(value))
+            or (len(parts) > 1 and max(map(len, parts)) < 10))
+
+
+def _is_password(value: str, host: str) -> bool:
+    """Is the password of an address a real one, as far as its signs tell?"""
+    return not (RESERVED_HOST.search(host) or PLACEHOLDER.search(value) or _shannon(value) < 2.75
+                or not re.search(r"\d", value) or not re.search(r"[A-Za-z]", value)
+                or re.fullmatch(r"[A-Za-z]+[0-9]+", value) or _counts_up(value)
+                or COMMON_PASSWORD.search(value.lower().translate(_DIGIT_LETTERS)))
+
+
+def _unquoted_spans(text: str, folded: str, named: bool) -> list[tuple[int, int, str, str]]:
+    """The spans of the forms that need no quotes: a value after a name, one in a header, one in an address."""
+    spans = []
+    for pattern in UNQUOTED_SECRET if named else ():
+        for m in pattern.finditer(text):
+            value = m.group("tok")
+            if _is_generic_secret(value) and not _counts_up(value) and not _is_name(value):
+                spans.append((m.start("tok"), m.end("tok"), f"generic {m.group('key').lower()}", "review"))
+    for m in AUTH_VALUE.finditer(text) if "authorization" in folded else ():
+        value = m.group("tok")
+        # a token of base64 may hold any number of slashes: it is no path
+        if _is_generic_secret(value.replace("/", "+")) and not _counts_up(value) and not _is_name(value):
+            spans.append((m.start("tok"), m.end("tok"), "a value in an Authorization header", "review"))
+    if "://" in text and "@" in text:
+        for m in ADDRESS_PASSWORD.finditer(text):
+            if _is_password(m.group("tok"), m.group("host")):
+                spans.append((m.start("tok"), m.end("tok"), "a password in an address", "review"))
+    return spans
+
+
+def _literal_spans(text: str) -> list[tuple[int, int, str, str]]:
+    """What an excerpt hides beside the secrets: every literal value in a header or an address, a weak one too."""
+    return [(m.start("tok"), m.end("tok"), "literal", "review") for pattern in LITERAL_VALUES
+            for m in pattern.finditer(text) if not _REFERENCE.fullmatch(m.group("tok"))]
+
+
 def _secret_spans(text: str) -> list[tuple[int, int, str, str]]:
     """(start, end, kind, severity) of each secret value in text: the span to replace."""
     spans = []
-    if not SECRET_CUES.search(text):
-        return spans
-    for kind, pattern in SECRET_PATTERNS:
+    folded = text.casefold()
+    named, cued = any(cue in folded for cue in NAME_CUES), bool(SECRET_CUES.search(text))
+    for kind, pattern in SECRET_PATTERNS if named or cued else ():
         for m in pattern.finditer(text):
             token = m.group(0)
             if PLACEHOLDER.search(token):
                 continue
-            if kind in NEEDS_ENTROPY and not _random_looking(m.group("tok")):
+            if kind in NEEDS_ENTROPY and not (_random_looking(m.group("tok")) or (
+                    kind in MAY_LACK_DIGITS and _mixed_letters(m.group("tok")))):
                 continue
             spans.append((m.start("tok"), m.end("tok"), kind, "high"))
-    for m in GENERIC_SECRET.finditer(text):
-        value = m.group("tok")
-        if (PLACEHOLDER.search(value) or _shannon(value) < 3.5 or not re.search(r"\d", value)
-                or not re.search(r"[A-Za-z]", value) or re.fullmatch(r"[A-Z0-9_]+", value)
-                or value.count("/") > 2 or value.startswith(PUBLIC_VALUE_PREFIXES)):
-            continue
-        spans.append((m.start("tok"), m.end("tok"), f"generic {m.group('key').lower()}", "review"))
+    for m in PREFIXED_KEY.finditer(text) if cued else ():
+        start = m.end(m.lastgroup)  # the group is the prefix
+        value = text[start:m.end()]
+        if not PLACEHOLDER.search(m.group(0)) and _random_looking(value) and not _counts_up(value):
+            spans.append((start, m.end(), m.lastgroup, "high"))
+    for m in GENERIC_SECRET.finditer(text) if named else ():
+        if _is_generic_secret(m.group("tok")):
+            spans.append((m.start("tok"), m.end("tok"), f"generic {m.group('key').lower()}", "review"))
+    for span in _unquoted_spans(text, folded, named):  # a value found already keeps its one kind
+        if not any(span[0] < end and start < span[1] for start, end, *_ in spans):
+            spans.append(span)
     return spans
 
 
@@ -471,7 +621,7 @@ def redact(text: str) -> str:
         return text
     if "PRIVATE KEY" in text:
         text = PEM_KEY.sub(lambda m: m.group("begin") + REDACTED, text)
-    redacted = _replace_spans(text, _secret_spans(text))
+    redacted = _replace_spans(text, _secret_spans(text) + _literal_spans(text))
     stripped = _strip_hidden(redacted)
     if stripped != redacted and _secret_spans(stripped):
         return "[withheld: it holds what looks like a secret split by invisible characters]"
@@ -1141,7 +1291,13 @@ class Scan:
         kinds = list(dict.fromkeys(kind for _s, _e, kind, _sev in spans))
         severity = "high" if any(sev == "high" for *_rest, sev in spans) else "review"
         m = PEM_BEGIN.search(line) if "-----BEGIN" in line else None
-        if m and (PEM_BODY.search(line[m.end():]) or any(PEM_BODY.search(x) for x in lines[index + 1:index + 4])):
+        body = index + 1  # the first line after the BEGIN marker that is no header of the block
+        while m and body - index <= PEM_MAX_HEADERS and body < len(lines) and PEM_HEADER.fullmatch(lines[body].strip()):
+            body += 1
+        if body > index + 1 and body < len(lines) and not lines[body].strip():
+            body += 1
+        if m and (PEM_BODY.search(line[m.end():]) or any(
+                PEM_BODY.search(x) for x in lines[index + 1:index + 4] + lines[body:body + 3])):
             kinds.append("private_key_block")
             severity = "high"
             if not PEM_END.search(line, m.end()):  # a key on one line hides no line after it
@@ -1150,7 +1306,7 @@ class Scan:
                 if ends:
                     pem_until = index + ends[0]
                 else:  # no END: skip the key lines only
-                    pem_until = index
+                    pem_until = body - 1
                     while (pem_until + 1 < len(lines) and pem_until - index < PEM_MAX_LINES
                            and PEM_LINE.fullmatch(lines[pem_until + 1].strip())):
                         pem_until += 1
