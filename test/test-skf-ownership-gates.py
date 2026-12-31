@@ -1801,6 +1801,8 @@ def test_export_stops_at_a_target_that_leads_out_of_the_project():
     orphaned = _section(update, "#### 3b. Detect Orphaned Platform Files", "### 4. ")
     assert "A file whose result has `outside_project` is a link that leads out of the project: leave it as it is" in orphaned
     assert "whatever its case, since its section is another project's" in orphaned
+    assert ("Leave one whose result has `cannot_write` as it is too, whatever its case, and do not offer it: "
+            "\u00a79 could not clear it.") in orphaned
     # Before §4b: its halts tell the user to repair a file, and this one is of other projects.
     leads = _section(update, "#### 3a. Check Where Each Target Leads", "#### 3b. ")
     assert _call("export", "check", "check") in leads

@@ -61,7 +61,7 @@ Run `check` on each file of step 1's `{other_context_files}`, the known context 
 uv run {rebuildManagedSectionsHelper} "{context_path}" check
 ```
 
-A file whose `case` is `regenerate` holds a managed section: add `{context_file, file_path}` to `orphaned_context_files`, with its `{context_path}` as `file_path`. A `malformed` one is left as it is, with the warning (code `orphan_context_malformed`) "`{context_file}` has malformed SKF markers, so it was left as it is: {error}". A file whose result has `outside_project` is a link that leads out of the project: leave it as it is, whatever its case, since its section is another project's. Any other case is not orphaned.
+A file whose `case` is `regenerate` holds a managed section: add `{context_file, file_path}` to `orphaned_context_files`, with its `{context_path}` as `file_path`. A `malformed` one is left as it is, with the warning (code `orphan_context_malformed`) "`{context_file}` has malformed SKF markers, so it was left as it is: {error}". A file whose result has `outside_project` is a link that leads out of the project: leave it as it is, whatever its case, since its section is another project's. Leave one whose result has `cannot_write` as it is too, whatever its case, and do not offer it: §9 could not clear it. Any other case is not orphaned.
 
 **If `orphaned_context_files` is non-empty:** load `references/orphan-context-detection.md` and follow its (a) clear / (b) keep gate, whose headless default is keep. It writes nothing: (a) lists each file in `orphans_to_clear`, which §7 and §8 show and §9 clears only after [C], so a cancel or a halt before §9 leaves the file as it is.
 
