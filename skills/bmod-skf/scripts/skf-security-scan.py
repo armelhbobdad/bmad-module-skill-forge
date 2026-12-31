@@ -105,22 +105,17 @@ or UTF-32 byte order mark are decoded; a file with NUL bytes and no byte
 order mark is binary. Lines end at CR, LF or CRLF, and excerpts carry no
 line end.
 
-What is hidden is more than what is reported. Every excerpt, detail, file
-name, error and note, whatever rule it comes from, has [redacted] in place
-of each value the secret rules find, and of these, found or not:
-- what stands after `Authorization` and a colon, a comma, `=` or `=>`, and
-  the password of an address, a weak or sample one too. A reference stays in
-  view ($NAME, ${NAME}, <name>, {name}), so a password written like one does;
-- what looks random after a secret-like name or after the prefix of a known
-  key, however long it is, or cut short. After a name, a value that holds
-  `(`, `[` or `://` reads as a call, an index or an address: it is shown, but
-  for what the rest of this list names.
-Each of them is hidden wherever it stands on the line, and where it goes on
-behind a line end. The word of a scheme (Bearer) and a key's known prefix
-(the AWS or GitHub one) are no secret and stay. A value in any other place is
-shown as it stands. Private key material is never shown, and a line is
-withheld when its token is split by invisible characters or when it holds
-more than MAX_VALUES values.
+Every excerpt, detail, file name, error and note, whatever rule it comes from,
+has [redacted] in place of
+- each value the secret rules find, wherever it stands on the line again;
+- what stands right after `Authorization` and its separator (a colon, a comma,
+  `=` or `=>`): in quotes, everything up to the next quote sign; without
+  quotes, the next two words. A word in AUTH_SCHEMES (Bearer) and a reference
+  ($NAME, ${NAME}, <name>, {name}) stay in view;
+- the password of an address, unless it is a reference.
+A value in any other place is shown as it stands. A key's known prefix (the
+AWS or GitHub one) is no secret and stays. Private key material is never
+shown, and a line is withheld when its token is split by invisible characters.
 
 Output (stdout, one JSON object with every key in RESULT_KEYS; `parse`
 reads a saved result that has only the REQUIRED_KEYS, as 14.0 wrote it):
@@ -182,7 +177,6 @@ import argparse
 import base64
 import binascii
 import bisect
-import functools
 import json
 import math
 import os
@@ -459,46 +453,26 @@ VALUE_END = r"""(?=$|[\s"'`;,&|)<\]}\\#])"""
 UNQUOTED_SECRET = [re.compile(r"(?ix)" + before + r"(?P<tok>[a-z0-9_+/][a-z0-9_+/=.-]{15,127}+)" + VALUE_END)
                    for before in (r"(?<![a-z0-9])(?P<key>" + SECRET_NAME + r""")["']?[ \t]{0,3}[=:][ \t]{0,3}""",
                                   r"(?<![a-z0-9-])--(?P<key>" + SECRET_NAME + r""")[ \t]{1,3}["']?""")]
-# Authorization and its separator, a subscript, a list and the prefix of a string included, up to the value. What stands
-# there is hidden in every excerpt. It is reported only as a header of that very name, after one of AUTH_SEPARATORS and
-# in no list.
-AUTH_HEAD = re.compile(r"""(?i)(?P<inner>(?<=\w))?authorization(?P<close>\\{0,3}["'`])?(?:[ \t]*+\])?[ \t]*+"""
-                       r"""(?P<sep>[:=,]{1,3}>?)[ \t]*+(?P<list>[\[(][ \t]*+)?(?:[bfru]{1,2}(?=["'`]))?"""
-                       r"""(?P<open>\\{0,3}["'`])?[ \t]*+""")
+# Authorization and its separator, a subscript, a list and the prefix of a string included, up to the value: what a pair
+# of quote signs holds, or the words that follow. Reported only as a header of that very name, after one of
+# AUTH_SEPARATORS and in no list.
+AUTH_HEAD = re.compile(r"""(?i)(?P<inner>(?<=\w))?authorization(?:\\*+["'`])?(?:[ \t]*+\])?[ \t]*+"""
+                       r"""(?P<sep>[:=,]{1,3}>?)[ \t]*+(?P<list>[\[(](?!redacted\])[ \t]*+)?(?:[bfru]{1,2}(?=["'`]))?"""
+                       r"""(?:\\*+["'`](?=\S)(?:(?P<quoted>[^"'`\r\n]*+)(?=["'`]))?)?""")
 AUTH_SEPARATORS = (":", "=", ",", "=>")
-OPENING_QUOTE = re.compile(r"""(\\{0,3}["'`])[\w-]{0,20}\Z""")
-# The word in front of the value in a header (Bearer, Digest, DeepL-Auth-Key): letters, so that it is no value itself.
-AUTH_SCHEME = re.compile(r"(?:(?P<word>[A-Za-z]++(?:-[A-Za-z]++)*+(?![\w-]))|[A-Z0-9]*-?HMAC-SHA-?[0-9]{1,3}|OAuth2)"
-                         r":?[ \t]++")
-# With this behind it, a word with no quotes is the value and no scheme: a sign that is no value, or an address.
-AUTH_NO_VALUE = re.compile(r"$|[\s#|;&>)\\]|[A-Za-z][A-Za-z0-9+.-]{1,40}://")
+# The words in front of the value that stay in view. Any other one is hidden with it.
+AUTH_SCHEMES = {"bearer", "basic", "token", "apikey", "digest", "ssws", "deepl-auth-key"}
+AUTH_WORD = re.compile(r"""[ \t]*+(?P<word>\$?\{{1,2}[^{}\r\n]*+\}{1,2}|\$\([^()\r\n]*+\)|<[^<>\r\n]*+>"""
+                       r"""|\\?[^\s"'`,;\\]++)""")
 AUTH_TOKEN = re.compile(r"(?i)[a-z0-9_+/][a-z0-9_+/=.~-]{15,}+" + VALUE_END)
-# With no quotes a value is one word, or the name=value list that some schemes have (Digest, AWS4-HMAC-SHA256).
-AUTH_WORDS = re.compile(r"""(?:[\w.-]++=(?:"[^"\r\n]*+"|[^\s,"]*+)(?:,[ \t]*+)?)++|\S++""")
-CLOSERS = "\"'`;,&|)]}>*\\"  # signs that close what stands around a word, and are no part of it
+CLOSERS = "\"'`;,:&|)]}>*\\."  # signs that close what stands around a word, and are no part of it
 # An address as it is reported, and as it is hidden: any user, and everything up to the last @ of the word.
 ADDRESS_PASSWORD = re.compile(
     r"""(?i)(?<![a-z0-9+.-])[a-z][a-z0-9+.-]{1,40}://(?:\$\w{1,64}|\$?\{{1,2}[^\s{}]{0,64}\}{1,2}|<[^\s<>]{0,64}>"""
     r"""|[^\s:/?#"'`<>{}$]{0,64}):(?P<tok>[^\s/?#"'`<>{}$]{8,128})@(?P<host>[^\s:/?#@"'`,;)<>]{1,253})""")
-ADDRESS = re.compile(r"://(?P<user>(?:\$?\{{1,2}[^{}\r\n]*+\}{1,2}|<[^<>\r\n]*+>|\[[0-9A-Fa-f:.]*+\]|[^\s:])*+)"
+ADDRESS = re.compile(r"://(?:\$?\{{1,2}[^{}\r\n]*+\}{1,2}|<[^<>\r\n]*+>|\[[0-9A-Fa-f:.]*+\]|[^\s:])*+"
                      r"(?::(?P<rest>\S*+))?")
-ADDRESS_PORT = re.compile(r"(?:\d{1,5}|\$\w+|\$?\{{1,2}[^{}]*\}{1,2}|<[^<>]*>)(?![\w-])")
-# Hidden beside those two when it looks random: any value after a secret-like name, whatever signs it holds and however
-# long it is, and what follows the prefix of a known key, which may be cut.
-NAMED_VALUE = re.compile(r"(?ix)(?:(?<![a-z0-9])" + SECRET_NAME + r"""[\\"'`*\]]{0,4}+[ \t]*+(?:=>|[:=])[ \t]*+
-                         |(?<![a-z0-9-])--""" + SECRET_NAME + r"""[ \t]++)[\\"'`*]{0,4}+(?P<tok>[^\s"'`\\]{12,}+)""")
-# The prefix of each key above, a longer one before the one it starts with. It is no secret and stays in view.
-_PREFIXES = "|".join(sorted([prefix for prefix, _value in KEY_PREFIXES.values()] + [
-    re.search(r"\(\?P<pfx>(.+?)\)\(\?P<tok>", pattern.pattern).group(1) for _kind, pattern in SECRET_PATTERNS
-    if "(?P<pfx>" in pattern.pattern], key=len, reverse=True))
-KEY_PIECE = re.compile(r"(?<![0-9A-Za-z])(?:" + _PREFIXES
-                       + r")(?P<tok>(?:[0-9A-Za-z_+/=-]|\.(?=[0-9A-Za-z_-]{8})){12,}+)")
-KNOWN_PREFIX = re.compile(_PREFIXES)
-# The next word after a line end, behind the backslash of a shell line or the sign a comment's lines start with.
-NEXT_LINE = re.compile(r"(?P<joined>\\)?[ \t]*+(?:\r\n|\r|\n)[ \t]*+(?:(?:[*#>]|//)[ \t]++)?(?P<tok>\S++)")
-PARAMETER = re.compile(r"""=\\{0,3}["']?([0-9A-Za-z][^\s"'\\,;]*)""")  # one value of a list, as in response="value"
-MAX_VALUES = 100  # on one line, that a line shown is searched for again
-_REFERENCE = re.compile(r"\$\w+|\$\(.*|\$?\{{1,2}[^{}]*\}{0,2}|<[^<>]*>?|\*+|\.+|%\w+%|%s|\[redacted\]?")
+_REFERENCE = re.compile(r"\$(?:env:)?\w+|\$\(.*|\$?\{{1,2}[^{}]*\}{0,2}|<[^<>]*>?|\*+|\.+|%\w+%|%s|\[redacted\]?")
 # The names a documentation address has (RFC 2606): nothing there is real.
 RESERVED_HOST = re.compile(r"(?i)(?:^|\.)(?:example\.(?:com|net|org)|example|test|invalid)$")
 # A password that holds one of these, digits for letters included, is a sample.
@@ -526,7 +500,7 @@ PEM_LINE = re.compile(r"[A-Za-z0-9+/=]+")
 # The lines an encrypted key has before its key material (Proc-Type, DEK-Info), a PGP block its Version or Comment.
 PEM_HEADER = re.compile(r"[A-Za-z][A-Za-z0-9-]{0,40}: ?\S.{0,200}")
 PEM_MAX_HEADERS = 8
-PEM_NAME = re.compile(r"""["']?[A-Za-z][\w-]{0,40}["']?: """)
+PEM_NAME = re.compile(r"""["']?[A-Za-z][\w-]{0,40}["']?:""")
 
 
 def _is_key_line(line: str) -> bool:
@@ -620,8 +594,8 @@ def _unquoted_spans(text: str, folded: str, named: bool) -> list[tuple[int, int,
             value = m.group("tok")
             if _is_unquoted_secret(value) and not NO_SECRET_NAME.search(m.group("key")):
                 spans.append((m.start("tok"), m.end("tok"), f"generic {m.group('key').lower()}", "review"))
-    for start, _end, reported in _header_values(text) if "authorization" in folded else ():
-        m = AUTH_TOKEN.match(text, start) if reported else None
+    for start in _header_values(text)[1] if "authorization" in folded else ():
+        m = AUTH_TOKEN.match(text, start)
         if m and _is_unquoted_secret(m.group(0), in_header=True):
             spans.append((start, m.end(), "a value in an Authorization header", "review"))
     if "://" in text and "@" in text:
@@ -665,87 +639,57 @@ def _secret_spans(text: str) -> list[tuple[int, int, str, str]]:
     return spans
 
 
-# What an excerpt hides. It is more than what is reported, and does not hang on the patterns that decide that.
+def _is_reference(text: str) -> bool:
+    """A variable, a placeholder or a command, and no real value inside it, as in ${TOKEN:-value} or <value>."""
+    return bool(_REFERENCE.fullmatch(text)) and not any(
+        _is_unquoted_secret(word) for word in re.findall(r"[0-9A-Za-z+/=~]{16,}", text))
 
 
-def _header_values(text: str) -> list[tuple[int, int, bool]]:
-    """(start, end, may it be reported) of what stands after each Authorization: all of it up to the closing quote, or
-    one word with no quotes. The word of a scheme stays outside when more follows it."""
-    values, at = [], 0
+def _header_values(text: str) -> tuple[list[tuple[int, int]], list[int]]:
+    """What stands right after each Authorization: the spans to hide, and the starts of the words to judge as a secret.
+    In quotes that is all of it, without quotes the next two words. A word of AUTH_SCHEMES with more behind it, a
+    reference and an address stay in view."""
+    hidden, judged, at = [], [], 0
     while m := AUTH_HEAD.search(text, at):
-        start, quote = m.end(), m.group("open")
-        if not quote and not m.group("close"):  # the header as a whole may stand in quotes
-            before = OPENING_QUOTE.search(text[max(0, m.start() - 24):m.start()])
-            quote = before.group(1) if before else None
-        closing = re.compile(r"[^\r\n]*?(?<!\\)" + re.escape(quote)).match(text, start) if quote else None
-        end = closing.end() - len(quote) if closing else len(text)
-        scheme = AUTH_SCHEME.match(text, start, end)
-        word = (scheme.group("word") or "") if scheme else ""
-        if scheme and len(word) <= 24 and not _mixed_letters(word) and not AUTH_NO_VALUE.match(text, scheme.end()):
-            start = scheme.end()
-        if not closing:
-            words = AUTH_WORDS.match(text, start)
-            end = start + len(words.group(0).rstrip(CLOSERS + ". \t")) if words else start
-        if end > start:
-            values.append((start, end, m.group("inner") is None and not m.group("list")
-                           and m.group("sep") in AUTH_SEPARATORS))
-        at = max(end, start)
-    return values
+        at, quoted = m.end(), m.group("quoted")
+        words = [] if quoted is None else list(AUTH_WORD.finditer(text, *m.span("quoted")))
+        while quoted is None and len(words) < 2 and (word := AUTH_WORD.match(text, at)):
+            words.append(word)
+            at = word.end()
+        spans = [(w.start("word"), w.start("word") + len(w.group("word").rstrip(CLOSERS))) for w in words]
+        more = bool(words) and text[words[0].end():words[0].end() + 1].isspace()  # behind the first word
+        if m.group("inner") is None and not m.group("list") and m.group("sep") in AUTH_SEPARATORS:
+            judged += [start for start, _end in spans[:2]]
+        if more and text[slice(*spans[0])].lower() in AUTH_SCHEMES:
+            del spans[0]
+        spans = [(start, end) for start, end in spans if "://" not in text[start:end]
+                 and any(map(str.isalnum, text[start:end])) and not _is_reference(text[start:end].lstrip("\\"))]
+        if quoted and spans:
+            spans = [(spans[0][0], m.start("quoted") + len(quoted.rstrip("\\")))]
+        hidden += spans
+    return hidden, judged
 
 
 def _address_values(text: str) -> list[tuple[int, int]]:
-    """(start, end) of the password of each address: from the first colon after the user to the last @ before the next
-    white space. With no @, a line end or the dots of an excerpt may have cut it: then to the end of the word."""
-    values, at = [], text.find("://")
-    while at != -1:
-        m = ADDRESS.match(text, at)
-        rest = m.group("rest")
-        if rest:
-            start, end = m.start("rest"), text.rfind("@", m.start("rest"), m.end())
-            cut = rest.endswith("...") or (text[m.end():m.end() + 1] in ("", "\r", "\n") and "@" not in m.group("user"))
-            if end == -1 and cut and not ADDRESS_PORT.match(rest):
-                end = start + len(rest.rstrip(CLOSERS + "."))
-            if end > start:
-                values.append((start, end))
-        at = text.find("://", m.end())
+    """The password of each address: from the first colon after the user to the last @ before the next white space."""
+    values = []
+    for m in ADDRESS.finditer(text):
+        start, end = m.start("rest"), text.rfind("@", m.start("rest"), m.end()) if m.group("rest") else -1
+        if end > start and not _is_reference(text[start:end]):
+            values.append((start, end))
     return values
 
 
-def _looks_drawn(value: str) -> bool:
-    return _random_looking(value) or _mixed_letters(value)
-
-
-def _hidden_spans(text: str) -> list[tuple[int, int]]:
-    """(start, end) of each value no excerpt shows, reported or not: what _secret_spans finds, any literal value in a
-    header or an address, and what looks random after a secret-like name or the prefix of a key."""
-    folded = text.casefold()
-    found = [span[:2] for span in _secret_spans(text)]
-    spans = [span[:2] for span in _unquoted_spans(text, folded, True)]  # one that overlaps another is not in found
-    literal = [span[:2] for span in _header_values(text)] + _address_values(text)
-    spans += [(start, end) for start, end in literal
-              if not _REFERENCE.fullmatch(text[start:end].strip()) or _holds_a_value(text[start:end])]
-    for pattern in (NAMED_VALUE, KEY_PIECE):
-        for m in pattern.finditer(text):
-            value = m.group("tok").rstrip(CLOSERS + ".")
-            # a call, an index or an address is what a reader has to see
-            if _looks_drawn(value) and not re.search(r"://|[(\[]", value) and not _REFERENCE.fullmatch(value) and (
-                    pattern is NAMED_VALUE or not _is_name(value)):
-                spans.append((m.start("tok"), m.start("tok") + len(value)))
-    ends = {end for _start, end in found + spans}
-    for end in sorted(ends):  # a value may go on behind a line end
-        while m := NEXT_LINE.match(text, end):
-            value = m.group("tok").rstrip(CLOSERS)
-            end = m.start("tok") + len(value)
-            if end in ends or not value or "://" in value or not (m.group("joined") or _looks_drawn(value)):
-                break
-            ends.add(end)
-            spans.append((m.start("tok"), end))
-    return found + [(m.end() if (m := KNOWN_PREFIX.match(text, start, end)) else start, end) for start, end in spans]
-
-
-def _holds_a_value(reference: str) -> bool:
-    """Does a reference hold a real value, as in ${TOKEN:-value}, $(echo value) or <value>?"""
-    return any(_is_unquoted_secret(word) for word in re.findall(r"[0-9A-Za-z+/=~]{16,}", reference))
+def _again(text: str, values: set[str]) -> list[tuple[int, int]]:
+    """Wherever one of the values stands in text, in one pass: by its pieces of up to 32 signs, and those by their first
+    eight, which every secret has."""
+    pieces = {value[at:at + 32] for value in values
+              for at in (*range(0, len(value) - 32, 32), max(0, len(value) - 32))}
+    lengths: dict[str, set[int]] = {}
+    for piece in pieces:
+        lengths.setdefault(piece[:8], set()).add(len(piece))
+    return [(at, at + n) for at in range(len(text) if pieces else 0)
+            for n in lengths.get(text[at:at + 8], ()) if text[at:at + n] in pieces]
 
 
 def _replace_spans(text: str, spans: list[tuple[int, int]]) -> str:
@@ -770,28 +714,18 @@ def _strip_hidden(text: str) -> str:
     return text if text.isascii() else SPECIAL.sub("", text)
 
 
-def redact(text: str, before: str = "") -> str:
-    """text with every secret value replaced wherever it stands; withheld whole when a secret hides behind invisible
-    characters, or when it holds too many. `before` is the line in front of it, whose last value may go on in it."""
+def redact(text: str) -> str:
+    """text without the secrets found in it, wherever they stand, and without what stands in an Authorization header or
+    as the password of an address; withheld whole when a secret hides behind invisible characters."""
     if not text:
         return text
     if "PRIVATE KEY" in text:
         text = PEM_KEY.sub(lambda m: m.group("begin") + REDACTED, text)
-    offset = len(before) + 1 if before else 0
-    spans = [(max(start - offset, 0), end - offset)
-             for start, end in _hidden_spans(f"{before}\n{text}" if before else text) if end > offset]
-    values = {text[start:end].strip(" \t.,;:") for start, end in spans} - {""}
-    values |= {one for value in values for one in PARAMETER.findall(value)}
-    if len(values) > MAX_VALUES:
-        return f"[withheld: it holds more than {MAX_VALUES} values that look like secrets]"
-    for value in values:  # one of a few signs is hidden as a word of its own only: "a" stands in every other word
-        again = re.escape(value) if len(value) >= 8 else rf"(?<![0-9A-Za-z]){re.escape(value)}(?![0-9A-Za-z])"
-        spans += [m.span() for m in re.finditer(again, text)]
-    redacted = _replace_spans(text, spans)
-    plain, stripped = _strip_hidden(text), _strip_hidden(redacted)
-    if plain != text and (
-            _secret_spans(stripped) or any(plain[start:end] not in text for start, end, *_rest in _secret_spans(plain))
-            or any(len(value) >= 8 and value in stripped for value in values)):
+    found = [span[:2] for span in _secret_spans(text)]
+    values = {text[start:end] for start, end in found}
+    redacted = _replace_spans(text, found + _again(text, values) + _header_values(text)[0] + _address_values(text))
+    stripped = _strip_hidden(redacted)
+    if stripped != redacted and (_secret_spans(stripped) or _again(stripped, values)):
         return "[withheld: it holds what looks like a secret split by invisible characters]"
     return redacted
 
@@ -810,10 +744,9 @@ def _render(text: str) -> str:
     return re.sub(r"(?:<U\+(?:FE0[0-9A-F]|E01[0-9A-E][0-9A-F])>){4,}", "<VS-RUN>", shown)
 
 
-def excerpt(line: str, at: int = 0, before: str = "") -> str:
-    """The redacted line, invisible characters shown as <U+XXXX>, cut to about EXCERPT_MAX around `at`. `before` is the
-    line in front of it."""
-    line = redact(line, before)
+def excerpt(line: str, at: int = 0) -> str:
+    """The redacted line, invisible characters shown as <U+XXXX>, cut to about EXCERPT_MAX around `at`."""
+    line = redact(line)
     if len(line) > EXCERPT_MAX:
         at = max(0, min(at, len(line)))
         start = max(0, min(at - EXCERPT_MAX // 3, len(line) - EXCERPT_MAX))
@@ -1415,11 +1348,10 @@ class Scan:
             in_code = is_script or fenced[index]
             if index in key_lines:
                 continue  # key material: no rule reads it and no excerpt shows it
-            shown = functools.partial(excerpt, line, before=lines[index - 1] if index else "")
             hit = check_unicode(line, in_code, is_script, index == 0)
             if hit:
-                self.add("unicode.invisible", hit[0], rel, line_no, lambda: shown(hit[2]), hit[1], in_code)
-            key_lines = self.check_secrets(rel, lines, index, in_code, shown) or key_lines
+                self.add("unicode.invisible", hit[0], rel, line_no, lambda: excerpt(line, hit[2]), hit[1], in_code)
+            key_lines = self.check_secrets(rel, lines, index, in_code) or key_lines
             norm = normalize(line)
             for rule, severity, patterns, cues in (("exec.curl_pipe_shell", "review", CURL_PIPE, CURL_CUES),
                                                    ("exec.base64_exec", "high", B64_EXEC, B64_CUES)):
@@ -1428,19 +1360,19 @@ class Scan:
                 for pattern in patterns:
                     m = pattern.search(norm)
                     if m:
-                        self.add(rule, severity, rel, line_no, lambda m=m: shown(_position(line, norm, m)), "",
+                        self.add(rule, severity, rel, line_no, lambda m=m: excerpt(line, _position(line, norm, m)), "",
                                  in_code)
                         break
             uri_hits = _data_uri_hits(line) if "data:" in norm else []
             if uri_hits:
                 severity, detail, at = uri_hits[0]
                 details = "; ".join(dict.fromkeys(d for _, d, _ in uri_hits))
-                self.add("hidden.data_uri", severity, rel, line_no, lambda: shown(at), details, in_code)
+                self.add("hidden.data_uri", severity, rel, line_no, lambda: excerpt(line, at), details, in_code)
             for rule, patterns in (("injection.override_phrases", OVERRIDE), ("injection.anti_refusal", ANTI_REFUSAL)):
                 for pattern in patterns:
                     m = pattern.search(norm)
                     if m and not _quoted(norm, m):
-                        self.add(rule, "review", rel, line_no, lambda m=m: shown(_position(line, norm, m)), "",
+                        self.add(rule, "review", rel, line_no, lambda m=m: excerpt(line, _position(line, norm, m)), "",
                                  in_code)
                         break
             m = MD_COMMENT.match(line) if is_markdown else None
@@ -1453,7 +1385,7 @@ class Scan:
         if suffix in COMMENT_EXT:
             self.scan_comments(rel, text, fenced)
 
-    def check_secrets(self, rel: str, lines: list[str], index: int, in_code: bool, shown) -> set[int]:
+    def check_secrets(self, rel: str, lines: list[str], index: int, in_code: bool) -> set[int]:
         """Report the secrets of a line, and return the lines of key material that follow it: no rule reads them."""
         line, key_lines = lines[index], set()
         spans = _secret_spans(line)
@@ -1472,15 +1404,17 @@ class Scan:
             if not PEM_END.search(line, m.end()):  # a key on one line hides no line after it
                 last = min(len(lines), index + 1 + PEM_MAX_LINES)
                 until = next((n + 1 for n in range(index + 1, last) if PEM_END.search(lines[n])), None)
-                if until is None:  # no END: the key goes as far as its lines of base64 do
-                    until = next((n for n in range(body, last) if not PEM_LINE.fullmatch(lines[n].strip())), last)
+                if until is None:  # no END: the key goes as far as its long lines of base64 do, and one short one
+                    until = next((n for n in range(body, last) if not PEM_LINE.fullmatch(lines[n].strip())
+                                  or not any(PEM_BODY.fullmatch(x.strip()) for x in lines[n - 1:n + 1])), last)
                 key_lines = {n for n in range(index + 1, until) if _is_key_line(lines[n])}
-        if not kinds and not line.isascii():
+        if severity != "high" and not line.isascii():
             stripped = _strip_hidden(line)
-            if stripped != line and _secret_spans(stripped):
-                kinds, severity = ["a token split by invisible characters"], "high"
+            split = _secret_spans(stripped) if stripped != line else []
+            if len(split) > len(spans) or any(sev == "high" for *_rest, sev in split):
+                kinds, severity = [*kinds, "a token split by invisible characters"], "high"
         if kinds:
-            self.add("secret.patterns", severity, rel, index + 1, shown, ", ".join(kinds), in_code)
+            self.add("secret.patterns", severity, rel, index + 1, lambda: excerpt(line), ", ".join(kinds), in_code)
         return key_lines
 
     def scan_comments(self, rel: str, text: str, fenced: list[bool]) -> None:
@@ -1491,7 +1425,7 @@ class Scan:
             if signals:
                 index = bisect.bisect_right(starts, offset) - 1
                 self.add("hidden.html_comment_instructions", "review", rel, index + 1,
-                         excerpt(" ".join(redact(body)[:4000].split())), "HTML comment; cues: " + ", ".join(signals),
+                         excerpt(" ".join(body.split())), "HTML comment; cues: " + ", ".join(signals),
                          fenced[index] if index < len(fenced) else False)
 
 
