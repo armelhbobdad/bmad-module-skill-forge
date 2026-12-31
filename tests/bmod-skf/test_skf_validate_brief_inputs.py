@@ -413,8 +413,11 @@ class TestTargetRepoShape:
     def test_every_shape_of_a_path_is_one(self, path):
         assert not self._warned(path) and self._read_as_a_path(path)
 
-    @pytest.mark.parametrize("name", ["C:lib", "cd:/lib", "lib/../x", "a:b", "ftp://example.com/lib", "github.com/acme/lib"])
-    def test_a_name_that_only_holds_such_a_part_is_not(self, name):
+    @pytest.mark.parametrize("name", ["C:no-such-lib", "cd:/lib", "lib/../x", "a:b", "ftp://example.com/lib",
+                                      "github.com/acme/lib"])
+    def test_a_name_that_only_holds_such_a_part_is_not(self, name, tmp_path, monkeypatch):
+        """In an empty folder. On Windows `C:lib` is the folder `lib` where drive C stands, and a machine may have one."""
+        monkeypatch.chdir(tmp_path)
         assert self._warned(name) and not self._read_as_a_path(name)
 
     def test_garbage_target_repo_warns_but_passes(self):
