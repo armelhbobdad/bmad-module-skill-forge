@@ -6222,10 +6222,11 @@ class TestALineTooLongToHoldWhole:
 
     def test_the_texts_give_the_limit_and_the_mark(self) -> None:
         text = (SCRIPTS / "shared" / "references" / "extraction-patterns.md").read_text(encoding="utf-8")
-        for held, mark in ((" ".join(mod.__doc__.split()), "[... a line of <n> characters, sha256 <16 digits>]"),
-                           (text, "[... a line of {n} characters, sha256 {hash}]")):
-            assert f"more than {mod.LINE_MAX:,} characters" in held and f"`{mark}`" in held
-        assert f"to its first {mod.LINE_KEPT:,} and what stands around the name" in " ".join(mod.__doc__.split())
+        rules = " ".join(mod.__doc__.split())
+        assert f"more than {mod.LINE_MAX:,} characters" in rules
+        assert "`[... a line of <n> characters, sha256 <16 digits>]`" in rules
+        assert f"to its first {mod.LINE_KEPT:,} and what stands around the name" in rules
+        assert "Keep the `[... a line of` mark of a cut line out of the skill." in text
 
     @pytest.mark.parametrize("at", [0, 900, 1100, 1101, 5000, 19990])
     def test_a_longer_one_keeps_its_start_the_name_and_a_mark(self, at) -> None:
