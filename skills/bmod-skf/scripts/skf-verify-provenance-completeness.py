@@ -3573,7 +3573,7 @@ def _js_declarations(
     """Each declaration of a class, interface, enum, namespace, type or
     object named `owner`: the ones at column 0 only, when there is one."""
     opens = re.compile(
-        rf"^\s*{_JS_MODIFIERS}(?P<kind>class)(?=\s*(?:[{{<]|(?:extends|implements)\b|$))" if owner == _JS_ANONYMOUS else
+        rf"^\s*{_JS_MODIFIERS}(?P<kind>class)(?![\w$])" if owner == _JS_ANONYMOUS else
         rf"^\s*{_JS_MODIFIERS}{_JS_OWNER_KINDS}\s+{re.escape(owner)}(?![\w$])")
     held = where.get(owner.rpartition(" ")[2], ())
     starts = [(n - 1, m) for n in held if depths[n - 1] >= 0 and (m := opens.match(code[n - 1]))]
@@ -3607,21 +3607,25 @@ def _js_shared_line(
     the declaration (`interface Id { id: string }`) or, for a constructor's
     parameter that is one, its parenthesis (`constructor(public id: string)`)."""
     parameter = re.compile(
-        rf"\s*(?:{_JS_DECORATOR}\s*)*(?:(?:public|private|protected|readonly|override)\s+)+{esc}(?![\w$])")
-    piece, angles, body, made = "", 0, False, False  # `made`: inside the parentheses of a constructor
+        rf"\s*(?:{_JS_DECORATOR}\s*)*(?:(?:public|private|protected|readonly|override)\s+)+{esc}\s*(?:[?:=]|$)")
+    # `body`: the declaration's brace is open; `made`: inside the parentheses of a constructor
+    piece, began, angles, body, made = "", 0, 0, False, False
     for at in range(span[0], span[1] + 1):
         if depths[at] < 0:
             continue
         depth, line = depths[at] - depths[span[0]], code[at]
-        for ch, bare in zip(line + "\n", _js_blanked(line).replace("=>", "  ") + "\n"):
+        plain = _js_blanked(line).replace("=>", "  ").replace("<<", "  ")  # no angle brackets of a type
+        for ch, bare in zip(line + "\n", plain + "\n"):
             ends, level = False, 2 if made else 1  # how deep the members, or the parameters, lie
+            if not piece.strip():
+                began = at + 1
             if bare in ")]}":
                 depth -= 1
-                ends = body and (depth < level or depth == 1 and bare == "}")
+                ends = body and (depth < level or angles <= 0)
             elif body and depth == level:
                 ends = bare in ";\n" or bare == "," and angles <= 0
             if ends and (parameter if made else declares).match(piece):
-                return at + 1
+                return began
             if bare in "([{":
                 opens = depth == 0 and bare == "{" and angles <= 0
                 enters = body and depth == 1 and bare == "(" and _JS_CONSTRUCTOR_RE.match(piece) is not None
@@ -3629,9 +3633,10 @@ def _js_shared_line(
                 piece, angles = ("", 0) if opens or enters else (piece + ch * (depth == level), angles)
                 depth += 1
                 continue
-            if ends and not (made and bare == "\n"):  # a parameter may go on on the next line
-                piece, angles = "", 0
-                body, made = body and depth > 0, made and depth > 1
+            if ends:
+                if depth == 0:
+                    return None  # another declaration may follow on the line
+                piece, angles, made = "", 0, made and depth > 1
             elif depth in (0, level):
                 piece += ch
                 angles += (bare == "<") - (bare == ">")
@@ -3766,8 +3771,8 @@ _MemberAnswer = str | _Unread | _OnSelf
 def _member_answer(answers: list[_MemberAnswer]) -> _MemberAnswer:
     """The one answer of several places asked for a member: a `file:line`,
     else one that sets it on `self`, else every class that is not read, else
-    gone, else asked, else no file, else no owner."""
-    said = (_MEMBER_GONE, _MEMBER_ASKED, _MEMBER_NO_FILE, _MEMBER_NO_OWNER)
+    gone, else asked, else no owner, else no file."""
+    said = (_MEMBER_GONE, _MEMBER_ASKED, _MEMBER_NO_OWNER, _MEMBER_NO_FILE)
     found = [a for a in answers if isinstance(a, str) and a not in said]
     found += [a for a in answers if isinstance(a, _OnSelf)]
     unread = tuple(dict.fromkeys(c for a in answers if isinstance(a, _Unread) for c in a.classes))
@@ -4772,8 +4777,7 @@ class _DeclarationLookup:
                 return _MEMBER_NO_OWNER  # a value or a type made from others
             answers = self._tsjs_leads(parts, path, cited) if answer is None else []
         if not answers and answer is None:
-            exported = path[0] == "default" and any(map(_SELF_EXPORT_RE.match, lines))
-            return _MEMBER_NO_OWNER if cited or exported or self._declares(parts, path[0]) else _MEMBER_NO_FILE
+            return _MEMBER_NO_OWNER if cited or self._declares(parts, path[0]) else _MEMBER_NO_FILE
         # `class Mixin(Mixin)`: whether the import of that name has answered for the base
         led = any(a not in (_MEMBER_ASKED, _MEMBER_NO_OWNER) for a in answers)
         if answer is not None:

@@ -6069,6 +6069,12 @@ SHARED_LINES = {
     "enum": ("export enum Base { Red = 'ghost', Green }\n", {"Red": 1, "Green": 1, "ghost": None}),
     "two-on-a-line": ("export class Base {\n  a: string; b: Map<x, ghost, y>; c = [ghost, 1]\n  get<K, V>(): V {} last\n}\n",
                       {"a": 2, "b": 2, "c": 2, "get": 3, "last": 3, "ghost": None, "V": None}),
+    "type-arguments": ("export interface Base {\n  a: Map<{ b: 1 }, ghost>; c: Map<() => void, ghost>, d: 1 }\n",
+                       {"a": 2, "c": 2, "d": 2, "b": None, "ghost": None}),
+    "an-initializer-with-an-angle": ("export class Base {\n  a = 1 > 2; b: Map<x, ghost>; c = 1 < 2; d: 1\n}\n",
+                                     {"a": 2, "b": 2, "c": 2, "d": 2, "ghost": None}),
+    "flags": ("export enum Base { Red = 1 << 0, Green = 1 << 1, Blue }\n", {"Red": 1, "Green": 1, "Blue": 1}),
+    "two-on-one-line": ("export interface Base { id: string } export interface Own { ghost: 1 }\n", {"id": 1, "ghost": None}),
     "commas": ("export interface Base {\n  a: string, 'b': number,\n  f: (x: ghost) => void, 'c-d': 1, e?: 2 }\n",
                {"a": 2, "b": 2, "f": 3, "e": 3, "x": None, "ghost": None}),
     "a-member-beside-the-brace": ("export interface Base { a: string;\n  b: number; c(ghost: x): void }\n",
@@ -6077,13 +6083,17 @@ SHARED_LINES = {
                         {"id": 1, "up": 2, "ghost": None, "no": None}),
     "a-text-over-lines": ("export class Base {\n  a = `\n  ghost; stop }\n  `; b = 1\n  c = 2; d = '; ghost;'\n}\n",
                           {"a": 2, "c": 5, "d": 5, "ghost": None, "stop": None}),
-    "constructor": ("export class Base {\n  constructor(public name: string, readonly id = 1, plain: ghost) {}\n  run() {} go() {}\n}\n",
-                    {"name": 2, "id": 2, "run": 3, "go": 3, "plain": None, "ghost": None}),
+    "constructor": ("export class Base {\n  constructor(public name: string, private readonly id = 1, plain: ghost) {}\n  run() {} go() {}\n}\n",
+                    {"name": 2, "id": 2, "run": 3, "go": 3, "readonly": None, "plain": None, "ghost": None}),
     "constructor-over-lines": (
         "export class Base {\n  private constructor(\n    @Inject(TOKEN) private readonly id: Map<K, V>,\n    @Optional()\n"
-        "    public name?: string, plain = { public: 1, ghost },\n  ) { this.late = 1; }\n  other(public_: X, ghost: Y) {}\n}\n",
-        {"id": 3, "name": 5, "other": 7, "plain": None, "ghost": None, "TOKEN": None, "late": None, "V": None}),
-    "a-constant": ("export const Base = { a: 1, b: 2 };\n", {"a": "Base", "ghost": "Base"}),
+        "    public name?: string, plain = { public: 1, ghost },\n    readonly data: {\n      ghost: 1;\n    },\n  ) { this.late = 1; }\n"
+        "  other(public_: X, ghost: Y) {} more: {\n  }\n}\n",
+        {"id": 3, "name": 5, "data": 6, "other": 10, "more": 10, "plain": None, "ghost": None, "TOKEN": None, "late": None, "V": None}),
+    "made-by-a-call": ("export class Base extends mixin(ghost, 1) { a = 1 }\n", {"a": 1, "ghost": _unread(None)}),
+    # what a type or a variable holds is not read there: neither found nor gone
+    "a-type": ("export type Base = { a: 1, b: 2 };\n", {"a": _unread("Base"), "ghost": _unread("Base")}),
+    "a-constant": ("export const Base = { a: 1, b: 2 };\n", {"a": _unread("Base"), "ghost": _unread("Base")}),
 }
 INHERITED = {
     "py-absolute": (_py_app("from pkg.base import Base"), _PY_AT, None),
@@ -6130,8 +6140,19 @@ INHERITED = {
         "from . import base\n\n\nclass Own(base.Base): ...\n")), _PY_AT, None),
     "py-module-in-a-circle-of-stars": (_py_app("from .own import Own", "Own", __init__="from .own import *\n", own=(
         "from . import base\n\n\nclass Own(base.Base): ...\n")), _PY_AT, None),
+    # the module of an import is asked first, and what it has is the answer
+    "py-module-named-as-a-function": (_py_app("from pkg.base import Base", __init__="def base(): ...\n", base=_PY_BASE), _PY_AT, None),
+    "py-function-over-its-module": (_py_app("from pkg import Base", __init__="def Base(): ...\n", Base="def update(): ...\n"),
+                                    *[_unread("Base")] * 2),
+    "py-builtin-bound-in-a-block": (_py_app("import sys\nif sys.platform == 'x':\n    Warning = make()", "Warning"),
+                                    *[_unread("Warning")] * 2),
+    "py-class-over-its-module": (_py_app("from pkg import Base", __init__="class Base: ...\n", Base="def update(): ...\n"),
+                                 None, None),
     "py-named-as-its-base": (_py_app("") | {"pkg/base.py": _PY_BASE.replace("Base", "App"),
                                             "pkg/app.py": "from .base import App\n\n\nclass App(App): ...\n"}, _PY_AT, None),
+    "py-named-as-its-base-beside-a-circle": (_py_app("") | {
+        "pkg/base.py": _PY_BASE.replace("Base", "App"), "pkg/loop.py": "from .app import Loop\n",
+        "pkg/app.py": "from .base import App\nfrom .loop import Loop\n\n\nclass App(App, Loop): ...\n"}, _PY_AT, _unread("Loop")),
     "py-named-as-its-base-a-value": (_py_app("") | {"pkg/base.py": "App = make()\n",
                                                     "pkg/app.py": "from .base import App\n\n\nclass App(App): ...\n"},
                                      *[_unread("App")] * 2),
@@ -6358,7 +6379,7 @@ class TestAnInheritedMember:
         base, members = SHARED_LINES[case]
         src, rel, line = self._app(tmp_path, _ts_app("import { Base } from './base';", base=base))
         assert self._classified(self._entries(rel, line, *(f"App.{name}" for name in members)), src) == {
-            f"App.{name}": f"src/base.ts:{at}" if isinstance(at, int) else at and _unread(at) for name, at in members.items()}
+            f"App.{name}": f"src/base.ts:{at}" if isinstance(at, int) else at for name, at in members.items()}
 
     def test_a_member_of_the_cited_class_that_shares_its_line_belongs_there(self, tmp_path: Path) -> None:
         src, rel, _ = self._app(tmp_path, {"src/app.ts": "export class App {\n  constructor(public name: string) {}\n  a = 1; b = 2\n}\n"})
@@ -6366,6 +6387,8 @@ class TestAnInheritedMember:
         prov = {"entries": [e for name, line in entries for e in self._entries(rel, line, name)["entries"]]}
         assert self._classified({"entries": prov["entries"][:2] + prov["entries"][-1:]}, src) == {
             "App.name": "src/app.ts:2", "App.b": "src/app.ts:3", "App.ghost": None}
+        # the lines `definition-lines` and the audit's baseline gaps read stay as they are
+        assert [mod._dotted_line(rel, name, src, mod._SourceCache())[0] for name in ("App.a", "App.b", "App.name")] == [3, None, None]
         result = mod.verify({"exports": []}, prov, src)
         assert {(s["export_name"], s["source_line"]) for s in result["stale"]} == {("App.name", 3), ("App.b", 1), ("App.ghost", 2)}
         assert result["summary"]["line_check_skipped"] == 0
@@ -6376,7 +6399,7 @@ class TestAnInheritedMember:
             "from .base import Client, Gone, VALUE, make\ntry:\n    from .base import opt\nexcept ImportError:\n    opt = None",
             base="def make(): ...\n\n\ndef opt(): ...\n\n\nclass Client: ...\n\n\nVALUE = 3\n") | _ts_app(
             "import made, { Gone, Props, VALUE, client, make } from './index';", "", index=(
-                "export * from './base';\nexport { default } from './base';\n"), base=(
+                "export * from './other';\nexport * from './base';\nexport { default } from './base';\n"), other="export {};\n", base=(
                 "export function make() {}\nexport const VALUE = 3;\nexport const client = create();\n"
                 "export type Props = Other & { x: 1 };\nexport default create({});\n")))
         gone = dict.fromkeys(("make.ghost", "VALUE.ghost"))
@@ -6389,11 +6412,23 @@ class TestAnInheritedMember:
         # Windows and macOS open base.py for Base.py, where `from pkg import Base` names the class
         src, rel, line = self._app(tmp_path, _py_app("from pkg import Base", __init__="from .base import *\n") | _ts_app(
             "import { Base } from './Base';"))
+        (src / "src/app.ts").write_text((src / "src/app.ts").read_text() + (
+            "import { Far } from './Lib/far';\nexport class Low extends Far {\n}\n"), encoding="utf-8")
+        (src / "src/lib").mkdir()
+        (src / "src/lib/far.ts").write_text(_TS_BASE.replace("Base", "Far"), encoding="utf-8")
         real = Path.is_file
-        monkeypatch.setattr(Path, "is_file", lambda path: real(path) or path.parent.is_dir() and any(
-            real(p) and p.name.lower() == path.name.lower() for p in path.parent.iterdir()))
+
+        def found(path: Path) -> bool:
+            at = src
+            for name in path.relative_to(src).parts if path.is_relative_to(src) else ():
+                same = [p for p in at.iterdir() if p.name.lower() == name.lower()] if at.is_dir() else []
+                at = same[0] if same else at / name
+            return real(at if path.is_relative_to(src) else path)
+
+        monkeypatch.setattr(Path, "is_file", found)
         assert self._classified(self._entries(rel, line, "App.update", "App.ghost"), src) == {"App.update": _PY_AT, "App.ghost": None}
-        assert self._classified(self._entries("src/app.ts", 3, "App.update"), src) == {"App.update": _unread("Base", "./Base")}
+        assert self._classified(self._entries("src/app.ts", 3, "App.update", "Low.update"), src) == {
+            "App.update": _unread("Base", "./Base"), "Low.update": _unread("Far", "./Lib/far")}
 
     def test_a_chain_too_long_or_a_file_not_read_proves_nothing(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         links = {f"m{i}": f"from .m{i + 1} import *\n" for i in range(600)}
