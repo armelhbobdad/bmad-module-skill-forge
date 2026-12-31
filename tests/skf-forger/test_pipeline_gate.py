@@ -466,6 +466,28 @@ def test_a_clean_skip_says_when_upstream_was_not_checked(tmp_path):
         assert unasked not in decide("AS", as_envelope(severity, upstream_moved=None), next_code="US")["message"]
 
 
+def test_a_result_record_says_it_too():
+    """The record keeps `upstream_moved` in its `summary`, where the gate reads every other value of it."""
+    for moved, added in ((None, " The audit did not check whether upstream moved."), (False, "")):
+        record = {"status": "success", "summary": {"severity": "CLEAN", "upstream_moved": moved}}
+        d = mod._gate_as(record, "US")
+        assert (d["skip"], d["message"]) == ("US", "No drift detected: skipping update." + added)
+    for summary in ({"severity": "CLEAN"}, {"severity": "CLEAN", "next_workflow": None}):
+        assert mod._gate_as({"summary": summary}, "US")["message"] == "No drift detected: skipping update."
+
+
+def test_drift_measured_against_another_commit_is_said():
+    """No decision moves: the message alone tells such drift from the skill's own."""
+    said = " The drift was measured against another commit than the one the skill was built from."
+    warning = "baseline_tree_unavailable: fetch-failed, read ddddddd instead"
+    for severity, message in (("MINOR", "AS drift severity MINOR."), ("SIGNIFICANT", "AS drift severity SIGNIFICANT."),
+                              ("CRITICAL", "AS found CRITICAL drift: review the drift report, then run US on the skill.")):
+        plain, warned = (decide("AS", as_envelope(severity, next_workflow="update-skill", warnings=warnings), next_code="US")
+                         for warnings in (["upstream_tree_unavailable: fetch-failed"], [warning]))
+        assert (plain["message"], warned["message"]) == (message, message + said)
+        assert {**plain, "message": ""} == {**warned, "message": ""}
+
+
 def test_a_tier_file_written_at_the_verdicts_time_still_counts_as_unchanged(tmp_path):
     folders = current_project(tmp_path, tier_at=TESTED)
     assert decide("AS", as_envelope("CLEAN"), next_code="US", **folders)["skip"] == "US TS EX"

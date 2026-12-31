@@ -515,7 +515,10 @@ def test_a_short_commit_is_completed_by_the_clone_that_holds_it(upstream, tmp_pa
             "is 40 hex digits - what `") in flow
     assert ("prints, when `{baseline_commit}` is 7 to 39 hex digits (`{short_commit}`), `{source_root}` is a folder, and the "
             "40 hex digits it prints begin with them With neither, run nothing more: bind `{baseline_unread}` ← "
-            "`short-commit` and `{why}` ← ") in flow
+            "`short-commit` and `{why}` ← \"the skill records `{baseline_commit}`, which this run cannot complete to a full "
+            "commit; with the full commit in the provenance map, or in metadata.json when the map records none, an audit can "
+            "read it\", and go on with **Validate**.") in flow
+    assert "If `{baseline_commit}` is null in the projection, fall back to `metadata.source_commit`." in _flow(_read(INIT))
 
 
 def test_a_clone_at_the_skills_commit_keeps_its_index(upstream, tmp_path):
@@ -530,7 +533,8 @@ def test_a_clone_at_the_skills_commit_keeps_its_index(upstream, tmp_path):
 
 
 def test_a_folder_that_is_not_skfs_clone_is_read_as_it_is(upstream, tmp_path):
-    """A skill with a ref says so, since the folder is not at its commit; one with no ref may be of a local folder."""
+    """Whatever ref the skill records, that folder is its source and Update Skill reads it: its drift is real, so the
+    step binds no code, the run gives no warning and the report recommends the update."""
     clone, _old, release, run, _values = upstream
     commit = release("v1.1.0")
     _git(tmp_path, "clone", "-q", str(clone), "mine")
@@ -541,9 +545,8 @@ def test_a_folder_that_is_not_skfs_clone_is_read_as_it_is(upstream, tmp_path):
     routes = flow[flow.index("- **`usable` is true:**"):flow.index("2. **Read that commit")].strip()
     assert routes == (
         "- **`usable` is true:** the folder is SKF's clone. Go on with item 2. "
-        "- **`usable` is false:** the folder is not SKF's clone, so the audit reads it as it is. When `{baseline_ref}` is "
-        "set, bind `{baseline_unread}` ← `not-skf-clone` and `{why}` ← \"the folder is not SKF's clone of the repository\"; "
-        "when it is null, the skill may be one of a local folder, so bind neither. Go on with **Validate**. "
+        "- **`usable` is false:** the folder is the skill's own source, not SKF's clone, and Update Skill reads it as it is. "
+        "So does the audit: go on with **Validate**. "
         "- **The helper is missing, or the command fails or prints no JSON:** bind `{baseline_unread}` ← "
         "`helper-unavailable` and `{why}` ← what failed. Go on with **Validate**.")
 
@@ -621,8 +624,9 @@ def test_an_audit_of_another_commit_says_so_wherever_it_is_read():
     assert settled == (
         "**What the later steps read.** When `{source_tree}` is set, bind `{source_root}` ← `{source_tree}`; `source_path` "
         "below stays the recorded one. When it is null and `{baseline_unread}` is set, the audit reads the source folder at "
-        "another commit than the skill's: - set `audit_ref` and `audit_commit` to `{folder_commit}`, and `audit_ref_source = "
-        "\"source-folder\"` - display \"This audit does not compare `{skill_name}` with `{baseline_commit_short}`, the commit "
+        "another commit than the skill's: - bind `{baseline_commit_short}` ← the first seven characters of "
+        "`{baseline_commit}`, since §5b can leave it null - set `audit_ref` and `audit_commit` to `{folder_commit}`, and "
+        "`audit_ref_source = \"source-folder\"` - display \"This audit does not compare `{skill_name}` with `{baseline_commit_short}`, the commit "
         "it was built from ({why}). It compares the skill with `{source_root}` as it is, at `{head_short_sha}`. That commit "
         "alone can account for the drift it reports.\" - run `uv run {emitEnvelopeHelper} record --run-dir \"{run_dir}\" "
         "--warning \"baseline_tree_unavailable: <code>, read {head_short_sha} instead\"`, the code being "
@@ -642,6 +646,8 @@ def test_an_audit_of_another_commit_says_so_wherever_it_is_read():
     assert ("{IF only MEDIUM or LOW findings, and {next_workflow} is null, and no `stack-citations.json`, and "
             "`audit_ref_source` is not `source-folder`:}\n**Optional:**") in report
     assert "this audit read the source folder at `{audit_commit_short}`, when it is `source-folder`" in report
+    clean = _slice(report, "{IF CLEAN, with no `stack-citations.json`:}", "### 3. Add Provenance Section")
+    assert "; upstream was not checked ({upstream_fetch}), when it is null;" in clean
     fields = _schema()["properties"]
     assert "baseline_tree_unavailable (with why, and the commit read instead)" in fields["warnings"]["description"]
     assert "(warning baseline_tree_unavailable)" in fields["audit_ref"]["description"]
@@ -663,13 +669,15 @@ def test_the_docs_say_what_an_audit_of_a_moved_clone_reads():
     page = _read(REPO / "docs" / "workflows.md")
     baseline = _flow(_slice(page, "**Baseline:** An audit compares", "An interactive audit shows"))
     for said in ("when it is not at this skill's commit, the audit reads that commit into a private tree of its own",
-                 "asks whether upstream moved through Skill Forge's clone of that repository; without one it cannot, and the "
-                 "report says that upstream was not checked",
-                 "the audit compares the skill with the source folder as it is, warns `baseline_tree_unavailable` and does not "
-                 "recommend an update for that drift; with no folder either, it stops with `source-dir-missing` (exit `3`)",
-                 "A skill of a local folder is compared with that folder as it is."):
+                 "and for a skill that records a commit but no ref. To ask whether upstream moved, the audit needs the recorded "
+                 "ref and Skill Forge's clone of the repository; without either, the report says that upstream was not checked.",
+                 "When the skill's commit cannot be read, the audit compares the skill with the clone as it is and warns "
+                 "`baseline_tree_unavailable`. The report then recommends no update for that drift, but `next_workflow` still "
+                 "names one, so a `maintain` run goes on as before. With no source folder to read in its place, the audit stops "
+                 "with `source-dir-missing` (exit `3`). A skill whose source is a folder of your own is compared with that "
+                 "folder as it is."):
         assert said in baseline, said
-    assert "With the warning `baseline_tree_unavailable`, that is the commit the source folder was at." in page
+    assert "With the warning `baseline_tree_unavailable`, that is the commit Skill Forge's clone was at." in page
     assert "it skips too, and its message says that upstream was not checked" in page
     assert ("Audit Skill does not stop there when Skill Forge's clone of the repository is on that machine: it warns, and "
             "compares the skill with the version it was built from when the clone holds it, else with the clone as it is. "

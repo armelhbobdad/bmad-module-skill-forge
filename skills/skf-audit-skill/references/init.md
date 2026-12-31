@@ -206,13 +206,13 @@ If `{legacy_stack_provenance}` is true: log a note that this stack uses the v1 p
    ```
 
    - **`usable` is true:** the folder is SKF's clone. Go on with item 2.
-   - **`usable` is false:** the folder is not SKF's clone, so the audit reads it as it is. When `{baseline_ref}` is set, bind `{baseline_unread}` ← `not-skf-clone` and `{why}` ← "the folder is not SKF's clone of the repository"; when it is null, the skill may be one of a local folder, so bind neither. Go on with **Validate**.
+   - **`usable` is false:** the folder is the skill's own source, not SKF's clone, and Update Skill reads it as it is. So does the audit: go on with **Validate**.
    - **The helper is missing, or the command fails or prints no JSON:** bind `{baseline_unread}` ← `helper-unavailable` and `{why}` ← what failed. Go on with **Validate**.
 2. **Read that commit into a private tree of this run's own.** The command takes a full commit only. Bind `{baseline_sha}`, in lower case, to:
    - `{baseline_commit}`, when it is 40 hex digits
    - what `git -C "{source_root}" rev-parse --verify '{short_commit}^{commit}'` prints, when `{baseline_commit}` is 7 to 39 hex digits (`{short_commit}`), `{source_root}` is a folder, and the 40 hex digits it prints begin with them
 
-   With neither, run nothing more: bind `{baseline_unread}` ← `short-commit` and `{why}` ← "the skill records `{baseline_commit}`, which this run cannot complete to a full commit", and go on with **Validate**. Otherwise bind `{tree_timeout}` to `100`, or to a little under your shell tool's limit when that is longer than two minutes, and give the command a shell timeout longer than `{tree_timeout}`. From `{project-root}`, run, with `--source-root` only when `{source_root}` is a folder:
+   With neither, run nothing more: bind `{baseline_unread}` ← `short-commit` and `{why}` ← "the skill records `{baseline_commit}`, which this run cannot complete to a full commit; with the full commit in the provenance map, or in metadata.json when the map records none, an audit can read it", and go on with **Validate**. Otherwise bind `{tree_timeout}` to `100`, or to a little under your shell tool's limit when that is longer than two minutes, and give the command a shell timeout longer than `{tree_timeout}`. From `{project-root}`, run, with `--source-root` only when `{source_root}` is a folder:
 
    ```bash
    uv run {sourceTreeHelper} resolve --metadata "{resolved_skill_package}/metadata.json" [--source-root "{source_root}"] --target-ref='{baseline_sha}' --timeout "{tree_timeout}"
@@ -258,6 +258,7 @@ Never compare refs by hand. Bind from its JSON `latest_tag` ← `latest_tag`, `r
 
 **What the later steps read.** When `{source_tree}` is set, bind `{source_root}` ← `{source_tree}`; `source_path` below stays the recorded one. When it is null and `{baseline_unread}` is set, the audit reads the source folder at another commit than the skill's:
 
+- bind `{baseline_commit_short}` ← the first seven characters of `{baseline_commit}`, since §5b can leave it null
 - set `audit_ref` and `audit_commit` to `{folder_commit}`, and `audit_ref_source = "source-folder"`
 - display "This audit does not compare `{skill_name}` with `{baseline_commit_short}`, the commit it was built from ({why}). It compares the skill with `{source_root}` as it is, at `{head_short_sha}`. That commit alone can account for the drift it reports."
 - run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "baseline_tree_unavailable: <code>, read {head_short_sha} instead"`, the code being `{baseline_unread}`
