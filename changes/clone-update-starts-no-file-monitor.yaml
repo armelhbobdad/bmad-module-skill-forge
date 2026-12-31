@@ -1,0 +1,4 @@
+type: fixed
+scope: core
+summary: |
+  When Create Skill or Update Skill moves Skill Forge's own clone of your source to a new version, it no longer starts the file monitor that `core.fsmonitor` in your git config names. Git's built-in monitor, which macOS and Windows have, keeps running in the background once it is started for a clone. What the clone holds and when it is moved stay the same. You have nothing to do.

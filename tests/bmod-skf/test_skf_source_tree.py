@@ -998,7 +998,7 @@ def test_git_child_env_and_argv(env, monkeypatch):
             assert kw["creationflags"] & subprocess.CREATE_NEW_PROCESS_GROUP, argv
         else:
             assert kw["start_new_session"] is True, argv
-        assert argv[1:3] == ["-c", f"core.hooksPath={os.devnull}"]
+        assert argv[1:5] == ["-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor="]
         sub, i = _subcommand(argv)
         seen.add(sub)
         if sub in ("checkout", "clone"):
@@ -1289,6 +1289,47 @@ class TestAdvance:
         r = _advance(env, target=m4, expect=m3, tree=tree)
         assert r.json["status"] == "advanced", r.json
         assert (env.clone / ".DS_Store").is_file()
+
+    @pytest.mark.skipif(os.name == "nt", reason="the stand-in monitor is a POSIX shell script")
+    @pytest.mark.parametrize("edit, reason", [
+        (None, None),
+        (lambda clone: os.utime(clone / "big.bin", (1, 1)), None),
+        (lambda clone: (clone / "big.bin").write_bytes(b"BIG"), "local-changes"),
+        (lambda clone: (clone / "big.bin").write_bytes(b"another size"), "local-changes"),
+        (lambda clone: (clone / "scripts" / "build.sh").write_bytes(b"echo edited\n"), "local-changes"),
+        (lambda clone: _g(clone, "rm", "-q", "--cached", "big.bin"), "local-changes"),
+    ], ids=["clean", "filtered-file-touched", "filtered-file-changed", "filtered-file-of-another-size", "file-changed", "staged"])
+    def test_starts_no_file_monitor_and_answers_the_same_with_a_filter(self, env, edit, reason):
+        """`core.fsmonitor` of the user's git config: with git's own, the call would leave a daemon behind for a clone
+        that is Skill Forge's. A file a filter such as Git LFS writes is still compared through that filter."""
+        code, started = env.tmp_path / "filter.py", env.tmp_path / "started"
+        _write(code, "import sys\nd, way = sys.stdin.buffer.read(), sys.argv[1]\nheld = d.startswith(b'held:')\n"
+                     "d = d if held == (way == 'clean') else b'held:' + d[::-1] if way == 'clean' else d[5:][::-1]\n"
+                     "sys.stdout.buffer.write(d)\n")
+        run = f"'{Path(sys.executable).as_posix()}' '{code.as_posix()}'"
+        text = env.gitconfig.read_text(encoding="utf-8") + (
+            f'[filter "big"]\n\tclean = "{run} clean"\n\tsmudge = "{run} smudge"\n\trequired = true\n')
+        env.gitconfig.write_text(text, encoding="utf-8")
+        env.push({".gitattributes": "*.bin filter=big -text\n", "big.bin": "big"}, "big")
+        env.clone_at("HEAD")
+        assert (env.clone / "big.bin").read_bytes() == b"big"
+        assert _g(env.clone, "show", "HEAD:big.bin") == "held:gib"
+        m4 = env.push_m4()
+        monitor = env.tmp_path / "monitor"
+        _write(monitor, f"#!/bin/sh\necho ran >> '{started.as_posix()}'\nexit 1\n")
+        os.chmod(monitor, 0o755)
+        env.gitconfig.write_text(text + f"[core]\n\tfsmonitor = {_config_value(monitor)}\n", encoding="utf-8")
+        _g(env.clone, "status")
+        assert started.exists()  # git starts it, when it is asked as a user asks
+        head = _g(env.clone, "rev-parse", "HEAD")
+        if edit:
+            edit(env.clone)
+        started.unlink()
+        # The steps pass the hygiene helper too, which reads the index of the same clone.
+        r = _advance(env, "--hygiene-helper", str(HYGIENE), target=m4, expect=head)
+        assert (r.json["status"], r.json["skip_reason"]) == (("skipped", reason) if reason else ("advanced", None))
+        assert not started.exists()
+        assert _g(env.clone, "rev-parse", "HEAD") == (head if reason else m4)
 
     def test_hygiene_runs_before_fetch_and_checkout(self, env, monkeypatch):
         m3 = env.sha("main")

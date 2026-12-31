@@ -196,7 +196,7 @@ def _resolve_outside_cwd(command: str) -> str | None:
 
 
 def _git(root: Path, *args: str) -> tuple[int, bytes, str] | None:
-    """Run `git -C <root> <args>` with the git location variables removed.
+    """Run `git -C <root> <args>` with no file monitor (`core.fsmonitor`) and the git location variables removed.
 
     Returns None when git cannot be found (or only as a shim in CWD) or
     cannot start, (-1, b"", "timeout") on a timeout, and otherwise
@@ -210,7 +210,7 @@ def _git(root: Path, *args: str) -> tuple[int, bytes, str] | None:
     env["LC_ALL"] = "C"
     try:
         result = subprocess.run(
-            [exe, "-C", str(root), *args],
+            [exe, "-c", "core.fsmonitor=", "-C", str(root), *args],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             env=env,
