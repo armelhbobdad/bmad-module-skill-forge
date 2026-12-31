@@ -905,6 +905,22 @@ def test_a_declaration_the_runner_cut_is_compared_as_it_cuts_it(tmp_path, change
     assert (same, rows) == (([{"name": "Card", "file": "src/Card.tsx"}], []) if listed else ([], ["component"]))
 
 
+def test_the_spacing_of_a_cut_declaration_makes_no_other_one(tmp_path):
+    then = "export const Card = (a: string) => { return a" + " + a" * 4000 + " };\n"
+    now = then.replace(" };", "   };")
+    signature = runner_mod.cut_line(now.strip(), now.index("Card"))
+    assert signature != runner_mod.cut_line(then.strip(), then.index("Card"))
+    assert _same(tmp_path, then, now, signature=signature) == ([{"name": "Card", "file": "src/Card.tsx"}], [])
+
+
+@pytest.mark.parametrize("cut", [False, True])
+def test_beside_a_cut_signature_stands_what_was_read_from_the_whole_line(cut):
+    runner = _export("go", "src/a.ts", 1, params=[{"name": "a"}], return_type="void", **({"signature_cut": True} if cut else {}))
+    export = mod._runner_export(runner)
+    assert export.get("declared") == ({"params": [{"name": "a"}], "return_type": "void"} if cut else None)
+    assert not {"params", "return_type"} & export.keys()  # the export's own entry is compared as it always was
+
+
 def test_a_proven_second_name_is_listed_under_its_base(tmp_path):
     assert _same(tmp_path, CARD, CARD, held="Card_def") == ([{"name": "Card", "file": "src/Card.tsx"}], [])
 
@@ -2078,3 +2094,31 @@ def test_an_audit_reads_a_signature_a_repair_read_by_eye_as_any_other(tmp_path):
         diffs.append(diff_mod.diff_inventories([held], snap["exports"], signature_format=2))
     assert diffs[0] == diffs[1] == diffs[2]
     assert (diffs[0]["changed"], diffs[0]["summary"]["signature_unverified"]) == ([], 1)
+
+
+@pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
+@pytest.mark.parametrize("now, changed", [("Promise<R3>", []), ("Promise<Q3>", [("fn3", "return_type")])],
+                         ids=["the-same-source", "another-return-type"])
+def test_a_second_name_on_a_line_too_long_to_hold_is_compared_with_the_whole_line(tmp_path, now, changed):
+    """A types file on one line of more than 10,000 characters, where a return type runs on into what follows it: the
+    map has the one read from the whole line, and the runner's record holds a part of the line."""
+    line = ";".join(f"export declare function fn{i}(first: string, second?: number): Promise<R{i}>" for i in range(200)) + ";\n"
+    clone = tmp_path / CLONE
+    sha = _committed(clone, {"index.d.ts": line})
+    tree = _tree(tmp_path / "tree", {"index.d.ts": line.replace("Promise<R3>", now)})
+    read = {}
+    for root in (clone, tree):
+        out = tmp_path / f"{root.name}.json"
+        done = subprocess.run([sys.executable, str(RUNNER), "--mode", "full", "--source-root", str(root), "--head-cap", "0",
+                               "-o", str(out)], capture_output=True, text=True, encoding="utf-8", timeout=300, check=False)
+        assert done.returncode == 0, done.stderr
+        read[root] = json.loads(out.read_text(encoding="utf-8"))
+    entries = [_entry(e["export_name"], "index.d.ts", "function", 1, params=["first: string", "second?: number"],
+                      return_type=e["return_type"]) for e in read[clone]["exports"]]
+    entries.append({**next(e for e in entries if e["export_name"] == "fn3"), "export_name": "fn3_def"})
+    provenance = {"source_repo": SOURCE_REPO, "source_commit": sha, "signature_format": 2, "entries": entries}
+    snap = mod.build(tree, "Forge", "t", provenance, read[tree], [], [], recorded_root=clone)
+    diff = diff_mod.diff_inventories(entries, snap["exports"], variants=diff_mod.variants_from_data(snap), signature_format=2)
+    assert [(row["name"], row["field"]) for row in diff["changed"]] == changed
+    assert (diff["added"], diff["removed"], diff["summary"]["folded_variants"]) == ([], [], 1)
+    assert diff["summary"]["signature_unverified"] == 199  # each export's own entry, as beside any snapshot

@@ -30,6 +30,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -6195,6 +6196,33 @@ class TestAScanIsReadAsItIsPrinted:
         finally:
             (root / "stop").touch()
 
+    def test_an_ast_grep_that_does_not_exit_gets_what_is_left_of_the_limit(self, tmp_path, monkeypatch) -> None:
+        """It closed its output late: the wait for its exit is no second limit."""
+        waited, wait = [], subprocess.Popen.wait
+        monkeypatch.setattr(subprocess.Popen, "wait", lambda self, timeout=None: waited.append(timeout) or wait(
+            self, timeout))
+        now = iter([100.0, 104.0])
+        monkeypatch.setattr(mod, "time", SimpleNamespace(monotonic=lambda: next(now)))
+        with (tmp_path / "err").open("wb") as errors:
+            ended = mod._stream([sys.executable, "-c", ""], tmp_path, errors, 5.0, lambda stream: stream.read() == b"")
+        assert (ended, waited[0]) == ((0, True), 1.0)
+
+    def test_a_ctrl_c_leaves_no_ast_grep_behind(self, tmp_path, monkeypatch) -> None:
+        started, popen = [], subprocess.Popen
+        monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: started.append(popen(*args, **kwargs)) or started[-1])
+
+        class Interrupted(threading.Thread):
+            def join(self, timeout=None) -> None:
+                raise KeyboardInterrupt
+
+        monkeypatch.setattr(mod.threading, "Thread", Interrupted)
+        with (tmp_path / "err").open("wb") as errors, pytest.raises(KeyboardInterrupt):
+            mod._stream([sys.executable, "-c", "import time; time.sleep(600)"], tmp_path, errors, 60.0, lambda s: s.read())
+        try:
+            assert started[0].returncode is not None  # killed, and waited for
+        finally:
+            started[0].kill()
+
     def test_what_goes_wrong_while_a_row_is_read_is_raised(self, tmp_path, monkeypatch) -> None:
         """A match the reader cannot take is the run's failure, never a scan with fewer matches."""
         def broken(raw):
@@ -6250,10 +6278,29 @@ class TestALineTooLongToHoldWhole:
         line = "x" * 20000
         assert mod.cut_line(line, 8000) != mod.cut_line(line[:place] + "y" + line[place + 1:], 8000)
 
+    def test_spacing_and_the_quote_character_leave_the_hash_as_it_was(self) -> None:
+        line = "export type Icon = " + " | ".join(f"'icon-{i}'" for i in range(1000)) + ";"
+        said = {mod.CUT_MARK_RE.search(mod.cut_line(text, 12))[1] for text in (
+            line, line.replace("'", '"'), line.replace("'", "`"), line.replace(" | ", "\t|\u00a0"))}
+        assert said == {mod.line_hash(line)}
+        assert mod.line_hash(line.replace("icon-990'", "icon-990 b'")) not in said
+
+    @needs_ast_grep
+    @pytest.mark.parametrize(("field", "cut"), [("x" * 300, False), ("x" * 10000, True)], ids=["ordinary", "one-long"])
+    def test_a_declaration_joined_from_ordinary_lines_is_whole_at_any_length(self, field, cut, tmp_path, capsys) -> None:
+        rows = [f"  param{i}: {{ {'x' * 300}: string }}," for i in range(35)] + [f"  last: {{ {field}: string }},"]
+        source = "export function wide(\n" + "\n".join(rows) + "\n): void {}\n"
+        assert max(map(len, source.split("\n"))) > mod.LINE_MAX or not cut
+        _, out = _full(capsys, _tree(tmp_path, {"src/index.ts": source}))
+        (export,) = out["exports"]
+        assert ("signature_cut" in export, "[... a line of " in export["signature"]) == (cut, cut)
+        assert export["signature"].endswith("): void {}") != cut
+        assert len(export["params"]) == 36
+
     def test_the_matches_of_one_line_are_read_from_one_text(self, monkeypatch) -> None:
         """Each match has the whole line: its signature is read once, and no match holds a copy."""
-        line, calls, read = "    " + _one_line(120), [], mod._declaration_signature
-        monkeypatch.setattr(mod, "_declaration_signature", lambda *args: calls.append(args) or read(*args))
+        line, calls, read = "    " + _one_line(120), [], mod._joined_declaration
+        monkeypatch.setattr(mod, "_joined_declaration", lambda *args: calls.append(args) or read(*args))
         mod._line_signature.cache_clear()
         matches = [mod._parse_match(json.loads(json.dumps({
             "ruleId": "r", "language": "TypeScript", "file": "a.ts", "text": f"fn{i}", "lines": line,
@@ -6274,6 +6321,7 @@ class TestALineTooLongToHoldWhole:
         assert sizes[600] < 5 * sizes[150]
         by_name = {e["export_name"]: e for e in out["exports"]}
         assert all("[... a line of " in e[key] for e in by_name.values() for key in ("signature", "signature_line"))
+        assert all(e["signature_cut"] is True for e in by_name.values())
         assert "export function fn599(first: string, second?: number): Promise<R599> {" in by_name["fn599"]["signature"]
         assert "export class Last extends Base {}" in by_name["Last"]["signature_line"]
         assert [p["type"] for p in by_name["wide"]["params"]] == [WIDE]  # read from the whole line
@@ -6285,6 +6333,7 @@ class TestALineTooLongToHoldWhole:
         _, out = _full(capsys, _tree(tmp_path, {"src/index.ts": line + "\n"}))
         (export,) = out["exports"]
         assert (export["signature"], export["signature_line"]) == (line, line)
+        assert "signature_cut" not in export
 
     @needs_ast_grep
     def test_a_list_s_item_keeps_the_line_its_binding_stands_on_cut_as_well(self, tmp_path, capsys) -> None:

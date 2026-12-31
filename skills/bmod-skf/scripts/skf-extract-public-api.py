@@ -508,7 +508,10 @@ so a parameter list a formatter split one per line reads as its one-line
 form; at most 40 lines; otherwise `signature_line`; a line of more than
 10,000 characters, as a bundler writes one, is cut in each of these fields
 to its first 1,000 and what stands around the name, and then ends in
-`[... a line of <n> characters, sha256 <16 digits>]`), `ast_node_type` the
+`[... a line of <n> characters, sha256 <16 digits>]`, the hash of the line
+less its spacing and quote characters; a record whose `signature` is cut has
+`signature_cut`: read no part of a declaration back out of it, but take
+`params` and `return_type`), `ast_node_type` the
 kind the recipe declares, and
 `export_type` its metadata.export_type (for a list, the declaration
 keyword before the name picks one). A function (export_type `function`)
@@ -787,7 +790,8 @@ Output JSON (stdout, or -o):
     "truncated": bool,
     "recipes": [{"id", "languages": [...], "matches": N, "truncated": bool}, ...],
     "exports": [{"export_name", "source_file", "source_line", "signature_line",
-                 "signature", "params": [{"name", "type", "default",
+                 "signature", "signature_cut": true,  # only on a cut one
+                 "params": [{"name", "type", "default",
                  "optional"}, ...] | null, "return_type": "<type>" | null,
                  "async": true,  # only on an async function
                  "citation": "[AST:<file>:L<line>]", "ast_recipe",
@@ -2649,22 +2653,27 @@ def _position(node: object) -> int | None:
     return line + 1 if isinstance(line, int) and not isinstance(line, bool) else None
 
 
-@functools.lru_cache(maxsize=8)
-def _cut_mark(line: str) -> str:
-    return (f" [... a line of {len(line)} characters, "
-            f"sha256 {hashlib.sha256(line.encode('utf-8', 'surrogatepass')).hexdigest()[:16]}]")
+CUT_MARK_RE = re.compile(r" \[\.\.\. a line of \d+ characters, sha256 ([0-9a-f]{16})\]$")
 
 
-def cut_line(line: str, at: int) -> str:
+@functools.lru_cache(maxsize=8)  # the exports of one line ask for the same one
+def line_hash(line: str) -> str:
+    """A hash of what `line` says: spacing and the quote character used are no change of it."""
+    said = "".join(line.split()).translate(dict.fromkeys(map(ord, "'\"`")))
+    return hashlib.sha256(said.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+
+
+def cut_line(line: str, at: int, wide: bool = True) -> str:
     """`line` as an export's record holds it: whole up to LINE_MAX characters,
     else its start and what stands around `at`, the place of the export's
-    name, with a mark at the end that gives its length and a hash of it: two
-    cut lines are equal when the lines were."""
-    if len(line) <= LINE_MAX:
+    name, with a mark at the end that gives its length and its line_hash, so a
+    change past the cut stays visible. A declaration joined from lines of which
+    none is over LINE_MAX (not `wide`) is whole at any length."""
+    if not wide or len(line) <= LINE_MAX:
         return line
     near, stop = at - LINE_LEAD, at + LINE_KEPT
     kept = line[:stop] if near <= LINE_KEPT else f"{line[:LINE_KEPT]} [...] {line[near:stop]}"
-    return kept + _cut_mark(line)
+    return f"{kept} [... a line of {len(line)} characters, sha256 {line_hash(line)}]"
 
 
 _SIGNATURE_QUOTES = {"python": "'\"", "rust": '"'}  # a Rust `'a` is a lifetime
@@ -2698,7 +2707,12 @@ def _code_end(text: str, language: str, depth: int) -> tuple[int, int]:
 
 
 def _declaration_signature(rows: list[str], start: int, language: str) -> str:
-    """The declaration a match names, on one line: the source line holding
+    return _joined_declaration(rows, start, language)[0]
+
+
+def _joined_declaration(rows: list[str], start: int, language: str) -> tuple[str, bool]:
+    """The declaration a match names, on one line, and whether one of the
+    lines it joins is over LINE_MAX: the source line holding
     `$NAME`, and, while a ( or [ it opens is still open at a line's end (or
     a generic's < that ends the line, outside Python), the lines after it
     (at most SIGNATURE_MAX_LINES), each without its line comment, as is a
@@ -2708,9 +2722,10 @@ def _declaration_signature(rows: list[str], start: int, language: str) -> str:
     (`({ a, b }: Props) => {`) or a split generic (`f<T, U>(a: T)`). A {
     adds no depth: it opens a body, an interface or an object as often as a
     parameter, and a ( or [ around it already holds the line open."""
-    out, depth, angle = "", 0, 0
+    out, depth, angle, wide = "", 0, 0, False
     for row in rows[start:start + SIGNATURE_MAX_LINES]:
         text = row.strip()
+        wide = wide or len(text) > LINE_MAX
         if out and angle and text.startswith(">"):
             angle -= 1
         depth, end = _code_end(text, language, depth)
@@ -2725,13 +2740,13 @@ def _declaration_signature(rows: list[str], start: int, language: str) -> str:
             out += piece if out[-1] in "([<" or piece[0] in ")]>" else " " + piece
         if depth <= 0 and angle <= 0:
             break
-    return out
+    return out, wide
 
 
 @functools.lru_cache(maxsize=8)
-def _line_signature(text: str, language: str) -> str:
-    """The declaration signature of the first row of `text`, read once for all the matches a line holds."""
-    return _declaration_signature(text.split("\n"), 0, language)
+def _line_signature(text: str, language: str) -> tuple[str, bool]:
+    """_joined_declaration of the first row of `text`, read once for all the matches a line holds."""
+    return _joined_declaration(text.split("\n"), 0, language)
 
 
 def _parse_match(raw: object) -> dict | None:
@@ -2740,8 +2755,9 @@ def _parse_match(raw: object) -> dict | None:
     `$SOURCE`, the source line holding `$NAME` (from `lines`, the whole
     lines the match spans, so a list item gives its full line, less the
     byte order mark of a file's first), where in it `$NAME` stands, the
-    declaration signature that line opens (_declaration_signature) and the
-    match text. The matches of one line share its text."""
+    declaration signature that line opens and whether it joins a line over
+    LINE_MAX (_joined_declaration), and the match text. The matches of one
+    line share its text."""
     first = _position(raw)
     if first is None:
         return None
@@ -2756,6 +2772,7 @@ def _parse_match(raw: object) -> dict | None:
     row = min(max(line - first, 0), len(rows) - 1)
     column = ((name_var.get("range") or {}).get("start") or {}).get("column") if name is not None else None
     language = str(raw.get("language") or "").lower()
+    signature, wide = _line_signature("\n".join(rows[row:row + SIGNATURE_MAX_LINES]), language)
     return {
         "rule": str(raw.get("ruleId") or ""),
         "language": language,
@@ -2766,7 +2783,8 @@ def _parse_match(raw: object) -> dict | None:
         "source": (str(source_var.get("text") or "") or None) if isinstance(source_var, dict) else None,
         "signature_line": sys.intern(rows[row].strip()),
         "at": max(0, column - (len(rows[row]) - len(rows[row].lstrip()))) if isinstance(column, int) else 0,
-        "signature": _line_signature("\n".join(rows[row:row + SIGNATURE_MAX_LINES]), language),
+        "signature": signature,
+        "wide": wide,
         "text": text,
     }
 
@@ -2972,12 +2990,14 @@ def _export_record(match: dict, form: dict) -> dict:
     params, return_type = (signature_parts(match["signature"], match["language"], match["name"])
                            if export_type == "function" else (None, None))
     is_async = export_type == "function" and signature_async(match["signature"], match["language"], match["name"])
+    signature = cut_line(match["signature"], match.get("at", 0), match.get("wide", False))
     return {
         "export_name": match["name"],
         "source_file": match["file"],
         "source_line": match["line"],
         "signature_line": cut_line(match["signature_line"], match.get("at", 0)),
-        "signature": cut_line(match["signature"], match.get("at", 0)),
+        "signature": signature,
+        **({"signature_cut": True} if signature != match["signature"] else {}),
         "params": params,
         "return_type": return_type,
         **({"async": True} if is_async else {}),

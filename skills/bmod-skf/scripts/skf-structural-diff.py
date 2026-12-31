@@ -868,6 +868,8 @@ def _normalize_entries(
             record["public"] = entry["public"]
         if entry.get("unread"):
             record["unread"] = entry["unread"]
+        if isinstance(entry.get("declared"), dict):  # the snapshot's, beside a signature that was cut
+            record["declared"] = entry["declared"]
         key = (name, _file_key(record["file"]))
         kept = result.get(key)
         if kept is not None and not (
@@ -942,17 +944,22 @@ def _with_declared_parts(rec: dict, legacy: bool, transform_counts: collections.
     """A record with the params and return_type its signature declares, in
     the provenance map's form (legacy_shape's with legacy), for each of the
     two it lacks; as it is when the runner's signature reader cannot read
-    its signature."""
+    its signature. A cut signature is not read: the snapshot has beside it
+    what the runner read from the whole line (`declared`)."""
     signature, file = rec.get("signature"), rec.get("file")
     language = _extractor()._file_language(file) if isinstance(file, str) else None
     if not isinstance(signature, str) or not language:
         return rec
-    params, return_type = _extractor().signature_parts(signature, language, rec["name"])
+    whole = rec.get("declared")
+    params, return_type = (_extractor().signature_parts(signature, language, rec["name"]) if whole is None
+                           else (whole.get("params"), whole.get("return_type")))
     if params is None:
         return rec
     params = _typed_params(params, language)
     if legacy:
         params, return_type = legacy_shape(params, return_type, language, file, transform_counts)
+    if whole is not None:  # read from the source as written, where a record's signature has its canonical form
+        params, return_type = (_canon_value(part, collections.Counter()) for part in (params, return_type))
     return {**rec, "params": params if rec.get("params") is None else rec["params"],
             "return_type": return_type if rec.get("return_type") is None else rec["return_type"]}
 
@@ -1107,7 +1114,7 @@ def _diff_records(
     for key in added_keys:
         if key in paired_curr:
             continue
-        rec = current[key]
+        rec = {field: value for field, value in current[key].items() if field != "declared"}
         if rec.get("public") is False and rec["name"] not in ambiguous:
             not_public.append(rec)
         else:
