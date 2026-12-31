@@ -229,6 +229,21 @@ def test_the_update_of_another_skill_runs(chain, by):
 # --------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("halt,repair,left", [
+    ({"severity": "CRITICAL"}, "review-drift-report", ("AS", "completed", "CRITICAL")),
+    ({"severity": None, "status": "error", "halt_reason": "no-baseline", "exit_code": 3, "next_workflow": None},
+     "rebuild-stack", ("AS", "skipped", "rebuild-stack")),
+], ids=["critical", "no-baseline"])
+def test_the_update_of_another_skill_behind_the_audit_is_kept(chain, halt, repair, left):
+    """The rebuild of the stack stands in for its own update only."""
+    chain.skill()
+    chain.skill("hono", skill_type="single", by="create-skill")
+    chain.start(f"AS[{STACK}] US[hono] TS EX")
+    chain.record("AS", **halt)
+    assert chain.ended()["repair"] == repair
+    assert (chain.reopened()["next"]["code"], chain.states()[:2]) == ("US", [left, ("US", "pending", None)])
+
+
 @KINDS
 @FORMS
 def test_a_critical_audit_keeps_its_halt_and_names_the_rebuild(chain, by, composed):
