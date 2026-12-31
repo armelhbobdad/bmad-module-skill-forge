@@ -371,18 +371,22 @@ class TestTheResolveCommand:
     def test_it_prints_the_absolute_path_and_changes_nothing(self, tmp_path):
         home, project, other = tmp_path / "zo\u00eb", tmp_path / "project", tmp_path / "other"
         old = (home / ".skf" / "a").as_posix()
-        for recorded, args, resolved in (
-                ("~/.skf/a", (), old), (old, (), old), (URL, (), URL), ("vendor/a", (), f"{project.as_posix()}/vendor/a"),
-                ("vendor/a", ("--project-root", other), f"{other.as_posix()}/vendor/a")):
+        inside, beside = f"{project.as_posix()}/vendor/a", f"{other.as_posix()}/vendor/a"
+        for recorded, args, resolved, short in (
+                ("~/.skf/a", (), old, "~/.skf/a"), (old, (), old, "~/.skf/a"), (URL, (), URL, URL),
+                (f"{URL.replace('://', '://jane:s3cret@')}", (), f"{URL.replace('://', '://jane:s3cret@')}", URL),
+                ("vendor/a", (), inside, "vendor/a"), (inside, (), inside, "vendor/a"), (beside, (), beside, beside),
+                ("vendor/a", ("--project-root", other), beside, "vendor/a"),
+                (beside, ("--project-root", other), beside, "vendor/a")):
             out = _ok(self._resolve(tmp_path, {"source_root": recorded}, *args))
-            assert out == {"status": "ok", "source_root": resolved, "recorded": recorded}
+            assert out == {"status": "ok", "source_root": resolved, "recorded": recorded, "short": short}
             assert json.loads((tmp_path / "metadata.json").read_bytes()) == {"source_root": recorded}
         # the step copies the path into its next command, so a letter is printed as it is, never as an escape
         assert "zo\u00eb" in self._resolve(tmp_path, {"source_root": "~/a"}).stdout
 
     @pytest.mark.parametrize("data", [{}, {"source_root": None}, {"source_root": " "}, {"source_root": {"a": 1}}])
     def test_no_source_root_is_null(self, tmp_path, data):
-        assert _ok(self._resolve(tmp_path, data)) == {"status": "ok", "source_root": None, "recorded": None}
+        assert _ok(self._resolve(tmp_path, data)) == {"status": "ok", "source_root": None, "recorded": None, "short": None}
 
     @pytest.mark.parametrize("data", [b"{", b"[]", b"\xff"])
     def test_a_metadata_json_it_cannot_read_is_one_error_line(self, tmp_path, data):

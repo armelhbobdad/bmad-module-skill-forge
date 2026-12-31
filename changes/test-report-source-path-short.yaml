@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-test-skill
+summary: |
+  A test report no longer names your home folder in its `Source Path` line. When the source of a skill was outside the project, as Skill Forge's own clone under `~/.skf` is, the line held the absolute path, and so your user name, in a file you commit. It now holds the form `metadata.json` uses: relative to the project, `~/...` under your home folder, and an absolute path anywhere else. No workflow reads the line back. Reports you already have stay as they are: replace the path in that line by hand if you share them.

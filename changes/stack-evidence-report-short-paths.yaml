@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-create-stack-skill
+summary: |
+  A stack's `evidence-report.md` no longer names your home folder. When a step failed, the report quoted the error of the script, which names files by their absolute path. A path inside the project now starts with `.` and one under your home folder with `~`, in every warning, failure and automatic decision the report lists. Any other path stays. Reports you already have stay as they are until you build the stack again.

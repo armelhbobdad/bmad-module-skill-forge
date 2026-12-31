@@ -3166,6 +3166,102 @@ def test_a_sink_value_with_a_newline_stays_on_its_line(tmp_path):
         "Libraries", "Integrations", "Warnings", "Auto-Decisions", "Confidence Distribution"]
 
 
+def test_the_evidence_report_names_no_folder_of_this_machine(tmp_path, monkeypatch):
+    """A step records a helper's error as a warning, the error names a file in full, and the report is committed."""
+    home, project = tmp_path / "home" / "jane_doe", tmp_path / "home" / "jane_doe" / "work" / "app"
+    project.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    clone = home / ".skf" / "lib"
+    _sink(tmp_path / "run", warnings=[f"[step-04/warn] label-check-skipped: cannot read {project / 'src' / 'a.py'}: "
+                                      f"[Errno 2] No such file: {str(clone / 'b.py')!r}"],
+          decisions=[dict(SCOPE_DECISION, reason=f"no {project}", evidence={"dropped": [
+              {"library": "lodash", "reason": f"only in {clone}"}], "prior_kept": [str(clone)]})])
+    files = _code_run_files(tmp_path)
+    bundle = json.loads(files["bundle"].read_bytes())
+    zod = next(entry for entry in bundle["per_library_extractions"] if entry["library"] == "zod")
+    zod["warnings"] = [f"stopped at {clone / 'c.ts'}"]
+    bundle["failed"] = [{"library": "left-pad", "reason": f"cannot open {project}"}]
+    given = _write_json(tmp_path / "with-paths.json", bundle)
+
+    result, target = _evidence(tmp_path, "--project-root", str(project), bundle=given)
+    assert result.returncode == 0, result.stderr
+    report, sep = _text(target), os.sep
+    assert "jane_doe" not in report and str(tmp_path) not in report and tmp_path.as_posix() not in report
+    assert f"cannot read .{sep}src{sep}a.py: [Errno 2] No such file: {('~' + sep + str(Path('.skf', 'lib', 'b.py')))!r}\n" in report
+    assert f"(no .); dropped: lodash (only in ~{sep}.skf{sep}lib); prior_kept: ~{sep}.skf{sep}lib\n" in report
+    assert f"| stopped at ~{sep}.skf{sep}lib{sep}c.ts |" in report and "**Failed:** left-pad: cannot open .\n" in report
+
+    result, target = _evidence(tmp_path, bundle=given)  # no --project-root: the home folder alone
+    assert result.returncode == 0, result.stderr
+    assert "jane_doe" not in _text(target) and f"cannot read ~{sep}work{sep}app{sep}src{sep}a.py" in _text(target)
+
+
+def test_a_map_that_cannot_be_read_is_named_without_the_home_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    _sink(tmp_path / "run")
+    result, target = _evidence(tmp_path, provenance=None)
+    assert result.returncode == 0, result.stderr
+    assert f"not computed: cannot read the provenance map ~{os.sep}forge{os.sep}" in _text(target)
+    assert str(tmp_path) not in _text(target)
+
+
+@pytest.mark.parametrize("text, short", [
+    ("in /home/zo\u00eb k/a.py", "in ~/a.py"), ("'/home/zo\u00eb k'", "'~'"), ("see /home/zo\u00eb k.", "see ~."),
+    ("/home/zo\u00eb k/work/app/b.py: no", "./b.py: no"), ("(/home/zo\u00eb k/work/app)", "(.)"),
+    ("/home/zo\u00eb k/work/app.old/x", "~/work/app.old/x"), ("/home/zo\u00eb k/work/apple", "~/work/apple"),
+    ("file:///home/zo\u00eb k/a", "file://~/a"), ('"/home/zo\\u00eb k/a"', '"~/a"'), ("failed\\n/home/zo\u00eb k/a", "failed\\n~/a"),
+    ("/home/zo\u00eb   k/a", "~/a"), ("/home/zo\u00eb k/a /home/zo\u00eb k/b", "~/a ~/b"),
+    *((text, text) for text in ("/home/zo\u00eb k.bak/x", "/home/zo\u00eb ks/x", "/home/zo\u00eb k-2", "/srv/home/zo\u00eb k/x",
+                                "https://h.io/home/zo\u00eb k/x", "../home/zo\u00eb k", "~/home/zo\u00eb k", "/Home/Zo\u00eb K/x",
+                                "/home/other/x", "/opt/lib"))])
+def test_a_folder_of_this_machine_is_shortened_as_a_whole_path_only(monkeypatch, text, short):
+    monkeypatch.setattr(posixpath, "expanduser", lambda _path: "/home/zo\u00eb k")
+    monkeypatch.setattr(posixpath, "realpath", lambda path, **_: path)
+    monkeypatch.setattr(posixpath, "abspath", lambda path: path)
+    assert mod._without_folders(text, "/home/zo\u00eb k/work/app", posixpath) == short
+
+
+@pytest.mark.parametrize("home, text, short", [
+    ("C:\\Users\\Zo\u00eb K", text, short) for text, short in (
+        ("in C:\\Users\\Zo\u00eb K\\a.py", "in ~\\a.py"), ("'C:\\\\Users\\\\Zo\u00eb K\\\\a.py'", "'~\\\\a.py'"),
+        ("c:/users/zo\u00eb k/a", "~/a"), ("/c/Users/Zo\u00eb K/a", "~/a"), ("\\c\\Users\\Zo\u00eb K\\a", "~\\a"),
+        ("file:///C:/Users/Zo\u00eb K/a", "file:///~/a"), ("D:\\Work\\app\\b.py", ".\\b.py"), ("d:/work/app", "."),
+        ("/d/work/app/b.py", "./b.py"), ("failed\\nC:\\Users\\Zo\u00eb K\\a", "failed\\n~\\a"),
+        *((text, text) for text in ("D:\\work\\apple", "E:\\Users\\Zo\u00eb K\\a", "D:\\srv\\C\\Users\\Zo\u00eb K",
+                                    "C:\\Users\\Zo\u00eb Kay\\a", "C:\\Users\\Zo\u00eb K.old")))
+] + [("\\\\srv\\home$\\jane", text, short) for text, short in (
+        ("in \\\\srv\\home$\\jane\\a", "in ~\\a"), ("//SRV/home$/jane/a", "~/a"),
+        ("\\\\srv\\home$\\janet\\a", "\\\\srv\\home$\\janet\\a"))])
+def test_a_windows_folder_is_shortened_in_every_form(monkeypatch, home, text, short):
+    """A drive, either separator, doubled by repr() and JSON, another letter case, Git Bash's drive, and a share."""
+    monkeypatch.setattr(ntpath, "expanduser", lambda _path: home)
+    monkeypatch.setattr(ntpath, "realpath", lambda path, **_: path)
+    assert mod._without_folders(text, "D:\\work\\app", ntpath) == short
+
+
+@pytest.mark.parametrize("home", ["/", "~", "C:\\"])
+def test_a_root_or_no_home_folder_shortens_nothing(monkeypatch, home):
+    module = ntpath if home == "C:\\" else posixpath
+    monkeypatch.setattr(module, "expanduser", lambda _path: home)
+    monkeypatch.setattr(module, "realpath", lambda path, **_: path)
+    text = "/etc/x ~/y C:\\Users\\jane"
+    assert mod._without_folders(text, None, module) == text == mod._without_folders(text, home, module)
+
+
+def test_a_home_folder_behind_a_link_is_shortened_by_both_of_its_paths(tmp_path, monkeypatch):
+    real, link = tmp_path / "disk" / "jane", tmp_path / "home"
+    real.mkdir(parents=True)
+    try:
+        link.symlink_to(real, target_is_directory=True)
+    except OSError:
+        pytest.skip("no link can be made here")
+    monkeypatch.setenv("HOME", str(link))
+    monkeypatch.setenv("USERPROFILE", str(link))
+    assert mod._without_folders(f"{link / 'a'} {os.path.realpath(real / 'b')}", None) == f"~{os.sep}a ~{os.sep}b"
+
+
 def test_the_sink_reader_counts_what_the_emitter_counts(tmp_path):
     """read_sink keeps skf-emit-result-envelope.py's rules, so the report lists what the envelope carries."""
     emitter = _load(EMITTER, "skf_emit_result_envelope_for_stack_metadata")

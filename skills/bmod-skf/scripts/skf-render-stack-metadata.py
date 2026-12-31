@@ -363,7 +363,9 @@ Subcommands:
               beside this script, or "not computed: {reason}" when that helper
               is missing or the map cannot be read. In code mode it refuses a
               map without the hashes skf-stack-citations.py stamp records
-              (exit 2). It prints
+              (exit 2). A path in it, such as one a warning quotes from a
+              helper's error, starts with `.` for --project-root and with `~`
+              for the home folder. It prints
                 {"target": "<path>", "library_count": N, "failed_count": F,
                  "integration_count": M, "warning_count": W, "decision_count": D,
                  "confidence_distribution": {"t1": 0, ...} or null}
@@ -429,6 +431,7 @@ import functools
 import importlib.util
 import json
 import math
+import ntpath
 import os
 import re
 import secrets
@@ -1582,6 +1585,31 @@ def fields_with_a_path_of_this_machine(prov: dict, project_root: str) -> list[st
     return [field for field, value in prov.items() if held and held.search(json.dumps(value, ensure_ascii=False))]
 
 
+def _without_folders(text: str, project_root: str | None, pathmod=os.path) -> str:
+    """`text` with the project root as `.` and the home folder as `~`, each where a path starts with it: a helper's
+    error names a file in full, and the user commits the report that quotes it. Both of a folder's paths are found, as
+    given and through its links, a name also with the letter codes of JSON, and on Windows in any letter case, with
+    either separator, doubled too, and as Git Bash writes its drive (`/c/Users`)."""
+    windows = pathmod is ntpath
+    between, forms = (r"[\\/]+" if windows else "/"), {}
+    for folder, sign in ((pathmod.expanduser("~"), "~"), (project_root and pathmod.abspath(project_root), ".")):
+        for path in (folder, pathmod.realpath(folder)) if folder and pathmod.isabs(folder) else ():
+            drive, rest = pathmod.splitdrive(path)
+            names = [name for name in (re.split(r"[\\/]", rest) if windows else rest.split("/")) if name]
+            if not names:  # a root folder names nobody
+                continue
+            start = rf"(?:{drive}|[\\/]{drive[0]}){between}" if drive.endswith(":") else (
+                between + "".join(re.escape(name) + between for name in re.split(r"[\\/]", drive) if name))
+            forms[start + between.join(
+                f"(?:{'|'.join(re.escape(form) for form in dict.fromkeys((name, json.dumps(name)[1:-1])))})"
+                for name in names).replace(r"\ ", r"\s+")] = (len(path), sign)
+    # The longer folder first, as one may lie in the other. A period ends the name only where it ends the sentence.
+    for form, (_, sign) in sorted(forms.items(), key=lambda item: -item[1][0]):
+        text = re.sub(rf"(?:(?<![\w.~-])|(?<=\\[nrt])){form}(?![\w-]|\.[\w-])", sign, text,
+                      flags=re.IGNORECASE if windows else 0)
+    return text
+
+
 def pair_tiers(mode: str, libraries: list[dict], pairs: list[tuple[str, str]]) -> list[dict]:
     """Each pair with the tier combine_pair_tier gives it."""
     tier = {library["name"]: library["confidence"] for library in libraries}
@@ -2470,8 +2498,8 @@ def _cmd_evidence_report(args: argparse.Namespace) -> dict:
         _check_stamped(prov, args.provenance)
     distribution, reason = map_distribution(prov, reason)
     target = Path(args.target)
-    _write_text_atomic(target, evidence_report(mode, libraries, pairs_of_order, details, failed, pairs, prov, sink,
-                                               distribution, reason))
+    report = evidence_report(mode, libraries, pairs_of_order, details, failed, pairs, prov, sink, distribution, reason)
+    _write_text_atomic(target, _without_folders(report, args.project_root))
     return {"target": str(target), "library_count": len(libraries), "failed_count": len(failed),
             "integration_count": len(pairs), "warning_count": len(sink[1]), "decision_count": len(sink[0]),
             "confidence_distribution": distribution}
@@ -2655,6 +2683,7 @@ def _build_parser() -> argparse.ArgumentParser:
     command.add_argument(
         "--pairs", help="code mode: path to the skf-pair-intersect.py result, which holds each pair's "
                         "intersection_count")
+    command.add_argument("--project-root", help="the folder the report names as `.`; the home folder is `~` in it")
     command.add_argument("--target", required=True, help="the evidence-report.md to write")
     command.set_defaults(func=_cmd_evidence_report)
     text = ("write context-snippet.md from the extraction bundle in the bundled template's form, trimmed while "

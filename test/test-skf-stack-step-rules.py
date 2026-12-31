@@ -1553,6 +1553,8 @@ def test_the_evidence_report_bins_the_final_map(run_dir, tmp_path):
         assert '--target "{forge_version}/evidence-report.md"' in call, call
         assert '--provenance "{forge_version}/provenance-map.skf-tmp"' in call, call
         assert ('--pairs "{pairsFile}"' in call) == (mode == "code"), call
+        # as §7's provenance call names it, so a path of a warning is written from there
+        assert f'--project-root "{"{project_root}" if mode == "code" else "{project-root}"}"' in call, call
     # A compose-mode map: each entry carries its constituent's tier.
     entries = [
         {"export_name": name, "source_library": library, "extraction_method": "compose-from-skill",
