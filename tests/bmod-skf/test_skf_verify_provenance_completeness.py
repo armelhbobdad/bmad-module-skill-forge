@@ -6466,7 +6466,7 @@ class TestAnInheritedMember:
     @pytest.mark.parametrize("value", [
         "function assertNever(x) {\n}", "function asyncHandler(fn) {\n}", "function satisfies (v) {\n}", "function\n  assertNever(x) {}",
         "new assets.Loader()", "new as.Loader()", "await asyncInit()", "await as()", "async assets => 1", "async as => 1",
-        "typeof assets", "typeof as", "void as", "assets.Loader", "asserts(1)"])
+        "typeof assets", "typeof as", "void as", "delete assets.Loader", "assets.Loader", "asserts(1)"])
     def test_a_default_that_names_no_class_leaves_an_invented_member_gone(self, tmp_path: Path, value: str) -> None:
         src, _, _ = self._app(tmp_path, {"src/app.ts": "import made from './base';\nexport { made };\nexport class App {}\n",
                                          "src/base.ts": f"export default {value}\n"})
