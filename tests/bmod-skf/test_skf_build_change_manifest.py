@@ -5721,12 +5721,31 @@ class TestAMovedFileKeepsItsEntries:
                                    ("Report", moves[types]), ("addon_decorators", moves[types])}
         assert not out["warnings"]
 
-    def test_a_member_of_a_class_named_like_its_file(self, tmp_path: Path) -> None:
-        """`App` is a class here, not a module prefix, though the file is `App.ts` and also has an `update`."""
-        old, new = "src/App.ts", "src/core/App.ts"
-        out = self._run(tmp_path, {old: new}, [("App.update", "method", old, 2, {})],
-                        [("App", "class", new, 1), ("update", "function", new, 5)])
-        assert set(out["map"]) == {(name, new) for name in ("App", "App.update", "update")}
+    def test_another_declaration_under_the_plain_form_does_not_stand_for_the_entry(self, tmp_path: Path) -> None:
+        """An alias (`parse_exact = parse`), a member of the default class of `App.ts` and one of the function of
+        `Tabs.tsx`: the runner reports the plain name too, at another line. An entry with no line is not kept twice."""
+        app, tabs, py = "src/App.ts", "src/Tabs.tsx", "pkg/app.py"
+        moves = {app: "src/core/App.ts", tabs: "src/core/Tabs.tsx", py: "pkg/core/app.py"}
+        out = self._run(tmp_path, moves, [
+            ("App.update", "method", app, 2, {}), ("Tabs.Panel", "variable", tabs, 9, {}),
+            ("parse_exact", "variable", py, 26, {}), ("app.cut", "function", py, None, {})],
+            [("update", "function", moves[app], 5), ("Tabs", "function", moves[tabs], 1),
+             ("Panel", "function", moves[tabs], 4), ("parse", "function", moves[py], 22),
+             ("cut", "function", moves[py], 30)])
+        assert {(name, e["source_line"]) for (name, _), e in out["map"].items()} == {
+            ("App.update", 2), ("update", 5), ("Tabs", 1), ("Tabs.Panel", 9), ("Panel", 4),
+            ("parse_exact", 26), ("parse", 22), ("cut", 30)}
+        assert not out["warnings"]
+
+    @pytest.mark.parametrize("same", [True, False], ids=["moved", "paired"])
+    def test_a_reexported_as_that_is_no_string_is_no_name(self, tmp_path: Path, same: bool) -> None:
+        """A list (a map edited by hand) stopped the update with a traceback."""
+        files = {"a.py": "b.py"}
+        out = self._run(tmp_path, files if same else {}, [
+            ("_I", "variable", "a.py", 4, {"reexported_as": ["Impl", "Base"]})],
+            [("Impl", "variable", "b.py", 4)], paired={} if same else files)
+        assert set(out["map"]) == {("Impl", "b.py"), *([("_I", "b.py")] if same else [])}
+        assert len(out["warnings"]) == (0 if same else 1)
 
     def test_a_renamed_package_folder(self, tmp_path: Path) -> None:
         """cocoindex 1.0.0 with `python/cocoindex` renamed and nothing else changed: about 30 names read as deleted
@@ -5759,15 +5778,16 @@ class TestAMovedFileKeepsItsEntries:
         """Its content may differ, so an entry no record stands for goes, and a warning names it."""
         out = self._run(tmp_path, {"x.py": "y.py"}, [
             ("X.one", "method", "x.py", 2, {}), ("A", "class", "pkg/a.py", 1, {}), ("A.x", "method", "pkg/a.py", 2, {}),
-            ("pkg.go", "function", "pkg/a.py", 3, {}), ("a", "module", "pkg/a.py", 1, {}),
+            ("pkg.go", "function", "pkg/a.py", 3, {}), ("a_exact", "function", "pkg/a.py", 3, {}),
+            ("a", "module", "pkg/a.py", 1, {}),
             ("_I", "variable", "pkg/a.py", 4, {"reexported_as": "I"})],
             [("A", "class", "pkg/b.py", 1), ("go", "function", "pkg/b.py", 3), ("I", "variable", "pkg/b.py", 4)],
             paired={"pkg/a.py": "pkg/b.py"})
         assert [(i["file_path"], i.get("same_content")) for i in out["items"]] == [("pkg/b.py", None), ("y.py", True)]
         assert set(out["map"]) == {("X.one", "y.py"), ("A", "pkg/b.py"), ("go", "pkg/b.py"), ("I", "pkg/b.py")}
         assert out["warnings"] == [
-            f"provenance: {name} in pkg/a.py: no extraction record at pkg/b.py, where the update paired the file, "
-            "entry removed" for name in ("A.x", "a")]
+            f"provenance: {name} in pkg/a.py: no extraction record of that name at pkg/b.py, where the update paired "
+            "the file, entry removed" for name in ("A.x", "pkg.go", "a_exact", "a")]
 
 
 class TestANameAPackageStarPassesOn:
@@ -5842,7 +5862,8 @@ class TestANameAPackageStarPassesOn:
     ], ids=["two-packages", "beside-a-relative-star", "an-import-list-at-column-0-declares-nothing", "bom-and-latin-1"])
     def test_the_line_named_and_what_the_old_text_says(self, tmp_path: Path, before: str | bytes, after: str,
                                                        passed_on: dict) -> None:
-        """`Own` stands at the old text's first line: what the file declared is gone, whatever its bytes."""
+        """The old text declares `Own` in each row, so only `Mocked` is passed on. The last text holds a byte that is
+        no UTF-8."""
         own = {"export_name": "Own", "source_line": 7}
         _, unchecked = self._unchecked(tmp_path, after, {"export_name": "Mocked", "source_line": 2}, own, before=before)
         assert [(u["name"], u["passed_on"]) for u in unchecked] == [("Mocked", passed_on)]
@@ -5904,6 +5925,16 @@ class TestANameAPackageStarPassesOn:
         gaps, unchecked = self._unchecked(tmp_path, self.AFTER + "export type Late = 1;\n",
                                           {"export_name": "Late", "source_line": 7}, known=False)
         assert [(g["name"], g["line"]) for g in gaps] == [("Late", 10)] and unchecked == []
+
+    def test_a_name_like_the_file_and_a_test_file(self, tmp_path: Path) -> None:
+        """`src/mocked.ts` declares no `mocked`, though a module entry would find one at its line 1. No rule reads a
+        test file, so its names are unchecked already, and none is listed twice."""
+        assert [u["passed_on"] for u in self._unchecked(
+            tmp_path / "1", self.AFTER, {"export_name": "mocked", "source_line": 5}, file="src/mocked.ts")[1]] == [
+                self.LINE]
+        assert self._unchecked(tmp_path / "2", self.AFTER, {"export_name": "T", "source_line": 5},
+                               file="src/a.test.ts")[1] == [
+            {"name": "T", "file": "src/a.test.ts", "export_type": "type"}]
 
     def test_a_file_the_update_does_not_look_at_lists_nothing(self, tmp_path: Path) -> None:
         for name in ("a.ts", "b.ts"):

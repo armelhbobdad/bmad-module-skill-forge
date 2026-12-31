@@ -325,9 +325,10 @@ Apply (update-skill write.md §3):
               `__version__`) takes the new path when the item's content
               is the same, and is removed with a warning when it is not
               known to be. A `module` or `package` entry named after the
-              old path is removed with a warning either way. A record
-              also stands for a name written with a module prefix
-              (`ops.text.Splitter`) and for a variant (`X_def`)
+              old path and not after the new one is removed with a
+              warning either way. With the same content, a record at the
+              entry's line also stands for a name written with a module
+              prefix (`ops.text.Splitter`) and for a variant (`X_def`)
   and each renamed export takes its new name and fresh fields. A
   MOVED_EXPORT whose fresh record is the runner's (ast-grep) also takes
   its confidence, extraction_method and ast_node_type (the entry's when
@@ -1044,8 +1045,9 @@ Baseline gaps (update-skill detect-changes Category B, step 1):
   and its module when the file has no other `export *` line, else null.
   Three kinds of name are not listed, since the file dropped them:
   `default`, one the runner matched in the file itself (by the
-  extraction_method of any of its entries), and one the file declared at
-  the map's source_commit, when git can read it there.
+  extraction_method of any of its entries), and one the file declared, in
+  a form the verifier's `declared_line` reads, at the map's
+  source_commit, when git can read it there.
   A module-level name the map writes with a prefix (`ops.text.Splitter`)
   that --extraction holds under its plain name is in neither list.
 
@@ -2184,24 +2186,23 @@ def _move_unread(pmap: _Map, old: str | None, path: str, same_content: bool, fre
                  warnings: list[str]) -> None:
     """Give each entry of the moved file `old` that no fresh record at `path` stands for its new path, when the
     content is the same: all the file declared is still there, at its line. Warn of each other one, which goes
-    with the old path. A record stands for an entry under its name or re-export target, under the plain form of a
-    name written with a module prefix, and under the base of a bookkeeping variant."""
+    with the old path. A record stands for an entry under its name or re-export target. With the same content one
+    at the entry's own line does too, under the plain form of a name written with a module prefix or the base of a
+    bookkeeping variant: at another line it is another declaration."""
     verifier = _verifier()
     for index in pmap.indexes_of(old) if old and verifier else []:
         entry = pmap.doc["entries"][index]
-        name = _name_of(entry)
-        if not name:
+        name, public, line = _name_of(entry), entry.get("reexported_as"), _line_of(entry.get("source_line"))
+        if not name or fresh.record(name, path) or isinstance(public, str) and fresh.record(public, path):
             continue
-        # behind a class the file exports, the rest is its member (`App.update`), not a plain name
-        owner = fresh.record(name.split(".")[0], path)
-        forms = [name] if owner and owner["export_type"] != "function" else verifier.unprefixed(name, old)
-        forms = [*forms, *map(verifier.fold_base, forms), entry.get("reexported_as")]
-        if any(form and fresh.record(form, path) for form in forms):
-            continue
+        forms = verifier.unprefixed(name, old)
+        plain = [fresh.record(form, path) for form in (*forms, *map(verifier.fold_base, forms))]
         if not same_content:
-            why = f"no extraction record at {path}, where the update paired the file"
+            why = f"no extraction record of that name at {path}, where the update paired the file"
+        elif any(record and line in (None, record["source_line"]) for record in plain):
+            continue
         elif str(entry.get("export_type")).strip().lower() in verifier.NO_DEFINITION_EXPORT_TYPES \
-                and "" in verifier.unprefixed(name, old) and "" not in verifier.unprefixed(name, path):
+                and "" in forms and "" not in verifier.unprefixed(name, path):
             why = "it names the module after its old path"
         else:
             pmap.update(index, {"source_file": path})
