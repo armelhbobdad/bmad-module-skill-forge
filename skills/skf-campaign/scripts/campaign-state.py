@@ -1570,7 +1570,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         result = OPERATIONS[args.op](args)
     except StateError as exc:
-        sys.stderr.write(json.dumps({"error": str(exc), "code": exc.code, "errors": exc.errors}) + "\n")
+        sys.stderr.write(json.dumps({"error": messages.quoted(str(exc)), "code": exc.code, "errors": exc.errors}) + "\n")
         return exc.exit_code
     except OSError as exc:
         sys.stderr.write(json.dumps({"error": f"Write failed: {exc}", "code": "write-failed", "errors": []}) + "\n")

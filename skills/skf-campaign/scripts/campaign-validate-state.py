@@ -172,6 +172,7 @@ def validate_state(state: dict, schema: dict) -> dict:
         _translate(err)
         for err in sorted(validator.iter_errors(state), key=lambda e: list(e.absolute_path))
     ]
+    errors = [{**error, "message": messages.quoted(error["message"])} for error in errors]
     return {"valid": not errors, "errors": errors}
 
 

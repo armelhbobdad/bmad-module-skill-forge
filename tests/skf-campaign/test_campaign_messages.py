@@ -322,6 +322,47 @@ def test_the_directive_notice_holds_no_login(tmp_path, call):
     assert f"Quality Overrides line 4 not parsed: {CLEAN}: soft_target 80" in result["directive_notice"]
 
 
+GATE = ("quality-gate", "check", "--soft-target", "90", "--soft-fallback", "80", "--hard", LOGIN)
+
+
+@pytest.mark.parametrize("argv, skill, target, said", [
+    (("validate-state", "--state-file", "state.yaml"), {"status": LOGIN}, {}, f"`skills[0].status` value `{CLEAN}` is not one of"),
+    (("state", "set-skill", "--state-file", "state.yaml", "--skill", "b", "--status", "active"), {LOGIN: 1}, {}, f"('{CLEAN}' was unexpected)"),
+    (("state", "set-skill", "--state-file", "state.yaml", "--skill", LOGIN, "--status", "active"), {}, {}, f"Unknown skill(s): {CLEAN}. Known"),
+    (("deps", "--state-file", "state.yaml", "--compute"), {"depends_on": [LOGIN]}, {}, f"b depends on unknown skill '{CLEAN}'"),
+    (("validate-pins", *BOTH), {"name": LOGIN}, {}, f"Skill '{CLEAN}' not found in brief targets"),
+    (("provenance", *BOTH), {}, {"name": LOGIN, "repo_url": None}, f"Brief target 1 ({CLEAN}) has no repo_url"),
+    (("render-kickoff", *BOTH, "--skill", LOGIN, "--template", "template.md"), {}, {}, f"Skill '{CLEAN}' not found in state"),
+    (("quality-gate", "resolve", "--state-file", "state.yaml", "--skill", LOGIN), {}, {}, f"Skill '{CLEAN}' not found in state"),
+    (("render-batch", *BOTH), {"name": LOGIN, "tier": "B"}, {}, f"selected Tier B skill(s): {CLEAN}"),
+    (GATE, {}, {}, f"hard gate `{CLEAN}` is not supported"),
+], ids=["state-value", "state-key", "unknown-skill", "dependency", "pins", "provenance", "kickoff", "gate-skill", "batch", "gate-value"])
+def test_an_error_about_another_value_names_no_login(tmp_path, call, monkeypatch, argv, skill, target, said):
+    """A skill's name, a field of the state or a gate: no address belongs there, and a hand can put one."""
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+    state = _state()
+    state["skills"][0].update(skill)
+    _write(tmp_path, "state.yaml", state)
+    _write(tmp_path, "brief.yaml", _brief(CLEAN, **target))
+    _write(tmp_path, "template.md", "x\n")
+    code, out, err = call(*argv)
+    assert code in (1, 2, 3, 8) and SECRET not in out + err and said in out + err
+
+
+def test_a_batch_names_a_skill_whose_name_is_no_text(tmp_path, call):
+    state = _state("B")
+    state["skills"][0]["name"] = 5
+    _write(tmp_path, "state.yaml", state)
+    _write(tmp_path, "brief.yaml", _brief(CLEAN))
+    code, _, err = call("render-batch", *BOTH)
+    assert code == 8 and json.loads(err)["skills"] == [5] and json.loads(err)["error"].endswith("skill(s): 5")
+
+
+def test_a_path_in_an_error_reads_as_before(tmp_path, call):
+    for path in ("/home/ada@corp.com/x/state.yaml", "node_modules/@acme/web@1.2.0/state.yaml", "C:/Users/ada@corp.com/state.yaml"):
+        assert json.loads(call("deps", "--state-file", path, "--compute")[2])["error"] == f"State file not found: {path}"
+
+
 def test_a_refused_pin_names_no_login(tmp_path, call):
     _write(tmp_path, "state.yaml", _state())
     code, _, err = call("state", "set-skill", "--state-file", "state.yaml", "--skill", "b", "--pin", LOGIN)

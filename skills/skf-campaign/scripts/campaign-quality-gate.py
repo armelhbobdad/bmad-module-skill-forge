@@ -300,7 +300,7 @@ def gate_errors(gate: dict[str, Any]) -> list[str]:
             f"`soft_fallback` {_plain(gate['soft_fallback'])} is above "
             f"`soft_target` {_plain(gate['soft_target'])}"
         )
-    return errors
+    return [messages.quoted(error) for error in errors]
 
 
 def _is_number(value: Any) -> bool:
@@ -634,7 +634,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             result = classify(_load_state(args.state_file), read_directive(args.directive_file))
     except GateError as exc:
-        _emit({"error": str(exc), "code": exc.code, **exc.extra}, sys.stderr)
+        _emit({"error": messages.quoted(str(exc)), "code": exc.code, **exc.extra}, sys.stderr)
         return 2
     _emit(result, sys.stdout)
     return 0

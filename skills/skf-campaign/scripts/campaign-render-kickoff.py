@@ -147,7 +147,7 @@ def readd_remedy() -> str:
 
 
 def _err(message: str, code: str) -> int:
-    json.dump({"error": message, "code": code}, sys.stderr)
+    json.dump({"error": _messages().quoted(message), "code": code}, sys.stderr)
     sys.stderr.write("\n")
     return 2
 

@@ -101,7 +101,7 @@ def _dependency_problems(skills: List[Dict[str, Any]]) -> Dict[str, List[Dict[st
 
 
 def _emit_error(message: str, code: str) -> None:
-    json.dump({"error": message, "code": code}, sys.stderr)
+    json.dump({"error": messages.quoted(message), "code": code}, sys.stderr)
     sys.stderr.write("\n")
 
 

@@ -333,7 +333,7 @@ def run(
 
     lines, summary = build_batch(state, brief, skip)
 
-    unmatched = summary.pop("unmatched")
+    unmatched = [messages.quoted(n) if isinstance(n, str) else n for n in summary.pop("unmatched")]
     if unmatched:
         return _err(
             "No matching brief target (repo_url) for selected Tier B skill(s): "
