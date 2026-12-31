@@ -1158,8 +1158,15 @@ def test_the_clock_no_longer_probes_the_filesystem():
     assert "time.time()" in mod.__doc__
 
 
+def _home_elsewhere(monkeypatch, tmp_path):
+    """A home folder the test's paths do not lie in: on Windows the temporary folder is under the user's own."""
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(tmp_path / "home"))
+
+
 def test_result_files_hold_the_envelope_when_no_contract_is_given(demo, monkeypatch, capsys):
     tmp_path, run_dir = demo
+    _home_elsewhere(monkeypatch, tmp_path)
     version = tmp_path / "demo" / "1.0.0"
     version.mkdir(parents=True)
     env = _run_in_process(monkeypatch, capsys, HALT, halt=True, run_dir=str(run_dir), result_dir=str(version))
@@ -1259,6 +1266,7 @@ def test_a_result_folder_that_refuses_the_record_is_a_warning(demo, monkeypatch,
 def test_a_failed_latest_copy_keeps_the_record(demo, monkeypatch, capsys):
     """The per-run record was written: result_path keeps naming it."""
     tmp_path, run_dir = demo
+    _home_elsewhere(monkeypatch, tmp_path)
     version = tmp_path / "v"
     version.mkdir()
     write = mod._write_json_atomic

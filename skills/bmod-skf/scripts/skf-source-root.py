@@ -73,6 +73,17 @@ hold one in an address that its metadata.json records: Update Skill and
 Export Skill both ask it. `may_hold_login` names an address with an `@`
 left that nothing here can tell from the end of a password.
 
+A text. `without_folders` writes the project root as `.` and the home folder
+as `~` wherever a path in a text starts with one: the stack's evidence report
+quotes the errors of helpers, which name a file in full. `in_file` does so for
+one value of a saved result file, and gives a path that stands alone the form
+above. The rest of a text stays as it is, to the byte. Two limits. A folder of
+one level can also be a route: with the project at `/app`, `GET /app/users`
+reads `GET ./users`. And a path is seen only where one can start: `-I/home/jane`,
+`vscode://file/home/jane/x`, a short name of Windows (`JANEDO~1`), and in a
+sentence a path through a link other than the project's or the home folder's
+own, keep the folder.
+
 Reading back, `~/` is the home folder of whoever runs SKF now, so a package
 moved to another machine names that user's own workspace. Skills built
 before this form (SKF 14.1 and older) record an absolute path, which comes
@@ -561,6 +572,65 @@ def is_absolute(value) -> bool:
         return False
     path = _file_path(value, os.path)
     return _absolute(value if path is None else path)
+
+
+def _name_pattern(name: str) -> str:
+    """A folder's name as plain text, JSON, an address (%20), Markdown (john\\_doe) or a shell (John\\ Doe) has it."""
+    parts = []
+    for part in re.findall(r" +|[^ ]", name):  # a report joins the blanks of a line
+        plain = r"\s+" if part[0] == " " else re.escape(part)
+        if not (part.isascii() and part.isalnum()):
+            address = "".join(f"%{octet:02X}" for octet in part.encode("utf-8", "replace"))
+            plain = rf"(?:\\?{plain}|(?i:{address}|{re.escape(json.dumps(part)[1:-1])}))"
+        parts.append(plain)
+    return "".join(parts)
+
+
+def without_folders(text: str, project_root=None, pathmod=os.path) -> str:
+    """`text` with the project root as `.` (`./` where no path follows) and the home folder as `~`, each where a path
+    starts with it: a helper's error names a file in full, and the report that quotes it is shared with others. Both of
+    a folder's paths are found, as given and through its links, its names in each form of _name_pattern, and on Windows
+    in any letter case, with either separator, doubled too, behind `\\\\?\\`, and as Git Bash writes its drive
+    (`/c/Users`). A folder of one level can also be a route: `GET /home` is shortened where that is the home folder."""
+    windows = pathmod is ntpath
+    between, forms = (r"[\\/]+" if windows else "/"), {}
+    for folder, sign in ((pathmod.expanduser("~"), "~"), (project_root and pathmod.abspath(str(project_root)), ".")):
+        for path in (folder, pathmod.realpath(folder)) if folder and pathmod.isabs(folder) else ():
+            if windows:  # the same folder as Windows writes it word for word: \\?\C:\work
+                path = re.sub(r"^\\\\[?.]\\(?=[A-Za-z]:)", "", path)
+            drive, rest = pathmod.splitdrive(path)
+            names = [name for name in (re.split(r"[\\/]", rest) if windows else rest.split("/")) if name]
+            if not names:  # a root folder names nobody
+                continue
+            start = (rf"(?:(?:[\\/]+[?.][\\/]+)?{re.escape(drive)}|[\\/]{{1,2}}{re.escape(drive[0])}){between}"
+                     if drive.endswith(":") else  # a share, or no drive
+                     between + "".join(re.escape(name) + between for name in re.split(r"[\\/]", drive) if name))
+            # /app alone is also a part of a glob (*/app), an import alias (@/app) or a closing tag (</app>).
+            signs = "" if drive or names[1:] else r"*})\]@<^"
+            forms[rf"(?:(?<![\w.~/\\{signs}-])|(?<=file://)|(?<=file:///)|(?<=\\[nrt])){start}"
+                  + between.join(map(_name_pattern, names))] = (len(path), sign)
+
+    # The longer folder first, as one may lie in the other. A period ends the name only where it ends the sentence.
+    for form, (_, sign) in sorted(forms.items(), key=lambda item: -item[1][0]):
+        flags = re.IGNORECASE if windows else 0
+        if sign == ".":  # alone at the end of a sentence it would read `..`
+            text = re.sub(rf"{form}(?![\w-]|\.[\w-]|{between})", "./", text, flags=flags)
+        text = re.sub(rf"{form}(?![\w-]|\.[\w-])", sign, text, flags=flags)
+    return text
+
+
+def in_file(text: str, project_root=None, pathmod=os.path) -> str:
+    """`text`, one value of a file the user commits, with no path of the project or the home folder in full: one
+    absolute path alone as `record` writes it, which finds the folder behind any link, and every other text, a path
+    with a blank in it too, by without_folders. A lone path outside both stays as it is."""
+    short = without_folders(text, project_root, pathmod)
+    if not pathmod.isabs(text) or re.search(r"\s", short):
+        return short
+    try:
+        form = record(text, project_root, pathmod)
+    except (OSError, ValueError):  # a text the system refuses as a path, such as one with a NUL in it
+        return short
+    return short if _absolute(form) else without_folders(form, project_root, pathmod)
 
 
 def _read_metadata(path: Path) -> dict:

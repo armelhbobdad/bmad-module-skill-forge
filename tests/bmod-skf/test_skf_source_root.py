@@ -347,6 +347,171 @@ class TestASourceRepo:
 # --------------------------------------------------------------------------
 
 
+# --------------------------------------------------------------------------
+# A text: the project root as `.`, the home folder as `~`
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("text, short", [
+    ("in /home/zo\u00eb k/a.py", "in ~/a.py"), ("'/home/zo\u00eb k'", "'~'"), ("see /home/zo\u00eb k.", "see ~."),
+    ("/home/zo\u00eb k/work/app/b.py: no", "./b.py: no"), ("(/home/zo\u00eb k/work/app)", "(./)"), ("no /home/zo\u00eb k/work/app.", "no ./."),
+    ("/home/zo\u00eb k/work/app.old/x", "~/work/app.old/x"), ("/home/zo\u00eb k/work/app-2/x", "~/work/app-2/x"),
+    ("/home/zo\u00eb k/work/app.-x", "~/work/app.-x"), ("/home/zo\u00eb k/work/apple", "~/work/apple"),
+    ("file:///home/zo\u00eb k/a", "file://~/a"), ('"/home/zo\\u00eb k/a"', '"~/a"'), ("failed\\n/home/zo\u00eb k/a", "failed\\n~/a"),
+    ("/home/zo\u00eb   k/a", "~/a"), ("/home/zo\u00eb k/a /home/zo\u00eb k/b", "~/a ~/b"), ("a\\t/home/zo\u00eb k\\r/home/zo\u00eb k/a", "a\\t~\\r~/a"),
+    ("/home/zo\u00eb\\ k/a", "~/a"), ("file:///home/zo%C3%AB%20k/a%20b", "file://~/a%20b"), ("/home/zo%c3%ab k/work/app", "./"),
+    ("-d @/home/zo\u00eb k/a.json </home/zo\u00eb k/b>", "-d @~/a.json <~/b>"),
+    *((text, text) for text in ("/home/zo\u00eb k.bak/x", "/home/zo\u00eb ks/x", "/home/zo\u00eb k-2", "/srv/home/zo\u00eb k/x",
+                                "https://h.io/home/zo\u00eb k/x", "../home/zo\u00eb k", "~/home/zo\u00eb k", "/Home/Zo\u00eb K/x",
+                                "/home/other/x", "/opt/lib", "a-/home/zo\u00eb k/x", "/home/zo\u00eb k.-x", "https://h.io//home/zo\u00eb k/x",
+                                "/home/zo\u00eb%2Bk/x", "/home/zo\\u00ebk/x", "/home/zo\u00eb \\k/x"))])
+def test_a_folder_of_this_machine_is_shortened_as_a_whole_path_only(monkeypatch, text, short):
+    monkeypatch.setattr(posixpath, "expanduser", lambda _path: "/home/zo\u00eb k")
+    monkeypatch.setattr(posixpath, "realpath", lambda path, **_: path)
+    monkeypatch.setattr(posixpath, "abspath", lambda path: path)
+    assert mod.without_folders(text, "/home/zo\u00eb k/work/app", posixpath) == short
+
+
+@pytest.mark.parametrize("home, text, short", [
+    ("C:\\Users\\Zo\u00eb K", text, short) for text, short in (
+        ("in C:\\Users\\Zo\u00eb K\\a.py", "in ~\\a.py"), ("'C:\\\\Users\\\\Zo\u00eb K\\\\a.py'", "'~\\\\a.py'"),
+        ("c:/users/zo\u00eb k/a", "~/a"), ("/c/Users/Zo\u00eb K/a", "~/a"), ("\\c\\Users\\Zo\u00eb K\\a", "~\\a"),
+        ("file:///C:/Users/Zo\u00eb K/a", "file:///~/a"), ("D:\\Work\\app\\b.py", ".\\b.py"), ("d:/work/app", "./"), ("no D:\\work\\app.", "no ./."),
+        ("in \\\\?\\C:\\Users\\Zo\u00eb K\\a", "in ~\\a"), ("'\\\\\\\\.\\\\D:\\\\work\\\\app\\\\a'", "'.\\\\a'"), ("'//c//Users//Zo\u00eb K//a'", "'~//a'"),
+        ("file:///C:/Users/Zo%C3%AB%20K/a", "file:///~/a"), ("file:///d/work/app/a", "file://./a"),
+        ("/d/work/app/b.py", "./b.py"), ("failed\\nC:\\Users\\Zo\u00eb K\\a", "failed\\n~\\a"),
+        *((text, text) for text in ("D:\\work\\apple", "E:\\Users\\Zo\u00eb K\\a", "D:\\srv\\C\\Users\\Zo\u00eb K", "D:\\\\srv\\\\C\\\\Users\\\\Zo\u00eb K",
+                                    "C:\\Users\\Zo\u00eb Kay\\a", "C:\\Users\\Zo\u00eb K.old")))
+] + [("\\\\srv\\home$\\jane", text, short) for text, short in (
+        ("in \\\\srv\\home$\\jane\\a", "in ~\\a"), ("//SRV/home$/jane/a", "~/a"),
+        ("\\\\srv\\home$\\janet\\a", "\\\\srv\\home$\\janet\\a"))] + [
+    ("C:\\jane", "-d @C:\\jane\\a", "-d @~\\a")])
+def test_a_windows_folder_is_shortened_in_every_form(monkeypatch, home, text, short):
+    """A drive, either separator, doubled by repr() and JSON, another letter case, Git Bash's drive, and a share."""
+    monkeypatch.setattr(ntpath, "expanduser", lambda _path: home)
+    monkeypatch.setattr(ntpath, "realpath", lambda path, **_: path)
+    assert mod.without_folders(text, "D:\\work\\app", ntpath) == short
+
+
+@pytest.mark.parametrize("text, short", [
+    ("cannot read /app/src/a.py", "cannot read ./src/a.py"), ("'/app/a.py' (/app)", "'./a.py' (./)"), ("file:///app/a.mjs", "file://./a.mjs"),
+    ("open '/root/.skf/lib'", "open '~/.skf/lib'"), ("file:///root/x", "file://~/x"),
+    *((text, text) for text in ("import { auth } from '@/app/auth'", "https://app/docs", "https://h.io//app/x", "packages/*/app",
+                                "**/app/**", "{a,b}/app/x.ts", "(group)/app/page.tsx", "[id]/app/page.tsx", "</app>", "^/app/",
+                                "\\/app/", "**/root/**", "@/root/x", "https://root/x"))])
+def test_a_folder_of_one_level_is_no_part_of_a_glob_an_alias_or_an_address(monkeypatch, text, short):
+    """A project at /app and HOME=/root, as in a container."""
+    monkeypatch.setattr(posixpath, "expanduser", lambda _path: "/root")
+    monkeypatch.setattr(posixpath, "realpath", lambda path, **_: path)
+    assert mod.without_folders(text, "/app", posixpath) == short
+
+
+@pytest.mark.parametrize("prefix", ["\\\\?\\", "\\\\.\\"])
+def test_a_windows_folder_written_word_for_word_is_shortened(monkeypatch, prefix):
+    """The realpath of Windows can keep the prefix, and a drive in it is no pattern."""
+    monkeypatch.setattr(ntpath, "expanduser", lambda _path: "C:\\Users\\jane")
+    monkeypatch.setattr(ntpath, "realpath", lambda path, **_: prefix + path.removeprefix(prefix))
+    for project in (prefix + "D:\\work\\app", "D:\\work\\app"):
+        text = f"D:\\work\\app\\a {prefix}D:\\work\\app\\a C:\\Users\\jane\\b {prefix}C:\\Users\\jane\\b"
+        assert mod.without_folders(text, project, ntpath) == ".\\a .\\a ~\\b ~\\b"
+    volume = f"{prefix}Volume{{1a(2}}\\work"  # no drive letter: found as it is written
+    assert mod.without_folders(f"{volume}\\a", volume, ntpath) == ".\\a"
+
+
+@pytest.mark.parametrize("home, text", [("/home/a  b", "in /home/a b/x and /home/a  b"), ("/home/\udce9t", "in /home/\udce9t/x and /home/\udce9t")])
+def test_a_home_folder_with_two_blanks_or_no_utf_8_name_is_shortened(monkeypatch, home, text):
+    """The report joins the blanks of a line, and Linux takes any bytes for a name."""
+    monkeypatch.setattr(posixpath, "expanduser", lambda _path: home)
+    monkeypatch.setattr(posixpath, "realpath", lambda path, **_: path)
+    assert mod.without_folders(text, None, posixpath) == "in ~/x and ~"
+
+
+@pytest.mark.parametrize("home", ["/", "~", "C:\\"])
+def test_a_root_or_no_home_folder_shortens_nothing(monkeypatch, home):
+    module = ntpath if home == "C:\\" else posixpath
+    monkeypatch.setattr(module, "expanduser", lambda _path: home)
+    monkeypatch.setattr(module, "realpath", lambda path, **_: path)
+    text = "/etc/x ~/y /~/z a / b C:\\Users\\jane C:\\ or \\"
+    assert mod.without_folders(text, None, module) == text == mod.without_folders(text, home, module)
+
+
+def test_a_folder_behind_a_link_is_shortened_by_both_of_its_paths(tmp_path, monkeypatch):
+    real, link = tmp_path / "disk" / "jane", tmp_path / "home"
+    real.mkdir(parents=True)
+    try:
+        link.symlink_to(real, target_is_directory=True)
+    except OSError:
+        pytest.skip("no link can be made here")
+    monkeypatch.setenv("HOME", str(link))
+    monkeypatch.setenv("USERPROFILE", str(link))
+    assert mod.without_folders(f"{link / 'a'} {os.path.realpath(real / 'b')}", None) == f"~{os.sep}a ~{os.sep}b"
+    monkeypatch.setenv("HOME", str(tmp_path / "other"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "other"))
+    monkeypatch.chdir(link)
+    for project in (str(link), "."):
+        text = f"{link / 'a'} {os.path.realpath(real / 'b')}"
+        # Windows keeps the link in the current folder's path; elsewhere `.` is the folder the link leads to.
+        known = project != "." or os.getcwd() == str(link)
+        assert mod.without_folders(text, project) == (f".{os.sep}a .{os.sep}b" if known else f"{link / 'a'} .{os.sep}b")
+
+
+def _as(monkeypatch, pathmod, home: str) -> None:
+    """The rules for made-up folders: a home folder, and paths that are not on this disk."""
+    monkeypatch.setattr(pathmod, "expanduser", lambda _path: home)
+    monkeypatch.setattr(pathmod, "realpath", lambda path, **_: path)
+    monkeypatch.setattr(mod, "home_folder", lambda _pathmod=None: home.replace("\\", "/") if pathmod is ntpath else home)
+
+
+@pytest.mark.parametrize("text, short", [
+    ("/home/jane/work/app/skills/zod/4.1.0/zod", "skills/zod/4.1.0/zod"), ("/home/jane/work/app", "."),
+    ("/home/jane/work/app/~/x", "./~/x"), ("/home/jane/.skf/lib", "~/.skf/lib"), ("/home/jane", "~"),
+    ("/home/jane/work/app/a,/home/jane/b", "a,~/b"), ("/home/jane/work/app/a.ts:12", "a.ts:12"),
+    ("/home/jane/my notes/a.md", "~/my notes/a.md"), ("/home/jane/work/app/my notes/a.md", "./my notes/a.md"),
+    ("could not write /home/jane/work/app/skills/zod/SKILL.md", "could not write ./skills/zod/SKILL.md"),
+    *((text, text) for text in ("https://h.io/home/jane/x", "/home/janet/x", "/home/janet", "/srv//skills/", "/srv/skills", "*/app",
+                                "~/x", "~/x/../y", "skills/zod", "skills/zod/", "./a/../b", "", "/"))])
+def test_a_value_of_a_saved_file_reads_as_an_output_path_does(monkeypatch, text, short):
+    """A path alone takes the recorded form, one in a sentence keeps the words around it; any other text stays."""
+    _as(monkeypatch, posixpath, "/home/jane")
+    assert mod.in_file(text, "/home/jane/work/app", posixpath) == short
+
+
+@pytest.mark.parametrize("text, short", [
+    ("C:\\Users\\jane\\work\\app\\skills\\zod", "skills/zod"), ("c:/users/jane/work/app/skills/zod", "skills/zod"),
+    ("C:\\Users\\jane\\.skf\\lib", "~/.skf/lib"), ("no C:\\Users\\jane\\work\\app\\a.md", "no .\\a.md"),
+    ("D:\\shared\\skills", "D:\\shared\\skills"), ("C:\\Users\\janet\\a", "C:\\Users\\janet\\a")])
+def test_a_value_of_a_saved_file_on_windows(monkeypatch, text, short):
+    _as(monkeypatch, ntpath, "C:\\Users\\jane")
+    assert mod.in_file(text, "C:\\Users\\jane\\work\\app", ntpath) == short
+
+
+def test_a_path_alone_is_found_behind_a_third_link(tmp_path, monkeypatch):
+    """The project is given by its own path and the value by another link to it: outputs[].path is found so too."""
+    _home(monkeypatch, tmp_path / "jane")
+    (tmp_path / "disk" / "app" / "skills").mkdir(parents=True)
+    try:
+        (tmp_path / "other").symlink_to(tmp_path / "disk", target_is_directory=True)
+    except OSError:
+        pytest.skip("no link can be made here")
+    project, text = tmp_path / "disk" / "app", str(tmp_path / "other" / "app" / "skills")
+    assert mod.in_file(text, project) == "skills"
+    assert mod.in_file(f"no {text}", project) == f"no {text}", "in a sentence such a link is not followed"
+
+
+def test_a_text_the_system_refuses_as_a_path_stays_a_text(tmp_path, monkeypatch):
+    _home(monkeypatch, tmp_path / "jane")
+    outside, inside = f"{tmp_path / 'srv'}\0b", f"{tmp_path / 'jane' / 'a'}\0b"
+    assert [mod.in_file(text, tmp_path / "app") for text in (outside, inside)] == [outside, f"~{os.sep}a\0b"]
+
+
+def test_without_a_project_only_the_home_folder_is_shortened(monkeypatch):
+    _as(monkeypatch, posixpath, "/root")
+    assert [mod.in_file(text, None, posixpath) for text in ("/app/a", "/root/a", "no /root/a")] == ["/app/a", "~/a", "no ~/a"]
+    # A project of one level, as in a container: a route reads as a path. The module docstring names this limit.
+    assert [mod.in_file(text, "/app", posixpath) for text in ("GET /app/users returns 404", "/app/users", "/apps/x")] == [
+        "GET ./users returns 404", "users", "/apps/x"]
+
+
 def _cli(home: Path | None, project: Path, script: str, *args, stdin: str = "", extra_env: dict | None = None):
     env = {k: v for k, v in os.environ.items() if k not in ("HOME", "USERPROFILE", "SKF_WORKSPACE")}
     if home is not None:

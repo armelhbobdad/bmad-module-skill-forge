@@ -1544,6 +1544,22 @@ def test_a_warning_is_kept_once_and_a_blank_one_not_at_all(chain):
     assert chain.data()["warnings"] == ["AS[cocoindex]: w one", "AS[cocoindex]: w three"]
 
 
+def test_the_pipeline_result_keeps_the_paths_its_lines_print(chain, tmp_path, monkeypatch):
+    """The one result file with full paths: it lies in the sidecar folder, which git ignores."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    held = (tmp_path / "forge-data" / "cocoindex").as_posix()
+    chain.start("maintain cocoindex")
+    payload = {**envelope_payload("AS", drift_score="CLEAN", next_workflow=None), "report_path": f"{held}/drift.md",
+               "warnings": [f"unconsumed-test-report: {held}/test-report.md"]}
+    chain.envelope("AS", f"{mod.ENVELOPES['AS']}: {json.dumps(payload)}")
+    chain.finish("--halt-reason", "stopped by the user")
+    [latest] = chain.sidecar.glob("pipeline-result-latest.json")
+    saved = json.loads(latest.read_text(encoding="utf-8"))
+    assert {"type": "report", "path": f"{held}/drift.md"} in saved["outputs"]
+    assert saved["warnings"] == [f"AS[cocoindex]: unconsumed-test-report: {held}/test-report.md"]
+
+
 def test_many_warnings_are_all_kept_in_their_order(chain):
     texts = [f"file {n} was not read" for n in range(3000)]
     chain.start("maintain cocoindex")
