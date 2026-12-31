@@ -108,14 +108,17 @@ line end.
 Every excerpt, detail, file name, error and note, whatever rule it comes from,
 has [redacted] in place of
 - each value the secret rules find, wherever it stands on the line again;
-- what stands right after `Authorization` and its separator (a colon, a comma,
-  `=` or `=>`): in quotes, everything up to the next quote sign; without
-  quotes, the next two words. A word in AUTH_SCHEMES (Bearer) and a reference
-  ($NAME, ${NAME}, <name>, {name}) stay in view;
-- the password of an address, unless it is a reference.
+- up to two words after `Authorization`, if a colon or an equals sign is among
+  the blanks, quote signs and other signs in front of them. A word ends at a
+  blank, a quote sign or `<`. The word of a scheme (Bearer) stays in view and
+  does not count, a reference ($NAME, ${NAME}, <name>, {name}) and an address
+  stay in view. What follows the second word is shown, as in a Digest header;
+- the password of an address: from the first colon behind the user to the last
+  @ before a blank, a port with an @ behind it too. A reference stays.
 A value in any other place is shown as it stands. A key's known prefix (the
-AWS or GitHub one) is no secret and stays. Private key material is never
-shown, and a line is withheld when its token is split by invisible characters.
+AWS or GitHub one) is no secret and stays, but for a header or an address.
+Private key material is never shown, and a line is withheld when an invisible
+character splits a secret on it.
 
 Output (stdout, one JSON object with every key in RESULT_KEYS; `parse`
 reads a saved result that has only the REQUIRED_KEYS, as 14.0 wrote it):
@@ -453,26 +456,24 @@ VALUE_END = r"""(?=$|[\s"'`;,&|)<\]}\\#])"""
 UNQUOTED_SECRET = [re.compile(r"(?ix)" + before + r"(?P<tok>[a-z0-9_+/][a-z0-9_+/=.-]{15,127}+)" + VALUE_END)
                    for before in (r"(?<![a-z0-9])(?P<key>" + SECRET_NAME + r""")["']?[ \t]{0,3}[=:][ \t]{0,3}""",
                                   r"(?<![a-z0-9-])--(?P<key>" + SECRET_NAME + r""")[ \t]{1,3}["']?""")]
-# Authorization and its separator, a subscript, a list and the prefix of a string included, up to the value: what a pair
-# of quote signs holds, or the words that follow. Reported only as a header of that very name, after one of
-# AUTH_SEPARATORS and in no list.
-AUTH_HEAD = re.compile(r"""(?i)(?P<inner>(?<=\w))?authorization(?:\\*+["'`])?(?:[ \t]*+\])?[ \t]*+"""
-                       r"""(?P<sep>[:=,]{1,3}>?)[ \t]*+(?P<list>[\[(](?!redacted\])[ \t]*+)?(?:[bfru]{1,2}(?=["'`]))?"""
-                       r"""(?:\\*+["'`](?=\S)(?:(?P<quoted>[^"'`\r\n]*+)(?=["'`]))?)?""")
-AUTH_SEPARATORS = (":", "=", ",", "=>")
-# The words in front of the value that stay in view. Any other one is hidden with it.
-AUTH_SCHEMES = {"bearer", "basic", "token", "apikey", "digest", "ssws", "deepl-auth-key"}
-AUTH_WORD = re.compile(r"""[ \t]*+(?P<word>\$?\{{1,2}[^{}\r\n]*+\}{1,2}|\$\([^()\r\n]*+\)|<[^<>\r\n]*+>"""
-                       r"""|\\?[^\s"'`,;\\]++)""")
+# A variable, a command or a placeholder: it stays in view.
+REFERENCE = (r"\$(?:env:)?\w++|\$\([^()]*+\)|\$?\{{1,2}[^{}]*+\}{1,2}|<(?!/)[^<>]*+>|%\w++%|%s\b|\[redacted\]")
+# Authorization, and the signs up to the next word: all that is no letter or digit, a closing tag too. One of them has
+# to be a colon or an equals sign. A header of that very name is reported, after a comma too, but in no list and no
+# comparison.
+AUTH_SIGNS = r"(?:</\w++>|(?!" + REFERENCE + r")[\W_])*+"
+AUTH_HEAD = re.compile(r"(?i)(?P<inner>(?<=[^\W_])|(?<=[^\W_]_))?authorization(?P<signs>" + AUTH_SIGNS + ")")
+AUTH_UNREPORTED = re.compile(r"[=!]=|[\[(]")
+# The next word: of a scheme, which stays in view and does not count, or any other, up to a blank, a quote sign or `<`.
+AUTH_WORD = re.compile(r"(?i)" + AUTH_SIGNS + r"(?:(?:bearer|basic|token|apikey|digest|ssws|deepl-auth-key)(?![\w-])"
+                       r"|(?P<word>" + REFERENCE + r"|(?!authorization)[^\W_](?:(?!authorization)[^\s\"'`<])*+))")
 AUTH_TOKEN = re.compile(r"(?i)[a-z0-9_+/][a-z0-9_+/=.~-]{15,}+" + VALUE_END)
-CLOSERS = "\"'`;,:&|)]}>*\\."  # signs that close what stands around a word, and are no part of it
 # An address as it is reported, and as it is hidden: any user, and everything up to the last @ of the word.
 ADDRESS_PASSWORD = re.compile(
     r"""(?i)(?<![a-z0-9+.-])[a-z][a-z0-9+.-]{1,40}://(?:\$\w{1,64}|\$?\{{1,2}[^\s{}]{0,64}\}{1,2}|<[^\s<>]{0,64}>"""
     r"""|[^\s:/?#"'`<>{}$]{0,64}):(?P<tok>[^\s/?#"'`<>{}$]{8,128})@(?P<host>[^\s:/?#@"'`,;)<>]{1,253})""")
-ADDRESS = re.compile(r"://(?:\$?\{{1,2}[^{}\r\n]*+\}{1,2}|<[^<>\r\n]*+>|\[[0-9A-Fa-f:.]*+\]|[^\s:])*+"
-                     r"(?::(?P<rest>\S*+))?")
-_REFERENCE = re.compile(r"\$(?:env:)?\w+|\$\(.*|\$?\{{1,2}[^{}]*\}{0,2}|<[^<>]*>?|\*+|\.+|%\w+%|%s|\[redacted\]?")
+ADDRESS = re.compile(r"://(?:\$?\{{1,2}[^{}\r\n]*+\}{1,2}|<[^<>\r\n]*+>|[^\s:])*+(?::(?P<rest>\S*+))?")
+_REFERENCE = re.compile(REFERENCE + r"|\*+|\.+")
 # The names a documentation address has (RFC 2606): nothing there is real.
 RESERVED_HOST = re.compile(r"(?i)(?:^|\.)(?:example\.(?:com|net|org)|example|test|invalid)$")
 # A password that holds one of these, digits for letters included, is a sample.
@@ -646,27 +647,19 @@ def _is_reference(text: str) -> bool:
 
 
 def _header_values(text: str) -> tuple[list[tuple[int, int]], list[int]]:
-    """What stands right after each Authorization: the spans to hide, and the starts of the words to judge as a secret.
-    In quotes that is all of it, without quotes the next two words. A word of AUTH_SCHEMES with more behind it, a
-    reference and an address stay in view."""
+    """The two words after each Authorization: the spans to hide, and the starts of the words to judge as a secret. An
+    address and a reference stay in view."""
     hidden, judged, at = [], [], 0
     while m := AUTH_HEAD.search(text, at):
-        at, quoted = m.end(), m.group("quoted")
-        words = [] if quoted is None else list(AUTH_WORD.finditer(text, *m.span("quoted")))
-        while quoted is None and len(words) < 2 and (word := AUTH_WORD.match(text, at)):
-            words.append(word)
+        at, words, signs = m.end(), [], m.group("signs")
+        while len(words) < 2 and re.search("[:=,]", signs) and (word := AUTH_WORD.match(text, at)):
             at = word.end()
-        spans = [(w.start("word"), w.start("word") + len(w.group("word").rstrip(CLOSERS))) for w in words]
-        more = bool(words) and text[words[0].end():words[0].end() + 1].isspace()  # behind the first word
-        if m.group("inner") is None and not m.group("list") and m.group("sep") in AUTH_SEPARATORS:
-            judged += [start for start, _end in spans[:2]]
-        if more and text[slice(*spans[0])].lower() in AUTH_SCHEMES:
-            del spans[0]
-        spans = [(start, end) for start, end in spans if "://" not in text[start:end]
-                 and any(map(str.isalnum, text[start:end])) and not _is_reference(text[start:end].lstrip("\\"))]
-        if quoted and spans:
-            spans = [(spans[0][0], m.start("quoted") + len(quoted.rstrip("\\")))]
-        hidden += spans
+            words += [word.span("word")] if word.group("word") else []
+        if re.search("[:=]", signs):
+            hidden += [(start, end) for start, end in words
+                       if "://" not in text[start:end] and not _is_reference(text[start:end])]
+        if m.group("inner") is None and not AUTH_UNREPORTED.search(signs):
+            judged += [start for start, _end in words]
     return hidden, judged
 
 
@@ -689,7 +682,7 @@ def _again(text: str, values: set[str]) -> list[tuple[int, int]]:
     for piece in pieces:
         lengths.setdefault(piece[:8], set()).add(len(piece))
     return [(at, at + n) for at in range(len(text) if pieces else 0)
-            for n in lengths.get(text[at:at + 8], ()) if text[at:at + n] in pieces]
+            for n in lengths.get(text[at:at + 8], ()) if at + n <= len(text) and text[at:at + n] in pieces]
 
 
 def _replace_spans(text: str, spans: list[tuple[int, int]]) -> str:
@@ -714,20 +707,30 @@ def _strip_hidden(text: str) -> str:
     return text if text.isascii() else SPECIAL.sub("", text)
 
 
+def _is_split(text: str) -> bool:
+    """Does a secret, or a copy of one, read otherwise once the invisible characters are out of text?"""
+    stripped = _strip_hidden(text)
+    if stripped == text:
+        return False
+    kept = [at for at, ch in enumerate(text) if not SPECIAL.match(ch)]
+    whole, bare = _secret_spans(text), _secret_spans(stripped)
+    if {span[:3] for span in whole} != {(kept[start], kept[end - 1] + 1, kind) for start, end, kind, _sev in bare}:
+        return True
+    values = {text[start:end] for start, end, *_rest in whole}
+    return set(_again(text, values)) != {(kept[start], kept[end - 1] + 1) for start, end in _again(stripped, values)}
+
+
 def redact(text: str) -> str:
-    """text without the secrets found in it, wherever they stand, and without what stands in an Authorization header or
-    as the password of an address; withheld whole when a secret hides behind invisible characters."""
+    """text without the secrets found in it, wherever they stand, and without what stands behind Authorization or as the
+    password of an address; withheld whole when a secret is split by invisible characters."""
     if not text:
         return text
     if "PRIVATE KEY" in text:
         text = PEM_KEY.sub(lambda m: m.group("begin") + REDACTED, text)
-    found = [span[:2] for span in _secret_spans(text)]
-    values = {text[start:end] for start, end in found}
-    redacted = _replace_spans(text, found + _again(text, values) + _header_values(text)[0] + _address_values(text))
-    stripped = _strip_hidden(redacted)
-    if stripped != redacted and (_secret_spans(stripped) or _again(stripped, values)):
+    if _is_split(text):
         return "[withheld: it holds what looks like a secret split by invisible characters]"
-    return redacted
+    values = {text[start:end] for start, end, *_rest in _secret_spans(text)}
+    return _replace_spans(text, _again(text, values) + _header_values(text)[0] + _address_values(text))
 
 
 # --------------------------------------------------------------------------
@@ -1404,15 +1407,13 @@ class Scan:
             if not PEM_END.search(line, m.end()):  # a key on one line hides no line after it
                 last = min(len(lines), index + 1 + PEM_MAX_LINES)
                 until = next((n + 1 for n in range(index + 1, last) if PEM_END.search(lines[n])), None)
-                if until is None:  # no END: the key goes as far as its long lines of base64 do, and one short one
+                if until is None:  # no END: the key goes as far as its long lines of base64 do, and, with no headers,
+                    short = int(body == index + 1)  # one short line
                     until = next((n for n in range(body, last) if not PEM_LINE.fullmatch(lines[n].strip())
-                                  or not any(PEM_BODY.fullmatch(x.strip()) for x in lines[n - 1:n + 1])), last)
+                                  or not any(PEM_BODY.fullmatch(x.strip()) for x in lines[n - short:n + 1])), last)
                 key_lines = {n for n in range(index + 1, until) if _is_key_line(lines[n])}
-        if severity != "high" and not line.isascii():
-            stripped = _strip_hidden(line)
-            split = _secret_spans(stripped) if stripped != line else []
-            if len(split) > len(spans) or any(sev == "high" for *_rest, sev in split):
-                kinds, severity = [*kinds, "a token split by invisible characters"], "high"
+        if _is_split(line):
+            kinds, severity = [*kinds, "a token split by invisible characters"], "high"
         if kinds:
             self.add("secret.patterns", severity, rel, index + 1, lambda: excerpt(line), ", ".join(kinds), in_code)
         return key_lines
