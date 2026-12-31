@@ -452,6 +452,23 @@ def test_the_result_counts_the_names_a_commonjs_reading_left_unchecked(tmp_path)
                                            "for each"]
 
 
+def test_the_result_counts_the_members_of_a_class_the_check_could_not_read(tmp_path):
+    """Such a member may be invented or inherited: a pass that lists one says so in its warnings, and keeps its score."""
+    def gap(title: str) -> dict:
+        return {"severity": "Medium", "category": "stale-documentation", "title": title, "source": "SKILL.md", "remediation": "x"}
+    report = _report(tmp_path, testResult="'pass'", score="'90%'", threshold="'80%'")
+    score = _score(tmp_path, totalScore=90)
+    ledger = _ledger(tmp_path, [gap("Not checked by script: App.get (class not read)"),
+                                gap("Not checked by script: App.set (class not read)"), gap("Stale documentation: run"),
+                                gap("Not found in the source: c (CommonJS export)")])
+    payload = mod.build(str(report), str(ledger), str(score), warnings=["kept"])
+    assert [w.split(":")[0] for w in payload["warnings"]] == ["kept", "commonjs-names-unchecked", "class-members-unchecked"]
+    assert payload["warnings"][2] == (
+        "class-members-unchecked: 2 documented member(s) belong to a class that is, or inherits from, one the check could "
+        "not read; the report lists a gap for each, which names that class")
+    assert (payload["verdict"], payload["score"], payload["exit_code"]) == ("PASS", 90, 0)
+
+
 def test_the_resolver_warning_has_a_producer():
     """SKILL.md On Activation keeps the resolver's failure, and report.md §4c hands that one warning on."""
     skill_md = (TS / "SKILL.md").read_text(encoding="utf-8")

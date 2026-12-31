@@ -1128,6 +1128,29 @@ class TestCoverageAdapter:
             f"Check `{name}` against the source and correct its documentation at SKILL.md only where it differs: "
             f"{still}, so do not remove it for this gap alone.")
 
+    @pytest.mark.parametrize("name, unread, why, holder", [
+        ("App.update", ("Widget", "acme-ui", True),
+         "`App` inherits from `Widget` of `acme-ui`, which the check could not read", "`Widget` of `acme-ui`"),
+        ("App.update", ("Exception", None, True), "`App` inherits from `Exception`, which the check could not read", "`Exception`"),
+        ("App.update", (None, None, True), "`App` inherits from an expression, which the check could not read", "that base"),
+        ("App.update", (None, "pkg/base.py", True), "the check could not parse `pkg/base.py`", "`App`"),
+        ("pkg.Http.update", ("Client", "acme", False), "`pkg.Http` comes from `acme`, which the check could not read",
+         "`Client` of `acme`"),
+        ("Old.update", ("Old", None, False), "`Old` comes from a value, which the check could not read", "`Old`"),
+    ], ids=["a-package-s-base", "a-builtin", "a-call", "a-file-that-does-not-parse", "the-class-itself", "a-required-value"])
+    def test_a_member_of_a_class_not_read_names_that_class(self, name: str, unread: tuple, why: str, holder: str):
+        """The skill may well document an inherited member: no Critical that says to remove it, and no silence either."""
+        item = {"name": name, "fabricated": False, "reason": "unchecked", "source": "pkg/app.py:4", "defined_at": None,
+                "declared_in": None, "entries": [], "unread_class": dict(zip(("name", "module", "base"), unread))}
+        [record] = mod.from_coverage({"branch": "enumerated", "missing": [], "stale": [name]}, stale=[item])
+        assert brief([record]) == [("Medium", "stale-documentation", f"Not checked by script: {name} (class not read)",
+                                    "SKILL.md", name)]
+        assert record["severity"] not in mod.BLOCKING
+        assert record["issue"] == f"the skill documents `{name}`, which the enumerated source API surface lacks; {why}"
+        assert record["remediation"] == (
+            f"Check that {holder} has `update`: {why}. When it has, the documentation at SKILL.md stays; when it has not, "
+            f"correct `{name}` or remove it.")
+
     @pytest.mark.parametrize("item", [
         {"reason": "defined", "source": "pkg/app.py:4"}, {"reason": "no-entry", "source": None}], ids=["defined", "no-entry"])
     def test_any_other_stale_name_keeps_its_advice(self, item: dict):

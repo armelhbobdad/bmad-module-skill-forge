@@ -563,7 +563,9 @@ Subcommands:
                       "definition_lines": [<int>, ...] | null,
                       "star": "<module>"},  # an `export *` line only
                      ...],
-         "renames": "<L>"},             # an `aliased` item only
+         "renames": "<L>",              # an `aliased` item only
+         "unread_class": {"name": "<class>" | null, "module": "<module>" | null,
+                          "base": <bool>}},  # an `unchecked` member only
         ...
       ]
 
@@ -683,10 +685,17 @@ Subcommands:
     the one an import resolves to, as a rename's module does above. A TS/JS
     re-export, `export *` or default export and a Python star import on the
     way are followed. Declared there, the name is `defined`, and that line is
-    its `defined_at`. When none declares it and a base is out of reach (an
-    installed package, a builtin, a file the lookup does not read or parse, a
-    base that is no name, such as `make()`), it is `unchecked`: the source may
-    still declare it. With every base read it stays fabricated, and so does a
+    its `defined_at`. An import of a package is read in the source tree, from
+    a package of the same repository or a copy installed there
+    (`node_modules`, a virtual environment). When no class read declares the
+    name and one is out of reach (an installed package's, a builtin, a file
+    the lookup does not read or parse, a base that is no name, such as
+    `make()`), it is `unchecked`, for the source may still declare it, and
+    `unread_class` says which: `name` (null for one with none), `module` (what
+    the file imports it from, null when it imports it from none; without a
+    `name`, a file that does not parse), and `base`, false when it is the
+    class the dotted name names, not one that class inherits from. With every
+    base read the name stays fabricated, and so does a
     member of a TS/JS `type` or variable, one set on `self` or by a
     constructor parameter, and a nested class's that only a base holds.
     Otherwise the reason is `defined` (a cited file defines the name, or a
@@ -3609,27 +3618,42 @@ def _js_classes(code: list[str], depths: list[int], where: dict[str, list[int]],
 
 
 # What the lookup for a class's member (`_DeclarationLookup.member`) says when
-# it finds no `file:line`: a base it does not read may declare the member, every
-# base is read and none does, or the file holds no such class.
-MEMBER_OUT_OF_REACH = "out-of-reach"
+# it finds no `file:line`: every base is read and none declares it, or the file
+# holds no such class. A base it does not read is an `_Unread`.
 _MEMBER_GONE = "gone"
 _MEMBER_NO_OWNER = "no-owner"
-_MEMBER_RANK = (MEMBER_OUT_OF_REACH, _MEMBER_GONE, _MEMBER_NO_OWNER)
+_MEMBER_ASKED = "asked"  # by a question still being answered (imports in a circle): it adds nothing
+
+
+class _Unread(NamedTuple):
+    """A class no file the lookup reads holds, so that it may declare the
+    member: its name, None for a base that has none (`make()`), and the
+    module it comes from, None for a builtin or a name the file binds some
+    other way. With a module alone, that is a file that does not parse.
+    `base` is False when it is the class the dotted name itself names."""
+
+    name: str | None
+    module: str | None
+    base: bool = True
+
+
 # `export default [abstract] [class] NAME`.
 _JS_DEFAULT_NAME_RE = re.compile(r"export\s+default\s+(?:abstract\s+)?(?:class\s+)?([\w$]+)")
 
 
-def _member_answer(answers: list[str]) -> str:
-    """The one answer of several places asked for a member: a `file:line`
-    before any other, then in `_MEMBER_RANK`'s order."""
-    found = next((a for a in answers if a not in _MEMBER_RANK), None)
-    return found or min(answers, key=_MEMBER_RANK.index, default=_MEMBER_NO_OWNER)
+def _member_answer(answers: list[str | _Unread]) -> str | _Unread:
+    """The one answer of several places asked for a member: a `file:line`,
+    else a class that is not read, else gone, else asked, else no owner."""
+    said = (_MEMBER_GONE, _MEMBER_ASKED, _MEMBER_NO_OWNER)
+    place = next((a for a in answers if isinstance(a, str) and a not in said), None)
+    unread = next((a for a in answers if isinstance(a, _Unread)), None)
+    return place or unread or next((a for a in said if a in answers), _MEMBER_NO_OWNER)
 
 
-def _member_reached(answer: str) -> str:
-    """The answer for an owner the source names there: one no file it reads
-    holds is out of reach."""
-    return MEMBER_OUT_OF_REACH if answer == _MEMBER_NO_OWNER else answer
+def _member_reached(answer: str | _Unread, name: str, module: str | None, base: bool = True) -> str | _Unread:
+    """The answer for a class the source names there: one that no file the
+    lookup reads holds is not read."""
+    return _Unread(name, module, base) if answer == _MEMBER_NO_OWNER else answer
 
 
 def _on_path(parts: tuple[str, ...], prefix: list[str]) -> bool:
@@ -4313,6 +4337,24 @@ def _common_prefix(sequences):
     return [column[0] for column in columns]
 
 
+def _python_module_paths(here: tuple[str, ...], named: bool = True) -> list[tuple[str, ...]]:
+    """The files a Python module at `here` can be; a folder alone when no
+    module is `named` (`from . import x`)."""
+    files = [(*here[:-1], here[-1] + ext) for ext in (".py", ".pyi")] if named else []
+    return [*files, (*here, "__init__.py"), (*here, "__init__.pyi")]
+
+
+def _tsjs_module_paths(here: tuple[str, ...]) -> list[tuple[str, ...]]:
+    """The files a TS/JS module path `here` can name."""
+    tried = []
+    if here:
+        stem, ext = posixpath.splitext(here[-1])
+        if ext.lower() in TSJS_EXTENSIONS:
+            tried += [here, *((*here[:-1], stem + twin) for twin in _TSJS_TWINS.get(ext.lower(), ()))]
+        tried += [(*here[:-1], here[-1] + ext) for ext in _TSJS_MODULE_EXTENSIONS]
+    return tried + [(*here, "index" + ext) for ext in _TSJS_MODULE_EXTENSIONS]
+
+
 class _DeclarationLookup:
     """Where the source declares the stale names (classify-stale's
     `defined_at`): a column-0 declaration, an alias that renames included, a
@@ -4383,8 +4425,12 @@ class _DeclarationLookup:
         # the renames of each file a rename chain goes through (`_aliases`), by path
         self._chain: dict[tuple[str, ...], _Renames | None] = {}
         # each (file, dotted name, stars) `_member` answered, and each (file, module) it resolved
-        self._members: dict[tuple, str] = {}
+        self._members: dict[tuple, str | _Unread] = {}
         self._modules: dict[tuple, list[tuple[str, ...]]] = {}
+        # {(family, package name): the folders that hold it}, read once a module needs it (`_tree_packages`)
+        self._packages: dict[tuple[str, str], list[tuple[str, ...]]] | None = None
+        # a TS/JS package's folder -> ([(subpath, file)] of its entry points, whether it has an `exports` map)
+        self._entries: dict[tuple[str, ...], tuple[list[tuple[str, str]], bool]] = {}
 
     # -- the walk root ------------------------------------------------------
 
@@ -4512,68 +4558,55 @@ class _DeclarationLookup:
                 if root is None or not names:
                     return []
                 base = root[:-1]
-            here = (*base, *names)
-            tried = [(*here[:-1], here[-1] + ext) for ext in (".py", ".pyi")] if names else []
-            tried += [(*here, "__init__.py"), (*here, "__init__.pyi")]
+            tried = _python_module_paths((*base, *names), bool(names))
         else:
             if module not in (".", "..") and not module.startswith(("./", "../")):
                 return []  # a package name or a `paths` alias: not read
             path = posixpath.normpath(posixpath.join(*parts[:-1], module))
             if path == ".." or path.startswith("../"):
                 return []
-            here = () if path == "." else tuple(path.split("/"))
-            tried = []
-            if here:
-                stem, ext = posixpath.splitext(here[-1])
-                if ext.lower() in TSJS_EXTENSIONS:
-                    tried.append(here)
-                    twins = _TSJS_TWINS.get(ext.lower(), ())
-                    tried += [(*here[:-1], stem + twin) for twin in twins]
-                tried += [(*here[:-1], here[-1] + ext) for ext in _TSJS_MODULE_EXTENSIONS]
-            tried += [(*here, "index" + ext) for ext in _TSJS_MODULE_EXTENSIONS]
+            tried = _tsjs_module_paths(() if path == "." else tuple(path.split("/")))
         return [p for p in dict.fromkeys(tried) if self._reads_cited(p)]
 
     # -- a member a class inherits ------------------------------------------
 
-    def member(self, file: str, name: str) -> str | None:
+    def member(self, file: str, name: str) -> str | _Unread | None:
         """Where the class a dotted name names (`App.update`) gets that
         member, asked of a file its entry cites: `file:line` of the
         declaration, in the class or in one it extends, in any file the
-        lookup reads; `MEMBER_OUT_OF_REACH` when none holds it and one of
-        those bases is not read (an installed package, a builtin, a file that
-        does not parse, a base that is no name such as `make()`); None when
-        every base is read and none declares it, and for a name whose owner
-        is no class or interface of the file and no name it imports. Per
-        file it is the one rule of `baseline_gaps` (`_py_member`,
-        `_js_member`), a prefix that names the file included."""
+        lookup reads; the first `_Unread` base when none holds it and a base
+        is not read; None when every base is read and none declares it, and
+        for a name whose owner is no class or interface of the file and no
+        name it imports. Per file it is the one rule of `baseline_gaps`
+        (`_py_member`, `_js_member`), a prefix that names the file included."""
         parts, segments = _cited_parts(file), name.split(".")
         if parts is None or not all(_JS_IDENT_RE.fullmatch(s) for s in segments):
             return None
         for skipped in range(len(segments) - 1):
             if not _on_path(parts, segments[:skipped]):
                 break
+            self._members.clear()  # an answer found inside a circle holds for this question only
             answer = self._member(parts, tuple(segments[skipped:]))
-            if answer != _MEMBER_NO_OWNER:
+            if answer not in (_MEMBER_NO_OWNER, _MEMBER_ASKED):
                 return None if answer == _MEMBER_GONE else answer
         return None
 
-    def _member(self, parts: tuple[str, ...], path: tuple[str, ...], cited: bool = True) -> str:
-        """`_find_member`, each question answered once: one asked again while
-        it is being answered (imports that go in a circle) has no owner."""
-        key = (parts, path, cited)
+    def _member(self, parts: tuple[str, ...], path: tuple[str, ...], cited: bool = True) -> str | _Unread:
+        """`_find_member`, each question answered once."""
+        key = parts, path
         if key not in self._members:
-            self._members[key] = _MEMBER_NO_OWNER
+            self._members[key] = _MEMBER_ASKED
             self._members[key] = self._find_member(parts, path, cited)
         return self._members[key]
 
-    def _find_member(self, parts: tuple[str, ...], path: tuple[str, ...], cited: bool) -> str:
-        """`file:line` of the member a dotted `path` names in one file, or a
-        `_MEMBER_RANK` answer. A file an import leads to (not `cited`) also
-        answers for the names it only passes on: a TS/JS re-export or default
-        export, and the star imports and exports of both languages."""
+    def _find_member(self, parts: tuple[str, ...], path: tuple[str, ...], cited: bool) -> str | _Unread:
+        """The answer for the member a dotted `path` names in one file. A
+        file an import leads to (not `cited`) also answers for the names it
+        only passes on: a TS/JS re-export or default export, and the star
+        imports and exports of both languages."""
         lines, file, cache = self._lines_of(parts), Path(*parts), self._cited_cache
         if lines is None:
-            return _MEMBER_NO_OWNER if cited else MEMBER_OUT_OF_REACH
+            return _MEMBER_NO_OWNER
         if len(path) == 1:  # the owner is the module itself
             line = declared_line(parts, path[0], lines=lines, cache=cache, module_fallback=False)
             return _MEMBER_GONE if line is None else f"{'/'.join(parts)}:{line}"
@@ -4584,13 +4617,13 @@ class _DeclarationLookup:
         if _rule_family(parts[-1]) == "python":
             module = cache.once(_py_module, file, lines)
             if module is None:
-                return MEMBER_OUT_OF_REACH
+                return _Unread(None, "/".join(parts))
             answer = _py_member(lines, where, module, list(path[:-1]), path[-1], outside)
             answers = self._python_leads(parts, module, path, answer is None, cited)
         else:
             code, depths = cache.js_code_lines(file, lines), cache.once(_js_line_depths, file, lines)
             if depths is None:
-                return MEMBER_OUT_OF_REACH
+                return _Unread(None, "/".join(parts))
             answer = None
             if len(path) == 2 and not (cited and not _js_classes(code, depths, where, path[0])):
                 answer = _js_member(code, where, depths, path[0], path[1], outside)
@@ -4600,32 +4633,120 @@ class _DeclarationLookup:
                 return f"{'/'.join(parts)}:{answer[0]}"
             answers.append(_MEMBER_GONE)
         for base in outside:
-            answers.append(MEMBER_OUT_OF_REACH if base is None else _member_reached(
-                self._member(parts, (*base.split("."), path[-1]), cited=False)))
+            answers.append(_Unread(None, None) if base is None else _member_reached(
+                self._member(parts, (*base.split("."), path[-1]), cited=False), base, None))
         return _member_answer(answers)
 
-    def _in_module(self, parts: tuple[str, ...], module: str, path: tuple[str, ...]) -> str:
-        """The answer of the files a module names (`_resolve`), with no owner
-        when it names none the lookup reads. Each is resolved once."""
+    def _files_of(self, parts: tuple[str, ...], module: str) -> list[tuple[str, ...]]:
+        """The files a module names, each module of a file resolved once: by
+        a rename's rule (`_resolve`), else in a package of the source tree."""
         if (parts, module) not in self._modules:
-            self._modules[parts, module] = self._resolve(parts, module)
-        return _member_answer([self._member(f, path, cited=False) for f in self._modules[parts, module]])
+            self._modules[parts, module] = self._resolve(parts, module) or [
+                f for f in self._packaged(parts, module) if self._reads_cited(f)]
+        return self._modules[parts, module]
+
+    def _in_module(self, parts: tuple[str, ...], module: str, path: tuple[str, ...]) -> str | _Unread:
+        """The answer of the files a module names, no owner without any."""
+        return _member_answer([self._member(f, path, cited=False) for f in self._files_of(parts, module)])
+
+    def _packaged(self, parts: tuple[str, ...], module: str) -> list[tuple[str, ...]]:
+        """The files a package's module can be in a package the source tree
+        holds: one of the same repository, where a single folder has its name
+        (`_tree_packages`), else a copy installed in a folder at or above the
+        file, in `node_modules` (its `@types` package too) or a virtual
+        environment's `site-packages`. A TS/JS package's files are the ones
+        its package.json gives for the subpath, a build output's source for
+        one that is not there (skf-extract-public-api.py's rule), or the path
+        itself when it has no `exports` map. A module of Python's standard
+        library is never looked for."""
+        above = [parts[:end] for end in range(len(parts) - 1, -1, -1)]
+        if _rule_family(parts[-1]) == "python":
+            names = tuple(module.split("."))
+            if not all(names) or names[0] in sys.stdlib_module_names:
+                return []
+            held = self._tree_packages("python", names[0])
+            installed = [Path(p).relative_to(self.root).parts for folder in above for venv in (".venv", "venv")
+                         for lib in ("lib/python*", "Lib")
+                         for p in sorted(self.root.joinpath(*folder, venv).glob(f"{lib}/site-packages"))]
+            return [path for folder in held or installed for path in _python_module_paths((*folder, *names))]
+        if module.startswith((".", "/")):
+            return []
+        name = "/".join(module.split("/")[: 2 if module.startswith("@") else 1])
+        folders = self._tree_packages("tsjs", name)
+        if not folders:
+            types = "@types/" + name.removeprefix("@").replace("/", "__")
+            found = [self.root.joinpath(*folder, "node_modules", n).resolve()
+                     for folder in above for n in (name, types)]
+            folders = [f.relative_to(self.real_root).parts for f in dict.fromkeys(found)
+                       if f.is_relative_to(self.real_root) and (f / "package.json").is_file()]
+        return [path for folder in folders for path in self._package_paths(folder, module[len(name) + 1 :])]
+
+    def _package_paths(self, folder: tuple[str, ...], subpath: str) -> list[tuple[str, ...]]:
+        """The files a TS/JS package's folder gives for a subpath of it."""
+        if folder not in self._entries:
+            held: set[str] = set()
+            for at, folders, files in os.walk(self.root.joinpath(*folder)):
+                folders[:] = [f for f in folders if f != "node_modules" and not f.startswith(".")]
+                held.update(Path(at, f).relative_to(self.root).as_posix() for f in files)
+            try:
+                runner = _load_sibling_module("skf-extract-public-api.py", "skf_extract_public_api_entries")
+            except ImportError:
+                return []
+            entries, maps, _ = runner._js_package_entries(self.root, "/".join(folder), held, [])
+            self._entries[folder] = [(e["subpath"], e["file"]) for e in entries], bool(maps)
+        entries, mapped = self._entries[folder]
+        found = [tuple(file.split("/")) for at, file in entries if at == (f"./{subpath}" if subpath else ".")]
+        return found if found or mapped or not subpath else _tsjs_module_paths((*folder, *subpath.split("/")))
+
+    def _tree_packages(self, family: str, name: str) -> list[tuple[str, ...]]:
+        """The folder of the source tree's own package of that name: for
+        TS/JS the one whose package.json has it as `name`, for Python the one
+        that holds the package (a folder with an `__init__.py`, in no other
+        such folder). Empty when none or several have the name. Installed and
+        hidden folders are not walked."""
+        if self._packages is None:
+            self._packages = {}
+            inside: set[str] = set()  # the folders of a Python package, and those below one
+            for at, folders, files in os.walk(self.root):
+                folders[:] = [
+                    f for f in folders if f not in ("node_modules", "site-packages") and not f.startswith(".")]
+                here = Path(at).relative_to(self.root).parts
+                below = os.path.dirname(at) in inside
+                if below or here and "__init__.py" in files:
+                    inside.add(at)
+                    if not below:
+                        self._packages.setdefault(("python", here[-1]), []).append(here[:-1])
+                if "package.json" in files:
+                    try:
+                        manifest = json.loads(Path(at, "package.json").read_text(encoding="utf-8-sig"))
+                    except (OSError, ValueError):
+                        continue
+                    if isinstance(manifest, dict) and isinstance(manifest.get("name"), str):
+                        self._packages.setdefault(("tsjs", manifest["name"]), []).append(here)
+        found = self._packages.get((family, name), [])
+        return found if len(found) == 1 else []
 
     def _python_leads(
         self, parts: tuple[str, ...], module: _PyModule, path: tuple[str, ...], no_class: bool, cited: bool
-    ) -> list[str]:
+    ) -> list[str | _Unread]:
         """The answers for the owner a Python file imports: from each import
         that binds it, or, with no class and no import of it, from the file's
         star imports."""
         _, origins, _, bound = module
-        found = [_member_reached(self._from_python(parts, source, path[1:])) for source in origins.get(path[0], ())]
+        found = []
+        for source in sorted(origins.get(path[0], ())):
+            name = ".".join((source, *path[1:-1])).rpartition(".")[2]
+            held = ".".join((source, *path[1:-1])).removesuffix(name)
+            found.append(_member_reached(
+                self._from_python(parts, source, path[1:]), name, held.rstrip(".") or held or None, not cited))
         if found and no_class and path[0] in bound[None]:
-            found.append(MEMBER_OUT_OF_REACH)  # the file binds it another way too (`except: Base = make()`)
-        if not found and no_class and not cited:
+            # the file binds it another way too (`except: Base = make()`)
+            found.append(_Unread(path[0], None, not cited))
+        if not found and no_class:
             found = [self._from_python(parts, star[:-1] + path[0], path[1:]) for star in origins.get("*", ())]
         return found
 
-    def _from_python(self, parts: tuple[str, ...], source: str, rest: tuple[str, ...]) -> str:
+    def _from_python(self, parts: tuple[str, ...], source: str, rest: tuple[str, ...]) -> str | _Unread:
         """The answer for `rest` of what a Python file imports from `source`
         (`.base.Base` for `from .base import Base`): the longest start of it
         that names a module the lookup reads is that module, and what follows
@@ -4635,12 +4756,12 @@ class _DeclarationLookup:
         if not dots and any(".".join(names).startswith(f"{base}.") for base in _PY_BARE_BASES):
             return _MEMBER_GONE
         for end in range(len(names) - 1, -1 if dots else 0, -1):
-            answer = self._in_module(parts, dots + ".".join(names[:end]), tuple(names[end:]))
-            if self._modules[parts, dots + ".".join(names[:end])]:
-                return answer
+            module = dots + ".".join(names[:end])
+            if self._files_of(parts, module):
+                return self._in_module(parts, module, tuple(names[end:]))
         return _MEMBER_NO_OWNER
 
-    def _tsjs_leads(self, parts: tuple[str, ...], path: tuple[str, ...], cited: bool) -> list[str]:
+    def _tsjs_leads(self, parts: tuple[str, ...], path: tuple[str, ...], cited: bool) -> list[str | _Unread]:
         """The answers for the owner a TS/JS file does not declare: from each
         import that binds it, else each export list or `export default` that
         gives it, else the file's `export *` lines."""
@@ -4658,11 +4779,12 @@ class _DeclarationLookup:
         found = []
         for own, module in took:
             here = rest if own is None else (own, *rest)
+            base = name if own == "default" else ".".join(here[:-1]) or name
             if module is not None:
-                found.append(_member_reached(self._in_module(parts, module, here)))
+                found.append(_member_reached(self._in_module(parts, module, here), base, module, not cited))
             else:  # a name of the file's own; `import X = require()` gives none
-                found.append(MEMBER_OUT_OF_REACH if own is None else _member_reached(
-                    self._member(parts, here, cited=False)))
+                found.append(_Unread(name, None, not cited) if own is None else _member_reached(
+                    self._member(parts, here, cited=False), base, None, not cited))
         return found
 
     def _is_package_root(self, folder: tuple[str, ...], filenames: list[str]) -> bool:
@@ -5160,7 +5282,7 @@ def classify_stale(
     # above, and keeps every suspect fabricated
     aliased: dict[str, tuple[str, str]] = {}  # name -> (the rename's `file:line`, the chain-end `L`)
     suspect_declared: dict[str, list[str]] = {}
-    inherited: dict[str, str] = {}  # name -> `_DeclarationLookup.member`'s answer
+    inherited: dict[str, str | _Unread] = {}  # name -> `_DeclarationLookup.member`'s answer
     if suspects and lookup is not None:
         try:
             # a suspect is strict, and a cited module so named never settles
@@ -5181,7 +5303,7 @@ def classify_stale(
         # a member its class inherits is no fabricated one: the source declares
         # it in a base, or may, in a base the lookup does not read
         for item in results:
-            files = [] if "." not in item["name"] else suspects.get(item["name"], [])
+            files = suspects.get(item["name"], [])
             try:
                 answers = [a for a in (lookup.member(file, item["name"]) for file in files) if a is not None]
             except _LOOKUP_ERRORS:
@@ -5192,10 +5314,11 @@ def classify_stale(
         name = item["name"]
         if name in suspects:
             if name in inherited:
-                found_at = None if inherited[name] == MEMBER_OUT_OF_REACH else inherited[name]
-                item.update(
-                    fabricated=False, reason=STALE_DEFINED if found_at else STALE_UNCHECKED, defined_at=found_at,
-                )
+                found_at = inherited[name]
+                if isinstance(found_at, _Unread):
+                    item.update(fabricated=False, reason=STALE_UNCHECKED, unread_class=found_at._asdict())
+                else:
+                    item.update(fabricated=False, reason=STALE_DEFINED, defined_at=found_at)
             if name in aliased:
                 defined_at, local = aliased[name]
                 item.update(
@@ -5852,9 +5975,9 @@ class _InheritedMembers:
         self._lookup: _DeclarationLookup | None = None
         self._owners: dict[tuple[str, str], list[int | None]] = {}  # (file, class) -> the lines that declare it
 
-    def at(self, source_file: str, name: str, line: int) -> str | None:
-        """`file:line` of the declaration in another file, or
-        `MEMBER_OUT_OF_REACH`, when `line` declares the class of a dotted
+    def at(self, source_file: str, name: str, line: int) -> str | _Unread | None:
+        """`file:line` of the declaration in another file, or the `_Unread`
+        base, when `line` declares the class of a dotted
         name; None for any other line, for a member the cited file itself
         declares (its entry belongs at that line) and for one no base
         declares."""
@@ -5877,7 +6000,7 @@ class _InheritedMembers:
         except _LOOKUP_ERRORS:
             return None
         parts = _cited_parts(source_file)
-        return None if answer is None or answer.rpartition(":")[0] == "/".join(parts or ()) else answer
+        return None if isinstance(answer, str) and answer.rpartition(":")[0] == "/".join(parts or ()) else answer
 
 
 def verify(
@@ -5994,7 +6117,7 @@ def verify(
                     answer = inherited.at(sf, folded_to or name, line)
                     if answer is None:
                         stale.append(item)
-                    elif answer == MEMBER_OUT_OF_REACH:
+                    elif isinstance(answer, _Unread):
                         line_check_skipped += 1
         stale.sort(key=lambda s: (s["export_name"], s.get("source_file") or ""))
 

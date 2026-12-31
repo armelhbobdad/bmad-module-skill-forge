@@ -181,8 +181,10 @@ cites (never read; default `metadata.json`):
             `Stale documentation: {name}` at the line that documents the
             name, else `SKILL.md`. One whose `reason` is `unchecked`, or a
             dotted name's `defined`, is told to check and keep it, not to
-            remove it, with its `defined_at` when it has one. That line is one the --inventory result
-            records for the name when it records any (below). With
+            remove it, with its `defined_at` when it has one; one with an
+            `unread_class` is `Not checked by script: {name} (class not
+            read)`, and names that class. That line is one the --inventory
+            result records for the name when it records any (below). With
             --skill-dir, the text gives a line too: the
             first that writes it as an export, the first tier that holds
             the name winning: (1) its first origin in the documented
@@ -1804,6 +1806,34 @@ def _unchecked_star_gap(name: str, stars: list[dict], doc: str | None, mapped: l
         export=name)
 
 
+# How the title of each gap of a member of a class classify-stale could not read ends: build-result-context.py
+# counts them.
+UNREAD_CLASS_TITLE = " (class not read)"
+
+
+def _unread_class_gap(name: str, unread: dict, doc: str | None) -> dict:
+    """A documented member (`App.update`) that no class the check read declares, while its own class or one it
+    inherits from (`unread`, classify-stale's `unread_class`) was not read: the Medium gap that names that class."""
+    owner, _, member = name.rpartition(".")
+    base, module = unread.get("name"), unread.get("module")
+    named = f"`{base}`{f' of `{module}`' if module else ''}"
+    if base and unread.get("base") is not False:
+        why, holder = f"`{owner}` inherits from {named}, which the check could not read", named
+    elif base:
+        why = f"`{owner}` comes from {f'`{module}`' if module else 'a value'}, which the check could not read"
+        holder = named
+    elif module:
+        why, holder = f"the check could not parse `{module}`", f"`{owner}`"
+    else:
+        why, holder = f"`{owner}` inherits from an expression, which the check could not read", "that base"
+    at = doc or "SKILL.md"
+    return _gap(
+        "Medium", "stale-documentation", f"Not checked by script: {name}{UNREAD_CLASS_TITLE}", at,
+        f"Check that {holder} has `{member}`: {why}. When it has, the documentation at {at} stays; when it has not, "
+        f"correct `{name}` or remove it.",
+        issue=f"{_documents(doc, name)}, which the enumerated source API surface lacks; {why}", export=name)
+
+
 # How the title of each gap of a documented name a CommonJS reading lacks ends: build-result-context.py counts them.
 COMMONJS_TITLE = " (CommonJS export)"
 
@@ -1997,6 +2027,9 @@ def _stale_gaps(cov: dict, surface: dict | None, stale: object, scored: set[str]
                 records.append(_unchecked_star_gap(
                     name, through, doc, [s for s in mapped if (cited_path(s["file"]), s["statement"]) not in given]))
                 continue
+        if isinstance(item.get("unread_class"), dict) and "." in name:
+            records.append(_unread_class_gap(name, item["unread_class"], doc))
+            continue
         if item.get("reason") == "unchecked" or ("." in name and item.get("reason") == "defined"):
             # no reason to remove it: the source declares it, in a base of its class too, or no script could tell
             declared = item.get("defined_at")

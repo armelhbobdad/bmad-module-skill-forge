@@ -5761,7 +5761,7 @@ class TestAnInheritedMemberKeepsItsLine:
         assert lines["DropHandle.watch"] == lines["DropHandle"] == 10 and lines["UpdateHandle.watch"] == 7
         # `fix` moved `DropHandle.watch` to 7, the `watch` of `UpdateHandle`
         assert {e["export_name"]: e["source_line"] for e in fixed["entries"]} == lines
-        assert {s["export_name"]: s["definition_lines"] for s in report["stale"]}["DropHandle.watch"] == []
+        assert "DropHandle.watch" not in {s["export_name"] for s in report["stale"]}  # its base declares it
         assert self._audit(tmp_path / "a1", src, fixed) == ([], "CLEAN")
         changes, again, _ = self._update(tmp_path / "u2", src, self.NEW + "\n# a comment\n", fixed)
         assert changes == []
