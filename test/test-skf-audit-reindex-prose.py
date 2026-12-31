@@ -712,9 +712,9 @@ def test_a_clean_audit_says_how_many_entries_it_could_not_confirm() -> None:
     """At the skill's own commit no row is drift, so the score can be CLEAN with entries the audit read otherwise: the
     step warns with their count, the report's CLEAN sentence points at the note, and the docs and schema say it."""
     step = _flow(_slice(_read(STRUCTURAL_DIFF), "When `summary.read_differently` is above 0", "When `summary.no_source_file`"))
-    assert "The score leaves them out, so display the note and record their count for the envelope" in step
+    assert "The score leaves them out, so display the note and record that number as `{count}` for the envelope" in step
     assert ('run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "map_entries_not_confirmed: '
-            '{summary.read_differently}"`') in step
+            '{count}"`') in step
     report = _read(AUDIT / "references" / "report.md")
     assert ("(`{audit_commit_short}`){, but for the exports the **Read differently from the map** note of the Structural "
             "Drift section names, when it has that note}{;") in report

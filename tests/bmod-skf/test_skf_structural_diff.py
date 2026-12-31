@@ -1515,6 +1515,12 @@ class TestReadAtTheBaselinesOwnCommit:
         assert r["changed"] == [row for row in plain["changed"] if row["name"] in drift]
         assert r["summary"]["changed"] == len({row["name"] for row in r["changed"]})
 
+    def test_a_move_that_changes_nothing_else_stands_apart_too(self):
+        base = [_prov_entry(export_name="went", source_file="a.py", source_line=9)]
+        r = _audited(base, [_snap_export(name="went", file="b.py", line=2)], {"a.py", "b.py"})
+        assert r["changed"] == r["moved"] == []
+        assert [(row["read_as"], row["name"]) for row in r["read_differently"]] == [("moved", "went")]
+
     def test_an_entry_that_names_no_file_is_held_by_the_commit_as_a_whole(self):
         base = [*self.BASE, _prov_entry(export_name="nowhere", source_file=None, source_line=None)]
         for files, apart in (({"a.py", "b.py"}, True), (set(), False)):

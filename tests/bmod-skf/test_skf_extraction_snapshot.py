@@ -2140,6 +2140,17 @@ def test_a_file_git_was_told_not_to_look_at_proves_nothing(tmp_path, flag):
     assert snap["files_at_map_commit"] == ["b.ts"] and marked == [("old", "b.ts")]
 
 
+def test_a_status_git_cannot_give_proves_nothing(tmp_path):
+    """It prints no change then either: here an edit, and a setting only `git status` refuses."""
+    clone = tmp_path / CLONE
+    sha = _committed(clone, ONE)
+    _write(clone / "a.ts", "export const other = 1;\n")
+    _git(clone, "config", "status.relativePaths", "no-boolean")
+    said = subprocess.run(["git", "-C", str(clone), "status", "--porcelain"], capture_output=True, timeout=60)
+    assert said.returncode != 0 and said.stdout == b""
+    assert _names_build(clone, sha, ("a.ts",))[0]["files_at_map_commit"] == []
+
+
 def test_a_file_of_a_submodule_proves_nothing(tmp_path):
     """The commit holds the submodule's commit, not its files, and a repository can hide what changed in it."""
     clone = tmp_path / CLONE
