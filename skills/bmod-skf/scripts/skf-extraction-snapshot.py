@@ -188,12 +188,16 @@ build
                  "t1": N, "t1_low": N},
       "exports": [{"name", "type", "signature", "file", "line",
                    "confidence", "extraction_method", "ast_node_type",
-                   "source_library"?, "public"?}, ...],
+                   "declared"?, "source_library"?, "public"?}, ...],
       "public_surface": {"problem": "<why no surface was read>" | null,
                          "marked_not_public": N} | null,
       "relocations": [{"name", "file", "line"}, ...],   # relocate's
       "warnings": ["..."]
     }
+
+  `declared` stands on an export whose `signature` the runner cut, since its
+  line is too long: the `params` and `return_type` it read from the whole
+  line, both null when it read none. Nothing can read them out of a cut text.
 
   `ast_fallback_files` names the files read after an ast-grep failure (the
   `fallback` ones) when the runner ran; when it did not, it is
@@ -419,8 +423,8 @@ def _verifier():
 def _runner_rules():
     """skf-extract-public-api.py, for the rules it writes and reads a
     declaration's signature by."""
-    return _sibling("skf-extract-public-api.py", "_declaration_signature", "_file_language", "_read_text",
-                    "_split_top", "signature_parts")
+    return _sibling("skf-extract-public-api.py", "_joined_declaration", "_file_language", "_read_text",
+                    "_split_top", "CUT_MARK_RE", "cut_line", "signature_parts")
 
 
 def _source_root():
@@ -512,6 +516,8 @@ def _runner_export(export: dict) -> dict:
         "confidence": export.get("confidence") or "T1",
         "extraction_method": export.get("extraction_method") or "ast-grep",
         "ast_node_type": export.get("ast_node_type"),
+        **({"declared": {part: export.get(part) for part in ("params", "return_type")}}
+           if export.get("signature_cut") else {}),
     }
 
 
@@ -861,6 +867,12 @@ def _top_rows(text: str) -> tuple[list[str], list[int]]:
     return rows, [at for at, (_, depth) in enumerate(zip(rows, depths or [])) if depth == 0]
 
 
+def _said(signature: object) -> object:
+    """A signature less its spacing; of one the runner cut, the hash it gives of all of it."""
+    mark = _runner_rules().CUT_MARK_RE.search(signature) if isinstance(signature, str) else None
+    return mark[1] if mark else _sibling("skf-severity-classify.py", "_squash")._squash(signature)
+
+
 def _declaration(text: str | None, name: str, language: str) -> tuple[str, str] | None:
     """(the signature, less its spacing, of the one declaration of `name` at
     the top level of a TS/JS text, written as the runner writes one; the
@@ -877,12 +889,13 @@ def _declaration(text: str | None, name: str, language: str) -> tuple[str, str] 
     found = [at for at in top if opens.match(rows[at])]
     if len(found) != 1:
         return None
-    signature = runner._declaration_signature(rows, found[0], language)
+    signature, wide = runner._joined_declaration(rows, found[0], language)
     params, returned = runner.signature_parts(signature, language, name)
     if params is None or any(comment.count("(") != comment.count(")")  # which may close the list too early
                              for comment in re.findall(r"/\*.*?\*/", signature, re.S)):
         return None
-    squashed, returned = squash(signature), squash(returned or "")
+    squashed = _said(runner.cut_line(signature, opens.match(rows[found[0]]).end() - len(name), wide))
+    returned = squash(returned or "")
     function = re.match(r"(?:\w+\s+)*function\b", signature) is not None
     value = signature[opens.match(signature).end() if function else len(runner._split_top(signature, "=")[0]) + 1:]
     rest = re.sub(r"\A\s*(?:async\b\s*)?", "", value)
@@ -915,7 +928,8 @@ def _same_declarations(provenance: dict, pinned: _Pinned, source_root: Path, var
     reads a declaration cannot load: it proves nothing then, and the build
     goes on."""
     try:
-        runner, squash = _runner_rules(), _sibling("skf-severity-classify.py", "_squash")._squash
+        runner = _runner_rules()
+        _sibling("skf-severity-classify.py", "_squash")
     except SnapshotError:
         return []
     bases = {(item["name"], item["file"]): item["base"] for item in variants}
@@ -929,7 +943,7 @@ def _same_declarations(provenance: dict, pinned: _Pinned, source_root: Path, var
         then = _declaration(pinned.text(file), key[0], language)
         if then is not None and file not in today:
             today[file] = runner._read_text(source_root, file)
-        same[key] = then is not None and then[0] == squash(functions[key]) \
+        same[key] = then is not None and then[0] == _said(functions[key]) \
             and then == _declaration(today[file], key[0], language)
     return [{"name": name, "file": file} for (name, file), proven in same.items() if proven]
 
