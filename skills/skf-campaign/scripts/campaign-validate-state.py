@@ -182,7 +182,7 @@ def run(state_file: str, schema_file: str | None = None) -> int:
         _emit(
             {
                 "valid": False,
-                "errors": [{"field": "(schema)", "message": f"Schema not found at `{schema_path}`."}],
+                "errors": [{"field": "(schema)", "message": messages.quoted(f"Schema not found at `{schema_file or schema_path}`.")}],
                 "halt_reason": "state-invalid",
             }
         )
@@ -193,7 +193,7 @@ def run(state_file: str, schema_file: str | None = None) -> int:
         _emit(
             {
                 "valid": False,
-                "errors": [{"field": "(schema)", "message": f"Schema unreadable: {exc}"}],
+                "errors": [{"field": "(schema)", "message": messages.quoted(f"Schema unreadable: {exc}")}],
                 "halt_reason": "state-invalid",
             }
         )
@@ -204,7 +204,7 @@ def run(state_file: str, schema_file: str | None = None) -> int:
         _emit(
             {
                 "valid": False,
-                "errors": [{"field": "(file)", "message": f"State not found at `{state_path}`."}],
+                "errors": [{"field": "(file)", "message": messages.quoted(f"State not found at `{state_file}`.")}],
                 "halt_reason": "state-missing",
             }
         )

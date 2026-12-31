@@ -107,7 +107,7 @@ PLACEHOLDER_RE = re.compile(r"\{\{(\w+)\}\}")
 
 
 def _emit_error(message: str, code: str) -> None:
-    json.dump({"error": message, "code": code}, sys.stderr)
+    json.dump({"error": messages.quoted(message), "code": code}, sys.stderr)
     sys.stderr.write("\n")
 
 

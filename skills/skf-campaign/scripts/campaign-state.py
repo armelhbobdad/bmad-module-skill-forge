@@ -735,7 +735,7 @@ def _checked_pin(skill: dict, pin: str | None) -> None:
     if pin is None or skill["tier"] != "A" or _module(MANIFEST_SCRIPT).VERSION_RE.match(pin):
         return
     raise StateError(EXIT_INPUT, "input-invalid",
-                     f"`{skill['name']}` is Tier A with pin `{messages.quoted(pin)}`, which is no X.Y.Z version: brief-skill builds "
+                     f"`{skill['name']}` is Tier A with pin `{pin}`, which is no X.Y.Z version: brief-skill builds "
                      "a Tier A skill from a release version only (write it in full, such as `1.2.0` or `v1.2.0`, "
                      "or leave it empty for the latest release). Nothing was written.")
 
@@ -1573,7 +1573,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write(json.dumps({"error": messages.quoted(str(exc)), "code": exc.code, "errors": exc.errors}) + "\n")
         return exc.exit_code
     except OSError as exc:
-        sys.stderr.write(json.dumps({"error": f"Write failed: {exc}", "code": "write-failed", "errors": []}) + "\n")
+        sys.stderr.write(json.dumps({"error": messages.quoted(f"Write failed: {exc}"), "code": "write-failed", "errors": []}) + "\n")
         return EXIT_INPUT
     sys.stdout.write(json.dumps(result, separators=(",", ":")) + "\n")
     return 0

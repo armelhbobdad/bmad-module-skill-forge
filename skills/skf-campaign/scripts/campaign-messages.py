@@ -13,15 +13,18 @@ prints is shown, and in part logged.
                      without_login of skf-source-root.py. Any other value
                      comes back as it is.
   quoted(text)       a message that quotes what somebody typed, without the
-                     logins in it: in_message of skf-source-root.py.
+                     logins in it: in_message of skf-source-root.py. A key
+                     behind a `?` stays, but in an address given as `known`,
+                     a pair (as it was written, address of it).
   load_yaml(text)    yaml.safe_load, whose error gives what is wrong and in
                      which line, in the words of yaml_problem of
                      skf-resolve-authoritative-files.py: PyYAML's own
                      message quotes the line, a tag or an alias.
 
 Without those helpers beside them (a partial install), address and quoted
-leave out all that stands before an `@`, and load_yaml gives the number of
-the line alone, so no message is lost.
+leave out what stands between `://` and an `@` and a `<user>:<password>@`,
+address the `?...` and the `#...` too, and load_yaml gives the number of the
+line alone, so no message is lost.
 """
 
 from __future__ import annotations
@@ -41,6 +44,11 @@ sys.dont_write_bytecode = True
 SHARED_SCRIPTS = Path(__file__).resolve().parent.parent.parent / "bmod-skf" / "scripts"
 ADDRESS_SCRIPT = "skf-source-root.py"
 BRIEF_SCRIPT = "skf-resolve-authoritative-files.py"
+# An address that was given as a file: a Path keeps one slash of its `//`, a backslash on Windows, two in a repr.
+_AS_PATH_RE = re.compile(r"\b((?:https?|ftps?):)[\\/]{1,2}(?=[^\s'\"`<>/?#\\]+@)", re.IGNORECASE)
+# The logins the partial install knows. `git@` is none, nor are a drive, a port, `npm:@scope` and `https://<host>/@user`.
+_LOGIN_RE = re.compile(r"(?<=://)(?!git@)[^\s'\"`<>/?#]*@|(?<![^\s'\"`<>/])(?![A-Za-z]:[\\/])[^\s'\"`<>/:@]+:(?!//|\d+/)"
+                       r"[^\s'\"`<>]*[^\s'\"`<>/]@")
 
 
 @functools.cache
@@ -51,24 +59,23 @@ def _helper(name: str) -> Any:
     return module
 
 
-def _before_at_left_out(text: str) -> str:
-    return re.sub(r"[^\s'\"`<>]+@", "", text)
-
-
 def address(value: Any) -> Any:
     if not isinstance(value, str):
         return value
     try:
         return _helper(ADDRESS_SCRIPT).without_login(value, page=False)
     except Exception:  # noqa: BLE001 - nothing about the form of an address stops a campaign
-        return _before_at_left_out(value)
+        return re.split("[?#]", _LOGIN_RE.sub("", value), maxsplit=1)[0]
 
 
-def quoted(text: str) -> str:
+def quoted(text: str, *known: tuple[str, str]) -> str:
+    text = _AS_PATH_RE.sub(r"\1//", text)
     try:
-        return _helper(ADDRESS_SCRIPT).in_message(text)
+        return _helper(ADDRESS_SCRIPT).in_message(text, *known)
     except Exception:  # noqa: BLE001 - as above
-        return _before_at_left_out(text)
+        for written, clean in known:
+            text = text.replace(written, clean)
+        return _LOGIN_RE.sub("", text)
 
 
 def load_yaml(text: str) -> Any:

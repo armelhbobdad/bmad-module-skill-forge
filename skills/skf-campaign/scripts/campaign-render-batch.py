@@ -123,7 +123,7 @@ qb = _shared("skf-quick-batch.py")
 
 
 def _err(message: str, code: str, exit_code: int, **extra: Any) -> int:
-    payload: Dict[str, Any] = {"error": message, "code": code}
+    payload: Dict[str, Any] = {"error": messages.quoted(message), "code": code}
     payload.update(extra)
     json.dump(payload, sys.stderr)
     sys.stderr.write("\n")
@@ -264,9 +264,16 @@ def join_results(batch_map: Dict[str, Any], batch_summary: Dict[str, Any]) -> Di
     for entry in batch_map.get("lines") or []:
         result = by_batch.get(entry["batch"])
         if result is not None and result.get("target") != entry["target"]:
+            built, mapped = messages.address(result.get("target")), messages.address(entry["target"])
+            if built == mapped:
+                holder = "summary" if mapped == entry["target"] else "map"
+                raise ValueError(
+                    f"batch {entry['batch']} is `{mapped}` in the summary and in the map, but the address in the {holder} "
+                    "holds a login or a key, which is left out here: take it out of the campaign brief and build the batch again"
+                )
             raise ValueError(
-                f"batch {entry['batch']} is `{messages.address(result.get('target'))}` in the summary but "
-                f"`{messages.address(entry['target'])}` in the map: the summary belongs to another batch file"
+                f"batch {entry['batch']} is `{built}` in the summary but "
+                f"`{mapped}` in the map: the summary belongs to another batch file"
             )
         row: Dict[str, Any] = {
             "skill": entry["skill"],

@@ -112,6 +112,8 @@ CAPSTONE_SUFFIX = "-campaign"
 ALTERNATE_SUFFIX = "-capstone"
 # What a refused address is followed by when the message does not show it as it was typed.
 LOGIN_LEFT_OUT = ". It was given with a login or a key, which is left out here: give the address without it"
+# A login that the shared rule does not read in a refused address: behind a slip in its `://`, or with no path after it.
+SLIP_RE = re.compile(r"\A((?:[A-Za-z][\w+.-]+(?::/|//)|//)/*)(?!git@)[^\s/?#]+(?:@|%40)|\A[^\s/?#:]+:[^\s/?#]*@(?=[\w.-]*\.[A-Za-z])")
 # An owner or repository segment of a GitHub URL.
 SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
@@ -134,6 +136,12 @@ _FRONTMATTER = _shared("skf-validate-frontmatter.py")
 MAX_NAME = _FRONTMATTER.MAX_SKILL_NAME_LENGTH
 
 
+def _shown(repo_url: str) -> str:
+    """A refused `repo_url` as its message shows it. A login escapes in a relative path alone (`./ada:...@github.com/a/b`)."""
+    clean = messages.address(repo_url)
+    return clean if clean != repo_url else SLIP_RE.sub(lambda slip: slip[1] or "", repo_url)
+
+
 def canonical_repo_url(repo_url: str) -> Tuple[Optional[str], Optional[str]]:
     """(`https://github.com/<owner>/<repo>`, None) for a GitHub repository, else (None, why not).
 
@@ -141,7 +149,7 @@ def canonical_repo_url(repo_url: str) -> Tuple[Optional[str], Optional[str]]:
     (`git@github.com:o/r` or `ssh://git@github.com/o/r`) and `owner/repo`.
     """
     url = repo_url.strip()
-    repo_url = messages.address(repo_url)  # from here on it is only quoted
+    repo_url = _shown(repo_url)  # from here on it is only quoted
     ssh = re.match(r"^(?:ssh://)?git@([^:/\s]+)[:/](.*)$", url)
     if ssh:
         host, path = ssh.group(1), ssh.group(2)
@@ -265,8 +273,8 @@ class _Collector:
             return
         canonical, problem = canonical_repo_url(repo_url)
         if canonical is None:
-            left_out = "" if messages.address(repo_url) == repo_url else LOGIN_LEFT_OUT
-            self.error(where, problem + left_out)
+            whole = _shown(repo_url) == repo_url and messages.quoted(problem) == problem
+            self.error(where, problem if whole else problem + LOGIN_LEFT_OUT)
             return
         target["repo_url"] = canonical
         if not name:
@@ -422,7 +430,7 @@ def _read(path: str) -> tuple:
 
 
 def _fail(code: str, message: str) -> int:
-    json.dump({"error": message, "code": code}, sys.stderr)
+    json.dump({"error": messages.quoted(message), "code": code}, sys.stderr)
     sys.stderr.write("\n")
     return 2
 

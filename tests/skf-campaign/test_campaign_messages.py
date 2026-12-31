@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import pathlib
 import shutil
 import sys
@@ -88,6 +89,16 @@ def _brief(url, **fields) -> dict:
         (KEY, CLEAN, "names no repository"),
         (f"https://git.acme.com/a/b?token={SECRET}", "https://git.acme.com/a/b", "is not on GitHub"),
         (f"{CLEAN}/tree/x?token={SECRET}", f"{CLEAN}/tree/x", "names a path inside a repository"),
+        # A slip in the address, which the shared rule does not read as one.
+        (f"https:/ada:{SECRET}@github.com/a/b", "https:/github.com/a/b", "does not say which host"),
+        (f"https:/{SECRET}@github.com/a/b", "https:/github.com/a/b", "does not say which host"),
+        (f"https//ada:{SECRET}@github.com/a/b", "https//github.com/a/b", "does not say which host"),
+        (f"//ada:{SECRET}@github.com/a/b", "//github.com/a/b", "does not say which host"),
+        (f"file://ada:{SECRET}@github.com/a/b", "file://github.com/a/b", "is no GitHub URL"),
+        (f"https://ada:{SECRET}%40github.com/a/b", CLEAN, "is not on GitHub"),
+        (f"ada:{SECRET}@github.com", "github.com", "is not on GitHub"),
+        # The message loses the login, not the address alone.
+        (f"git clone {LOGIN}", f"git clone {CLEAN}", "is no GitHub URL"),
     ],
 )
 def test_a_refused_address_is_shown_without_its_login(tmp_path, call, typed, shown, reason):
@@ -112,6 +123,14 @@ def test_a_refused_address_is_shown_without_its_login(tmp_path, call, typed, sho
                                    "read GitHub repositories only"),
         ("https://github.com/a/b?tab=readme", "`repo_url` `https://github.com/a/b?tab=readme` names no repository (use a "
                                               "GitHub URL or `owner/repo`)"),
+        ("https://github.com/a/b@1.2.0", "`repo_url` `https://github.com/a/b@1.2.0` names no repository (use a GitHub URL "
+                                         "or `owner/repo`)"),
+        ("a/b@1.2.0", "`repo_url` `a/b@1.2.0` names no repository (use a GitHub URL or `owner/repo`)"),
+        ("npm:lodash@4.17.21", "`repo_url` `npm:lodash@4.17.21` is not on GitHub: the pin and provenance stages read "
+                               "GitHub repositories only"),
+        ("@acme/web", "`repo_url` `@acme/web` names no repository (use a GitHub URL or `owner/repo`)"),
+        ("ssh:/git@github.com/a/b", "`repo_url` `ssh:/git@github.com/a/b` does not say which host it is on: give the "
+                                    "address with its `https://`, or `owner/repo` for a repository on github.com"),
     ],
 )
 def test_a_refused_address_with_no_login_reads_as_before(tmp_path, call, typed, message):
@@ -130,6 +149,58 @@ def test_an_address_in_another_field_is_shown_without_its_login(tmp_path, call, 
         code, out, _ = call("parse-manifest", *argv)
         assert code == 1 and SECRET not in out, argv
         assert "github.com/a/b" in json.loads(out)["errors"][0]["message"], argv
+
+
+# --- an address given as a file -------------------------------------------------
+
+AS_FILE = f"https://ada:{SECRET}@files.acme.com/x/"
+FILES = {
+    "parse-manifest": [("m.txt",), ("--brief", "brief.yaml"), ("--stack-name", "state.yaml")],
+    "deps": [("--state-file", "state.yaml", "--compute")],
+    "provenance": [("--state-file", "state.yaml", "--brief-file", "brief.yaml")],
+    "validate-pins": [("--state-file", "state.yaml", "--brief-file", "brief.yaml")],
+    "validate-state": [("--state-file", "state.yaml", "--schema-file", "schema.json")],
+    "render-batch": [("--state-file", "state.yaml", "--brief-file", "brief.yaml"), ("--record", "sum.json", "--map", "map.json"),
+                     ("--record", "batch.jsonl", "--map", "map.json")],
+    "render-kickoff": [("--state-file", "state.yaml", "--brief-file", "brief.yaml", "--skill", "b", "--template", "template.md")],
+    "report": [("--state-file", "state.yaml", "--template-file", "template.md", "--output-file", "report.md"),
+               ("--state-file", "state.yaml", "--template-file", "template.md", "--output-file", "out.md",
+                "--context-file", "context.json")],
+    "quality-gate": [("check", "--hard", "zero-critical-high", "--soft-target", "90", "--soft-fallback", "80", "--brief-file",
+                      "brief.yaml"),
+                     ("resolve", "--state-file", "state.yaml", "--brief-file", "brief.yaml", "--skill", "b"),
+                     ("record", "--skill", "b", "--result", "result.txt")],
+    "state": [("init", "--state-file", "new.yaml", "--targets-file", "targets.json", "--name=demo", "--soft-target", "90",
+               "--soft-fallback", "80", "--brief-out", "out.yaml", "--brief-template", "template.yaml"),
+              ("set-skill", "--state-file", "state.yaml", "--skill", "b", "--pin", "1.2.0", "--brief-file", "brief.yaml"),
+              ("apply-pins", "--state-file", "state.yaml", "--results-file", "results.json"),
+              ("apply-provenance", "--state-file", "state.yaml", "--results-file", "results.json"),
+              ("apply-batch", "--state-file", "state.yaml", "--start", "--map-file", "map.json")],
+}
+WRITTEN = {"report.md", "out.md", "context.json", "new.yaml", "out.yaml"}
+
+
+@pytest.mark.parametrize("script, argv, at", [
+    pytest.param(name, argv, at, id=f"{name}-{argv[0]}-{word}")
+    for name, calls in FILES.items() for argv in calls for at, word in enumerate(argv)
+    if pathlib.PurePath(word).suffix and not word[0].isdigit()])
+def test_an_address_given_as_a_file_is_named_without_its_login(tmp_path, call, script, argv, at):
+    """A script says that the file is not there, or that it could not be written, in the words of the system too."""
+    word = argv[at]
+    if word in WRITTEN:
+        if os.name == "nt":
+            pytest.skip("no file there can be named `https:`, which makes the write fail")
+        (tmp_path / "https:").write_text("x", encoding="utf-8")
+    texts = {"m.txt": "b,a/b,A,\n", "template.md": "x\n", "template.yaml": _brief(CLEAN), "targets.json": json.dumps(TARGETS),
+             "schema.json": "{}", "state.yaml": _state(), "brief.yaml": _brief(CLEAN), "batch.jsonl": "", "result.txt": "x"}
+    for name in {*argv} - WRITTEN - {word}:
+        if pathlib.PurePath(name).suffix and not name[0].isdigit():
+            _write(tmp_path, name, texts.get(name, json.dumps({"lines": [], "results": []})))
+    code, out, err = call(script, *argv[:at], AS_FILE + word, *argv[at + 1:])
+    assert SECRET not in out + err
+    assert code or word == "context.json"
+    said = json.loads(err)["error"] if err else json.loads(out)["errors"][0]["message"]
+    assert "https://files.acme.com/x" in said, said
 
 
 # --- broken YAML --------------------------------------------------------------
@@ -273,8 +344,47 @@ def test_the_provenance_results_hold_the_address_without_its_login(tmp_path, cap
     assert f"repos/a/{repo}" in asked[0]
 
 
+@pytest.mark.parametrize("url, pair, asked_for, shown", [
+    (KEY, ("a", "b"), f"a/b?token={SECRET}", "a/b"), (f"https://github.com/a?token={SECRET}/y", (None, None), f"a?token={SECRET}/y",
+                                                     "<owner>/<repo>")])
+def test_what_gh_says_of_an_address_is_shown_without_its_key(tmp_path, capsys, url, pair, asked_for, shown):
+    """gh quotes the URL it asked for when the connection fails, and says nothing at all when it is stopped."""
+    _write(tmp_path, "brief.yaml", _brief(url))
+    _write(tmp_path, "state.yaml", _state())
+    refused = 'Get "https://api.github.com/repos/{}": proxyconnect tcp: connection refused'
+    for first, stderr, said in (
+        (True, "", f"gh api repos/{shown} failed"), (True, refused.format(asked_for), refused.format(shown)),
+        (False, "", "could not resolve commit for ref 'main'"),
+        (False, refused.format(f"{asked_for}/commits/main"), refused.format(f"{shown}/commits/main")),
+    ):
+        asked = []
+
+        def runner(argv):
+            asked.append(next(word for word in argv if word.startswith("repos/")))
+            return (1, "", stderr) if first or len(asked) > 1 else (0, "main\n", "")
+
+        assert _load("campaign-provenance").run(str(tmp_path / "state.yaml"), str(tmp_path / "brief.yaml"), runner) == 1
+        out = capsys.readouterr().out
+        assert SECRET not in out
+        result = json.loads(out)["results"][0]
+        assert result["error"] == said and (result["owner"], result["repo"]) == pair
+        assert asked == [f"repos/{asked_for}", f"repos/{asked_for}/commits/main"][:1 if first else 2]
+
+
+def test_a_repository_named_with_a_key_is_still_found(tmp_path, capsys):
+    _write(tmp_path, "brief.yaml", _brief(KEY))
+    _write(tmp_path, "state.yaml", _state())
+    answers = {f"repos/a/b?token={SECRET}": "main\n", f"repos/a/b?token={SECRET}/commits/main": "c0ffee\n"}
+    code = _load("campaign-provenance").run(str(tmp_path / "state.yaml"), str(tmp_path / "brief.yaml"),
+                                            lambda argv: (0, answers[next(word for word in argv if word in answers)], ""))
+    out = capsys.readouterr().out
+    assert code == 0 and SECRET not in out
+    assert (json.loads(out)["results"][0]["commit_sha"], json.loads(out)["results"][0]["status"]) == ("c0ffee", "accessible")
+
+
 @pytest.mark.parametrize("url, said", [
     (f"https://ada:{SECRET}@github.com/a", "Could not parse owner/repo from 'https://github.com/a'"),
+    (f"https://github.com/a?token={SECRET}", "Could not parse owner/repo from 'https://github.com/a'"),
     (f"ada:{SECRET}@gitserver/a/b", "Cannot tell which host 'gitserver/a/b' is on"),
 ])
 def test_an_address_provenance_cannot_look_up_is_shown_without_its_login(tmp_path, capsys, url, said):
@@ -287,8 +397,24 @@ def test_an_address_provenance_cannot_look_up_is_shown_without_its_login(tmp_pat
     assert json.loads(out)["results"][0]["error"].startswith(said), out
 
 
-def test_a_batch_summary_of_another_file_names_no_login(tmp_path, call):
-    line = {"batch": 1, "skill": "b", "target": LOGIN, "line": LOGIN}
+@pytest.mark.parametrize("url", [LOGIN, KEY])
+@pytest.mark.parametrize("holder", ["map", "summary"])
+def test_a_batch_summary_that_differs_by_a_login_says_so(tmp_path, call, url, holder):
+    """Quick Skill writes its summary without the login; an older one can hold it where the map does not."""
+    target, built = (url, CLEAN) if holder == "map" else (CLEAN, url)
+    line = {"batch": 1, "skill": "b", "target": target, "line": target}
+    _write(tmp_path, "map.json", json.dumps({"batch_file": "o", "lines": [line], "skipped_by_directive": []}))
+    _write(tmp_path, "sum.json", json.dumps({"results": [{"batch": 1, "target": built, "status": "success"}]}))
+    code, out, err = call("render-batch", "--record", "sum.json", "--map", "map.json")
+    assert code == 2 and SECRET not in out + err
+    assert json.loads(err) == {"code": "SUMMARY_MISMATCH", "error": (
+        f"batch 1 is `{CLEAN}` in the summary and in the map, but the address in the {holder} holds a login or a key, which is left "
+        "out here: take it out of the campaign brief and build the batch again")}
+
+
+@pytest.mark.parametrize("url", [LOGIN, KEY])
+def test_a_batch_summary_of_another_file_names_no_login(tmp_path, call, url):
+    line = {"batch": 1, "skill": "b", "target": url, "line": url}
     _write(tmp_path, "map.json", json.dumps({"batch_file": "o", "lines": [line], "skipped_by_directive": []}))
     other = f"https://ada:{SECRET}@github.com/x/y"
     _write(tmp_path, "sum.json", json.dumps({"results": [{"batch": 1, "target": other, "status": "success"}]}))
@@ -320,6 +446,18 @@ def test_the_directive_notice_holds_no_login(tmp_path, call):
     result = json.loads(out)
     assert [(u["line"], u["text"]) for u in result["unparsed"]] == [(2, f"({CLEAN})"), (4, f"{CLEAN}: soft_target 80")]
     assert f"Quality Overrides line 4 not parsed: {CLEAN}: soft_target 80" in result["directive_notice"]
+
+
+def test_the_reason_of_a_skipped_skill_holds_no_login(tmp_path, call):
+    """step-06 logs it, and the batch map carries it into the state and the campaign report."""
+    _write(tmp_path, "state.yaml", _state("B"))
+    _write(tmp_path, "brief.yaml", _brief(CLEAN))
+    _write(tmp_path, "directive.md", f"## Skip List\n- b (broken, see {LOGIN}/issues/1)\n")
+    _, out, _ = call("quality-gate", "resolve", "--state-file", "state.yaml", "--skill", "b", "--directive-file", "directive.md")
+    assert json.loads(out)["skip_reason"] == f"broken, see {CLEAN}/issues/1"
+    code, out, err = call("render-batch", *BOTH, "--directive-file", "directive.md", "--output", "o.txt", "--map", "map.json")
+    assert code == 0 and SECRET not in out + err + (tmp_path / "map.json").read_text(encoding="utf-8")
+    assert f"broken, see {CLEAN}/issues/1" in (tmp_path / "map.json").read_text(encoding="utf-8")
 
 
 GATE = ("quality-gate", "check", "--soft-target", "90", "--soft-fallback", "80", "--hard", LOGIN)
@@ -359,7 +497,8 @@ def test_a_batch_names_a_skill_whose_name_is_no_text(tmp_path, call):
 
 
 def test_a_path_in_an_error_reads_as_before(tmp_path, call):
-    for path in ("/home/ada@corp.com/x/state.yaml", "node_modules/@acme/web@1.2.0/state.yaml", "C:/Users/ada@corp.com/state.yaml"):
+    for path in ("/home/ada@corp.com/x/state.yaml", "node_modules/@acme/web@1.2.0/state.yaml", "C:/Users/ada@corp.com/state.yaml",
+                 "C:\\Users\\ada@corp.com/_bmad-output/state.yaml", "d:\\ada@corp.com/state.yaml", "D:ada/ada@corp.com/state.yaml"):
         assert json.loads(call("deps", "--state-file", path, "--compute")[2])["error"] == f"State file not found: {path}"
 
 
@@ -376,7 +515,16 @@ def test_a_refused_pin_names_no_login(tmp_path, call):
 def test_an_address_without_a_login_and_any_other_value_stay():
     for value in (CLEAN, "a/b", "git@github.com:a/b", "https://github.com/a/b?tab=readme", "", None, 3, ["a"]):
         assert messages.address(value) == value
-    assert messages.quoted("`git@github.com:a/b` and npm:@acme/web stay") == "`git@github.com:a/b` and npm:@acme/web stay"
+    for text in ("`git@github.com:a/b` and npm:@acme/web stay", "https:/files.acme.com/@ada and http:\\x stay"):
+        assert messages.quoted(text) == text
+    assert messages._helper("skf-source-root.py") is messages._helper("skf-source-root.py"), "read once, not for every message"
+
+
+@pytest.mark.parametrize("slashes", ["/", "\\", "\\\\"])
+def test_an_address_that_a_path_shortened_loses_its_login(slashes):
+    """A Path writes `https://` with one slash, one backslash on Windows, and an error of the system doubles that one."""
+    typed = slashes.join(("https:", f"ada:{SECRET}@files.acme.com", "x"))
+    assert messages.quoted(f"No such file: '{typed}'") == f"No such file: 'https://files.acme.com{slashes}x'"
 
 
 def test_a_partial_install_keeps_the_message_and_leaves_the_login_out(tmp_path):
@@ -384,8 +532,15 @@ def test_a_partial_install_keeps_the_message_and_leaves_the_login_out(tmp_path):
     folder.mkdir(parents=True)
     shutil.copy2(SCRIPTS / "campaign-messages.py", folder)
     alone = _load("campaign-messages", folder)
-    assert alone.address(LOGIN) == "github.com/a/b" and alone.address(None) is None
-    assert alone.quoted(f"see `{LOGIN}` here") == "see `github.com/a/b` here"
+    assert alone.address(None) is None
+    for typed in (LOGIN, KEY, f"https://{SECRET}@github.com/a/b", f"https://ada:x/{SECRET}@github.com/a/b", f"{CLEAN}#{SECRET}"):
+        assert alone.address(typed) == CLEAN
+    assert alone.address(f"ada:{SECRET}@github.com/a/b") == "github.com/a/b"
+    assert alone.quoted(f"see `{LOGIN}` here") == f"see `{CLEAN}` here"
+    assert alone.quoted(f"gh api repos/a/b?token={SECRET} failed", (f"a/b?token={SECRET}", "a/b")) == "gh api repos/a/b failed"
+    for text in ("npm:@acme/web and https://medium.com/@ada/x", "State file not found: /home/ada@corp.com/x/state.yaml",
+                 "git@github.com:a/b", "ssh://git@github.com/a/b", "C:\\Users\\ada@corp.com/x", "http://localhost:8080/a@b"):
+        assert alone.quoted(text) == alone.address(text) == text
     for text, problem in ((BROKEN_BRIEF, "it cannot be read at line 4"), (f"a: 1\nb: !{LOGIN} x", "it cannot be read at line 2"),
                           ("a: \x07", "it cannot be read")):
         with pytest.raises(yaml.YAMLError) as caught:

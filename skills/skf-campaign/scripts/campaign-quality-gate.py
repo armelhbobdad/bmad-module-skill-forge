@@ -215,7 +215,7 @@ def parse_directive(text: str) -> dict[str, Any]:
         rest = match.group(2).strip()
         if rest.startswith("(") and rest.endswith(")"):
             rest = rest[1:-1]
-        skip[match.group(1)] = re.sub(r"^\W+", "", rest).strip() or None
+        skip[match.group(1)] = messages.quoted(re.sub(r"^\W+", "", rest).strip()) or None
 
     for lineno, entry in sections.get("quality overrides", []):
         first = entry.split(None, 1)[0].rstrip(":=").lower()
