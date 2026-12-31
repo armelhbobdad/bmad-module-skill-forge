@@ -5732,6 +5732,10 @@ def _namespace_package(folder: str, name: str, listed: str = "") -> dict[str, st
             f"{folder}/rel.py": "class Rel:\n    pass\n"}
 
 
+_QUICK_UNREAD = ("passes on names from a module quick mode does not read: pass that module as an entry too, or read it "
+                 "by eye")
+
+
 @needs_ast_grep
 class TestAPackageThatImportsItselfByName:
     """A Python package names its own modules by any trailing run of its folders, in full mode as in quick mode. 14.6.4
@@ -5827,12 +5831,95 @@ class TestAPackageThatImportsItselfByName:
     @pytest.mark.parametrize("folder, name", [("acme", "acme"), ("ruam/yaml", "ruam.yaml"), ("src/ruam/yaml", "ruam.yaml"),
                                               ("cloud/cloud", "cloud.cloud")])
     def test_quick_mode_follows_the_star_import(self, tmp_path, capsys, folder, name) -> None:
-        """One star import deep, in a namespace package as in a plain one: main.py's own star gives nothing here."""
+        """The star imports of the __init__.py are read, in a namespace package as in a plain one. The one of main.py is
+        not, and the result says so: `dump` is missing."""
         code, out = self._follow(tmp_path, capsys, folder, _namespace_package(folder, name))
-        assert (code, out["warnings"]) == (0, ["no manifest content provided; metadata will be empty"])
+        assert code == 0
+        assert out["followed"] == [f"{folder}/main.py"]
+        assert self._unlisted(out) == [(f"{folder}/main.py", 1, f"from {name}.more import *", None)]
+        assert out["warnings"][1:] == [f"{folder}/main.py line 1: `from {name}.more import *` {_QUICK_UNREAD}"]
         assert {e["name"]: e.get("defined_in") for e in out["exports"]} == {
             "load": f"{folder}/main.py", "N": f"{folder}/nodes.py", "Deep": f"{folder}/deep/impl.py",
             "Rel": f"{folder}/rel.py"}
+
+    @pytest.mark.parametrize("top", ["foo", "src/foo", "foo/foo", "packages/foo/foo"])
+    @pytest.mark.parametrize("statement", ["from foo.foo import Native", "from foo.foo import *"], ids=["name", "star"])
+    def test_a_compiled_module_named_like_its_package(self, tmp_path, capsys, top, statement) -> None:
+        """`foo.foo` has no file here. In a project folder `foo` it is the package's own path too, but an import of the
+        package itself is no sign that its name is `foo.foo`: `foo.client` stays its module, wherever it is imported."""
+        files = {f"{top}/__init__.py": f"{statement}\nfrom foo.client import Client\nfrom foo.api import *\n",
+                 f"{top}/foo.pyx": "", f"{top}/client.py": "class Client:\n    pass\n",
+                 f"{top}/api.py": "from foo.foo import _impl\nfrom foo.errors import FooError\n",
+                 f"{top}/errors.py": "class FooError:\n    pass\n"}
+        out = _full(capsys, _tree(tmp_path / "full", files))[1]
+        assert {n: f for n, (f, _, _) in _public(out).items()} == {
+            "Client": f"{top}/client.py", "FooError": f"{top}/errors.py"}
+        star = statement.endswith("*")
+        assert out["warnings"] == ([f"{top}/__init__.py line 1: `{statement}` {_NO_FILE}"] if star else [])
+        out = self._follow(tmp_path, capsys, top, files)[1]
+        assert {e["name"]: e["defined_in"] for e in out["exports"]} == {
+            **({} if star else {"Native": None}), "Client": f"{top}/client.py"}
+        assert self._unlisted(out) == ([(f"{top}/__init__.py", 1, statement, None)] if star else [])
+
+    @pytest.mark.parametrize("top", ["tab", "src/tab", "tab/tab", "packages/tab/tab"])
+    def test_a_module_that_was_not_fetched_is_named_from_the_listing(self, tmp_path, capsys, top) -> None:
+        """Brief Skill fetches the entry file alone: the file of `tab.tab` stands in the listing only."""
+        entry = {f"{top}/__init__.py": "from tab.tab import tabulate\nfrom tab.version import V\n"}
+        out = self._follow(tmp_path, capsys, top, entry, f"{top}/tab.py", f"{top}/version.py")[1]
+        assert {e["name"]: e["defined_in"] for e in out["exports"]} == {"tabulate": None, "V": None}
+        assert out["reexport_files"] == [f"{top}/tab.py", f"{top}/version.py"]
+
+    @pytest.mark.parametrize("folder, inits, followed", [
+        ("pkg/sub", ["pkg"], False), ("src/pkg/sub", ["src/pkg"], False), ("pkg/a/b/sub", ["pkg", "pkg/a", "pkg/a/b"], False),
+        ("pkg/a/b/sub", ["pkg", "pkg/a/b"], True), ("goo/pkg/sub", ["goo/pkg"], True),
+    ], ids=["plain", "plain-in-src", "plain-deep", "a-folder-without-an-init", "namespace"])
+    def test_how_deep_quick_mode_follows(self, tmp_path, capsys, folder, inits, followed) -> None:
+        """A package all of whose folders hold an __init__.py is followed as in 14.6.4: the star import of a subpackage's
+        __init__.py by the full name is named, not read."""
+        name = folder.removeprefix("src/").replace("/", ".")
+        files = {f"{i}/__init__.py": "" for i in inits}
+        files[f"{inits[0]}/__init__.py"] = "from .{} import *\n".format(folder.removeprefix(inits[0] + "/").replace("/", "."))
+        files |= {f"{folder}/__init__.py": f"from {name}.mod import *\n\n\nclass Top:\n    pass\n",
+                  f"{folder}/mod.py": "class One:\n    pass\n"}
+        out = self._follow(tmp_path, capsys, inits[0], files)[1]
+        assert [e["name"] for e in out["exports"]] == (["Top", "One"] if followed else ["Top"])
+        assert out["followed"] == [f"{folder}/__init__.py", *([f"{folder}/mod.py"] if followed else [])]
+        assert self._unlisted(out) == ([] if followed else [(f"{folder}/__init__.py", 1, f"from {name}.mod import *", None)])
+
+    @pytest.mark.parametrize("folder, name", [("pkg", "pkg"), ("src/pkg", "pkg"), ("goo/pkg", "goo.pkg")])
+    def test_a_star_import_quick_mode_does_not_follow_is_named(self, tmp_path, capsys, folder, name) -> None:
+        """In a followed module, a star import from another module of the package by its name. Not one of a module that is
+        read anyway, as the package's own __init__.py is, and none of another library."""
+        files = {f"{folder}/__init__.py": f"from {name}.main import *\nfrom .read import *\nfrom .sub import *\n",
+                 f"{folder}/main.py": f"from {name}.more import *\nfrom {name}.read import *\nfrom os import *\n"
+                                      f"from {name}ing import *\nfrom {name} import *\n\n\ndef load():\n    pass\n",
+                 f"{folder}/more.py": "def dump():\n    pass\n", f"{folder}/read.py": "def read():\n    pass\n",
+                 f"{folder}/sub/__init__.py": f"from {name}.other import *\nfrom {name}._native import *\n",
+                 f"{folder}/other.py": "def other():\n    pass\n"}
+        out = self._follow(tmp_path, capsys, folder, files)[1]
+        assert [e["name"] for e in out["exports"]] == ["load", "read"]
+        named = [(f"{folder}/main.py", 1, f"from {name}.more import *"),
+                 (f"{folder}/sub/__init__.py", 1, f"from {name}.other import *"),
+                 (f"{folder}/sub/__init__.py", 2, f"from {name}._native import *")]
+        assert self._unlisted(out) == [(*item, None) for item in named]
+        assert out["warnings"][1:] == [f"{file} line {line}: `{text}` {_QUICK_UNREAD}" for file, line, text in named]
+        assert out["reexport_files"] == [f"{folder}/{f}" for f in ("main.py", "read.py", "sub/__init__.py")]
+
+    def test_an_entry_file_that_is_no_init_names_no_star_import(self, tmp_path, capsys) -> None:
+        """As in 14.6.4: only a module that quick mode follows itself."""
+        root = _tree(tmp_path / "r", {"pkg/__init__.py": "", "pkg/main.py": "from pkg.more import *\n\n\nX = 1\n"})
+        assert mod.main(["--language", "python", "--source-root", str(root), "--entry-file", "pkg/main.py"]) == 0
+        assert json.loads(capsys.readouterr().out)["unlisted"] == []
+
+    def test_each_import_is_looked_up_once(self, tmp_path, capsys, monkeypatch) -> None:
+        """Not once for each name and star import: a package of 1,000 star imports took almost twice as long."""
+        seen, look = [], mod._py_own_base
+        monkeypatch.setattr(mod, "_py_own_base", lambda top, module, tree: seen.append((top, module)) or look(top, module, tree))
+        files = {f"goo/pkg/m{n}.py": f"class C{n}:\n    pass\n" for n in range(20)}
+        out = _full(capsys, _tree(tmp_path, {
+            "goo/pkg/__init__.py": "".join(f"from goo.pkg.m{n} import *\n" for n in range(20)), **files}))[1]
+        assert len(_public(out)) == 20
+        assert sorted(seen) == sorted(("goo/pkg", f"goo.pkg.m{n}") for n in range(20))
 
     def test_quick_mode_takes_the_shorter_run_of_two_as_well(self, tmp_path, capsys) -> None:
         out = self._follow(tmp_path, capsys, "cloud/cloud", {
@@ -5840,9 +5927,13 @@ class TestAPackageThatImportsItselfByName:
             "cloud/cloud/cloud/__init__.py": "", "cloud/cloud/cloud/x.py": "class Short:\n    pass\n"})[1]
         assert [e["name"] for e in out["exports"]] == ["Short"]
 
-    def _follow(self, tmp_path: Path, capsys, folder: str, files: dict[str, str]) -> tuple[int, dict]:
+    def _unlisted(self, out: dict) -> list[tuple]:
+        return [(r["file"], r["line"], r["statement"], r["module_file"]) for r in out["unlisted"]]
+
+    def _follow(self, tmp_path: Path, capsys, folder: str, files: dict[str, str], *more: str) -> tuple[int, dict]:
+        """quick --follow on `files`; the listing also names `more`, which are not there."""
         root, listing = _tree(tmp_path / "r", files), tmp_path / "tree.txt"
-        listing.write_text("".join(f"{f}\n" for f in files), encoding="utf-8")
+        listing.write_text("".join(f"{f}\n" for f in (*files, *more)), encoding="utf-8")
         code = mod.main(["--language", "python", "--source-root", str(root), "--tree-file", str(listing),
                          "--entry-file", f"{folder}/__init__.py", "--follow"])
         return code, json.loads(capsys.readouterr().out)
