@@ -2174,9 +2174,6 @@ def cmd_rebuild(project_root, ides_csv, skills_folder, *, dropped=(), override=N
         if check["case"] != "regenerate":
             skipped.append({"file": path, "case": check["case"]})
             continue
-        if "outside_project" in check:
-            fail(target, path, check["outside_project"])
-            continue
         try:
             stage = tempfile.mkdtemp(prefix="skf-rebuild-")
         except OSError as e:

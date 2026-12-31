@@ -297,15 +297,35 @@ def test_the_file_a_link_at_the_temporary_name_leads_to_stays(tmp_path, mode):
     assert not path.is_symlink() and _files(tmp_path) == ["AGENTS.md", "mine.txt"]
 
 
+def test_a_temporary_file_another_call_makes_meanwhile_is_left_to_it(tmp_path, monkeypatch):
+    path, theirs = _put(tmp_path / "AGENTS.md", SECTION), tmp_path / "AGENTS.md.skf-tmp"
+    unlink = Path.unlink
+
+    def unlink_then_theirs(self, *args, **kwargs):
+        unlink(self, *args, **kwargs)
+        _put(theirs, "theirs")
+
+    monkeypatch.setattr(Path, "unlink", unlink_then_theirs)
+    result = mod.cmd_replace(str(path), BODY)
+    assert result["status"] == "error" and "atomic write failed" in result["error"]
+    assert (path.read_text(encoding="utf-8"), theirs.read_text(encoding="utf-8")) == (SECTION, "theirs")
+
+
 def test_a_write_that_fails_leaves_no_temporary_file(tmp_path, monkeypatch):
-    path = _put(tmp_path / "AGENTS.md", SECTION)
+    """Nor on Windows, which removes no read-only file."""
+    path, unlink = _put(tmp_path / "AGENTS.md", SECTION), Path.unlink
+
+    def as_windows(self, *args, **kwargs):
+        if self.exists() and not self.stat().st_mode & stat.S_IWRITE:
+            raise PermissionError(13, "Access is denied")
+        unlink(self, *args, **kwargs)
 
     def refused(*_args, **_kwargs):
-        if os.name != "nt":  # what makes Windows refuse to remove it
-            assert stat.S_IMODE(os.stat(f"{path}.skf-tmp").st_mode) == 0o444
+        assert not os.stat(f"{path}.skf-tmp").st_mode & stat.S_IWRITE
         raise PermissionError(13, "Permission denied")
 
     path.chmod(0o444)
+    monkeypatch.setattr(Path, "unlink", as_windows)
     monkeypatch.setattr(mod.os, "replace", refused)
     assert mod.cmd_replace(str(path), BODY)["status"] == "error"
     path.chmod(0o644)
