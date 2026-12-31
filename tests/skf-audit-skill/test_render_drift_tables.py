@@ -447,6 +447,17 @@ def test_the_note_sends_to_test_skill_for_what_it_checks(tmp_path, entry, export
     assert ("recorded file and line of 1 of them, but not of a package's entry" in both) is not checked
 
 
+def test_the_note_counts_exports_not_names_or_rows(tmp_path):
+    """storybook declares `Props` in many files, and an entry kept under a second name gives its export a row more."""
+    files = ["a.ts", "b.ts"]
+    entries = [_entry("Props", file, 3) for file in files] + [_entry("run", "a.ts", 9), _entry("run_def", "a.ts", 8)]
+    exports = [_export("Props", file, 4) for file in files] + [_export("run", "a.ts", 20)]
+    diff = _diff(tmp_path, entries, exports, snapshot={"files_at_map_commit": files, "variants": [
+        {"name": "run_def", "base": "run", "file": "a.ts"}]})
+    assert (len(diff["read_differently"]), diff["summary"]["read_differently"]) == (4, 3)
+    assert "Test Skill checks the recorded file and line of each. " in render.render_structural(diff)
+
+
 def test_the_note_knows_what_test_skill_checks():
     """Test Skill's helper has the languages and the entries with no declaration: a change there must fail here."""
     spec = importlib.util.spec_from_file_location("verifier_for_render", SCRIPTS / "skf-verify-provenance-completeness.py")

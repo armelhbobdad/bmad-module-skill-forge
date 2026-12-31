@@ -1340,10 +1340,11 @@ def _fileless(tmp_path, then: dict[str, str], now: dict[str, str | None], name="
     return snap, _rediff(provenance["entries"], snap)
 
 
-def _rediff(entries: list[dict], snap: dict) -> dict:
+def _rediff(entries: list[dict], snap: dict, own_commit: bool = False) -> dict:
+    """Step 3's diff; with `own_commit` as it is, else as at any other commit, where a proof alone keeps a row out."""
     return diff_mod.diff_inventories(entries, snap["exports"], variants=diff_mod.variants_from_data(snap),
                                      unsourced=diff_mod.unsourced_from_data(snap),
-                                     at_commit=diff_mod.at_commit_from_data(snap))
+                                     at_commit=diff_mod.at_commit_from_data(snap) if own_commit else frozenset())
 
 
 @pytest.mark.parametrize("then, now, name, held", [
@@ -2331,6 +2332,9 @@ def test_the_build_says_what_step_3_does_with_an_entry_it_lacks(tmp_path, read):
                      {"status": "ok", "exports": [_export("mockChannel", file, 1) for file in files]}, [], [])
     second = [w.partition(", so ")[2] for w in snap["warnings"] if "another name of an export" in w]
     no_rule = [w.partition("), so ")[2] for w in snap["warnings"] if "no rule can check" in w]
+    counted = [" ".join(w.split()[:3]) for w in snap["warnings"]]  # of the entries it names, not of all
+    assert counted == (["1 map entry", "2 map entries", "1 map entry", "1 map entry"] if read == "own" else
+                       ["3 map entries", "2 map entries"])
     mock, two, gen = (f"mockChannel_def for mockChannel ({file})" for file in files)
     if read == "own":
         assert second == [f"step 3 reports it removed: {gen}",
@@ -2342,7 +2346,7 @@ def test_the_build_says_what_step_3_does_with_an_entry_it_lacks(tmp_path, read):
         assert no_rule == ["step 3 may report them removed: _hidden (x.go), _hidden (gen.go)"]
     assert [(u["file"], u.get("at_map_commit")) for u in snap["unchecked"]] == [
         ("x.go", True if read == "own" else None), ("gen.go", None)]
-    gone = {(e["name"], e["file"]) for e in _rediff(entries, snap)["removed"]}
+    gone = {(e["name"], e["file"]) for e in _rediff(entries, snap, own_commit=True)["removed"]}
     assert gone == {("_hidden", "gen.go"), ("mockChannel_def", "gen.ts")} | (
         set() if read == "own" else {("_hidden", "x.go"), ("mockChannel_def", files[0]), ("mockChannel_def", files[1])})
 
@@ -2363,11 +2367,12 @@ def test_a_gap_to_read_by_eye_says_when_nothing_can_have_been_removed(tmp_path, 
         ("Drop", None): own, ("_SECRET", "a.py"): own, ("_SECRET", "gen.py"): None}
 
 
-@pytest.mark.parametrize("case", ["own", "newer", "ignored file", "no file in scope", "moved on since", "no arguments"])
+@pytest.mark.parametrize("case", ["own", "newer", "ignored file", "no file in scope", "moved on since", "no arguments",
+                                  "local folder"])
 def test_an_export_relocated_at_the_maps_own_commit_is_no_drift(tmp_path, case):
     """An entry that names no file is searched for outside the scan list, where the source declares it as another kind.
     The commit holds that file too, so the kind did not change: the two readings differ."""
-    clone, file = tmp_path / CLONE, "lib/z.ts"
+    clone, file = tmp_path / ("mine" if case == "local folder" else CLONE), "lib/z.ts"
     sha = _committed(clone, {**ONE, ".gitignore": "gen/\n", file: "export class Nowhere {}\nexport class Other {}\n"})
     if case == "ignored file":
         file = _write(clone / "gen" / "z.ts", "export class Nowhere {}\n").relative_to(clone).as_posix()
@@ -2392,7 +2397,7 @@ def test_an_export_relocated_at_the_maps_own_commit_is_no_drift(tmp_path, case):
     code, line = _run("relocate", str(snapshot), "--diff", str(diff), "--extraction", str(found), *root)
     assert (code, line["added"]) == (0, 1), line
     after = json.loads(snapshot.read_text(encoding="utf-8"))
-    result = _rediff(entries, after)
+    result = _rediff(entries, after, own_commit=True)
     rows = [(row["name"], row["field"], row["baseline_value"], row["current_value"])
             for row in result["changed"] + result.get("read_differently", [])]
     assert rows == [("Nowhere", "type", "interface", "class")]
@@ -2401,7 +2406,7 @@ def test_an_export_relocated_at_the_maps_own_commit_is_no_drift(tmp_path, case):
         assert [e.get("exported_at_commit") for e in after["exports"] if e["file"] == file] == [True]
     else:
         assert len(result["changed"]) == 1 and after.get("files_at_map_commit") == snap.get("files_at_map_commit")
-        assert ("files_at_map_commit" in after) is (case != "newer")
+        assert ("files_at_map_commit" in after) is (case not in ("newer", "local folder"))
         assert all("exported_at_commit" not in e for e in after["exports"])
 
 

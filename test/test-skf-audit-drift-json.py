@@ -902,6 +902,8 @@ def test_a_relocated_export_becomes_a_move(tmp_path):
         {"export_name": "unrelated", "source_file": "pkg/util/parsing.py", "source_line": 9}]})
     (relocate,) = [line.strip() for line in section.splitlines() if line.strip().startswith(
         "uv run {extractionSnapshotHelper} relocate ")]
+    # what tells it, at the skill's own commit, whether that commit holds the file too
+    assert relocate.endswith('--source-root "{source_root}" --provenance-map "{provenanceMap}"')
     result = _run_prose(relocate, audit.values)
     assert (result.returncode, json.loads(result.stdout)["added"]) == (0, 1), result.stdout + result.stderr
     second = audit.diff()
