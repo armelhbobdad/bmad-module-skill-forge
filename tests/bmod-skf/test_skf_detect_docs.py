@@ -750,6 +750,60 @@ class TestTheBriefInPlaceOfTheUrl:
             assert brief.as_posix() in json.loads(err)["error"]
 
 
+class TestTheNameInTheAddress:
+    """The address pattern refused a repository name with a dot, so nothing was detected for vercel/next.js."""
+
+    @staticmethod
+    def _read(url: str):
+        """(owner, repo) that detect() asks GitHub for, None when it asks for none."""
+        asked = []
+        with patch.object(mod, "_run_gh", side_effect=lambda args: asked.append(args[1])), \
+             patch.object(mod, "_gh_api_error", side_effect=lambda path: None):
+            assert mod.detect(url) == []
+        assert all(path.startswith("/".join(asked[0].split("/")[:3])) for path in asked), asked
+        return tuple(asked[0].split("/")[1:3]) if asked else None
+
+    @staticmethod
+    def _main(url: str, capsys):
+        """(exit code, addresses detect() got, stderr) of the command."""
+        with pytest.MonkeyPatch.context() as patched:
+            code, seen, _out, err = TestTheBriefInPlaceOfTheUrl()._main(patched, capsys, "--repo-url", url)
+        return code, [args[0] for args in seen], err
+
+    @pytest.mark.parametrize("name", ["next.js", "acme.github.io", "a.b.c", ".github", "lib.", "x..y", "my-lib_2.rs"])
+    def test_a_name_with_a_dot_is_read(self, name, capsys):
+        for url in (f"https://github.com/acme/{name}", f"https://github.com/acme/{name}/", f"http://www.github.com/acme/{name}",
+                    f"https://github.com/acme/{name}.git", f"https://github.com/acme/{name}.git/"):
+            assert self._read(url) == ("acme", name), url
+            assert mod.parse_github_repo(url) == ("acme", name), url  # the README entry reads the same name
+            assert self._main(url, capsys) == (0, [url], ""), url
+
+    def test_one_final_git_alone_is_no_part_of_the_name(self):
+        assert self._read("https://github.com/acme/lib.git.git") == ("acme", "lib.git")
+
+    def test_its_documentation_is_found(self):
+        gh = {"repos/acme/next.js": "https://docs.example.com",
+              "repos/acme/next.js/readme": _make_readme_content("[API reference](https://next.example.com/docs/api)")}
+        with patch.object(mod, "_run_gh", side_effect=lambda args: gh.get(args[1])), \
+             patch.object(mod, "_fetch_and_hash", side_effect=_null_hash):
+            found = mod.detect("https://github.com/acme/next.js.git")
+        assert [entry["url"] for entry in found] == ["https://docs.example.com", "https://next.example.com/docs/api"]
+
+    @pytest.mark.parametrize("name", [".", "..", ".git", "..git", "...git", "", "lib/tree/v1.0", "lib.js/issues",
+                                      "lib.js?tab=x", "lib.git#v1.2", "lib.js x", "lib.j\u015b"])
+    def test_what_names_no_repository_stays_refused(self, name, capsys):
+        for url in (f"https://github.com/acme/{name}", f"https://github.com/acme/{name}/"):
+            assert self._read(url) is None, url
+            code, seen, err = self._main(url, capsys)
+            assert (code, seen, json.loads(err)["code"]) == (2, [], "INVALID_URL"), url
+
+    @pytest.mark.parametrize("path, read", [
+        ("jane_acme/tool", ("jane_acme", "tool")), ("jane_acme/tool.js", ("jane_acme", "tool.js")),
+        ("acme/lib?tab=readme", ("acme", "lib?tab=readme")), ("acme/lib.GIT", ("acme", "lib"))])
+    def test_what_was_read_still_is(self, path, read):
+        assert self._read(f"https://github.com/{path}") == read
+
+
 class TestSubprocessCli:
     def test_missing_repo_url_exits_nonzero(self):
         result = subprocess.run(

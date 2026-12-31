@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-create-skill, skf-brief-skill
+prs: [1527]
+summary: |
+  Documentation is now detected for a GitHub repository whose name holds a dot, such as `vercel/next.js`. Until now Create Skill detected no documentation page for it and only noted an error in the evidence report, and a brief that a pipeline writes from Analyze Source (`BS[auto]`) got no documentation URLs. For a skill you already have, run Create Skill on its brief again: `doc_sources` then holds the pages found, so Audit Skill also checks them for changes.

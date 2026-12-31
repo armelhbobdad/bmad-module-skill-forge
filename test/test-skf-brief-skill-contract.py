@@ -699,6 +699,37 @@ def test_write_brief_builds_the_envelope_after_the_qmd_registration():
     assert not stale, stale
 
 
+def test_a_brief_collection_another_checkout_holds_is_never_replaced():
+    """QMD's index is shared by every checkout on the machine, and re-briefing pointed another checkout's same-named
+    collection at this one. The registration asks whose folder it indexes first, by the call and the words of Create
+    Skill (test-skf-create-source-registry.py holds those); no answer stops the run."""
+    creation = _section(_read(QMD_REGISTRATION), "## Collection Creation")
+    create = _section(_read(REPO / "skills" / "skf-create-skill" / "references" / "generate-artifacts.md"),
+                      "### 6. QMD Collection Registration (Deep Tier Only)").replace("{name}-extraction", "{skill-name}-brief")
+    fences = re.findall(r"```bash\n(.*?)```", creation, re.S)
+    [owner] = [fence for fence in re.findall(r"```bash\n(.*?)```", create, re.S) if " owner " in fence]
+    assert fences[0] == owner and creation.count(" owner ") == 1
+    for sentence in ("When it prints `\"state\": \"other\"`, the collection indexes a folder in another checkout: one that exists "
+                     "in a git checkout outside this project's folders (`{project-root}`, `{skills_output_folder}` and "
+                     "`{forge_data_folder}`), or one in a git worktree nested in them. Replacing it would point that checkout's "
+                     "collection at this one. Leave it as it is: run nothing else in this ",
+                     "(no `remove`, `add`, embed or registration)",
+                     "Any other answer (`absent`, `ours`, or `unknown`, a non-zero exit, no JSON or no helper path, none of which "
+                     "shows another checkout's folder) indexes the collection as below."):
+        assert sentence in creation and sentence in create, sentence
+    assert fences[1] == (
+        'uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierFile}" --name \'{skill-name}-brief\'\n'
+        f"{RECORD}--warning \"QMD collection {{skill-name}}-brief indexes another checkout's folder, so this run left it as "
+        "it is and indexed nothing for this brief. qmd collection show {skill-name}-brief names that folder: remove the "
+        'collection once that checkout no longer needs it, then re-run Brief Skill."\n')
+    assert all("qmd collection add" in fence for fence in fences[2:]) and len(fences) == 4
+    assert "The brief is already written, so the run goes on" in creation and "HALT" not in creation
+    # The three folders are bound before any stage runs, each as an absolute path.
+    [load] = [line for line in _read(SKILL_MD).splitlines() if line.startswith("1. **Load config.**")]
+    assert ("`output_folder`, `skills_output_folder`, `forge_data_folder` and `sidecar_path` from "
+            "`config.<name>_resolved` (absolute paths)") in load
+
+
 def test_a_skipped_embed_registers_the_brief_as_pending():
     """Dogfood finding embed-already-running: a `qmd embed` that finds another embed running prints a skip line and
     exits 0, while `qmd collection add` has already listed the brief's file, so the file count alone passed the
@@ -1781,7 +1812,7 @@ def test_a_source_that_is_not_a_github_repository_skips_doc_detection():
     detector = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(detector)
     for url in ("https://github.com/acme/lib", "https://github.com/acme/lib.git", "https://github.com/acme/lib/",
-                "http://github.com/acme/lib", "https://www.github.com/acme/lib"):
+                "http://github.com/acme/lib", "https://www.github.com/acme/lib", "https://github.com/acme/lib.js"):
         assert detector._GITHUB_URL_RE.match(url), url
     for source in ("/home/u/proj", "./proj", "C:\\work\\proj", "https://gitlab.com/acme/lib", "acme/lib"):
         assert not detector._GITHUB_URL_RE.match(source), source
