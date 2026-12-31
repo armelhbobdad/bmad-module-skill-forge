@@ -453,7 +453,8 @@ cites (never read; default `metadata.json`):
             `skillCheckDiagnostics[]` entry is a Low `external-validator` gap
             `SKF Skill Check: {ruleId}` at `{file}:{line}` (a line above 0), else
             `{file}`, else `SKILL.md`, its message the issue and its
-            `suggestion`, when it has one, the remediation; each
+            `suggestion`, when it has one, the remediation (for `body.max_lines`
+            SKF's own text: `SKF_SUGGESTIONS`); each
             `tesslValidationFindings[]` entry a Low `external-validator` gap
             `Tessl Review: {name}` at `SKILL.md`, its message the issue; each
             description suggestion a Low `description` gap titled with it at
@@ -2714,6 +2715,13 @@ def _suggestions(result: dict, key: str) -> list[str]:
     return items
 
 
+# A rule whose suggestion names a command of the original skill-check, which SKF does not ship: Test Skill runs the
+# `parity` profile, which keeps that text, so the gap hands on the one skf-skill-check.py has in its `skf` profile.
+SKF_SUGGESTIONS = {
+    "body.max_lines": 'Move the largest "## Full ..." sections into references/*.md with SKF\'s '
+                      "skf-shard-body.py, or trim the body by hand.",
+}
+
 # What restores an SKF Skill Check that did not run (external-validators.md §2 kept the reason).
 SKILL_CHECK_NOT_RUN_FIX = (
     "Run SKF Skill Check on the skill yourself, from the project folder: `uv run "
@@ -2763,8 +2771,8 @@ def from_external(result: object, marks: list[str] | None = None, not_run: str |
         suggestion = diagnostic.get("suggestion") if isinstance(diagnostic.get("suggestion"), str) else ""
         records.append(_gap(
             "Low", "external-validator", f"SKF Skill Check: {rule}", where,
-            suggestion.strip() or f"Fix what SKF Skill Check's `{rule}` rule reports at {where}, then re-run Test "
-                                  "Skill.",
+            SKF_SUGGESTIONS.get(rule) or suggestion.strip()
+            or f"Fix what SKF Skill Check's `{rule}` rule reports at {where}, then re-run Test Skill.",
             issue=message))
     for index, finding in enumerate(_list(result, "tesslValidationFindings", "--input")):
         if not isinstance(finding, dict):

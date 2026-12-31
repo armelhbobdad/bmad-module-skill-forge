@@ -25,9 +25,14 @@ Actions:
                 malformed or unreadable. The create case also gives
                 `hides_agents_md`: true for a missing CLAUDE.md that would
                 stop Claude Code reading the AGENTS.md beside it (one with
-                more than an SKF managed section). For a link that leads out
-                of the project, `outside_project` holds the error replace,
-                insert and clear refuse it with
+                more than an SKF managed section), and `import_refused` when
+                that CLAUDE.md is a link into another folder: why
+                --import-agents-md refuses it, and what to do. For a link that
+                leads out of the project, `outside_project` (and `error`, if
+                there is one) holds the error replace, insert and clear refuse
+                it with. For a link into a folder that takes no new file, one
+                that names a folder and one the system cannot follow,
+                `cannot_write` holds the error
   diff --content-file FILE
                 Compare the section between the markers (empty for create
                 and append) with the body FILE holds: `case` as check gives
@@ -77,6 +82,10 @@ over a chain of links too, and keep that file's mode; insert creates the file
 a dangling link names, with its folder. The project is the folder that holds
 the context file. A link that leads out of it (to ~/.claude/CLAUDE.md, say) is
 refused (exit 1) and nothing is written: other projects may read that file.
+So is one that names a folder (`docs/`, `docs/.`), and one the system cannot
+follow though the file it resolves to is there (`gone/../AGENTS.md`). The link
+is followed once: when it leads elsewhere by the time of the write, nothing is
+written. After it, the context file has to open as the file written.
 
 Action-first actions (the action name comes first):
   orphan-detect <context-file>... --exported-skills a,b
@@ -150,8 +159,10 @@ Action-first actions (the action name comes first):
   resolve-targets [--ides a,b] [--context-file NAME] [--project-root DIR]
                 Map config.yaml `ides` to the context files to write, from
                 shared/data/ide-context-files.json: `targets` holds one
-                {context_file, skill_root, ides} per file, in the order of the
-                first IDE that maps to it, whose skill_root wins. An IDE the
+                {context_file, skill_root, skill_roots, ides} per file, in the
+                order of the first IDE that maps to it, whose skill_root wins;
+                `skill_roots` is the root of each of its IDEs, in the order of
+                `ides`, where a copy of a skill can be installed. An IDE the
                 mapping does not list resolves to AGENTS.md with
                 `.agents/skills/` and a warning; an empty list resolves to
                 AGENTS.md too, with a note.
@@ -446,23 +457,99 @@ def outside_project(file_path):
     )
 
 
+def _names_a_folder(link):
+    """The text of the first link on the way from `link` whose last part is empty, `.` or `..`, as only a folder's is."""
+    for _ in range(40):  # links that lead to each other end nowhere
+        if not os.path.islink(link):
+            return None
+        text = os.readlink(link)
+        if os.path.basename(text) in ("", ".", ".."):
+            return text
+        link = os.path.join(os.path.dirname(link), text)
+    return None
+
+
+def _link_error(file_path):
+    """The error for a link that names a folder, there or not, or that the system cannot follow. None for any other."""
+    text, real = _names_a_folder(file_path), os.path.realpath(file_path)
+    if text:
+        why = f"{text}, which names a folder"
+    elif not os.path.exists(file_path) and os.path.exists(real):
+        why = f"{os.readlink(file_path)}, which cannot be followed, though {real} is there"
+    else:
+        return None
+    return (
+        f"{file_path} is a link to {why}. Point the link at a file, or put a file in its place, then re-run. The file was "
+        "not changed."
+    )
+
+
+def _file_to_write(file_path):
+    """(the file a write of `file_path` goes to, None), or (None, the error) for a link SKF writes nothing through."""
+    if not os.path.islink(file_path):
+        return file_path, None
+    error = outside_project(file_path) or _link_error(file_path)
+    return (None, error) if error else (os.path.realpath(file_path), None)
+
+
+def _cannot_write(file_path):
+    """Why the file a link leads to cannot be written: _link_error, or its folder takes no new file.
+
+    None when it can be, or for no link.
+    """
+    if not os.path.islink(file_path):
+        return None
+    error = _link_error(file_path)
+    if error:
+        return error
+    real = os.path.realpath(file_path)
+    folder = next(parent for parent in Path(real).parents if os.path.exists(parent))
+    if os.access(folder, os.W_OK | os.X_OK):
+        return None
+    return (
+        f"{file_path} is a link to {real}, and SKF cannot write in the folder {folder}. Make that folder writable, or put "
+        "a file of the project's own in place of the link, then re-run. The file was not changed."
+    )
+
+
+def _import_refusal(file_path):
+    """Why a new CLAUDE.md gets no `@AGENTS.md` line: it is a link into another folder. None when it can have one."""
+    if not os.path.islink(file_path):
+        return None
+    real, folder = os.path.realpath(file_path), os.path.dirname(os.path.abspath(file_path))
+    try:
+        if os.path.samefile(os.path.dirname(real), folder):
+            return None
+    except OSError:
+        pass  # the folder of a dangling link, not there yet
+    return (
+        f"{file_path} is a link to {real}, in another folder, so SKF writes no `@AGENTS.md` line into it: it is not certain "
+        "from which folder Claude Code reads that line. Once this CLAUDE.md is there, Claude Code no longer reads the "
+        "AGENTS.md of the project. To have it read both, make CLAUDE.md a link to AGENTS.md, or remove the link and export "
+        "again."
+    )
+
+
 def _atomic_write(file_path, text, mode=None):
     """Stage `text` into <file>.skf-tmp, fsync, then os.replace into place.
 
     Mirrors skf-atomic-write.py's `write` so the marker-surgery actions deliver
     the crash-safety the step file documents: a mid-write process kill leaves
-    the original file intact rather than truncated. Cleans up the temp file on
-    failure. Raises OSError on any I/O failure. The new file gets `mode`, or
-    0644 less the umask.
+    the original file intact rather than truncated. A file or link an earlier
+    call left at the temp name is removed first, so the temp file is always
+    this call's own, and only that one is cleaned up on failure. Raises
+    OSError on any I/O failure. The new file gets `mode`, or 0644 less the
+    umask.
     """
     path = Path(file_path)
     tmp = path.with_name(path.name + ".skf-tmp")
     # O_BINARY (Windows only; 0 elsewhere) suppresses the text-mode \n -> \r\n
     # translation that would otherwise diverge the on-disk bytes from the staged
     # string and trip the byte-identity verify below.
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    tmp.unlink(missing_ok=True)
+    fd = os.open(tmp, flags, 0o644 if mode is None else 0o600)
     try:
-        fd = os.open(tmp, flags, 0o644 if mode is None else 0o600)
         try:
             rest = memoryview(text.encode("utf-8"))
             while rest:
@@ -483,25 +570,23 @@ def _atomic_write(file_path, text, mode=None):
         raise
 
 
-def _write_and_verify(file_path, updated, *, expect_section):
-    """Atomically write `updated`, then re-read to confirm integrity.
+def _write_and_verify(target, updated, *, expect_section, context_file=None):
+    """Atomically write `updated` to `target`, then re-read to confirm integrity.
 
     Returns None on success or an error string. The re-read asserts the on-disk
     bytes match what was staged (so content outside the markers is byte-identical)
-    and that managed-section marker presence matches `expect_section`. A link
-    stays: the file it leads to is written, unless it is outside the project.
+    and that managed-section marker presence matches `expect_section`. `target`
+    is the file `context_file` led to when it was read: a link stays, and one
+    that leads elsewhere by now is left alone, with the file it leads to.
     """
-    outside = outside_project(file_path)
-    if outside:
-        return outside
-    linked = os.path.islink(file_path)
-    target = os.path.realpath(file_path) if linked else file_path
+    if context_file is not None and _file_to_write(context_file)[0] != target:
+        return f"{context_file} no longer leads to {target}, which was read. Nothing was written. Re-run."
     try:
         try:
             mode = stat.S_IMODE(os.stat(target).st_mode)
         except FileNotFoundError:
             mode = None
-            if linked:
+            if context_file is not None and target != context_file:
                 os.makedirs(os.path.dirname(target), exist_ok=True)
         _atomic_write(target, updated, mode)
     except OSError as e:
@@ -509,7 +594,7 @@ def _write_and_verify(file_path, updated, *, expect_section):
 
     # Re-read raw bytes (no newline translation) for a true byte-identity check.
     try:
-        on_disk = Path(file_path).read_bytes()
+        on_disk = Path(target).read_bytes()
     except OSError as e:
         return f"post-write verification failed: {e}"
     if on_disk != updated.encode("utf-8"):
@@ -519,6 +604,13 @@ def _write_and_verify(file_path, updated, *, expect_section):
             "post-write verification failed: managed section "
             + ("missing after write" if expect_section else "still present after clear")
         )
+    if context_file is not None:
+        try:
+            opens = os.path.samefile(context_file, target)
+        except OSError:
+            opens = False
+        if not opens:
+            return f"post-write verification failed: {context_file} does not open as {target}, which was written"
     return None
 
 
@@ -547,19 +639,29 @@ def hides_agents_md(file_path):
 
 
 def cmd_check(file_path):
-    """Report the managed section, the write that fits the file (`case`), and a link out of the project."""
+    """Report the managed section, the write that fits the file (`case`), and what keeps SKF from writing a link."""
     result = _check(file_path)
     outside = outside_project(file_path)
     if outside:
         result["outside_project"] = outside
+        if "error" in result:
+            result["error"] = outside  # a file other projects read is not one to repair for this run
+        return result
+    cannot_write = _cannot_write(file_path)
+    if cannot_write:
+        result["cannot_write"] = cannot_write
     return result
 
 
 def _check(file_path):
     content, err = read_context_file(file_path)
     if err and is_missing(err):
-        return {"status": "ok", "exists": False, "case": "create", "has_managed_section": False, "markers_valid": True,
-                "hides_agents_md": hides_agents_md(file_path)}
+        result = {"status": "ok", "exists": False, "case": "create", "has_managed_section": False, "markers_valid": True,
+                  "hides_agents_md": hides_agents_md(file_path)}
+        refusal = _import_refusal(file_path) if result["hides_agents_md"] else None
+        if refusal:
+            result["import_refused"] = refusal
+        return result
     if err:
         return {
             "status": "error",
@@ -635,7 +737,10 @@ def cmd_replace(file_path, new_content):
     marker_err = _marker_in_body_error(new_content)
     if marker_err:
         return {"status": "error", "error": marker_err}
-    content, err = read_context_file(file_path)
+    target, err = _file_to_write(file_path)
+    if err:
+        return {"status": "error", "error": err}
+    content, err = read_context_file(target)
     if err:
         return {"status": "error", "error": err}
 
@@ -651,7 +756,7 @@ def cmd_replace(file_path, new_content):
     new_section = f"<!-- SKF:BEGIN updated:{today} -->\n{new_content}\n{END_MARKER}"
     updated = content[: match.start()] + new_section + content[section_end(content, match) :]
 
-    verify_err = _write_and_verify(file_path, updated, expect_section=True)
+    verify_err = _write_and_verify(target, updated, expect_section=True, context_file=file_path)
     if verify_err:
         return {"status": "error", "error": verify_err}
     return {"status": "ok", "action": "replaced", "bytes_written": len(updated)}
@@ -659,7 +764,10 @@ def cmd_replace(file_path, new_content):
 
 def cmd_clear(file_path):
     """Remove managed section entirely (markers + content)."""
-    content, err = read_context_file(file_path)
+    target, err = _file_to_write(file_path)
+    if err:
+        return {"status": "error", "error": err}
+    content, err = read_context_file(target)
     if err:
         return {"status": "error", "error": err}
 
@@ -675,7 +783,7 @@ def cmd_clear(file_path):
     after = content[section_end(content, match) :].lstrip("\n")
     updated = before + ("\n\n" if before and after else "") + after
 
-    verify_err = _write_and_verify(file_path, updated, expect_section=False)
+    verify_err = _write_and_verify(target, updated, expect_section=False, context_file=file_path)
     if verify_err:
         return {"status": "error", "error": verify_err}
     return {"status": "ok", "action": "cleared", "bytes_written": len(updated)}
@@ -693,7 +801,13 @@ def cmd_insert(file_path, new_content, import_agents_md=False):
         return {"status": "error", "error": marker_err}
     if import_agents_md and Path(file_path).name != "CLAUDE.md":
         return {"status": "error", "error": f"--import-agents-md writes only a new CLAUDE.md, not {Path(file_path).name}"}
-    content, err = read_context_file(file_path)
+    target, err = _file_to_write(file_path)
+    refusal = _import_refusal(file_path) if import_agents_md and not err else None
+    if refusal:
+        err = f"{refusal} Nothing was written."
+    if err:
+        return {"status": "error", "error": err}
+    content, err = read_context_file(target)
     if err:
         # A missing file is created; one that cannot be read is left alone.
         if is_missing(err):
@@ -718,7 +832,7 @@ def cmd_insert(file_path, new_content, import_agents_md=False):
     else:
         updated = content.rstrip("\n") + "\n" + section if content.strip() else section.lstrip("\n")
 
-    verify_err = _write_and_verify(file_path, updated, expect_section=True)
+    verify_err = _write_and_verify(target, updated, expect_section=True, context_file=file_path)
     if verify_err:
         return {"status": "error", "error": verify_err}
     result = {"status": "ok", "action": "inserted", "bytes_written": len(updated)}
@@ -1440,7 +1554,8 @@ def cmd_resolve_targets(ides_csv, context_file=None, project_root=None):
             root = unknown["skill_root"]
         else:
             root = next(e["skill_root"] for e in known_ides.values() if e["context_file"] == context_file)
-        targets = [{"context_file": context_file, "skill_root": root, "ides": [ide for ide, _ in matching]}]
+        targets = [{"context_file": context_file, "skill_root": root, "skill_roots": [r for _, r in matching] or [root],
+                    "ides": [ide for ide, _ in matching]}]
         others = [ide for ide, cf, _ in mapped if not same(cf, context_file)]
         if others:
             notes.append(
@@ -1453,8 +1568,9 @@ def cmd_resolve_targets(ides_csv, context_file=None, project_root=None):
             target = next((t for t in targets if same(t["context_file"], cf)), None)
             if target:
                 target["ides"].append(ide)
+                target["skill_roots"].append(root)
             else:
-                targets.append({"context_file": cf, "skill_root": root, "ides": [ide]})
+                targets.append({"context_file": cf, "skill_root": root, "skill_roots": [root], "ides": [ide]})
         for target in targets:
             if len(target["ides"]) > 1 and not one_file(target):
                 notes.append(
@@ -1462,7 +1578,8 @@ def cmd_resolve_targets(ides_csv, context_file=None, project_root=None):
                     f"(`{target['skill_root']}`). Each IDE's skills are installed to its own directory."
                 )
         if not targets:
-            targets = [{"context_file": unknown["context_file"], "skill_root": unknown["skill_root"], "ides": []}]
+            targets = [{"context_file": unknown["context_file"], "skill_root": unknown["skill_root"],
+                        "skill_roots": [unknown["skill_root"]], "ides": []}]
             notes.append(
                 f"No IDEs configured in config.yaml: defaulting to {unknown['context_file']} with `{unknown['skill_root']}`."
             )
@@ -2057,8 +2174,9 @@ def cmd_rebuild(project_root, ides_csv, skills_folder, *, dropped=(), override=N
         return {"status": "error", "error": f"{targets['error']}. No context file was rebuilt."}
     paths = [str(Path(project_root) / t["context_file"]) for t in targets["targets"]]
     checks = [cmd_check(path) for path in paths]
-    # A file that cannot be read is no orphan source: the others are rebuilt without its rows.
-    sources = [path for path, check in zip(paths, checks) if check["status"] == "ok"]
+    # A file that cannot be read is no orphan source: the others are rebuilt without its rows. Nor is one outside the
+    # project, whose rows are of other projects.
+    sources = [path for path, check in zip(paths, checks) if check["status"] == "ok" and "outside_project" not in check]
     updated, failed, skipped, warnings = [], [], [], []
 
     def fail(target, path, error):

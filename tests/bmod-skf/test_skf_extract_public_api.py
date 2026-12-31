@@ -26,9 +26,11 @@ import io
 import json
 import os
 import posixpath
+import re
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -6075,6 +6077,403 @@ class TestMemberDiff:
 # --------------------------------------------------------------------------
 
 
+def _streamed(run):
+    """A stand-in for _stream, the call of one ast-grep scan, from one for subprocess.run: `run` is given the time limit,
+    and the output it answers with is read as a scan's is."""
+    def stream(cmd, cwd, stderr, limit, read):
+        done = run(cmd, cwd=cwd, timeout=limit)
+        stderr.write(done.stderr)
+        return done.returncode, read(io.BytesIO(done.stdout))
+    return stream
+
+
+def _scan_row(name: str) -> str:
+    """One row ast-grep prints for a Python function `name`."""
+    at = {"start": {"line": 0, "column": 4}}
+    return json.dumps({"text": f"def {name}(): pass", "lines": f"def {name}(): pass", "file": f"{name}.py",
+                       "language": "Python", "ruleId": "python-public-functions", "range": {"start": {"line": 0}},
+                       "metaVariables": {"single": {"NAME": {"text": name, "range": at}}}})
+
+
+class TestAScanIsReadAsItIsPrinted:
+    """A scan's output is read row by row while ast-grep runs: read at once, it takes a multiple of its size in memory,
+    and a bundle's one line comes with each of its matches. How a call ends is as before."""
+
+    def _scanned(self, tmp_path, script: str, clock=None) -> tuple[list[str], list[tuple]]:
+        """(the names, the errors) of a scan whose ast-grep is `script`: a scan runs `<ast-grep> scan ...` in the source
+        root, so Python in its place runs the file `scan` there. `row(name)` prints a match."""
+        head = (f"import os, subprocess, sys, time\nROWS = {({n: _scan_row(n) for n in 'abc'})!r}\n"
+                "def row(name, cut=None, end='\\n'):\n    sys.stdout.write(ROWS[name][:cut] + end)\n"
+                "    sys.stdout.flush()\n")
+        root = _tree(tmp_path / "root", {"scan": head + script})
+        (tmp_path / "folder").mkdir()
+        errors: list[dict] = []
+        found = mod._scan(sys.executable, root, tmp_path / "folder", [{"id": "rule", "rule": {}}], ["a.py", "b.py"], errors, clock)
+        assert all(e["unread"] == ["a.py", "b.py"] and e["files"] == 2 for e in errors)
+        return [m["name"] for m in found], [(e["reason"], e["detail"]) for e in errors]
+
+    def test_a_row_is_read_before_the_next_is_printed(self, tmp_path, monkeypatch) -> None:
+        """The script prints its second row once the first one was read."""
+        parse = mod._parse_match
+
+        def seen(raw):
+            (tmp_path / "root" / "seen").touch()
+            return parse(raw)
+
+        monkeypatch.setattr(mod, "_parse_match", seen)
+        script = ("row('a')\nfor _ in range(300):\n    if os.path.exists('seen'):\n        break\n    time.sleep(0.1)\n"
+                  "else:\n    sys.exit('nobody read the first row')\nrow('b')\n")
+        assert self._scanned(tmp_path, script) == (["a", "b"], [])
+
+    def test_a_row_that_is_no_match_or_no_utf_8_ends_no_scan(self, tmp_path) -> None:
+        script = ("row('a')\nprint()\nprint('{}')\nsys.stdout.flush()\n"
+                  "sys.stdout.buffer.write(ROWS['b'].encode().replace(b'pass', b'\\xff') + b'\\n')\nrow('c')\n")
+        assert self._scanned(tmp_path, script) == (["a", "b", "c"], [])
+
+    def test_each_call_gives_its_own_error(self, tmp_path, monkeypatch) -> None:
+        monkeypatch.setattr(mod, "ARGV_BUDGET", 5)  # one file per call
+        root = _tree(tmp_path / "root", {"scan": "import sys\nsys.exit(sys.argv[-1])\n"})
+        errors: list[dict] = []
+        assert mod._scan(sys.executable, root, tmp_path, [{"id": "rule", "rule": {}}], ["a.py", "b.py"], errors) == []
+        assert [(e["detail"], e["unread"]) for e in errors] == [
+            ("exit 1: a.py", ["a.py"]), ("exit 1: b.py", ["b.py"])]
+
+    @pytest.mark.parametrize(("code", "errors"), [(0, []), (3, [("ast-grep-error", "exit 3: boom")])])
+    def test_a_long_stderr_stops_no_call(self, code, errors, tmp_path) -> None:
+        """More than a pipe holds, before, between and after the rows."""
+        flood = "sys.stderr.write('\\nboom\\n' * 100_000)\nsys.stderr.flush()\n"
+        script = f"{flood}row('a')\n{flood}row('b')\n{flood}sys.exit({code})\n"
+        assert self._scanned(tmp_path, script) == (["a", "b"], errors)
+
+    @pytest.mark.parametrize(("ending", "detail"),
+                             [("os._exit(7)", "exit 7: "), ("os._exit(0)", "output is not JSON lines"),
+                              pytest.param("os.kill(os.getpid(), 9)", "exit -9: ", marks=pytest.mark.skipif(
+                                  os.name == "nt", reason="Windows has no such exit"))])
+    def test_half_a_row_at_the_end_is_no_match(self, ending, detail, tmp_path) -> None:
+        script = f"row('a')\nrow('b', cut=60, end='')\n{ending}\n"
+        assert self._scanned(tmp_path, script) == (["a"], [("ast-grep-error", detail)])
+
+    @pytest.mark.parametrize(("code", "detail"), [(0, "output is not JSON lines"), (3, "exit 3: ")])
+    def test_the_rows_after_one_that_is_no_json_are_dropped_and_the_exit_code_known(self, code, detail, tmp_path) -> None:
+        script = f"row('a')\nprint('not json')\nfor _ in range(2000):\n    row('b')\nsys.exit({code})\n"
+        assert self._scanned(tmp_path, script) == (["a"], [("ast-grep-error", detail)])
+
+    @pytest.mark.parametrize("closed", ["", "os.close(1)\n"], ids=["printing", "done-printing"])
+    @pytest.mark.parametrize("clocked", [False, True])
+    def test_a_call_that_is_out_of_time_is_killed_and_keeps_no_match(self, clocked, closed, tmp_path,
+                                                                     monkeypatch) -> None:
+        monkeypatch.setattr(mod, "SCAN_TIMEOUT_SEC", 600 if clocked else 2)
+        script = "open('pid', 'w').write(str(os.getpid()))\nrow('a')\n" + closed + "time.sleep(600)\n"
+        found, errors = self._scanned(tmp_path, script, mod._Clock(2) if clocked else None)
+        assert found == []
+        if clocked:
+            assert errors == [("time-limit", "the --timeout of 2s ran out while ast-grep read them")]
+        else:
+            assert errors == [("ast-grep-timeout", "no answer in 2s")]
+        if os.name != "nt" and (tmp_path / "root" / "pid").exists():
+            with pytest.raises(ProcessLookupError):
+                os.kill(int((tmp_path / "root" / "pid").read_text()), 0)
+
+    @pytest.mark.skipif(os.name == "nt", reason="subprocess.run waits for the pipe there too")
+    @pytest.mark.parametrize("then", ["time.sleep(600)\n", ""], ids=["goes-on", "has-ended"])
+    def test_a_process_that_holds_the_pipe_open_is_not_waited_for(self, then, tmp_path) -> None:
+        """The call leaves a process behind that has its stdout: its time limit ends the call, also when ast-grep itself
+        has ended, and neither the scan nor the extractor's own end waits for the other process."""
+        left = ("import os, time\nfor _ in range(600):\n    if os.path.exists('stop'):\n        break\n"
+                "    time.sleep(0.1)\nopen('ended', 'w').close()\n")
+        root = _tree(tmp_path / "root", {"scan": f"import subprocess, sys, time\n"
+                                                 f"subprocess.Popen([sys.executable, '-c', {left!r}])\n" + then})
+        code = ("import importlib.util, json, pathlib, sys\n"
+                f"spec = importlib.util.spec_from_file_location('extractor', {str(SCRIPT)!r})\n"
+                "mod = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(mod)\nmod.SCAN_TIMEOUT_SEC = 2\n"
+                f"errors, here = [], pathlib.Path({str(tmp_path)!r})\n"
+                "mod._scan(sys.executable, here / 'root', here, [{'id': 'rule', 'rule': {}}], ['a.py'], errors)\n"
+                "print(json.dumps(errors))\n")
+        try:
+            done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, check=False)
+            assert not (root / "ended").exists()
+            assert [e["reason"] for e in json.loads(done.stdout)] == ["ast-grep-timeout"]
+        finally:
+            (root / "stop").touch()
+
+    def test_an_ast_grep_that_does_not_exit_gets_what_is_left_of_the_limit(self, tmp_path, monkeypatch) -> None:
+        """It closed its output late: the wait for its exit is no second limit."""
+        waited, wait = [], subprocess.Popen.wait
+        monkeypatch.setattr(subprocess.Popen, "wait", lambda self, timeout=None: waited.append(timeout) or wait(
+            self, timeout))
+        now = iter([100.0, 104.0])
+        monkeypatch.setattr(mod, "time", SimpleNamespace(monotonic=lambda: next(now)))
+        with (tmp_path / "err").open("wb") as errors:
+            ended = mod._stream([sys.executable, "-c", ""], tmp_path, errors, 5.0, lambda stream: stream.read() == b"")
+        assert (ended, waited[0]) == ((0, True), 1.0)
+
+    def test_a_ctrl_c_leaves_no_ast_grep_behind(self, tmp_path, monkeypatch) -> None:
+        started, popen = [], subprocess.Popen
+        monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: started.append(popen(*args, **kwargs)) or started[-1])
+
+        class Interrupted(threading.Thread):
+            def join(self, timeout=None) -> None:
+                raise KeyboardInterrupt
+
+        monkeypatch.setattr(mod.threading, "Thread", Interrupted)
+        with (tmp_path / "err").open("wb") as errors, pytest.raises(KeyboardInterrupt):
+            mod._stream([sys.executable, "-c", "import time; time.sleep(600)"], tmp_path, errors, 60.0, lambda s: s.read())
+        try:
+            assert started[0].returncode is not None  # killed, and waited for
+        finally:
+            started[0].kill()
+
+    def test_what_goes_wrong_while_a_row_is_read_is_raised(self, tmp_path, monkeypatch) -> None:
+        """A match the reader cannot take is the run's failure, never a scan with fewer matches."""
+        def broken(raw):
+            raise KeyError("tree")
+
+        monkeypatch.setattr(mod, "_parse_match", broken)
+        monkeypatch.setattr(mod, "SCAN_TIMEOUT_SEC", 5)
+        with pytest.raises(KeyError, match="tree"):
+            self._scanned(tmp_path, "row('a')\ntime.sleep(600)\n")
+
+
+# One line per file, as a bundler writes it, longer than a record holds whole. `wide` has a parameter longer than what
+# is kept beside a name.
+WIDE = "{ " + "; ".join(f"option{i}: string" for i in range(90)) + " }"
+
+
+def _one_line(count: int, wide: str = WIDE) -> str:
+    parts = [f"export function fn{i}(first: string, second?: number): Promise<R{i}> {{ return call(first) }}"
+             for i in range(count)]
+    return ";".join([*parts, f"export function wide(options: {wide}): void {{ }}", "export class Last extends Base {}"])
+
+
+class TestALineTooLongToHoldWhole:
+    @pytest.mark.parametrize("length", [9999, 10000])
+    def test_a_line_up_to_the_limit_is_whole(self, length) -> None:
+        assert mod.cut_line("x" * length, 5) == "x" * length
+
+    def test_one_character_more_is_cut(self) -> None:
+        assert mod.cut_line("x" * 10001, 5).startswith("x" * 1005 + " [... a line of 10001 characters, ")
+        assert mod.cut_line("\ud800" * 10001, 5)  # half of a pair, which a JSON row can name, has a hash too
+
+    def test_the_texts_give_the_limit_and_the_mark(self) -> None:
+        text = (SCRIPTS / "shared" / "references" / "extraction-patterns.md").read_text(encoding="utf-8")
+        rules = " ".join(mod.__doc__.split())
+        assert f"more than {mod.LINE_MAX:,} characters" in rules
+        assert "`[... a line of <n> characters, sha256 <16 digits>]`" in rules
+        assert f"to its first {mod.LINE_KEPT:,} and what stands around the name" in rules
+        assert "Keep the `[... a line of` mark of a cut line out of the skill." in text
+
+    @pytest.mark.parametrize("at", [0, 900, 1100, 1101, 5000, 19990])
+    def test_a_longer_one_keeps_its_start_the_name_and_a_mark(self, at) -> None:
+        line = "".join(f"{i:04d}," for i in range(4000))
+        line = line[:at] + "Name(" + line[at + 5:]
+        cut = mod.cut_line(line, at)
+        assert cut.startswith(line[:min(at, 1000)]) and "Name(" in cut
+        assert line[at:at + 1000] in cut and line[max(0, at - 100):at] in cut
+        assert re.search(r" \[\.\.\. a line of 20000 characters, sha256 [0-9a-f]{16}\]$", cut)
+        assert len(cut) < 2300 and mod.cut_line(cut, at) == cut
+        assert (" [...] " in cut) == (at > 1100)
+
+    @pytest.mark.parametrize("place", [10, 3000, 19999])
+    def test_a_change_anywhere_in_the_line_changes_what_is_kept(self, place) -> None:
+        line = "x" * 20000
+        assert mod.cut_line(line, 8000) != mod.cut_line(line[:place] + "y" + line[place + 1:], 8000)
+
+    def test_spacing_and_the_quote_character_leave_the_hash_as_it_was(self) -> None:
+        line = "export type Icon = " + " | ".join(f"'icon-{i}'" for i in range(1000)) + ";"
+        said = {mod.CUT_MARK_RE.search(mod.cut_line(text, 12))[1] for text in (
+            line, line.replace("'", '"'), line.replace("'", "`"), line.replace(" | ", "\t|\u00a0"))}
+        assert said == {mod.line_hash(line)}
+        assert mod.line_hash(line.replace("icon-990'", "icon-990 b'")) not in said
+        assert mod.CUT_MARK_RE.search(mod.cut_line(line, 12) + " and more") is None  # a line that names a mark has none
+
+    @needs_ast_grep
+    @pytest.mark.parametrize(("field", "cut"), [
+        ("x" * 300, False), ("x" * (10000 - len("last: { : string },")), False), ("x" * 10000, True),
+    ], ids=["ordinary", "one-at-the-limit", "one-long"])
+    def test_a_declaration_joined_from_ordinary_lines_is_whole_at_any_length(self, field, cut, tmp_path, capsys) -> None:
+        rows = [f"  param{i}: {{ {'x' * 300}: string }}," for i in range(35)] + [f"  last: {{ {field}: string }},"]
+        source = "export function wide(\n" + "\n".join(rows) + "\n): void {}\n"
+        assert max(map(len, source.split("\n"))) > mod.LINE_MAX or not cut
+        _, out = _full(capsys, _tree(tmp_path, {"src/index.ts": source}))
+        (export,) = out["exports"]
+        assert ("signature_cut" in export, "[... a line of " in export["signature"]) == (cut, cut)
+        assert export["signature"].endswith("): void {}") != cut
+        assert len(export["params"]) == 36
+
+    def test_the_matches_of_one_line_are_read_from_one_text(self, monkeypatch) -> None:
+        """Each match has the whole line: its signature is read once, and no match holds a copy."""
+        line, calls, read = "    " + _one_line(120), [], mod._joined_declaration
+        monkeypatch.setattr(mod, "_joined_declaration", lambda *args: calls.append(args) or read(*args))
+        mod._line_signature.cache_clear()
+        matches = [mod._parse_match(json.loads(json.dumps({
+            "ruleId": "r", "language": "TypeScript", "file": "a.ts", "text": f"fn{i}", "lines": line,
+            "range": {"start": {"line": 0}}, "metaVariables": {"single": {"NAME": {"text": f"fn{i}", "range": {
+                "start": {"line": 0, "column": line.index(f"fn{i}(")}}}}}}))) for i in range(120)]
+        assert len(calls) == 1
+        assert len({id(m["signature"]) for m in matches}) == len({id(m["signature_line"]) for m in matches}) == 1
+        assert all(m["signature"][m["at"]:].startswith(f"{m['name']}(") for m in matches)
+
+    @needs_ast_grep
+    def test_the_json_grows_with_the_exports_and_not_with_their_line_too(self, tmp_path, capsys) -> None:
+        sizes = {}
+        for count in (150, 600):
+            code, out = _full(capsys, _tree(tmp_path / str(count), {"src/index.ts": _one_line(count) + "\n"}),
+                              "--head-cap", "0")
+            assert (code, out["aggregates"]["exports"]) == (0, count + 2)
+            sizes[count] = len(json.dumps(out["exports"]))
+        assert sizes[600] < 5 * sizes[150]
+        by_name = {e["export_name"]: e for e in out["exports"]}
+        assert all("[... a line of " in e[key] for e in by_name.values() for key in ("signature", "signature_line"))
+        assert all(e["signature_cut"] is True for e in by_name.values())
+        assert "export function fn599(first: string, second?: number): Promise<R599> {" in by_name["fn599"]["signature"]
+        assert "export class Last extends Base {}" in by_name["Last"]["signature_line"]
+        assert [p["type"] for p in by_name["wide"]["params"]] == [WIDE]  # read from the whole line
+        assert by_name["fn599"]["return_type"] == "Promise<R599>"
+
+    @needs_ast_grep
+    def test_an_ordinary_line_has_no_mark(self, tmp_path, capsys) -> None:
+        line = f"export function wide(options: {WIDE}): void {{ }}"
+        _, out = _full(capsys, _tree(tmp_path, {"src/index.ts": line + "\n"}))
+        (export,) = out["exports"]
+        assert (export["signature"], export["signature_line"]) == (line, line)
+        assert "signature_cut" not in export
+
+    @needs_ast_grep
+    def test_a_list_s_item_keeps_the_line_its_binding_stands_on_cut_as_well(self, tmp_path, capsys) -> None:
+        source = _one_line(150).replace("export ", "") + "\nexport { fn149 as last, type Kind };\n"
+        _, out = _full(capsys, _tree(tmp_path, {"src/index.ts": source}))
+        last = next(e for e in out["exports"] if e["export_name"] == "last")
+        assert last["signature"] == "export { fn149 as last, type Kind };"
+        assert "function fn149(first: string" in last["declaration_signature_line"]
+        assert len(last["declaration_signature_line"]) < 2300
+
+    @needs_ast_grep
+    @pytest.mark.parametrize(("wide", "changed"), [(WIDE, []), (WIDE.replace("option80", "option81a"), ["params"])],
+                             ids=["the-same-source", "a-change-past-what-is-kept"])
+    def test_an_older_map_sees_what_changed_and_nothing_else(self, wide, changed, tmp_path, capsys) -> None:
+        """A map an earlier version wrote holds the parameters it read from the whole line, as today's extraction does.
+        An audit compares the map with the snapshot, which holds the signature: the cut one is no drift."""
+        root = _tree(tmp_path / "src", {"index.ts": _one_line(150, wide) + "\n"})
+        code, out = _full(capsys, root, "--head-cap", "0")
+        assert code == 0
+        entries = [{"export_name": f"fn{i}", "export_type": "function", "params": ["first: string", "second?: number"],
+                    "return_type": f"Promise<R{i}>", "source_file": "index.ts", "source_line": 1, "confidence": "T1",
+                    "extraction_method": "ast-grep"} for i in range(150)]
+        entries += [{**entries[0], "export_name": "wide", "params": [f"options: {WIDE}"], "return_type": "void"},
+                    {**entries[0], "export_name": "Last", "export_type": "class", "params": None, "return_type": None}]
+        older, extraction, snapshot = (tmp_path / f"{name}.json" for name in ("map", "extraction", "snapshot"))
+        older.write_text(json.dumps({"source_repo": "https://github.com/acme/one", "source_commit": None,
+                                     "signature_format": 2, "entries": entries}), encoding="utf-8")
+        extraction.write_text(json.dumps(out), encoding="utf-8")
+
+        def run(script: str, *args: object) -> str:
+            return subprocess.run([sys.executable, str(SCRIPTS / script), *map(str, args)], capture_output=True,
+                                  text=True, encoding="utf-8", timeout=120, check=False).stdout
+
+        run("skf-extraction-snapshot.py", "build", "--source-root", root, "--tier", "Forge", "--date", "t",
+            "--extraction", extraction, "--provenance", older, "-o", snapshot)
+        for current, seen in ((extraction, changed), (snapshot, [])):
+            diff = json.loads(run("skf-structural-diff.py", older, current))
+            assert [(c["name"], c["field"]) for c in diff["changed"]] == [("wide", field) for field in seen]
+            assert (diff["added"], diff["removed"], diff["moved"]) == ([], [], [])
+
+
+PROGRAM = {"kind": "program"}
+SOURCE = {"has": {"field": "source", "pattern": "$SOURCE"}}
+
+
+def _twice_not(inside: dict) -> dict:
+    return {"not": {"not": {"inside": inside}}}
+
+
+class TestAMatchDoesNotCarryItsFile:
+    """ast-grep prints the text of the node an `inside` found with every match, so a rule that asks for the top of the
+    file repeated the whole file for each export."""
+
+    @pytest.mark.parametrize("rule", [
+        {"kind": "k", "inside": {"kind": "statement", **SOURCE}},
+        {"kind": "k", "inside": {"any": [PROGRAM, {"all": [{"kind": "x"}, SOURCE]}]}},
+        {"kind": "k", "inside": {"kind": "x", "stopBy": {"inside": SOURCE}}},
+        {"kind": "k", "inside": {"kind": "x", "pattern": "$$$ITEMS"}},
+        {"kind": "k", "inside": {"matches": "clause"}},
+        {"kind": "k", "inside": {"any": [PROGRAM, {"not": {"matches": "clause"}}]}},
+        {"kind": "k", "not": {"inside": PROGRAM}},
+        {"kind": "k", "not": {"any": [{"kind": "x", "inside": PROGRAM}]}},
+        {"kind": "k", "has": {"field": "name", "pattern": "$NAME"}},
+    ], ids=["binds", "binds-in-any-and-all", "binds-in-stopBy", "binds-many", "utility", "utility-in-a-not",
+            "a-not", "in-a-not", "no-inside"])
+    def test_a_condition_that_is_read_or_prints_nothing_stays(self, rule) -> None:
+        before = json.dumps(rule)
+        assert mod._quiet(rule) == rule
+        assert json.dumps(rule) == before
+
+    @pytest.mark.parametrize(("rule", "asked"), [
+        ({"kind": "k", "inside": PROGRAM}, {"kind": "k", "all": [_twice_not(PROGRAM)]}),
+        ({"kind": "k", "inside": PROGRAM, "not": {"kind": "x"}, "all": [{"regex": "a"}]},
+         {"kind": "k", "not": {"kind": "x"}, "all": [{"regex": "a"}, _twice_not(PROGRAM)]}),
+        ({"any": [{"kind": "k", "inside": PROGRAM}, {"kind": "x"}]},
+         {"any": [{"kind": "k", "all": [_twice_not(PROGRAM)]}, {"kind": "x"}]}),
+        ({"kind": "k", "all": [{"regex": "a"}, {"inside": PROGRAM}]},
+         {"kind": "k", "all": [{"regex": "a"}, {"all": [_twice_not(PROGRAM)]}]}),
+        ({"kind": "k", "inside": {"kind": "statement", "inside": PROGRAM, **SOURCE}},
+         {"kind": "k", "inside": {"kind": "statement", **SOURCE, "all": [_twice_not(PROGRAM)]}}),
+        ({"kind": "k", "inside": {"kind": "list", "inside": PROGRAM}},
+         {"kind": "k", "all": [_twice_not({"kind": "list", "inside": PROGRAM})]}),
+    ], ids=["top", "beside-a-not-and-an-all", "in-any", "in-all", "in-one-that-binds", "whole-chain"])
+    def test_a_plain_condition_is_asked_as_not_outside(self, rule, asked) -> None:
+        before = json.dumps(rule)
+        assert mod._quiet(rule) == asked
+        assert json.dumps(rule) == before
+
+    @needs_ast_grep
+    @pytest.mark.parametrize(("name", "filler", "export"), [
+        ("a.py", "# {}\n", "def fn{}():\n    pass\n"), ("a.ts", "// {}\n", "export function fn{}(): void {{}}\n"),
+        ("b.ts", "// {}\n", "export const fn{} = 1;\n"), ("c.ts", "// {}\n", "export type fn{} = string;\n")])
+    def test_what_ast_grep_prints_grows_with_the_exports_and_not_with_the_file_too(
+            self, name, filler, export, tmp_path, capsys, monkeypatch) -> None:
+        printed, read = [], mod._read_matches
+        monkeypatch.setattr(mod, "_read_matches", lambda stream, found: read(
+            (printed.append(len(row)) or row for row in stream), found))
+        text = filler.format("x" * 60) * 2000 + "".join(export.format(i) for i in range(50))
+        code, out = _full(capsys, _tree(tmp_path / "src", {name: text}))
+        assert (code, len(out["exports"])) == (0, 50)
+        assert printed and max(printed) < 5000 < len(text)
+
+    @needs_ast_grep
+    def test_a_recipe_file_of_ones_own_gives_the_matches_it_gave(self, tmp_path, capsys, monkeypatch) -> None:
+        """What `--recipes` names is asked the same way: a condition that binds, a utility rule and a plain one."""
+        top = {"kind": "statement_block", "stopBy": "end"}
+        meta = {"languages": ["typescript"], "sets": ["standard"], "export_type": "function"}
+        function = {"kind": "function_declaration", "has": {"field": "name", "pattern": "$NAME"}}
+        recipes = [
+            {"id": "plain", "language": "typescript", "metadata": meta, "rule": {**function, "inside": top}},
+            {"id": "utility", "language": "typescript", "metadata": meta, "utils": {"block": {"kind": "program"}},
+             "rule": {**function, "inside": {"matches": "block"}}},
+            {"id": "binds", "language": "typescript", "metadata": meta, "rule": {
+                "kind": "identifier", "pattern": "$NAME",
+                "inside": {"kind": "import_specifier", "inside": {"kind": "import_statement", "stopBy": "end", "has": {
+                    "field": "source", "has": {"kind": "string_fragment", "pattern": "$SOURCE"}}}}}}]
+        own = tmp_path / "own.yaml"
+        own.write_text(json.dumps({"recipes": recipes}), encoding="utf-8")
+        root = _tree(tmp_path / "src", {"a.ts": "import { one } from './b';\nfunction two() {}\n"
+                                                "if (one) {\n  function three() {}\n}\n"})
+        seen, answers, read = [], [], mod._read_matches
+
+        def kept(stream, found) -> bool:
+            is_json = read(stream, found)
+            seen.extend((m["rule"], m["name"], m["source"]) for m in found)
+            return is_json
+
+        monkeypatch.setattr(mod, "_read_matches", kept)
+        for quiet in (mod._quiet, lambda rule: rule):
+            monkeypatch.setattr(mod, "_quiet", quiet)
+            answers.append((*_full(capsys, root, "--recipes", str(own)), sorted(seen, key=str)))
+            seen.clear()
+        assert answers[0] == answers[1] and answers[0][0] == 0
+        assert [m for m in answers[0][2] if m[0] in ("plain", "utility", "binds")] == [
+            ("binds", "one", "./b"), ("plain", "three", None), ("utility", "two", None)]
+
+
 class TestFullCli:
     def test_quick_mode_refuses_full_mode_flags(self, capsys) -> None:
         with pytest.raises(SystemExit) as exc:
@@ -6152,7 +6551,7 @@ class TestFullCli:
         def timeout(cmd, **kwargs):
             raise subprocess.TimeoutExpired(cmd, 600)
 
-        monkeypatch.setattr(mod.subprocess, "run", timeout)
+        monkeypatch.setattr(mod, "_stream", _streamed(timeout))
         root = _tree(tmp_path, {"a.py": "def f(): pass\n"})
         code, out = _full(capsys, root)
         assert (code, out["status"]) == (1, "incomplete")
@@ -6172,7 +6571,7 @@ class TestFullCli:
         def panic(cmd, **kwargs):
             return subprocess.CompletedProcess(cmd, 101, (line + "\n").encode(), b"thread 'main' panicked\n")
 
-        monkeypatch.setattr(mod.subprocess, "run", panic)
+        monkeypatch.setattr(mod, "_stream", _streamed(panic))
         root = _tree(tmp_path, {"a.py": "def a(): pass\n", "b.py": "def b(): pass\n"})
         code, out = _full(capsys, root)
         assert (code, out["status"]) == (1, "incomplete")
@@ -6200,7 +6599,7 @@ class TestFullCli:
                 raise result
             return subprocess.CompletedProcess(cmd, result[0], (line + "\n").encode() + result[1], b"")
 
-        monkeypatch.setattr(mod.subprocess, "run", scan)
+        monkeypatch.setattr(mod, "_stream", _streamed(scan))
         root = _tree(tmp_path, {"a.py": "def a(): pass\n", "b.py": "def b(): pass\n"})
         code, out = _full(capsys, root)
         assert (code, out["status"]) == (1, "incomplete")
@@ -6222,8 +6621,8 @@ class TestFullCli:
 
         files = {"a.py": f"def a(sep='x{mark}y'): pass", "b.py": "def b(): pass"}
         stream = "\n".join(match(file[0], file, text) for file, text in files.items()) + "\n"
-        monkeypatch.setattr(mod.subprocess, "run", lambda cmd, **kwargs: subprocess.CompletedProcess(
-            cmd, 0, stream.encode("utf-8"), b""))
+        monkeypatch.setattr(mod, "_stream", _streamed(lambda cmd, **kwargs: subprocess.CompletedProcess(
+            cmd, 0, stream.encode("utf-8"), b"")))
         code, out = _full(capsys, _tree(tmp_path, {file: text + "\n" for file, text in files.items()}))
         assert (code, out["status"], out["errors"]) == (0, "ok", [])
         assert [e["export_name"] for e in out["exports"]] == ["a", "b"]
@@ -6242,7 +6641,7 @@ class TestFullCli:
             calls.append((cmd[-1], kwargs["timeout"]))
             return subprocess.CompletedProcess(cmd, 0, b"", b"")
 
-        monkeypatch.setattr(mod.subprocess, "run", scan)
+        monkeypatch.setattr(mod, "_stream", _streamed(scan))
         root = _tree(tmp_path / "root", {"a.py": "", "b.py": "", "c.py": ""})
         target = tmp_path / "out.json"
         code = mod.main(["--mode", "full", "--source-root", str(root), "--timeout", "20", "-o", str(target)])
@@ -6269,7 +6668,7 @@ class TestFullCli:
                                "metaVariables": {"single": {"NAME": {"text": name, "range": {"start": {"line": 0}}}}}})
             return subprocess.CompletedProcess(cmd, 0, (line + "\n").encode(), b"")
 
-        monkeypatch.setattr(mod.subprocess, "run", scan)
+        monkeypatch.setattr(mod, "_stream", _streamed(scan))
         root = _tree(tmp_path, {"a.py": "def a(): pass\n", "b.py": "def b(): pass\n", "c.py": "def c(): pass\n"})
         code, out = _full(capsys, root)
         assert (code, out["status"]) == (1, "incomplete")
@@ -6285,7 +6684,7 @@ class TestFullCli:
         def slow(cmd, **kwargs):
             raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
 
-        monkeypatch.setattr(mod.subprocess, "run", slow)
+        monkeypatch.setattr(mod, "_stream", _streamed(slow))
         root = _tree(tmp_path, {"a.py": "def f(): pass\n"})
         code, out = _full(capsys, root, "--timeout", "30")
         assert (code, out["status"]) == (1, "incomplete")
@@ -6436,6 +6835,7 @@ sys.exit(1)
         monkeypatch.setattr(tools, "_resolve_outside_cwd", lambda name: str(shim) if name == "ast-grep" else resolve(name))
         calls: list = []
         monkeypatch.setattr(mod.subprocess, "run", lambda cmd, **kwargs: calls.append(cmd))
+        monkeypatch.setattr(mod, "_stream", lambda cmd, *_: calls.append(cmd))
         root = _tree(tmp_path / "repo", {"a&calc&.py": "def f(): pass\n"})
         code, out = _full(capsys, root)
         assert (code, out["status"], out["ast_grep"]) == (3, "no-ast-grep", {"path": None, "version": None})

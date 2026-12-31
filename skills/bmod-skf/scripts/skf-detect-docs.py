@@ -1659,7 +1659,7 @@ _GITHUB_REPO_RE = re.compile(
     r"^(?:(?:https?|ssh|git)://(?:[^@/\s]+@)?(?:www\.)?github\.com(?::\d+)?/"
     r"|[^@/\s:]+@github\.com:"
     r"|(?:www\.)?github\.com/)?"
-    rf"([A-Za-z0-9][A-Za-z0-9-]*)/({_GITHUB_NAME})(?:\.git)?/?$",
+    rf"([A-Za-z0-9][A-Za-z0-9_-]*)/({_GITHUB_NAME})(?:\.git)?/?$",
     re.IGNORECASE | re.ASCII,
 )
 

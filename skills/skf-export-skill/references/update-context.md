@@ -34,7 +34,22 @@ Step 2 bound `{export_stage_dir}`, the run's folder outside the project that hol
 
 ### 3. Determine Target Files
 
-Step 1 resolved `target_context_files` through `resolve-targets`: one `{context_file, skill_root, ides}` entry per file. Process the targets in that order. A context file's path is `{context_path}`, its `{context_file}` in `{project-root}`, its skill root `{target_skill_root}` is that entry's own `skill_root`, and `{target_paths}` is the `{context_path}` of every target, each quoted, space-separated, in that order.
+Step 1 resolved `target_context_files` through `resolve-targets`: one `{context_file, skill_root, skill_roots, ides}` entry per file. Process the targets in that order. A context file's path is `{context_path}`, its `{context_file}` in `{project-root}`, its skill root `{target_skill_root}` is that entry's own `skill_root`, and `{target_paths}` is the `{context_path}` of every target, each quoted, space-separated, in that order.
+
+#### 3a. Check Where Each Target Leads
+
+Run `check` on each target before anything else reads it:
+
+```bash
+uv run {rebuildManagedSectionsHelper} "{context_path}" check
+```
+
+HALT (exit code 4, `halt_reason: "context-rebuild-failed"`, phase `update-context §3a`) with the text of the key, which names the link and the fix, when a result has one of these, whatever its `case` and `error`, and in a dry run too:
+
+- **`outside_project`:** the target is a link to a file outside the project, such as `~/.claude/CLAUDE.md`. Other projects may read that file, so the helper refuses to write it, and its markers and its encoding are not this run's to repair.
+- **`cannot_write`:** the target is a link into a folder that SKF cannot write in, a link that names a folder, or one the system cannot follow.
+
+Write nothing to any target. §5 reads every other result.
 
 #### 3b. Detect Orphaned Platform Files (Stale Managed Sections)
 
@@ -46,7 +61,7 @@ Run `check` on each file of step 1's `{other_context_files}`, the known context 
 uv run {rebuildManagedSectionsHelper} "{context_path}" check
 ```
 
-A file whose `case` is `regenerate` holds a managed section: add `{context_file, file_path}` to `orphaned_context_files`, with its `{context_path}` as `file_path`. A `malformed` one is left as it is, with the warning (code `orphan_context_malformed`) "`{context_file}` has malformed SKF markers, so it was left as it is: {error}". A file whose result has `outside_project` is a link that leads out of the project: leave it as it is, whatever its case, since its section is another project's. Any other case is not orphaned.
+A file whose `case` is `regenerate` holds a managed section: add `{context_file, file_path}` to `orphaned_context_files`, with its `{context_path}` as `file_path`. A `malformed` one is left as it is, with the warning (code `orphan_context_malformed`) "`{context_file}` has malformed SKF markers, so it was left as it is: {error}". A file whose result has `outside_project` is a link that leads out of the project: leave it as it is, whatever its case, since its section is another project's. Leave one whose result has `cannot_write` as it is too, whatever its case, and do not offer it: §9 could not clear it. Any other case is not orphaned.
 
 **If `orphaned_context_files` is non-empty:** load `references/orphan-context-detection.md` and follow its (a) clear / (b) keep gate, whose headless default is keep. It writes nothing: (a) lists each file in `orphans_to_clear`, which §7 and §8 show and §9 clears only after [C], so a cancel or a halt before §9 leaves the file as it is.
 
@@ -117,8 +132,8 @@ Bind `{case}` ← `case` for that target. The case picks the §9 write:
 | `malformed` | has a `<!-- SKF:BEGIN` marker that no `<!-- SKF:END -->` closes | none: HALT |
 
 - **`malformed`:** HALT (exit code 5, `halt_reason: "malformed-markers"`, phase `update-context §5`) with the helper's `error`, which names the line of the marker and the fix (restore the `<!-- SKF:END -->` line, or remove the stray `<!-- SKF:BEGIN`, then re-run). Write nothing to any target: the helper refuses such a file, because a write there would take the user's lines below the marker for part of the section.
-- **`outside_project`:** a result that has it is for a target that is a link to a file outside the project, such as `~/.claude/CLAUDE.md`. HALT (exit code 4, `halt_reason: "context-rebuild-failed"`, phase `update-context §5`) with its text, which names both paths and the fix, whatever the `case`, and in a dry run too. Write nothing to any target: other projects may read that file, so the helper refuses it.
-- **`create` beside an `AGENTS.md`:** `check` gives `hides_agents_md: true` for a new `CLAUDE.md` in a project that holds an `AGENTS.md` with more than an SKF managed section, and no `CLAUDE.local.md` or `.claude/CLAUDE.md`. Claude Code (2.1.277 and later) reads `AGENTS.md` only while a project has none of those files, so a new `CLAUDE.md` that held the section alone would stop Claude Code reading the project's `AGENTS.md`. Bind `{import_agents_md}` ← true for that target, and false for every other target: §9 then starts the new file with an `@AGENTS.md` import line, which Claude Code reads first, unless the user takes [S] at §8.
+- **`create` beside an `AGENTS.md`:** `check` gives `hides_agents_md: true` and no `import_refused` for a new `CLAUDE.md` in a project that holds an `AGENTS.md` with more than an SKF managed section, and no `CLAUDE.local.md` or `.claude/CLAUDE.md`. Claude Code (2.1.277 and later) reads `AGENTS.md` only while a project has none of those files, so a new `CLAUDE.md` that held the section alone would stop Claude Code reading the project's `AGENTS.md`. Bind `{import_agents_md}` ← true for that target, and false for every other target: §9 then starts the new file with an `@AGENTS.md` import line, which Claude Code reads first, unless the user takes [S] at §8.
+- **`import_refused`:** a result that has it is for a new `CLAUDE.md` that is a link into another folder, where the helper writes no `@AGENTS.md` line. Bind `{import_agents_md}` ← false for that target, and warn (code `claude_md_hides_agents_md`) with its text, which says what to do so that Claude Code reads both files.
 
 ### 6. Compare Each Section with Its New Body
 

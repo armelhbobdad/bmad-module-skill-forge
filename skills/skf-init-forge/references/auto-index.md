@@ -80,7 +80,7 @@ uv run {qmdClassifyHelper} remove-orphans \
     > "{run_dir}/qmd-remove.json" && cat "{run_dir}/qmd-remove.json"
 ```
 
-It reads each orphan's path again just before removing it, removes only a collection that still lies inside this project, and lists the names under `removed` and `failed` (each failure's reason under `errors`). After a non-interactive remove, unless `{quiet_mode}` is true, display `"Auto-decision (--orphan-action=remove): removed {removed, comma-separated}"`, followed by `"; could not remove: {failed, comma-separated}"` when `failed` is non-empty.
+It reads each orphan's path again just before removing it, removes only a collection that still lies inside this project and in no git worktree nested in it, and lists the names under `removed` and `failed` (each failure's reason under `errors`). After a non-interactive remove, unless `{quiet_mode}` is true, display `"Auto-decision (--orphan-action=remove): removed {removed, comma-separated}"`, followed by `"; could not remove: {failed, comma-separated}"` when `failed` is non-empty.
 
 ### 4. Stale Registry Cleanup
 

@@ -395,7 +395,7 @@ WORDS = {
         "<the other map fields as JSON>", "{batch_paths}", "{each file in context_files_updated, quoted}",
         "{each path in affected_directories, quoted, space-separated}", "{each path in leftover_folders, quoted}",
         "{each version in target_versions, each in single quotes, space-separated}", "{target_paths}",
-        "{the skill_root of each target_context_files entry, each quoted}", "{pinned_branch_flag}", "{ref_flag}",
+        "{the skill_roots of each target_context_files entry, each quoted}", "{pinned_branch_flag}", "{ref_flag}",
         "{onComplete}", "{onCompleteCommand}"},
     "a part of a command a sentence describes and no step types": {
         "<component-id>", "<name>", "<query>", "<tool>", "{reason}"},

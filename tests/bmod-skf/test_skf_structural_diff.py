@@ -1304,6 +1304,38 @@ class TestFoldedVariants:
         r = diff_inventories(base, current, variants=variants, signature_format=2)
         assert [c["field"] for c in r["changed"]] == ["params"]
 
+    CUT = "export function mockChannel(name: num [... a line of 12000 characters, sha256 0123456789abcdef]"
+
+    @pytest.mark.parametrize("declared, changed", [
+        ({"params": [{"name": "kind", "type": '"a" | "b"', "default": None, "optional": True}], "return_type": "Channel"}, []),
+        ({"params": [], "return_type": "Channel"}, ["params"]),
+        ({"params": [], "return_type": "Other"}, ["params", "return_type"]),
+        ({"params": None, "return_type": None}, []),
+    ], ids=["the-same", "another-list", "both", "never-read"])
+    def test_a_cut_signature_is_not_read_but_what_stands_beside_it(self, declared, changed):
+        entry = self._entry(params=["kind?: 'a' | 'b'"])
+        r = diff_inventories([entry], [self._current(self.CUT, declared=declared)], variants=self.VARIANTS, signature_format=2)
+        assert [c["field"] for c in r["changed"]] == changed
+
+    def test_what_stands_beside_a_cut_signature_takes_an_older_maps_shape(self):
+        entry = _prov_entry(export_name="go_def", source_file="a.py", source_line=3, params=["a: int"], return_type="list")
+        params = [{"name": name, "type": kind, "default": None, "optional": False} for name, kind in (("*", None), ("a", "int"))]
+        current = _snap_export(name="go", file="a.py", line=3, signature=self.CUT,
+                               declared={"params": params, "return_type": "list"})
+        for signature_format, changed in ((None, []), (2, ["params"])):
+            r = diff_inventories([entry], [current], variants={("go_def", "a.py"): "go"}, signature_format=signature_format)
+            assert [c["field"] for c in r["changed"]] == changed
+
+    def test_it_is_compared_for_a_second_name_only_and_in_no_row(self):
+        """An export's own entry stays unverified beside a snapshot, whatever the length of its line."""
+        declared = {"params": [{"name": "a", "type": None, "default": None, "optional": False}], "return_type": None}
+        for public in (None, False):
+            other = self._current(self.CUT, name="other", declared=declared, **({} if public is None else {"public": public}))
+            r = diff_inventories([self._entry("mockChannel")], [self._current(self.CUT, declared=declared), other])
+            assert r["changed"] == [] and len(r["signature_unverified"]) == 1
+            (row,) = r["added"] + r["not_public"]
+            assert row["name"] == "other" and "declared" not in row
+
     def test_one_compared_by_its_parameters_is_no_unverified_signature(self):
         r = diff_inventories([self._entry()], [self._current()], variants=self.VARIANTS)
         assert r["signature_unverified"] == []

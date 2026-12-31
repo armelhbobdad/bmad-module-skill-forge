@@ -283,7 +283,7 @@
     "warnings": {
       "type": "array",
       "items": { "type": "string", "minLength": 1 },
-      "description": "Non-fatal anomalies the run recorded in its run folder, one string each, such as customization_resolver_unavailable, or ccc_embedder_remote ('<provider> <model>': at Forge+ or Deep with ccc, ccc indexes with a LiteLLM model, so the chunks of every file it indexes can go to a hosted API; the warning Setup Forge gives, recorded once per brief). Empty when none."
+      "description": "Non-fatal anomalies the run recorded in its run folder, one string each, such as customization_resolver_unavailable, or ccc_embedder_remote ('<provider> <model>': at Forge+ or Deep with ccc, ccc indexes with a LiteLLM model, so the chunks of every file it indexes can go to a hosted API; the warning Setup Forge gives, recorded once per brief), upstream-license: entries (generate-artifacts.md §3a: the license helper's own warnings, such as a copied file with no upstream license), upstream-license-not-shipped: entries (generate-artifacts.md §3a: the helper could not read the package or the source), or a source-not-committed: entry (validate.md §7a: source_commit does not hold the source files as they were read). Empty when none."
     },
     "cost": {
       "type": "object",

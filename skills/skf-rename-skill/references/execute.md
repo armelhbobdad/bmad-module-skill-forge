@@ -259,11 +259,11 @@ After §6 re-keys the manifest from `{old_name}` to `{new_name}`, every IDE's co
 uv run {rebuildManagedSectionsHelper} resolve-targets --ides='{ides}' --project-root "{project-root}"
 ```
 
-`{ides}` is the comma-joined list. Store `targets` as `target_context_files` (one `{context_file, skill_root, ides}` entry per file, so one for a `CLAUDE.md` that is a link to `AGENTS.md`; an IDE the mapping does not list, and an empty list, resolve to AGENTS.md with `.agents/skills/`), and show each `warnings[]` and `notes[]` line. When the helper exits non-zero, rebuild nothing: leave `context_files_updated` empty, set `context_files_failed` to the one entry `all context files: resolve-targets failed: {error}` (the helper's stderr when stdout holds no JSON), and go to §7c.
+`{ides}` is the comma-joined list. Store `targets` as `target_context_files` (one `{context_file, skill_root, skill_roots, ides}` entry per file, so one for a `CLAUDE.md` that is a link to `AGENTS.md`; `skill_roots` holds the skill folder of each of its `ides`; an IDE the mapping does not list, and an empty list, resolve to AGENTS.md with `.agents/skills/`), and show each `warnings[]` and `notes[]` line. When the helper exits non-zero, rebuild nothing: leave `context_files_updated` empty, set `context_files_failed` to the one entry `all context files: resolve-targets failed: {error}` (the helper's stderr when stdout holds no JSON), and go to §7c.
 
-A target's file is `{context_path}`, its `{context_file}` in `{project-root}`, its skill root `{target_skill_root}` is that entry's own `skill_root`, and `{target_paths}` is the `{context_path}` of every target, each quoted, space-separated, in the order of `target_context_files`.
+A target's file is `{context_path}`, its `{context_file}` in `{project-root}`, and its skill root `{target_skill_root}` is that entry's own `skill_root`.
 
-**7b. Per-file loop.** For each entry in `target_context_files`:
+**7b. Per-file loop.** Run item 1 for every entry in `target_context_files` first, then items 2 to 4 for each entry it lets through. `{target_paths}` is the `{context_path}` of every target whose item 1 result has no `outside_project`, each quoted, space-separated, in the order of `target_context_files`: the rows of a file outside the project belong to other projects.
 
 1. **Check the file.**
 
@@ -271,7 +271,7 @@ A target's file is `{context_path}`, its `{context_file}` in `{project-root}`, i
    uv run {rebuildManagedSectionsHelper} "{context_path}" check
    ```
 
-   Its `case` decides. `create` (no file) or `append` (no managed section): skip this file, since there is no section to rebuild (export-skill adds one on its next run). `malformed` or `unreadable`: bind `{context_error}` ← `error` and take item 4. `regenerate`: continue.
+   Its `case` decides. `create` (no file) or `append` (no managed section): skip this file, since there is no section to rebuild (export-skill adds one on its next run). `malformed` or `unreadable`: bind `{context_error}` ← `error` and take item 4. `regenerate` with an `outside_project` key (a link that leads out of the project): bind `{context_error}` ← its text and take item 4. `regenerate` without it: continue.
 
 2. **Build the section body.**
 
@@ -319,10 +319,10 @@ Only when `{forge_move}` is true, add `"{old_forge_group}"` after `"{old_skill_g
 
 Report: "**Deleted old directories:** `{old_skill_group}`{if forge_move: ' and `{old_forge_group}`'}. {if deletion_errors is non-empty: 'Errors: {list}. Remove manually with `rm -rf "{path}"`.'}"
 
-**Installed copies.** A copy `npx skills add` installed in an IDE skill folder keeps the old name, while §7 pointed the rows at `{new_name}`. When `snippet_skill_root_override` is unset in SKF's config, list the copies under the `skill_root` of the `target_context_files` entries:
+**Installed copies.** A copy `npx skills add` installed in an IDE skill folder keeps the old name, while §7 pointed the rows at `{new_name}`. When `snippet_skill_root_override` is unset in SKF's config, list the copies under the `skill_roots` of the `target_context_files` entries, the skill folder of every configured IDE:
 
 ```bash
-for root in {the skill_root of each target_context_files entry, each quoted}; do
+for root in {the skill_roots of each target_context_files entry, each quoted}; do
   [ "{project-root}/${root}" -ef "{skills_output_folder}" ] && continue
   copy="{project-root}/${root}{old_name}"
   if [ -e "$copy" ] || [ -L "$copy" ]; then printf '%s\n' "$copy"; fi

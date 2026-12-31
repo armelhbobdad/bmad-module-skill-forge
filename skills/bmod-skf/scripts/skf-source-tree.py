@@ -590,6 +590,7 @@ def _resolve_outside_cwd(command: str) -> str | None:
 # skf-detect-registry.py and skf-disqualify-candidates.py for _git, the
 # second for _addresses too, skf-extract-public-api.py for _git and _resolve_outside_cwd,
 # skf-extraction-inventory.py for _resolve_outside_cwd,
+# skf-verify-provenance-completeness.py for _git,
 # skf-health-check-seen.py for _run and _resolve_outside_cwd,
 # skf-extraction-snapshot.py for parse_remote, skf-drift-sentinel.py for
 # resolve, close, parse_remote, clone_path, another_login_may_read,
@@ -743,8 +744,9 @@ def _stop(proc: subprocess.Popen, windows: bool = os.name == "nt") -> bool:
     return killed
 
 
-def _run(argv: list[str], timeout: float | None, env: dict | None = None) -> tuple[int | None, bytes, bytes, bool]:
-    """Run argv with no stdin and _child_env(), the variables of `env` added; (returncode, stdout, stderr, killed).
+def _run(argv: list[str], timeout: float | None, env: dict | None = None,
+         given: bytes = b"") -> tuple[int | None, bytes, bytes, bool]:
+    """Run argv with `given` as its stdin and _child_env(), the variables of `env` added; (returncode, stdout, stderr, killed).
 
     returncode is None when the time limit stopped the call, and killed is
     True when it then had to be killed (see _stop). Output goes to
@@ -759,8 +761,10 @@ def _run(argv: list[str], timeout: float | None, env: dict | None = None) -> tup
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     else:
         kwargs["start_new_session"] = True
-    with tempfile.TemporaryFile() as out_f, tempfile.TemporaryFile() as err_f:
-        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out_f, stderr=err_f,
+    with tempfile.TemporaryFile() as in_f, tempfile.TemporaryFile() as out_f, tempfile.TemporaryFile() as err_f:
+        in_f.write(given)
+        in_f.seek(0)
+        proc = subprocess.Popen(argv, stdin=in_f if given else subprocess.DEVNULL, stdout=out_f, stderr=err_f,
                                 env={**_child_env(), **(env or {})}, **kwargs)
         killed = False
         try:
@@ -781,8 +785,9 @@ KILLED = -3
 
 
 def _git(cwd: str | Path, *args: str, timeout: float = LOCAL_TIMEOUT_SEC, network: bool = False,
-         limited: bool = True, env: dict | None = None) -> tuple[int, bytes, str] | None:
-    """Run `git -C <cwd> <args>` with no hooks and the git location variables removed, those of `env` added.
+         limited: bool = True, env: dict | None = None, given: bytes = b"") -> tuple[int, bytes, str] | None:
+    """Run `git -C <cwd> <args>` with no hooks and the git location variables removed, those of `env` added, and `given`
+    as its stdin.
 
     Returns None when git cannot be found (or only as a shim in CWD) or
     cannot start, (-1, b"", "timeout") when the time limit leaves no time
@@ -802,7 +807,7 @@ def _git(cwd: str | Path, *args: str, timeout: float = LOCAL_TIMEOUT_SEC, networ
         timeout = min(timeout, FINAL_READ_SEC)
     try:
         returncode, stdout, stderr, killed = _run([exe, "-c", f"core.hooksPath={os.devnull}", "-C", str(cwd),
-                                                   *args], timeout, env)
+                                                   *args], timeout, env, given)
     except (OSError, ValueError):
         return None
     if returncode is None:

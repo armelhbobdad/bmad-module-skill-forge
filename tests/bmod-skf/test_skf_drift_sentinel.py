@@ -460,6 +460,93 @@ class TestTypeScriptForms:
         assert result["counts"]["unread"] == 1
 
 
+WIDE = "{ " + "; ".join(f"option{i}: string" for i in range(90)) + " }"
+ICONS = "export type T = " + " | ".join(f"'icon-{i}'" for i in range(900)) + ";"
+FEWER = ICONS[:ICONS.index(" | 'icon-750'")] + ";"
+BODIES = ";".join(f"function h{i}(a) {{ return a + {i} }}" for i in range(450))
+BESIDE = f"export function f(options: {WIDE}): void {{ }};{BODIES};export class T extends One {{ a = 1 }};export const C: One = one as C;"
+MINIFIED = f"function a(e){{return e}};{BODIES};class b extends c{{}};export{{a as f,h1 as Tall,b as T}};"
+TYPED = ICONS.replace("export type T =", "export const T:").replace(";", " = load();")
+
+
+@needs_ast_grep
+class TestALineTheExtractionHoldsAPartOf:
+    """A line of more than 10,000 characters: no part of a declaration is read out of what is left of it."""
+
+    @pytest.mark.parametrize(("pinned", "upstream"), [
+        (BESIDE, BESIDE.replace("return a + 449", "return a - 449")),
+        (BESIDE, BESIDE.replace("a = 1", "a = 2")),
+        (BESIDE, BESIDE + "\nconst later = 1;"),
+        (BESIDE, BESIDE.replace("one as C", "two as C")),
+        (BESIDE, BESIDE.replace("option89: string", "option89: /* new */ string")),
+        (BESIDE, BESIDE.replace("): void", "): /* new */ void")),
+        (ICONS, ICONS),
+        (ICONS, ICONS.replace("'", '"')),
+        (ICONS, ICONS.replace(" | ", "  |  ")),
+        (TYPED, TYPED.replace("'", '"')),
+        (FEWER.replace(" | ", "|"), FEWER.replace(" | ", "  |  ")),
+        (FEWER.replace(" | ", "  |  "), FEWER.replace(" | ", "|")),
+        (MINIFIED, MINIFIED),
+        (MINIFIED, MINIFIED.replace(";function", "; function")),
+    ], ids=["another-body", "its-body", "one-more-line", "its-value", "a-comment", "a-comment-in-the-return-type", "the-same",
+            "only-quotes", "only-spacing", "only-quotes-of-a-stated-type", "past-the-limit-by-spacing",
+            "under-the-limit-by-spacing", "a-list", "a-list-only-spacing"])
+    def test_no_change(self, pinned, upstream, tmp_path) -> None:
+        assert max(map(len, f"{pinned}\n{upstream}".split("\n"))) > 10000
+        result = _compare(tmp_path, _ts(index=pinned + "\n"), _ts(index=upstream + "\n"))
+        assert not _news(result)
+        assert _names(result, "unread") == []
+
+    @pytest.mark.parametrize(("pinned", "upstream", "name"), [
+        (BESIDE, BESIDE.replace("option89: string", "option89: number"), "f"),
+        (BESIDE, BESIDE.replace("): void", "): never"), "f"),
+        (BESIDE, BESIDE.replace("export function f", "export async function f"), "f"),
+        (BESIDE, BESIDE.replace("function f(", "function f<A>("), "f"),
+        (BESIDE, BESIDE.replace("extends One", "extends Two"), "T"),
+        (ICONS, ICONS.replace("'icon-3'", "'icon-3x'"), "T"),
+        (ICONS, ICONS.replace("'icon-890'", "'icon-890x'"), "T"),
+        (TYPED, TYPED.replace("'icon-890'", "'icon-890x'"), "T"),
+        (BESIDE, BESIDE.replace("C: One", "C: Two"), "C"),
+        (FEWER, ICONS, "T"),
+    ], ids=["a-parameter", "the-return-type", "async", "a-type-parameter", "what-it-extends", "in-the-kept-part",
+            "past-the-cut", "a-stated-type-past-the-cut", "a-stated-type", "grown-past-the-limit"])
+    def test_a_change_of_the_name_itself(self, pinned, upstream, name, tmp_path) -> None:
+        result = _compare(tmp_path, _ts(index=pinned + "\n"), _ts(index=upstream + "\n"))
+        assert _names(result, "changed") == [name]
+        assert _names(result, "unread") == []
+
+    def test_a_line_that_grows_past_the_limit_changes_no_function_on_it(self, tmp_path) -> None:
+        """The side that holds the whole line is read as the other one is: at the name's own declaration."""
+        line = ";".join(f"export function f{i}(a{i}: string): R{i} {{ return a{i} }}" for i in range(400))
+        short = ";".join(line.split(";")[:150])
+        assert len(short) < 10000 < len(line)
+        for pinned, upstream in ((short, line), (line, short)):
+            result = _compare(tmp_path / str(len(pinned)), _ts(index=pinned + "\n"), _ts(index=upstream + "\n"))
+            assert (_names(result, "changed"), _names(result, "unread")) == ([], [])
+
+    def test_a_list_whose_parameters_no_record_has_is_never_a_change(self, tmp_path) -> None:
+        """Beside `export { a as f }` no parameters are recorded, so a line that changed settles nothing for `f`; the
+        class it lists is read at its own declaration."""
+        result = _compare(tmp_path, _ts(index=MINIFIED + "\n"), _ts(index=MINIFIED.replace("a(e)", "a(e,t)") + "\n"))
+        assert (_names(result, "changed"), _names(result, "unread")) == ([], ["Tall", "f"])
+        result = _compare(tmp_path / "2", _ts(index=MINIFIED + "\n"), _ts(index=MINIFIED.replace("extends c", "extends d") + "\n"))
+        assert (_names(result, "changed"), _names(result, "unread")) == (["T"], ["Tall", "f"])
+
+    def test_type_parameters_that_go_on_past_the_kept_part_settle_nothing(self, tmp_path) -> None:
+        listed = ", ".join(f"T{i} extends {{ a{i}: string }}" for i in range(90))
+        line = f"export function f<{listed}>(a: T0): void {{ }};{BODIES};"
+        for number, (now, unread) in enumerate(((line, []), (line.replace(", T", ",  T"), []),
+                                                (line.replace("a89: string", "a89: number"), ["f"]))):
+            result = _compare(tmp_path / str(number), _ts(index=line + "\n"), _ts(index=now + "\n"))
+            assert (_names(result, "changed"), _names(result, "unread")) == ([], unread)
+
+    def test_a_name_the_file_declares_no_more_is_compared_with_nothing(self, tmp_path) -> None:
+        for number, now in enumerate(("import{a}from'./other.js'", "const{a}=load()")):
+            result = _compare(tmp_path / str(number), _ts(index=MINIFIED + "\n"),
+                              _ts(index=MINIFIED.replace("function a(e){return e}", now) + "\n"))
+            assert "f" not in _names(result, "changed")
+
+
 @needs_ast_grep
 class TestPublicNames:
     SCOPED = {

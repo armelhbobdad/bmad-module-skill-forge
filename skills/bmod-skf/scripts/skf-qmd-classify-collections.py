@@ -60,12 +60,14 @@ Classification rules (per step 3 §2):
               is pending. A marked stale entry is stale, in neither list.
   Orphaned: name in {forge-suffix-matched live}, NOT in registry, and
               `qmd collection show <name>` reports a Path inside
-              --project-root. Offered for removal in step 3 §3.
+              --project-root and in no git worktree nested in it.
+              Offered for removal in step 3 §3.
   Stale:    name in registry but NOT in {all live}. Registry entry
               should be removed.
   Foreign:  name in live that does NOT match a forge suffix, or a
               forge-suffixed name missing from the registry whose Path
-              lies outside --project-root (or that qmd cannot show).
+              lies outside --project-root or in a git worktree nested
+              in it (or that qmd cannot show).
               Silently excluded from every classification: never
               displayed, never proposed for removal. Reported as a count
               for telemetry only.
@@ -119,7 +121,8 @@ Subcommands:
                   Each collection's Path is read again with `qmd
                   collection show` just before `qmd collection remove`
                   runs, and a collection whose Path no longer lies inside
-                  this root is not removed (it is listed under `failed`).
+                  this root, or lies in a git worktree nested in it, is
+                  not removed (it is listed under `failed`).
 
 Output of classify (single JSON document on stdout):
 
@@ -383,7 +386,7 @@ def classify(live: list[str], registry: list[str], project_root=None,
     if project_root is None:
         orphaned = candidates
     else:
-        orphaned = [n for n in candidates if is_inside(paths.get(n), project_root)]
+        orphaned = [n for n in candidates if _is_ours(paths.get(n), project_root)]
         # Another project's collection, or one qmd could not show, is no
         # orphan of this one: it counts the way a name with no forge suffix does.
         foreign_live += [n for n in candidates if n not in orphaned]
@@ -568,7 +571,7 @@ def reembed_all(names: list[str], budget: float | None = None, clock=time.monoto
 
 def _portfolio():
     """skf-qmd-portfolio-similarity.py, the reader of `qmd embed` output that the
-    embed checks of Brief Skill and Create Skill use."""
+    embed checks of Brief Skill and Create Skill use, and of a folder's worktree."""
     path = Path(__file__).resolve().parent / "skf-qmd-portfolio-similarity.py"
     spec = importlib.util.spec_from_file_location("skf_qmd_portfolio_similarity", path)
     if spec is None or spec.loader is None:
@@ -576,6 +579,15 @@ def _portfolio():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _is_ours(path: str | None, project_root) -> bool:
+    """True when `path` lies inside `project_root` and in no git worktree nested in it: that is another checkout,
+    by the rule `owner` has there."""
+    if not is_inside(path, project_root):
+        return False
+    near = _portfolio()
+    return not any(near._is_worktree(folder) for folder in near._ancestors(path, project_root))
 
 
 def fetch_live_names_from_qmd() -> tuple[list[str], str | None]:
@@ -616,8 +628,9 @@ def remove_orphans(names: list[str], project_root) -> dict:
     errors: dict[str, str] = {}
     for name in names:
         path, error = fetch_collection_path(name)
-        if error is None and not is_inside(path, project_root):
-            error = "its Path no longer lies inside the project root"
+        if error is None and not _is_ours(path, project_root):
+            error = ("its Path lies in a git worktree nested in the project" if is_inside(path, project_root)
+                     else "its Path no longer lies inside the project root")
         if error is None:
             code, out, err = _run_qmd("collection", "remove", name)
             if code is None:

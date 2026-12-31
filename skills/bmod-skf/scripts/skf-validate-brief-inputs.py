@@ -172,6 +172,8 @@ FULL_FORM = "write the full X.Y.Z (for example 1.2.3, v1.2.3, 1.2.3-rc.1 or 1.2.
 URL_RE = re.compile(r"^https?://", re.IGNORECASE)
 # The shapes skf-resolve-package.py reads as a local path, Windows ones included.
 LOCAL_PATH_RE = re.compile(r"[./\\~]|[A-Za-z]:[\\/]|file://", re.IGNORECASE)
+# The quotes it takes off a target.
+QUOTE_PAIRS = (('"', '"'), ("'", "'"), ("`", "`"), ("<", ">"))
 # A piece that starts with a URL scheme, well formed or not (`ftp://x`, `https:/b.dev`): never read as a label.
 URL_LIKE_RE = re.compile(r"^[a-z][a-z0-9+.-]*:/", re.IGNORECASE)
 # A doc_urls string: entries split on commas, a label after this separator (a URL holds no `|` unescaped).
@@ -436,9 +438,13 @@ def validate(inp: dict[str, Any]) -> dict[str, Any]:
     # the ratify route, where target_repo is already flagged as ignored above:
     # a second "doesn't look like a URL" warning would just be noise.
     if not ratify_route and isinstance(target_repo, str) and target_repo:
-        looks_like_url = URL_RE.match(target_repo) is not None
-        # As parse-target --local-first reads it next: a path by its shape, else a folder by that name.
-        looks_like_path = LOCAL_PATH_RE.match(target_repo) is not None or os.path.isdir(target_repo)
+        # As parse-target --local-first reads it next: without outer spaces and one pair of quotes, a path by its
+        # shape, else a folder by that name.
+        target = target_repo.strip()
+        if len(target) >= 2 and (target[0], target[-1]) in QUOTE_PAIRS:
+            target = target[1:-1].strip()
+        looks_like_url = URL_RE.match(target) is not None
+        looks_like_path = LOCAL_PATH_RE.match(target) is not None or os.path.isdir(target)
         if not (looks_like_url or looks_like_path):
             warnings.append(
                 _err(

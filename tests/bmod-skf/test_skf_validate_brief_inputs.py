@@ -400,13 +400,31 @@ class TestTargetRepoShape:
         """It was warned about, though the run reads it: `packages/lib` is also the shape of owner/repo."""
         (tmp_path / "packages" / "lib").mkdir(parents=True)
         (tmp_path / "packages" / "notes").write_text("x", encoding="utf-8")
+        for name in ("my lib", "Vendor"):
+            (tmp_path / name).mkdir()
         monkeypatch.chdir(tmp_path)
-        for folder in ("packages", "packages/lib", "packages/lib/"):
+        for folder in ("packages", "packages/lib", "packages/lib/", "my lib", "Vendor"):
             assert not self._warned(folder) and self._read_as_a_path(folder), folder
         for name in ("packages/none", "lib", "acme/lib", "lodash", "packages/notes", "packages/lib\0"):
             assert self._warned(name), name
         monkeypatch.chdir(tmp_path / "packages")
         assert not self._warned("lib") and self._warned("packages/lib")
+
+    @pytest.mark.parametrize("around", [" {}", "{}\n", "\t{} ", "'{}'", '"{}"', "`{}`", "<{}>", " ' {} ' "])
+    def test_outer_spaces_and_one_pair_of_quotes_are_no_part_of_it(self, around, tmp_path, monkeypatch):
+        """parse-target takes them off, so the run reads the folder. The value goes on as it was given."""
+        (tmp_path / "packages" / "my lib").mkdir(parents=True)
+        monkeypatch.chdir(tmp_path)
+        for folder in ("packages", "packages/my lib", "/abs/lib", "../lib", "C:\\src\\lib"):
+            assert not self._warned(around.format(folder)) and self._read_as_a_path(around.format(folder)), folder
+        assert not self._warned(around.format("https://github.com/acme/lib"))
+        assert self._warned(around.format("lodash")) and not self._read_as_a_path(around.format("lodash"))
+
+    @pytest.mark.parametrize("target", ["''packages''", "'packages\"", "'packages", "packages'", "'", "''", " ", "' '", "(packages)"])
+    def test_other_marks_stay(self, target, tmp_path, monkeypatch):
+        (tmp_path / "packages").mkdir()
+        monkeypatch.chdir(tmp_path)
+        assert self._warned(target) and not self._read_as_a_path(target)
 
     @pytest.mark.parametrize("path", ["C:\\src\\lib", "d:/src/lib", ".\\packages\\lib", "..\\lib", "\\\\server\\share\\lib", "../lib", "..",
                                       ".", "~\\lib", "file:///src/lib", "FILE:///src/lib"])

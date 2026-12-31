@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-create-skill, skf-export-skill, skf-update-skill
+prs: [1528]
+summary: |
+  For a reference app, such as the skill of a command-line tool, Create Skill filled the `|api:` line of `context-snippet.md` with internal functions of the app (`NewCmdApi()`) instead of what the skill teaches. The line now names 10 surfaces of the skill's `## Pattern Surface` table: for a command-line tool its commands, without arguments and options (`gh api`). It takes one from each row first, and one from each group such as `gh pr`, so that one group does not fill the line. A docs-only skill's new line gives a command the same way. Export Skill and Update Skill read a command in these tables the same way when they add a name to the line, and take a name the line already has with its arguments for the same one. The line of a skill you already have changes only when you build the skill again with Create Skill. The next export then writes the new line into CLAUDE.md, AGENTS.md or .cursorrules.

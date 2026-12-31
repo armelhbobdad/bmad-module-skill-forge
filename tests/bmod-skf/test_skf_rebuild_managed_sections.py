@@ -1290,8 +1290,8 @@ class TestResolveTargets:
     def test_each_ide_gets_its_context_file_and_skill_root(self):
         r = self._resolve("claude-code,cursor")
         assert r["targets"] == [
-            {"context_file": "CLAUDE.md", "skill_root": ".claude/skills/", "ides": ["claude-code"]},
-            {"context_file": ".cursorrules", "skill_root": ".cursor/skills/", "ides": ["cursor"]},
+            {"context_file": "CLAUDE.md", "skill_root": ".claude/skills/", "skill_roots": [".claude/skills/"], "ides": ["claude-code"]},
+            {"context_file": ".cursorrules", "skill_root": ".cursor/skills/", "skill_roots": [".cursor/skills/"], "ides": ["cursor"]},
         ]
         assert r["ide_map"] == {"claude-code": "CLAUDE.md", "cursor": ".cursorrules"}
         assert r["other_context_files"] == ["AGENTS.md"]
@@ -1300,7 +1300,8 @@ class TestResolveTargets:
     def test_ides_sharing_a_file_take_the_first_ides_skill_root(self):
         r = self._resolve("windsurf, github-copilot ,windsurf")
         assert r["targets"] == [
-            {"context_file": "AGENTS.md", "skill_root": ".windsurf/skills/", "ides": ["windsurf", "github-copilot"]}
+            {"context_file": "AGENTS.md", "skill_root": ".windsurf/skills/",
+             "skill_roots": [".windsurf/skills/", ".github/skills/"], "ides": ["windsurf", "github-copilot"]}
         ]
         assert r["notes"] == [
             "Multiple IDEs target AGENTS.md: using windsurf's skill root (`.windsurf/skills/`). "
@@ -1309,14 +1310,14 @@ class TestResolveTargets:
 
     def test_an_unknown_ide_resolves_to_agents_md_with_a_warning(self):
         r = self._resolve("zed")
-        assert r["targets"] == [{"context_file": "AGENTS.md", "skill_root": ".agents/skills/", "ides": ["zed"]}]
+        assert r["targets"] == [{"context_file": "AGENTS.md", "skill_root": ".agents/skills/", "skill_roots": [".agents/skills/"], "ides": ["zed"]}]
         assert r["unknown_ides"] == ["zed"] and r["ide_map"] == {"zed": "AGENTS.md"}
         assert r["warnings"] == ["Unknown IDE 'zed' in config.yaml: defaulting to AGENTS.md with `.agents/skills/`"]
 
     @pytest.mark.parametrize("ides", ["", " , ", None])
     def test_no_ide_resolves_to_agents_md(self, ides):
         r = self._resolve(ides)
-        assert r["targets"] == [{"context_file": "AGENTS.md", "skill_root": ".agents/skills/", "ides": []}]
+        assert r["targets"] == [{"context_file": "AGENTS.md", "skill_root": ".agents/skills/", "skill_roots": [".agents/skills/"], "ides": []}]
         assert r["notes"] == ["No IDEs configured in config.yaml: defaulting to AGENTS.md with `.agents/skills/`."]
         assert r["other_context_files"] == ["CLAUDE.md", ".cursorrules"]
 
@@ -1337,7 +1338,10 @@ class TestResolveTargets:
     )
     def test_context_file_keeps_that_one_file(self, ides, context_file, skill_root, target_ides, others):
         r = self._resolve(ides, context_file)
-        assert r["targets"] == [{"context_file": context_file, "skill_root": skill_root, "ides": target_ides}]
+        [target] = r["targets"]
+        roots = target.pop("skill_roots")
+        assert target == {"context_file": context_file, "skill_root": skill_root, "ides": target_ides}
+        assert roots[0] == skill_root and len(roots) == max(len(target_ides), 1)
         assert r["notes"] == (
             [
                 f"Exporting to {context_file} only. config.yaml also lists: {', '.join(others)}. "

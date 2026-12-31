@@ -618,7 +618,7 @@ def test_two_ides_give_each_context_file_its_own_skill_root(tmp_path, override):
 # (enhancement-1), and the verify-failed recovery (determinism-1)
 # --------------------------------------------------------------------------
 
-INSTALLED_ROOTS = "{the skill_root of each target_context_files entry, each quoted}"
+INSTALLED_ROOTS = "{the skill_roots of each target_context_files entry, each quoted}"
 INSTALLED_RECORD = ('uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" '
                     '--warning "installed-copy-not-renamed: {path}"')
 
@@ -637,11 +637,11 @@ def _installed_check() -> str:
 
 
 def test_the_rename_names_the_installed_copies_it_leaves():
-    """The rows point at `{skill_root}{new_name}/`, but no step renames the copy `npx skills add`
+    """The rows point at the new name, but no step renames the copy `npx skills add`
     installed under the old name: step 2 finds it, the envelope warns, and the report says how to reinstall."""
     copies = _installed_copies()
-    assert ("When `snippet_skill_root_override` is unset in SKF's config, list the copies under the `skill_root` "
-            "of the `target_context_files` entries") in copies
+    assert ("When `snippet_skill_root_override` is unset in SKF's config, list the copies under the `skill_roots` "
+            "of the `target_context_files` entries, the skill folder of every configured IDE:") in copies
     check = _installed_check()
     for token in (f"for root in {INSTALLED_ROOTS}; do", '[ "{project-root}/${root}" -ef "{skills_output_folder}" ] '
                   "&& continue", 'copy="{project-root}/${root}{old_name}"', "done | sort -u"):
@@ -657,7 +657,7 @@ def test_the_rename_names_the_installed_copies_it_leaves():
     assert ("`{run_warnings}`, as warnings, except a `{run_warnings}` entry that starts with "
             "`installed-copy-not-renamed:`, which the next steps name.") in report
     steps = report[report.index("Close with the next steps:"):]
-    for token in ("For each path in `installed_copies`", "the rebuilt rows point at the same folder under `{new_name}`",
+    for token in ("For each path in `installed_copies`", "which the rename leaves as it is: an IDE that reads this folder still loads the old name.",
                   'run `npx skills@~1.13.1 add "{new_skill_group}/{version}/{new_name}"`, then reload the IDE.',
                   "`{version}` is `target_version`, else the first of `renamed_versions` (newest first)",
                   "`{new_skill_group}` is absolute, as export requires"):
@@ -710,6 +710,31 @@ def test_the_installed_copy_check_finds_a_folder_or_a_link_and_the_envelope_carr
     assert not list(Draft202012Validator(SCHEMA).iter_errors(envelope))
     assert envelope["warnings"] == [f"installed-copy-not-renamed: {path}" for path in found]
     assert envelope["versions_renamed"] == ["1.0.0"]
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="runs the documented check through bash")
+@pytest.mark.parametrize("ides, linked, folders", [
+    ("claude-code,codex", True, [".agents", ".claude"]),
+    ("claude-code,codex", False, [".agents", ".claude"]),
+    ("windsurf,github-copilot", False, [".github", ".windsurf"]),
+], ids=["one-linked-file", "two-files", "ides-that-share-a-file"])
+def test_the_installed_copies_of_every_configured_ide_are_listed(tmp_path, ides, linked, folders):
+    """One file for two IDEs has one section and one `skill_root`, but each IDE has a folder a copy can be in."""
+    (tmp_path / "AGENTS.md").write_text("# Agents\n", encoding="utf-8")
+    if linked:
+        (tmp_path / "CLAUDE.md").symlink_to("AGENTS.md")
+    for folder in (".agents", ".claude", ".cursor", ".github", ".windsurf"):
+        (tmp_path / folder / "skills" / "cognee").mkdir(parents=True)
+    resolve = subprocess.run([sys.executable, str(REBUILD_PY), "resolve-targets", f"--ides={ides}", "--project-root",
+                              str(tmp_path)], capture_output=True, timeout=60)
+    targets = json.loads(resolve.stdout)["targets"]
+    assert len(targets) == (2 if ides.startswith("claude") and not linked else 1)
+    roots = " ".join(f'"{root}"' for target in targets for root in target["skill_roots"])
+    check = (_installed_check().replace(INSTALLED_ROOTS, roots).replace("{project-root}", tmp_path.as_posix())
+             .replace("{skills_output_folder}", (tmp_path / "skills").as_posix()).replace("{old_name}", "cognee"))
+    run = subprocess.run(["bash", "-c", check], capture_output=True, text=True, timeout=60)
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.splitlines() == [f"{tmp_path.as_posix()}/{folder}/skills/cognee" for folder in folders]
 
 
 def test_a_verify_failed_halt_says_how_to_recover():

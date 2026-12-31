@@ -221,7 +221,8 @@ becoming `'./constants.ts'` is no change.
   - one whose declaration was not read to its end, with no difference in what
     was: a function's parameters (an `export { f }` list gives one line of
     them), what a class or an interface extends when its `{` is not on the
-    line, a constant's stated type, or a type one side goes on with;
+    line, a constant's stated type, a type one side goes on with, or, on a line
+    of more than 10,000 characters, a parameter list the extraction could not read;
   - one that is a value on one side and a type on the other: a TypeScript file
     may hold both under one name, and an extraction holds the first;
   - one that only one side has, while the other did not read what may give it:
@@ -707,10 +708,11 @@ def _shown(kind: str, language: str, words: list[str], rest: str, cut: bool = Fa
             "cut": cut or open_, "open": open_}
 
 
-def _function(language: str, form: str, words: list[str], rest: str) -> dict:
+def _function(language: str, form: str, words: list[str], rest: str, known: tuple | None) -> dict:
     """The declaration of a function: `rest` is what follows its name, or a
     constant's `=`, from the type parameters on, and `form` what makes a line of
-    it the extractor's signature_parts reads."""
+    it the extractor's signature_parts reads. `known`: the parameters and the
+    return type of its record, when `rest` does not reach their end."""
     arrow = form.endswith("=")
     if language == "rust":
         rest = re.sub(r"\bmut\s+(?=\w+\s*:)", "", rest)  # `mut x: u8` says nothing to a caller
@@ -722,7 +724,9 @@ def _function(language: str, form: str, words: list[str], rest: str) -> dict:
         end = at + 1 + _first(rest[at + 1:], (")",), language)[0]
         head, listed, after, whole = rest[:at], rest[at:end + 1], rest[end + 1:], end < len(rest)
     line = f"{form} {rest}" + (":" if language == "python" else "")
-    params, returns = _sibling("skf-extract-public-api.py").signature_parts(line, language, _NAMED)
+    params, returns = known or _sibling("skf-extract-public-api.py").signature_parts(line, language, _NAMED)
+    if known and (params is None or at == len(rest)):  # the type parameters go on past what was kept
+        return {**_shown("function", language, [], "", open_=True), "text": ""}  # it may be any other
     if params is None:  # the list or the return type goes on past what was read, or has a form that reader does not parse
         stop, opened = _first(after, ("=>",) if arrow else ("{",), language)
         tail = after[:stop]
@@ -736,7 +740,38 @@ def _function(language: str, form: str, words: list[str], rest: str) -> dict:
             "return_type": _plain(returns or "", language)}
 
 
-def _declaration(export: dict) -> dict | None:
+def _source(export: dict) -> str | None:
+    """The text of a record that holds its declaration."""
+    listed = export.get("ast_node_type") == "export_specifier"  # its own signature is the `export { ... }` list
+    return export.get("declaration_signature_line") if listed else export["signature"]
+
+
+def _beside_a_cut(export: dict) -> dict | None:
+    """_declaration of a name of whose line one side, or both, holds a part: a
+    bundler's line of many declarations, as a rule, so it is read from the
+    name's own on. A function has the parameters and the return type of its
+    record, which were read from the whole line. A declaration the part does not
+    reach the end of is compared by `line_hash`, the hash of the line."""
+    source, runner, name = _source(export), _sibling("skf-extract-public-api.py"), export["export_name"]
+    if not isinstance(source, str):
+        return None
+    if export.get("ast_node_type") == "export_specifier":
+        local = re.search(rf"([\w$]+)\s+as\s+{re.escape(name)}(?![\w$])", export["signature"])
+        name = local[1] if local else name
+    mark, language = runner.CUT_MARK_RE.search(source), export["language"]
+    kept = source[:mark.start()] if mark else source
+    own = next((found.start() for found in _DECLARES_RE.finditer(kept) if found["name"] == name), 0)
+    params = export["params"] and [{key: _without_comments(value, language) if isinstance(value, str) else value
+                                    for key, value in param.items()} for param in export["params"]]
+    shown = _declaration({**export, "signature": kept[own:], "ast_node_type": None},
+                         (params, _without_comments(export["return_type"] or "", language)))
+    said = mark[1] if mark else runner.line_hash(source)
+    if shown and shown["type"] != "function" and (shown["open"] or shown["type"] not in ("class", "const")):
+        shown = _shown(shown["type"], language, [], said)
+    return shown and {**shown, "line_hash": said}
+
+
+def _declaration(export: dict, known: tuple | None = None) -> dict | None:
     """What a user of the name sees of a record's declaration, or None when the
     record holds none: {type, signature, params, return_type, language}, as
     skf-structural-diff.py takes them, with `text`, all that was read of it, and
@@ -744,11 +779,9 @@ def _declaration(export: dict) -> dict | None:
 
     A function whose parameters and return type the extractor's reader can read
     has in `signature` only what those two leave out (`async`, the type
-    parameters); any other declaration has its `text` there.
+    parameters); any other declaration has its `text` there. `known`: _function's.
     """
-    language, kind = export["language"], export["export_type"]
-    listed = export.get("ast_node_type") == "export_specifier"  # its own signature is the `export { ... }` list
-    source = export.get("declaration_signature_line") if listed else export["signature"]
+    language, kind, source = export["language"], export["export_type"], _source(export)
     if kind == "re-export" or not isinstance(source, str):
         return None
     source = _without_comments(source, language).strip()
@@ -773,10 +806,10 @@ def _declaration(export: dict) -> dict | None:
         words += ["async"] if written["async"] else []
         words += ["*"] if written["many"] else []
         return _function(language, f"function {_NAMED}" if written["function"] else f"const {_NAMED} =", words,
-                         value[written.end():])
+                         value[written.end():], known)
     if kind == "function":
         words += ["*"] if keyword.endswith("*") else []
-        return _function(language, f"{keyword} {_NAMED}", words, rest)
+        return _function(language, f"{keyword} {_NAMED}", words, rest, known)
     if kind in ("class", "interface", "enum"):
         at, _ = _first(rest, ("{",), language)
         open_ = may_go_on and at == len(rest)  # what it extends may stand on the next lines
@@ -787,9 +820,10 @@ def _declaration(export: dict) -> dict | None:
                   cut=_first(rest, (), language)[1] or (may_go_on and not rest.rstrip().endswith(";")))
 
 
-def _declarations(extraction: dict, names: dict[str, dict], wanted: set[str]) -> dict[tuple[str, str], dict]:
+def _declarations(extraction: dict, names: dict[str, dict], wanted: set[str],
+                  cut: set[str]) -> dict[tuple[str, str], dict]:
     """{(name, file): declaration} of the public definitions of `wanted`, each
-    under its public name."""
+    under its public name. `cut`: the exports of whose line a side holds a part."""
     exports = {(e["source_file"], e["export_name"]): e for e in extraction["exports"]}
     held: dict[tuple[str, str], dict] = {}
     for name in sorted(wanted):
@@ -797,7 +831,8 @@ def _declarations(extraction: dict, names: dict[str, dict], wanted: set[str]) ->
             export = exports.get((file, local))
             if export is None and f"{local} as {name}" in exports.get((file, name), {"signature": ""})["signature"]:
                 export = exports[file, name]  # `export { local as name }`
-            declaration = _declaration(export) if export else None
+            read = _beside_a_cut if export and export["export_name"] in cut else _declaration
+            declaration = read(export) if export else None
             if declaration is not None:
                 held.setdefault((name, file), {"name": name, "file": file, "line": export["source_line"],
                                                **declaration})
@@ -824,7 +859,8 @@ def _two_of_one_name(a: dict, b: dict) -> bool:
 def _settled(a: dict, b: dict) -> bool:
     """Whether two declarations that show no difference were read far enough to say that there is none."""
     read = a["params"] is not None and b["params"] is not None
-    return read or (a["text"] == b["text"] and not a["open"] and not b["open"])
+    same = a["text"] == b["text"] and not a["open"] and not b["open"]
+    return read or same or a.get("line_hash") == b.get("line_hash") is not None
 
 
 def changed_definitions(pinned: dict, upstream: dict, pinned_names: dict[str, dict],
@@ -833,8 +869,10 @@ def changed_definitions(pinned: dict, upstream: dict, pinned_names: dict[str, di
     the extractions do not settle: a definition has no declaration on both
     sides, or two that were compared may differ in what was not read)."""
     both = pinned_names.keys() & upstream_names.keys()
-    before = _declarations(pinned, pinned_names, both)
-    after = _declarations(upstream, upstream_names, both)
+    mark = _sibling("skf-extract-public-api.py").CUT_MARK_RE
+    cut = {e["export_name"] for side in (pinned, upstream) for e in side["exports"] if mark.search(_source(e) or "")}
+    before = _declarations(pinned, pinned_names, both, cut)
+    after = _declarations(upstream, upstream_names, both, cut)
     diff = _sibling("skf-structural-diff.py")
     found = diff.diff_inventories(list(before.values()), list(after.values()),
                                   signature_format=diff.SIGNATURE_FORMAT)

@@ -799,7 +799,8 @@ class TestTheNameInTheAddress:
 
     @pytest.mark.parametrize("path, read", [
         ("jane_acme/tool", ("jane_acme", "tool")), ("jane_acme/tool.js", ("jane_acme", "tool.js")),
-        ("acme/lib?tab=readme", ("acme", "lib?tab=readme")), ("acme/lib.GIT", ("acme", "lib"))])
+        ("acme/lib?tab=readme", ("acme", "lib?tab=readme")), ("acme/lib#readme", ("acme", "lib#readme")),
+        ("acme/lib.GIT", ("acme", "lib"))])
     def test_what_was_read_still_is(self, path, read):
         assert self._read(f"https://github.com/{path}") == read
 

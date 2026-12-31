@@ -2042,3 +2042,78 @@ def test_runner_output_on_fixtures(recipe_set: str, fixture_dir: Path, capsys: p
         assert links[("dialog.tsx", "DialogProps")] == ("Dialog", "naming-convention")
         assert links[("dialog.tsx", "DialogTriggerProps")] == ("DialogTrigger", "naming-convention")
         assert links[("decls.ts", "ButtonProps")] == ("Button", "naming-convention")
+
+
+def _asked() -> list[dict]:
+    """Every rule the runner gives ast-grep, before _quiet: each recipe of the file in each of its languages, and the
+    rules the runner writes itself."""
+    runner = _runner()
+    rules = [{**{k: v for k, v in doc.items() if k != "metadata"}, "language": language}
+             for doc in DATA_RECIPES for language in doc["metadata"]["languages"]]
+    for language in ("typescript", "tsx", "javascript"):
+        rules += [runner._syntax_error_rule(language), *runner._trace_rules(language), *runner._binding_rules(language)]
+    for language in ("javascript", "typescript"):
+        rules += runner._cjs_rules(language, set())
+    return rules
+
+
+ASKED = _asked()
+
+
+def _shown(rule: object) -> list[dict]:
+    """The rule's `inside` conditions outside every `not`, whose nodes ast-grep prints."""
+    if isinstance(rule, list):
+        return [found for item in rule for found in _shown(item)]
+    if not isinstance(rule, dict):
+        return []
+    here = [rule["inside"]] if "inside" in rule else []
+    return here + [found for key, value in rule.items() if key != "not" for found in _shown(value)]
+
+
+def _bound(rule: object) -> list[str]:
+    """The variables the rule binds, outside every `not`."""
+    if isinstance(rule, list):
+        return [name for item in rule for name in _bound(item)]
+    if not isinstance(rule, dict):
+        return []
+    return [name for key, value in rule.items() if key != "not"
+            for name in (re.findall(r"\$+[A-Z_]+", value) if key == "pattern" else _bound(value))]
+
+
+def _asked_id(rule: dict) -> str:
+    return f"{rule['id']}:{rule['language']}"
+
+
+@pytest.mark.parametrize("rule", ASKED, ids=_asked_id)
+def test_a_rule_keeps_what_it_finds_and_what_it_binds(rule: dict) -> None:
+    """The runner asks a plain `inside` as "not outside" (_quiet). The rest of the rule stays, its positive part above
+    all: ast-grep refuses a rule with none. Of the conditions it still prints, each binds a variable."""
+    before = rule["rule"]
+    after = _runner()._quiet(before)
+    assert {k: v for k, v in after.items() if k in ("kind", "pattern", "regex", "has", "not")} == {
+        k: v for k, v in before.items() if k in ("kind", "pattern", "regex", "has", "not")}
+    assert "kind" in after or any("kind" in item for item in after.get("any", []))
+    assert sorted(_bound(after)) == sorted(_bound(before))
+    assert all(_bound(shown) for shown in _shown(after))
+    assert len(_shown(after)) == sum(1 for shown in _shown(before) if _bound(shown))
+
+
+@needs_ast_grep
+@pytest.mark.parametrize("rule", ASKED, ids=_asked_id)
+def test_a_rule_finds_the_same_without_the_text_of_its_file(rule: dict, fixture_dir: Path, tmp_path: Path) -> None:
+    """ast-grep gives the same matches for the rule and for what the runner asks, and prints no file with them."""
+    found = []
+    for asked in (rule["rule"], _runner()._quiet(rule["rule"])):
+        path = tmp_path / "rule.json"
+        path.write_text(json.dumps({**rule, "rule": asked}), encoding="utf-8")
+        run = subprocess.run([AST_GREP, "scan", "-r", str(path), "--json=stream", str(fixture_dir)],
+                             capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
+        assert run.returncode == 0, run.stderr
+        found.append([json.loads(row) for row in run.stdout.split("\n") if row.strip()])
+    keys = [sorted(json.dumps([m["file"], m["range"], m["text"], m["lines"], m.get("metaVariables", {}).get("single")],
+                              sort_keys=True) for m in rows) for rows in found]
+    assert keys[0] == keys[1]
+    for match in found[1]:
+        whole = (fixture_dir / match["file"]).stat().st_size
+        shown = [*match.get("metaVariables", {}).get("multi", {}).get("secondary", []), *match.get("labels", [])]
+        assert all(len(node["text"].encode()) < whole or node["text"] == match["text"] for node in shown), match["file"]

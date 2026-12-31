@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-rename-skill
+prs: [1534]
+summary: |
+  Rename names the installed copies under the old name in the skill folder of every IDE you configured. When several of your `ides` read one `AGENTS.md` (such as `windsurf` and `github-copilot`), its report and warnings named only the copy in the first one's folder, `.windsurf/skills/<old-name>/`, and said nothing of the one in `.github/skills/<old-name>/`, which kept loading under the old name. The report now lists both, each with its reinstall step. Rename still leaves the copies themselves as they are, and you have nothing to change in your project.

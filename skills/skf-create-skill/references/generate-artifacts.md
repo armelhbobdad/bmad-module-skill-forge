@@ -97,13 +97,13 @@ Bind `{promotion}` ← its JSON: `files[]` (each promoted file's `path`, `kind`,
 When `{promotion}`'s `counts.scripts` or `counts.assets` is above 0, the package now holds files §3 copied verbatim from the source, and a license such as MIT asks that its notice go with every copy. Otherwise skip to §4. Use `{upstreamLicenseHelper}` (SKF's `skf-upstream-license.py` helper under the module root); if it is missing, **HARD HALT** (exit code 3, `helper-missing`, phase `generate-artifacts`), with `"skill_package"` and `"outputs"`: "Cannot ship the upstream license with the copied scripts and assets: skf-upstream-license.py is missing. Ask the bmad skill to run `bmad setup skf` from the project root, then re-run create-skill." From `{project-root}`, run:
 
 ```bash
-uv run {upstreamLicenseHelper} ship --package "{skill_package}" --source-root "{source_root}"
+uv run {upstreamLicenseHelper} ship --package "{skill_package}" --source-root "{source_root}" > "{run_dir}/upstream-license.json"
 ```
 
 For each script and asset `metadata.json` lists, it finds the nearest upstream license or notice file (in the copied file's folder, else the first folder above it, up to `{source_root}`, that holds one), copies it to the package root as `LICENSE-upstream` (`LICENSE-MIT-upstream`, `NOTICE-upstream` and so on), and records in `metadata.json`, as `upstream_files`, each copied file's upstream path and commit and the license files that go with it. Display each of its `warnings` and keep them for §4b, which writes them into the evidence report: a copied file with no upstream license ships without one, and the warning names it so the user can check the upstream's terms before publishing. Act on its exit code:
 
-- **0:** continue to §4.
-- **1** (the package's `metadata.json` cannot be read, or `{source_root}` is not a folder; nothing was written): keep the warning "upstream-license-not-shipped: {the message the helper printed on stderr}" for §4b, display it, and continue to §4.
+- **0:** record its `warnings` in the run log, so a headless caller reads them too, with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{run_dir}/upstream-license.json"` from `{project-root}`, and continue to §4.
+- **1** (the package's `metadata.json` cannot be read, or `{source_root}` is not a folder; nothing was written): keep the warning "upstream-license-not-shipped: {the message the helper printed on stderr}" for §4b, display it, record it as §4b records a skipped scan, from `{run_dir}/license-warning.txt`, and continue to §4.
 - **2** (a write failed): **HARD HALT** (exit code 4, `write-failed`, phase `generate-artifacts`), with `"skill_package"` and `"outputs"`: "Cannot ship the upstream license: {the message the helper printed on stderr}. Check permissions and disk space."
 
 ### 4. Create Active Symlink (atomic flip)

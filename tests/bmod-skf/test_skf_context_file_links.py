@@ -104,7 +104,7 @@ def test_a_relative_path_is_read_from_the_current_folder(tmp_path, monkeypatch):
 
 @posix_modes
 @write_actions
-@pytest.mark.parametrize("mode", [0o600, 0o664, 0o444, 0o755])
+@pytest.mark.parametrize("mode", [0o600, 0o664, 0o444, 0o755, 0o4755])
 @pytest.mark.parametrize("linked", [False, True], ids=["file", "link"])
 def test_the_file_keeps_its_mode(tmp_path, action, mode, linked):
     text, write = WRITES[action]
@@ -174,6 +174,230 @@ def test_links_that_lead_to_each_other_give_an_error(tmp_path):
     assert mod.cmd_resolve_targets("claude-code,codex", project_root=str(tmp_path))["status"] == "ok"
 
 
+def _folder_link(path: Path, to: str) -> Path:
+    """A link whose text ends in a separator, which Path would drop."""
+    try:
+        os.symlink(to, path)
+    except OSError:
+        pytest.skip("this user cannot make a link here")
+    return path
+
+
+@pytest.mark.parametrize("chain", [False, True], ids=["link", "chain"])
+@pytest.mark.parametrize("there", [False, True], ids=["not-there", "a-folder"])
+def test_a_link_that_names_a_folder_is_refused_and_leaves_no_file(tmp_path, chain, there):
+    """A write to `docs/` made a file `docs`, and only the check after it failed."""
+    if there:
+        (tmp_path / "docs").mkdir()
+    _folder_link(tmp_path / ("second.md" if chain else "CLAUDE.md"), "docs" + os.sep)
+    claude = _link(tmp_path / "CLAUDE.md", "second.md") if chain else tmp_path / "CLAUDE.md"
+    before = _files(tmp_path)
+    for result in (mod.cmd_insert(str(claude), BODY), mod.cmd_replace(str(claude), BODY), mod.cmd_clear(str(claude))):
+        assert result["status"] == "error" and "which names a folder. Point the link at a file" in result["error"]
+    assert mod.cmd_check(str(claude))["cannot_write"] == result["error"]
+    assert _files(tmp_path) == before and (tmp_path / "docs").is_dir() == there
+
+
+@pytest.mark.parametrize("to", ["docs/.", "docs/..", ".", ".."])
+def test_a_link_whose_last_part_is_a_dot_names_a_folder(tmp_path, to):
+    """A write to `docs/.` made a file `docs`, and CLAUDE.md still did not open."""
+    project = tmp_path / "project"
+    project.mkdir()
+    claude = _folder_link(project / "CLAUDE.md", to.replace("/", os.sep))
+    result = mod.cmd_insert(str(claude), BODY)
+    assert result["status"] == "error" and _files(tmp_path) == ([] if claude.is_dir() else ["project/CLAUDE.md"])
+    if to == "docs/.":  # the others are the project folder or the one above it, which no file of the project is
+        assert "which names a folder. Point the link at a file" in result["error"]
+        assert mod.cmd_check(str(claude))["cannot_write"] == result["error"]
+
+
+def test_a_chain_is_read_from_the_folder_of_each_link(tmp_path):
+    """CLAUDE.md, docs/a.md, docs/b.md: the third one names a folder, seen from docs."""
+    claude = _link(tmp_path / "CLAUDE.md", "docs/a.md")
+    _link(tmp_path / "docs" / "a.md", "b.md")
+    _folder_link(tmp_path / "docs" / "b.md", os.path.join("..", "x", ""))
+    result = mod.cmd_insert(str(claude), BODY)
+    assert result["status"] == "error" and "which names a folder" in result["error"]
+    assert mod.cmd_check(str(claude))["cannot_write"] == result["error"] and not (tmp_path / "x").exists()
+
+
+@write_actions
+def test_a_link_that_cannot_be_followed_is_refused_though_its_file_is_there(tmp_path, action):
+    """`gone/../AGENTS.md` resolves to AGENTS.md by its text alone: CLAUDE.md still does not open."""
+    text, write = WRITES[action]
+    agents = _put(tmp_path / "AGENTS.md", text)
+    claude = _folder_link(tmp_path / "CLAUDE.md", os.path.join("gone", "..", "AGENTS.md"))
+    if claude.exists():
+        pytest.skip("this system reads the text of a link first")
+    result = write(claude)
+    assert result["status"] == "error" and f"cannot be followed, though {os.path.realpath(agents)} is there." in result["error"]
+    assert mod.cmd_check(str(claude))["cannot_write"] == result["error"]
+    assert agents.read_bytes().decode("utf-8") == text and _files(tmp_path) == ["AGENTS.md", "CLAUDE.md"]
+
+
+def test_a_write_is_no_success_until_the_context_file_opens(tmp_path):
+    """Neither the link nor its file is there before the write, so only the check after it can tell."""
+    claude = _folder_link(tmp_path / "CLAUDE.md", os.path.join("gone", "..", "AGENTS.md"))
+    assert "cannot_write" not in mod.cmd_check(str(claude))
+    result = mod.cmd_insert(str(claude), BODY)
+    if claude.exists():
+        pytest.skip("this system reads the text of a link first")
+    real = os.path.realpath(tmp_path / "AGENTS.md")
+    assert result == {"status": "error", "error": f"post-write verification failed: {claude} does not open as {real}, which was written"}
+
+
+def test_a_link_through_a_folder_link_is_no_folder(tmp_path):
+    (tmp_path / "real").mkdir()
+    _folder_link(tmp_path / "docs", "real" + os.sep)
+    claude = _link(tmp_path / "CLAUDE.md", "docs/claude.md")
+    if not (tmp_path / "docs").is_dir():
+        pytest.skip("a link to a folder needs its own kind here")
+    assert "cannot_write" not in mod.cmd_check(str(claude))
+    assert mod.cmd_insert(str(claude), BODY)["status"] == "ok" and (tmp_path / "real" / "claude.md").is_file()
+
+
+@posix_modes
+@pytest.mark.parametrize("to", ["shared/AGENTS.md", "shared/deep/AGENTS.md"], ids=["in-it", "in-a-folder-below"])
+@pytest.mark.parametrize("there", [False, True], ids=["dangling", "a-file"])
+def test_check_names_a_link_into_a_folder_that_takes_no_file(tmp_path, to, there):
+    """Export then stops before its first write, not at this file's own, after the others."""
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    if there:
+        _put(tmp_path / to, SECTION)
+    claude = _link(tmp_path / "CLAUDE.md", to)
+    plain = _put(shared / "own" / "CLAUDE.md", SECTION)
+    assert "cannot_write" not in mod.cmd_check(str(claude))
+    locked = [folder for folder in (plain.parent, (tmp_path / to).parent, shared) if folder.is_dir()]
+    for folder in locked:
+        folder.chmod(0o555)
+    try:
+        if os.access(shared, os.W_OK):
+            pytest.skip("this user can write in every folder")
+        checked = mod.cmd_check(str(claude))
+        folder = (tmp_path / to).parent if there else shared
+        assert f"SKF cannot write in the folder {os.path.realpath(folder)}." in checked["cannot_write"]
+        assert "Make that folder writable" in checked["cannot_write"]
+        assert (checked["status"], checked["case"]) == ("ok", "regenerate" if there else "create")
+        assert "cannot_write" not in mod.cmd_check(str(plain)), "a file that is no link is told as before"
+        assert mod.cmd_replace(str(claude), BODY)["status"] == "error"
+    finally:
+        for folder in reversed(locked):
+            folder.chmod(0o755)
+
+
+@posix_modes
+@pytest.mark.parametrize("there", [False, True], ids=["dangling", "a-file"])
+def test_check_names_a_link_into_a_folder_nobody_can_enter(tmp_path, there):
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    if there:
+        _put(shared / "AGENTS.md", SECTION)
+    claude = _link(tmp_path / "CLAUDE.md", "shared/AGENTS.md")
+    shared.chmod(0o666)
+    try:
+        if os.access(shared, os.X_OK):
+            pytest.skip("this user can enter every folder")
+        checked = mod.cmd_check(str(claude))
+        assert f"SKF cannot write in the folder {os.path.realpath(shared)}." in checked["cannot_write"]
+    finally:
+        shared.chmod(0o755)
+
+
+# --- a link that changes under a write, and the temporary file ----------------------
+
+
+@write_actions
+@pytest.mark.parametrize("to", ["other.md", "../outside.md", None], ids=["another-file", "outside", "a-file-now"])
+def test_a_link_that_leads_elsewhere_by_the_write_is_left_alone(tmp_path, monkeypatch, action, to):
+    """The text of one file never goes into another."""
+    text, write = WRITES[action]
+    project = tmp_path / "project"
+    files = [_put(project / "AGENTS.md", text), _put(project / "other.md", "# Other\n\n" + text), _put(tmp_path / "outside.md", text)]
+    claude = _link(project / "CLAUDE.md", "AGENTS.md")
+    read = mod.read_context_file
+
+    def read_then_move(path):
+        result = read(path)
+        claude.unlink()
+        _link(claude, to) if to else _put(claude, "# Now a file\n")
+        return result
+
+    monkeypatch.setattr(mod, "read_context_file", read_then_move)
+    before = [path.read_bytes() for path in files]
+    result = write(claude)
+    assert result["status"] == "error" and "no longer leads to" in result["error"] and "Nothing was written" in result["error"]
+    assert [path.read_bytes() for path in files] == before
+    assert claude.is_symlink() if to else claude.read_text(encoding="utf-8") == "# Now a file\n"
+    assert not list(tmp_path.rglob("*.skf-tmp"))
+
+
+@write_actions
+def test_a_file_an_earlier_call_left_stops_no_write(tmp_path, action):
+    text, write = WRITES[action]
+    path = _put(tmp_path / "AGENTS.md", text)
+    _put(tmp_path / "AGENTS.md.skf-tmp", "cut o")
+    assert write(path)["status"] == "ok"
+    assert _written(action, path.read_text(encoding="utf-8")) and _files(tmp_path) == ["AGENTS.md"]
+
+
+@posix_modes
+def test_a_folder_at_the_temporary_name_keeps_its_mode(tmp_path):
+    path, folder = _put(tmp_path / "AGENTS.md", SECTION), tmp_path / "AGENTS.md.skf-tmp"
+    _put(folder / "mine.txt", "mine")
+    folder.chmod(0o755)
+    result = mod.cmd_replace(str(path), BODY)
+    assert result["status"] == "error" and "atomic write failed" in result["error"]
+    assert stat.S_IMODE(folder.stat().st_mode) == 0o755 and (folder / "mine.txt").read_text(encoding="utf-8") == "mine"
+    assert path.read_text(encoding="utf-8") == SECTION
+
+
+@posix_modes
+@pytest.mark.parametrize("mode", [0o444, 0o644])
+def test_the_file_a_link_at_the_temporary_name_leads_to_stays(tmp_path, mode):
+    path, mine = _put(tmp_path / "AGENTS.md", SECTION), _put(tmp_path / "mine.txt", "mine")
+    mine.chmod(mode)
+    _link(tmp_path / "AGENTS.md.skf-tmp", "mine.txt")
+    assert mod.cmd_replace(str(path), BODY)["status"] == "ok"
+    assert (stat.S_IMODE(mine.stat().st_mode), mine.read_text(encoding="utf-8")) == (mode, "mine")
+    assert not path.is_symlink() and _files(tmp_path) == ["AGENTS.md", "mine.txt"]
+
+
+def test_a_temporary_file_another_call_makes_meanwhile_is_left_to_it(tmp_path, monkeypatch):
+    path, theirs = _put(tmp_path / "AGENTS.md", SECTION), tmp_path / "AGENTS.md.skf-tmp"
+    unlink = Path.unlink
+
+    def unlink_then_theirs(self, *args, **kwargs):
+        unlink(self, *args, **kwargs)
+        _put(theirs, "theirs")
+
+    monkeypatch.setattr(Path, "unlink", unlink_then_theirs)
+    result = mod.cmd_replace(str(path), BODY)
+    assert result["status"] == "error" and "atomic write failed" in result["error"]
+    assert (path.read_text(encoding="utf-8"), theirs.read_text(encoding="utf-8")) == (SECTION, "theirs")
+
+
+def test_a_write_that_fails_leaves_no_temporary_file(tmp_path, monkeypatch):
+    """Nor on Windows, which removes no read-only file."""
+    path, unlink = _put(tmp_path / "AGENTS.md", SECTION), Path.unlink
+
+    def as_windows(self, *args, **kwargs):
+        if self.exists() and not self.stat().st_mode & stat.S_IWRITE:
+            raise PermissionError(13, "Access is denied")
+        unlink(self, *args, **kwargs)
+
+    def refused(*_args, **_kwargs):
+        assert not os.stat(f"{path}.skf-tmp").st_mode & stat.S_IWRITE
+        raise PermissionError(13, "Permission denied")
+
+    path.chmod(0o444)
+    monkeypatch.setattr(Path, "unlink", as_windows)
+    monkeypatch.setattr(mod.os, "replace", refused)
+    assert mod.cmd_replace(str(path), BODY)["status"] == "error"
+    path.chmod(0o644)
+    assert _files(tmp_path) == ["AGENTS.md"] and path.read_text(encoding="utf-8") == SECTION
+
+
 # --- a link that leads out of the project -------------------------------------------
 
 
@@ -199,6 +423,26 @@ def test_a_link_out_of_the_project_is_refused(tmp_path, action, way):
     assert checked["outside_project"] == result["error"]
     # Its case is told as it is: Drop and Rename leave a file with no section alone.
     assert (checked["status"], checked["case"]) == ("ok", "append" if action == "insert" else "regenerate")
+
+
+@pytest.mark.parametrize("raw, case", [(b"# Mine\n<!-- SKF:BEGIN updated:2026-01-01 -->\nrow\n", "malformed"),
+                                       (b"# caf\xe9\n", "unreadable")], ids=["malformed", "not-utf-8"])
+def test_a_file_outside_the_project_is_never_one_to_repair(tmp_path, raw, case):
+    project = tmp_path / "project"
+    project.mkdir()
+    shared = tmp_path / "home.md"
+    shared.write_bytes(raw)
+    claude = _link(project / "CLAUDE.md", shared)
+    checked = mod.cmd_check(str(claude))
+    assert (checked["status"], checked["case"]) == ("error", case)
+    assert checked["error"] == checked["outside_project"] and "outside the project folder" in checked["error"]
+    [failed] = mod.cmd_rebuild(str(project), "claude-code", str(_skill(project)))["failed"]
+    assert failed["error"] == checked["outside_project"] and shared.read_bytes() == raw
+    # Inside the project, it is one to repair, and check says how.
+    own = project / "AGENTS.md"
+    own.write_bytes(raw)
+    checked = mod.cmd_check(str(own))
+    assert checked["case"] == case and "outside the project folder" not in checked["error"] and "outside_project" not in checked
 
 
 def test_a_dangling_link_out_of_the_project_creates_nothing(tmp_path):
@@ -241,18 +485,47 @@ def test_hides_agents_md_looks_through_links(tmp_path):
     assert mod.cmd_check(str(project / "CLAUDE.md"))["hides_agents_md"] is True
     assert mod.cmd_insert(str(project / "CLAUDE.md"), BODY, import_agents_md=True)["status"] == "ok"
     assert (project / "shared.md").read_text(encoding="utf-8").startswith("@AGENTS.md\n\n<!-- SKF:BEGIN")
-    assert (project / "CLAUDE.md").is_symlink()
+    assert (project / "CLAUDE.md").is_symlink() and "import_refused" not in mod.cmd_check(str(project / "CLAUDE.md"))
     # One of the files Claude Code reads first, there as a link.
     (project / "CLAUDE.md").unlink()
     _link(project / ".claude" / "CLAUDE.md", "../AGENTS.md")
     assert mod.cmd_check(str(project / "CLAUDE.md"))["hides_agents_md"] is False
 
 
+@pytest.mark.parametrize("folder", [False, True], ids=["no-folder-yet", "a-folder"])
+def test_a_new_file_in_another_folder_gets_no_import_line(tmp_path, folder):
+    """`@AGENTS.md` in docs/claude.md may be read from docs/, where no AGENTS.md is."""
+    _put(tmp_path / "AGENTS.md", NOTES)
+    if folder:
+        (tmp_path / "docs").mkdir()
+    claude = _link(tmp_path / "CLAUDE.md", "docs/claude.md")
+    checked = mod.cmd_check(str(claude))
+    assert (checked["case"], checked["hides_agents_md"]) == ("create", True)
+    assert "in another folder, so SKF writes no `@AGENTS.md` line into it" in checked["import_refused"]
+    assert "make CLAUDE.md a link to AGENTS.md, or remove the link and export again." in checked["import_refused"]
+    refused = mod.cmd_insert(str(claude), BODY, import_agents_md=True)
+    assert refused == {"status": "error", "error": checked["import_refused"] + " Nothing was written."}
+    assert not (tmp_path / "docs" / "claude.md").exists() and (tmp_path / "docs").is_dir() == folder
+    assert mod.cmd_insert(str(claude), BODY)["status"] == "ok"
+    assert (tmp_path / "docs" / "claude.md").read_text(encoding="utf-8").startswith("<!-- SKF:BEGIN")
+
+
+def test_only_a_new_claude_md_that_hides_agents_md_says_so(tmp_path):
+    claude = _link(tmp_path / "CLAUDE.md", "docs/claude.md")
+    checked = mod.cmd_check(str(claude))
+    assert checked["hides_agents_md"] is False and "import_refused" not in checked
+
+
 # --- two names of one file: resolve-targets ------------------------------------------------
 
 
+ROOTS = {"claude-code": ".claude/skills/", "codex": ".agents/skills/", "cursor": ".cursor/skills/", "github-copilot": ".github/skills/"}
+
+
 def _target(file_and_root, *ides, root=None) -> dict:
-    return {"context_file": file_and_root[0], "skill_root": root or file_and_root[1], "ides": list(ides)}
+    """A target: its own skill root is the first IDE's, and `skill_roots` holds every IDE's, where Rename looks for copies."""
+    return {"context_file": file_and_root[0], "skill_root": root or file_and_root[1], "skill_roots": [ROOTS[ide] for ide in ides],
+            "ides": list(ides)}
 
 
 def _resolve(project: Path, ides: str, context_file=None) -> dict:
@@ -419,3 +692,20 @@ def test_rebuild_leaves_a_link_out_of_the_project_and_goes_on(tmp_path, text, ca
         [failed] = result["failed"]
         assert failed["context_file"] == "CLAUDE.md" and "outside the project folder" in failed["error"]
     assert claude.is_symlink() and shared.read_text(encoding="utf-8") == text
+
+
+def test_rebuild_takes_no_row_from_a_file_outside_the_project(tmp_path):
+    """Its rows are of other projects. One inside the project still gives its own, as before."""
+    row = "<!-- SKF:BEGIN updated:2026-01-01 -->\n[SKF Skills]|1 skills|0 stack\n|\n|[{0} v1.0.0]|root: skills/{0}/\n|IMPORTANT: {0}\n<!-- SKF:END -->\n"
+    project = tmp_path / "project"
+    skills = _skill(project)
+    shared = _put(tmp_path / "home.md", row.format("rootskill"))
+    _put(project / "AGENTS.md", SECTION)
+    _put(project / ".cursorrules", row.format("ownskill"))
+    claude = _link(project / "CLAUDE.md", shared)
+    result = mod.cmd_rebuild(str(project), "claude-code,codex,cursor", str(skills))
+    assert result["updated"] == [str(project / "AGENTS.md"), str(project / ".cursorrules")]
+    assert [failed["context_file"] for failed in result["failed"]] == ["CLAUDE.md"]
+    agents = (project / "AGENTS.md").read_text(encoding="utf-8")
+    assert "[foo v1.0.0]" in agents and "[ownskill v1.0.0]" in agents and "rootskill" not in agents
+    assert claude.is_symlink() and shared.read_text(encoding="utf-8") == row.format("rootskill")
