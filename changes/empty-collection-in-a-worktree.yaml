@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-init-forge
+summary: |
+  At Deep tier, Setup no longer advises you to refill or remove an empty QMD collection whose folder lies in a git worktree inside your project, such as one in `.claude/worktrees/`. That index belongs to the other checkout. FORGE STATUS now lists it under "Folder in another project", with no command to run, and the `warnings` of `SKF_SETUP_RESULT_JSON` give the same cause. Setup removed no such collection before, and removes none now. You have nothing to do.

@@ -819,6 +819,10 @@ def test_a_worktree_nested_in_the_project_is_another_checkout(tmp_path, monkeypa
     assert seen["orphaned"] == ["gone-brief", "sub-brief"] and seen["foreign_filtered_sample"] == ["lane-brief"]
     # From the worktree itself, its collection is its own.
     assert mod.classify(list(paths), [], project_root=tmp_path / "wt" / "lane", paths=paths)["orphaned"] == ["lane-brief"]
+    # A registered one that is empty gets no advice for a folder of this project, which ends in its removal.
+    held = mod.classify(list(paths), list(paths), project_root=tmp_path, paths=paths, files=dict.fromkeys(paths, 0))
+    assert (held["empty_outside_project"], held["empty_folder_missing"]) == (["lane-brief"], ["gone-brief"])
+    assert held["empty"] == ["gone-brief", "lane-brief", "sub-brief"] and held["orphaned"] == held["stale"] == []
     monkeypatch.setattr(mod, "_run_qmd", _fake_qmd(paths, removed))
     out = mod.remove_orphans(["lane-brief", "sub-brief"], tmp_path)
     assert out["removed"] == ["sub-brief"] == removed
