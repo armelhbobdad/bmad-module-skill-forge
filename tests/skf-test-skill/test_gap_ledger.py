@@ -4059,6 +4059,35 @@ class TestExternalAdapter:
         assert (both["appended"], len(both["duplicates"])) == (["GAP-008"], 5)
         assert ledger_records(ledger)[-1]["title"] == "Drop the provenance citations."
 
+    def test_a_long_body_gets_skfs_own_remedy(self, ledger: Path, tmp_path: Path):
+        """Test Skill runs SKF Skill Check's `parity` profile, whose text for a long body names a command of the
+        original skill-check: the gap hands on the text of the `skf` profile. Every other rule keeps its own."""
+        path = REPO / "skills" / "bmod-skf" / "scripts" / "skf-skill-check.py"
+        spec = importlib.util.spec_from_file_location("skf_skill_check_for_the_ledger", path)
+        check = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = check  # its dataclasses look their module up
+        spec.loader.exec_module(check)
+
+        class Long:
+            body = "line\n" * 600
+
+        def suggestion(profile):
+            class Config:
+                limits = {"maxBodyLines": 500}
+            Config.profile = profile
+            [finding] = check.r_body_max_lines(Long, Config)
+            return finding.suggestion
+
+        assert "npx skill-check" in suggestion("parity") and "npx" not in suggestion("skf")
+        result = write_json(tmp_path / "external.json", external(skillCheckDiagnostics=[
+            {"ruleId": rule, "severity": "error", "message": "m", "file": "SKILL.md", "line": None, "suggestion": text}
+            for rule, text in (("body.max_lines", suggestion("parity")), ("body.max_tokens", "Reduce the body."))]))
+        proc = from_file(ledger, "external-validators", "external", result)
+        assert proc.returncode == 0, proc.stdout
+        assert [(r["severity"], r["title"], r["remediation"]) for r in ledger_records(ledger)] == [
+            ("Low", "SKF Skill Check: body.max_lines", suggestion("skf")),
+            ("Low", "SKF Skill Check: body.max_tokens", "Reduce the body.")]
+
     def test_nothing_ran_still_records_the_stage(self, ledger: Path, tmp_path: Path):
         """TS nothing ran: an external.json with empty lists appends no record and records the stage."""
         proc = from_file(ledger, "external-validators", "external", write_json(tmp_path / "e.json", external()))
