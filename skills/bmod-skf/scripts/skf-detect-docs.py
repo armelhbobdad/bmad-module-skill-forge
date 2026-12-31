@@ -491,8 +491,12 @@ from typing import Any, Dict, List, Optional, Tuple
 # Shipped scripts are consumer files, not a place for interpreter caches.
 sys.dont_write_bytecode = True
 
+# A repository's name in the characters GitHub allows, dots included (next.js).
+_GITHUB_NAME = r"[A-Za-z0-9._-]+?"
+# A final `.git` is no part of the name, and `.` and `..` are no names.
 _GITHUB_URL_RE = re.compile(
-    r"https?://(?:www\.)?github\.com/([^/\s]+)/([^/\s.]+?)(?:\.git)?/?$",
+    r"https?://(?:www\.)?github\.com/([^/\s]+)/"
+    rf"(?!\.{{0,2}}(?:\.git)?/?$)([^/\s.]+?|{_GITHUB_NAME})(?:\.git)?/?$",
     re.IGNORECASE | re.ASCII,  # Host names are ASCII.
 )
 
@@ -1655,7 +1659,7 @@ _GITHUB_REPO_RE = re.compile(
     r"^(?:(?:https?|ssh|git)://(?:[^@/\s]+@)?(?:www\.)?github\.com(?::\d+)?/"
     r"|[^@/\s:]+@github\.com:"
     r"|(?:www\.)?github\.com/)?"
-    r"([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9._-]+?)(?:\.git)?/?$",
+    rf"([A-Za-z0-9][A-Za-z0-9-]*)/({_GITHUB_NAME})(?:\.git)?/?$",
     re.IGNORECASE | re.ASCII,
 )
 

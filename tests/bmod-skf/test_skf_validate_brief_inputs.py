@@ -382,6 +382,41 @@ class TestTargetRepoShape:
         assert out["valid"] is True
         assert not any(w["field"] == "target_repo" for w in out["warnings"])
 
+    @staticmethod
+    def _warned(target: str) -> bool:
+        out = mod.validate({"target_repo": target, "skill_name": "foo"})
+        assert out["valid"] is True and out["normalized"]["target_repo"] == target
+        return any(w["field"] == "target_repo" for w in out["warnings"])
+
+    @staticmethod
+    def _read_as_a_path(target: str) -> bool:
+        """What step 1 section 4 reads next, `parse-target --local-first`."""
+        spec = importlib.util.spec_from_file_location("resolver", SCRIPT_PATH.with_name("skf-resolve-package.py"))
+        resolver = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(resolver)
+        return resolver.parse_target(target, local_first=True)["kind"] == "local-path"
+
+    def test_an_existing_folder_is_a_path_by_its_bare_name(self, tmp_path, monkeypatch):
+        """It was warned about, though the run reads it: `packages/lib` is also the shape of owner/repo."""
+        (tmp_path / "packages" / "lib").mkdir(parents=True)
+        (tmp_path / "packages" / "notes").write_text("x", encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+        for folder in ("packages", "packages/lib", "packages/lib/"):
+            assert not self._warned(folder) and self._read_as_a_path(folder), folder
+        for name in ("packages/none", "lib", "acme/lib", "lodash", "packages/notes", "packages/lib\0"):
+            assert self._warned(name), name
+        monkeypatch.chdir(tmp_path / "packages")
+        assert not self._warned("lib") and self._warned("packages/lib")
+
+    @pytest.mark.parametrize("path", ["C:\\src\\lib", "d:/src/lib", ".\\packages\\lib", "..\\lib", "\\\\server\\share\\lib", "../lib", "..",
+                                      ".", "~\\lib", "file:///src/lib", "FILE:///src/lib"])
+    def test_every_shape_of_a_path_is_one(self, path):
+        assert not self._warned(path) and self._read_as_a_path(path)
+
+    @pytest.mark.parametrize("name", ["C:lib", "cd:/lib", "lib/../x", "a:b", "ftp://example.com/lib", "github.com/acme/lib"])
+    def test_a_name_that_only_holds_such_a_part_is_not(self, name):
+        assert self._warned(name) and not self._read_as_a_path(name)
+
     def test_garbage_target_repo_warns_but_passes(self):
         out = mod.validate({"target_repo": "blarg", "skill_name": "foo"})
         # Still valid (HEAD-check is the workflow's job, not the validator's)
