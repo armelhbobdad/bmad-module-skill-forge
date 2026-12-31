@@ -551,6 +551,27 @@ def test_provenance_writes_an_entry_for_every_inventory_export(tmp_path):
     assert path.read_bytes() == before, "the inventory is not changed"
 
 
+def test_provenance_keeps_the_mark_of_an_internal_export(tmp_path):
+    """An export no entry point gives has an entry and no place in `exports[]`: with its mark in the map, the
+    completeness check does not call it orphaned."""
+    internal = {"internal": True}
+    exports = [_t1("run", "python", "def run(a: int) -> str:"), _t1("helper", "python", "def helper():") | internal,
+               _t1("Hidden", "python", "class Hidden:", export_type="class") | internal,
+               _t1("odd", "python", "def odd():") | {"internal": False}]
+    path, target = _write(tmp_path, {**INVENTORY, "exports": exports}), tmp_path / "provenance-map.json"
+    _provenance(path, target)
+    written = _load(target)
+    assert {e["export_name"]: e.get("internal", "no key") for e in written["entries"]} == {
+        "run": "no key", "helper": True, "Hidden": True, "odd": "no key"}
+    metadata = tmp_path / "metadata.json"
+    metadata.write_text(json.dumps({"exports": ["run", "odd"]}), encoding="utf-8")
+    ran = subprocess.run([sys.executable, str(SCRIPT.with_name("skf-verify-provenance-completeness.py")), "verify",
+                          "--metadata", str(metadata), "--provenance", str(target)],
+                         capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
+    result = json.loads(ran.stdout)
+    assert (result["status"], result["missing"], result["orphaned"]) == ("pass", [], []), ran.stderr
+
+
 def test_provenance_writes_the_maps_header(tmp_path):
     """skill-sections.md's header: stdin gives the source, the rest defaults."""
     path = _write(tmp_path)

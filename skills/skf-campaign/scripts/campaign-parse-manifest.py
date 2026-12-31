@@ -97,6 +97,12 @@ import yaml
 # Shipped scripts are consumer files, not a place for interpreter caches.
 sys.dont_write_bytecode = True
 
+# What a message says of an address or of broken YAML, with no login in it.
+_spec = importlib.util.spec_from_file_location(
+    "campaign_messages", Path(__file__).resolve().with_name("campaign-messages.py"))
+messages = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(messages)
+
 BRIEF_KEYS = ("campaign_name", "quality_gate", "architecture_doc_path", "notes")
 TARGET_KEYS = ("name", "repo_url", "tier", "pin", "depends_on")
 SHARED_SCRIPTS = Path(__file__).resolve().parent.parent.parent / "bmod-skf" / "scripts"
@@ -104,6 +110,13 @@ STACK_SUFFIX = "-stack"
 CAPSTONE_SUFFIX = "-campaign"
 # The capstone's suffix when `-campaign` would give the project's own stack.
 ALTERNATE_SUFFIX = "-capstone"
+# What a refused address is followed by when the message does not show it as it was typed.
+LOGIN_LEFT_OUT = ". It was given with a login or a key, which is left out here: give the address without it"
+# A login that the shared rule does not read in a refused address: any one behind a slip in `https://`, and a
+# `<user>:<password>@` behind one in another scheme, or before a host that no path follows. `18.x` is no host.
+SLIP_RE = re.compile(r"\A((?:(?i:https?)(?::/|//)|//)/*)(?!git@)[^\s/?#]+(?:@|%40)|"
+                     r"\A([A-Za-z][\w+.-]+(?::/|//)/*)" + messages.NO_USER + r"[^\s/?#:]+:[^\s/?#]*(?:@|%40)|"
+                     r"\A" + messages.NO_USER + r"[^\s/?#:]+:[^\s/?#]*@(?=(?:[\w-]+\.)+[A-Za-z]{2,}(?![\w.-]))")
 # An owner or repository segment of a GitHub URL.
 SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
@@ -126,6 +139,20 @@ _FRONTMATTER = _shared("skf-validate-frontmatter.py")
 MAX_NAME = _FRONTMATTER.MAX_SKILL_NAME_LENGTH
 
 
+def _shown(repo_url: str) -> str:
+    """A refused `repo_url` as its message shows it, without its login and its key.
+
+    These forms still show one: a path, relative or absolute (`./ada:...@github.com/a/b`); a password with a `/` or a
+    `#` in it behind a slip (`https:/ada:x/...@github.com/a/b`); a host with no dot or of numbers alone, when no path
+    follows it (`ada:...@localhost`); an escaped `@` with no scheme (`ada:...%40github.com/a/b`); a user or a token
+    alone in an ssh address, or behind a slip in another scheme than https; what follows a word of NO_USER, such as
+    `npm:`; a user of one letter whose password starts with a backslash; and a key behind a slip or a word
+    (`//github.com/a/b?token=...`).
+    """
+    clean = messages.address(repo_url)
+    return clean if clean != repo_url else SLIP_RE.sub(lambda slip: slip[1] or slip[2] or "", repo_url)
+
+
 def canonical_repo_url(repo_url: str) -> Tuple[Optional[str], Optional[str]]:
     """(`https://github.com/<owner>/<repo>`, None) for a GitHub repository, else (None, why not).
 
@@ -133,6 +160,7 @@ def canonical_repo_url(repo_url: str) -> Tuple[Optional[str], Optional[str]]:
     (`git@github.com:o/r` or `ssh://git@github.com/o/r`) and `owner/repo`.
     """
     url = repo_url.strip()
+    repo_url = _shown(repo_url)  # from here on it is only quoted
     ssh = re.match(r"^(?:ssh://)?git@([^:/\s]+)[:/](.*)$", url)
     if ssh:
         host, path = ssh.group(1), ssh.group(2)
@@ -246,7 +274,7 @@ class _Collector:
         self.seen: set = set()
 
     def error(self, where: Dict[str, Any], message: str) -> None:
-        self.errors.append({**where, "message": message})
+        self.errors.append({**where, "message": messages.quoted(message)})
 
     def add(self, where: Dict[str, int], target: Dict[str, Any]) -> None:
         name, repo_url, tier, pin = target["name"], target["repo_url"], target["tier"], target["pin"]
@@ -256,7 +284,8 @@ class _Collector:
             return
         canonical, problem = canonical_repo_url(repo_url)
         if canonical is None:
-            self.error(where, problem)
+            whole = _shown(repo_url) == repo_url and messages.quoted(problem) == problem
+            self.error(where, problem if whole else problem + LOGIN_LEFT_OUT)
             return
         target["repo_url"] = canonical
         if not name:
@@ -412,7 +441,7 @@ def _read(path: str) -> tuple:
 
 
 def _fail(code: str, message: str) -> int:
-    json.dump({"error": message, "code": code}, sys.stderr)
+    json.dump({"error": messages.quoted(message), "code": code}, sys.stderr)
     sys.stderr.write("\n")
     return 2
 
@@ -436,7 +465,7 @@ def run(path: str, brief: bool = False) -> int:
 
     if brief:
         try:
-            data = yaml.safe_load(text)
+            data = messages.load_yaml(text)
         except yaml.YAMLError as exc:
             return _fail("BRIEF_PARSE_ERROR", f"Brief is not valid YAML: {exc}")
         if not isinstance(data, dict):
@@ -453,7 +482,7 @@ def run_stack_name(state_file: str, project_name: Optional[str] = None) -> int:
     if not path.is_file():
         return _fail("STATE_NOT_FOUND", f"State file not found: {state_file}")
     try:
-        state = yaml.safe_load(path.read_text(encoding="utf-8"))
+        state = messages.load_yaml(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         return _fail("STATE_PARSE_ERROR", f"Failed to parse state file: {exc}")
     if not isinstance(state, dict) or not isinstance(state.get("campaign"), dict):

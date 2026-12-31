@@ -12,6 +12,21 @@ Index the skill brief into a QMD collection so portfolio-level searches can find
 
 ## Collection Creation
 
+**Whose collection it is.** QMD's index is shared by every project and every checkout on the machine, and each one names a brief's collection alike, so first check whose folder `{skill-name}-brief` indexes, from `{project-root}`, with `{qmdPortfolioSimilarityHelper}` (SKF's `skf-qmd-portfolio-similarity.py` helper under the module root):
+
+```bash
+uv run {qmdPortfolioSimilarityHelper} owner '{skill-name}-brief' --project-root "{project-root}" --own-folder "{skills_output_folder}" --own-folder "{forge_data_folder}"
+```
+
+When it prints `"state": "other"`, the collection indexes a folder in another checkout: one that exists in a git checkout outside this project's folders (`{project-root}`, `{skills_output_folder}` and `{forge_data_folder}`), or one in a git worktree nested in them. Replacing it would point that checkout's collection at this one. Leave it as it is: run nothing else in this file (no `remove`, `add`, embed or registration). Drop this project's registry entry of that name, so no later step reads the other checkout's brief as this skill's, then log the warning below and record it. The brief is already written, so the run goes on:
+
+```bash
+uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierFile}" --name '{skill-name}-brief'
+uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "QMD collection {skill-name}-brief indexes another checkout's folder, so this run left it as it is and indexed nothing for this brief. qmd collection show {skill-name}-brief names that folder: remove the collection once that checkout no longer needs it, then re-run Brief Skill."
+```
+
+Any other answer (`absent`, `ours`, or `unknown`, a non-zero exit, no JSON or no helper path, none of which shows another checkout's folder) indexes the collection as below.
+
 Create a QMD collection targeting only the brief file, then embed that collection alone (`-c`: a bare `qmd embed` embeds every collection on the machine), saving what the embed prints in the run folder for the check below:
 
 ```bash
@@ -29,7 +44,7 @@ qmd embed -c '{skill-name}-brief' > "{run_dir}/qmd-embed.log"
 
 ## Embed Verification
 
-After `qmd embed` completes, check that the collection holds the brief and that its embed ran: use `{qmdPortfolioSimilarityHelper}` (SKF's `skf-qmd-portfolio-similarity.py` helper under the module root) and run
+After `qmd embed` completes, check that the collection holds the brief and that its embed ran:
 
 ```bash
 uv run {qmdPortfolioSimilarityHelper} verify-collection '{skill-name}-brief' --embed-log "{run_dir}/qmd-embed.log"

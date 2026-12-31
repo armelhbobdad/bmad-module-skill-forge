@@ -25,7 +25,9 @@ Actions:
                 malformed or unreadable. The create case also gives
                 `hides_agents_md`: true for a missing CLAUDE.md that would
                 stop Claude Code reading the AGENTS.md beside it (one with
-                more than an SKF managed section)
+                more than an SKF managed section). For a link that leads out
+                of the project, `outside_project` holds the error replace,
+                insert and clear refuse it with
   diff --content-file FILE
                 Compare the section between the markers (empty for create
                 and append) with the body FILE holds: `case` as check gives
@@ -68,6 +70,13 @@ reported as JSON, with exit 1: check returns case "unreadable", read,
 insert, replace and clear leave it unchanged, and orphan-detect and assemble
 stop when a file they scan is one. root-probe skips such a snippet as it
 skips a missing one.
+
+Links: a context file that is a link (many projects make CLAUDE.md one to
+AGENTS.md) stays a link. replace, insert and clear write the file it leads to,
+over a chain of links too, and keep that file's mode; insert creates the file
+a dangling link names, with its folder. The project is the folder that holds
+the context file. A link that leads out of it (to ~/.claude/CLAUDE.md, say) is
+refused (exit 1) and nothing is written: other projects may read that file.
 
 Action-first actions (the action name comes first):
   orphan-detect <context-file>... --exported-skills a,b
@@ -138,7 +147,7 @@ Action-first actions (the action name comes first):
                 malformed_context_files[] and warnings[]. A manifest it cannot
                 read, or a context file it scans that is unreadable, is an
                 error, and nothing is written.
-  resolve-targets [--ides a,b] [--context-file NAME]
+  resolve-targets [--ides a,b] [--context-file NAME] [--project-root DIR]
                 Map config.yaml `ides` to the context files to write, from
                 shared/data/ide-context-files.json: `targets` holds one
                 {context_file, skill_root, ides} per file, in the order of the
@@ -150,6 +159,13 @@ Action-first actions (the action name comes first):
                 or AGENTS.md). `ides_written` is the union of targets[].ides
                 over the files written; `other_context_files` lists the known
                 context files no target names.
+                With --project-root, names in DIR that are one file (a link
+                leads from one to the other) give one target: the first by the
+                order of the IDEs, or the --context-file, with the skill_root
+                of the first IDE and the IDEs of all its names, and a warning.
+                `other_context_files` then names no file a target is, and a
+                file with two names once. Two hard links are two files, since
+                a write parts them.
   gotchas prior <snippet> --skills-folder DIR --skill NAME
   gotchas resolve <snippet> --skills-folder DIR --skill NAME --judgments FILE
           [--skill-md FILE] [--test-report FILE]
@@ -205,7 +221,7 @@ Action-first actions (the action name comes first):
   rebuild --project-root DIR --ides a,b --skills-folder DIR [--dropped NAME]...
           [--skill-root-override PREFIX]
                 Rebuild the managed section of every context file
-                resolve-targets gives for --ides, under DIR, from the
+                resolve-targets gives for --ides in DIR, from the
                 manifest as it is now: Drop Skill's rebuild after it changed
                 the manifest. Per target, in order: check; a file with no
                 section (case create or append) is listed in `skipped` as
@@ -233,6 +249,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
@@ -396,13 +413,47 @@ def _malformed(file_path, problem, *, write):
     return {"status": "error", "case": "malformed", "begin_line": line, "error": error}
 
 
-def _atomic_write(file_path, text):
+def is_same_file(a, b):
+    """Whether two paths name one file, through a link of either or in names that differ by case alone.
+
+    Two hard links are two files: os.replace gives the one it writes a file of its own.
+    """
+    a, b = os.path.realpath(a), os.path.realpath(b)
+    if os.path.normcase(a) == os.path.normcase(b):
+        return True
+    try:
+        return os.path.samefile(a, b) and os.stat(a).st_nlink == 1
+    except OSError:
+        return False
+
+
+def outside_project(file_path):
+    """The error for a context file that is a link out of the folder that holds it (the project), else None."""
+    if not os.path.islink(file_path):
+        return None
+    folder = os.path.dirname(os.path.abspath(file_path))
+    real = os.path.realpath(file_path)
+    for parent in Path(real).parents:
+        try:
+            if os.path.samefile(parent, folder):
+                return None
+        except OSError:
+            continue  # a folder of a dangling link, not there yet
+    return (
+        f"{file_path} is a link to {real}, which is outside the project folder. SKF writes a project's section only "
+        "inside the project, since other projects may read that file. Put a file of the project's own in place of the "
+        "link, then re-run. The file was not changed."
+    )
+
+
+def _atomic_write(file_path, text, mode=None):
     """Stage `text` into <file>.skf-tmp, fsync, then os.replace into place.
 
     Mirrors skf-atomic-write.py's `write` so the marker-surgery actions deliver
     the crash-safety the step file documents: a mid-write process kill leaves
     the original file intact rather than truncated. Cleans up the temp file on
-    failure. Raises OSError on any I/O failure.
+    failure. Raises OSError on any I/O failure. The new file gets `mode`, or
+    0644 less the umask.
     """
     path = Path(file_path)
     tmp = path.with_name(path.name + ".skf-tmp")
@@ -411,7 +462,7 @@ def _atomic_write(file_path, text):
     # string and trip the byte-identity verify below.
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0)
     try:
-        fd = os.open(tmp, flags, 0o644)
+        fd = os.open(tmp, flags, 0o644 if mode is None else 0o600)
         try:
             rest = memoryview(text.encode("utf-8"))
             while rest:
@@ -419,11 +470,14 @@ def _atomic_write(file_path, text):
             os.fsync(fd)
         finally:
             os.close(fd)
+        # Some file systems have no modes to set and refuse to: every file there has the same one.
+        if mode is not None and stat.S_IMODE(os.stat(tmp).st_mode) != mode:
+            os.chmod(tmp, mode)
         os.replace(tmp, path)
     except OSError:
-        if tmp.exists():
+        for clean_up in (lambda: tmp.chmod(0o600), tmp.unlink):  # Windows removes no read-only file
             try:
-                tmp.unlink()
+                clean_up()
             except OSError:
                 pass
         raise
@@ -434,10 +488,22 @@ def _write_and_verify(file_path, updated, *, expect_section):
 
     Returns None on success or an error string. The re-read asserts the on-disk
     bytes match what was staged (so content outside the markers is byte-identical)
-    and that managed-section marker presence matches `expect_section`.
+    and that managed-section marker presence matches `expect_section`. A link
+    stays: the file it leads to is written, unless it is outside the project.
     """
+    outside = outside_project(file_path)
+    if outside:
+        return outside
+    linked = os.path.islink(file_path)
+    target = os.path.realpath(file_path) if linked else file_path
     try:
-        _atomic_write(file_path, updated)
+        try:
+            mode = stat.S_IMODE(os.stat(target).st_mode)
+        except FileNotFoundError:
+            mode = None
+            if linked:
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+        _atomic_write(target, updated, mode)
     except OSError as e:
         return f"atomic write failed: {e}"
 
@@ -481,7 +547,15 @@ def hides_agents_md(file_path):
 
 
 def cmd_check(file_path):
-    """Report the managed section and the write that fits the file (`case`)."""
+    """Report the managed section, the write that fits the file (`case`), and a link out of the project."""
+    result = _check(file_path)
+    outside = outside_project(file_path)
+    if outside:
+        result["outside_project"] = outside
+    return result
+
+
+def _check(file_path):
     content, err = read_context_file(file_path)
     if err and is_missing(err):
         return {"status": "ok", "exists": False, "case": "create", "has_managed_section": False, "markers_valid": True,
@@ -1301,14 +1375,31 @@ def load_ide_mapping():
     return ides, unknown
 
 
-def cmd_resolve_targets(ides_csv, context_file=None):
+def cmd_resolve_targets(ides_csv, context_file=None, project_root=None):
     """The context files to write for config.yaml's `ides`, one target per file.
 
     Unknown IDEs resolve to the mapping's `unknown_ide` with a warning, and an
     empty list to it with a note. `context_file` keeps that one file, with the
     skill root of the first configured IDE that maps to it (else the root the
     mapping gives that file: its first IDE's, or unknown_ide's for AGENTS.md).
+    With `project_root`, names that are one file there count as one.
     """
+
+    def same(a, b):
+        return a == b or (project_root is not None and is_same_file(Path(project_root) / a, Path(project_root) / b))
+
+    def one_file(target):
+        """The warning for a target with more names than its own, else None."""
+        names = list(dict.fromkeys([target["context_file"], *(cf for ide, cf, _ in mapped if ide in target["ides"])]))
+        if len(names) == 1:
+            return None
+        return (
+            f"{' and '.join(names)} are one file in this project, through a link: it gets one section, with "
+            f"{target['ides'][0]}'s skill root (`{target['skill_root']}`), for {', '.join(target['ides'])}. Install the "
+            "skills there. For another root, put its IDE first in `ides`; for a section each, put a file of its own in "
+            "place of the link."
+        )
+
     try:
         known_ides, unknown = load_ide_mapping()
     except (OSError, ValueError) as e:
@@ -1342,7 +1433,7 @@ def cmd_resolve_targets(ides_csv, context_file=None):
                 "status": "error",
                 "error": f"unknown context file '{context_file}': expected one of {', '.join(known_files)}",
             }
-        matching = [(ide, root) for ide, cf, root in mapped if cf == context_file]
+        matching = [(ide, root) for ide, cf, root in mapped if same(cf, context_file)]
         if matching:
             root = matching[0][1]
         elif context_file == unknown["context_file"]:
@@ -1350,22 +1441,22 @@ def cmd_resolve_targets(ides_csv, context_file=None):
         else:
             root = next(e["skill_root"] for e in known_ides.values() if e["context_file"] == context_file)
         targets = [{"context_file": context_file, "skill_root": root, "ides": [ide for ide, _ in matching]}]
-        others = [ide for ide, cf, _ in mapped if cf != context_file]
+        others = [ide for ide, cf, _ in mapped if not same(cf, context_file)]
         if others:
             notes.append(
                 f"Exporting to {context_file} only. config.yaml also lists: {', '.join(others)}. "
                 "Run without `--context-file` to export to all configured IDEs."
             )
     else:
-        targets, by_file = [], {}
+        targets = []
         for ide, cf, root in mapped:
-            if cf in by_file:
-                by_file[cf]["ides"].append(ide)
+            target = next((t for t in targets if same(t["context_file"], cf)), None)
+            if target:
+                target["ides"].append(ide)
             else:
-                by_file[cf] = {"context_file": cf, "skill_root": root, "ides": [ide]}
-                targets.append(by_file[cf])
+                targets.append({"context_file": cf, "skill_root": root, "ides": [ide]})
         for target in targets:
-            if len(target["ides"]) > 1:
+            if len(target["ides"]) > 1 and not one_file(target):
                 notes.append(
                     f"Multiple IDEs target {target['context_file']}: using {target['ides'][0]}'s skill root "
                     f"(`{target['skill_root']}`). Each IDE's skills are installed to its own directory."
@@ -1376,13 +1467,17 @@ def cmd_resolve_targets(ides_csv, context_file=None):
                 f"No IDEs configured in config.yaml: defaulting to {unknown['context_file']} with `{unknown['skill_root']}`."
             )
 
-    targeted = {t["context_file"] for t in targets}
+    warnings += filter(None, map(one_file, targets))
+    other_files = []
+    for cf in known_files:
+        if not any(same(cf, name) for name in [*(t["context_file"] for t in targets), *other_files]):
+            other_files.append(cf)
     return {
         "status": "ok",
         "targets": targets,
         "ide_map": {ide: cf for ide, cf, _ in mapped},
         "unknown_ides": unknown_ides,
-        "other_context_files": [cf for cf in known_files if cf not in targeted],
+        "other_context_files": other_files,
         "warnings": warnings,
         "notes": notes,
     }
@@ -1957,7 +2052,7 @@ def _skip_warnings(context_file, assembled, dropped):
 
 def cmd_rebuild(project_root, ides_csv, skills_folder, *, dropped=(), override=None):
     """Rebuild the managed section of each context file `ides_csv` maps to under `project_root`."""
-    targets = cmd_resolve_targets(ides_csv)
+    targets = cmd_resolve_targets(ides_csv, project_root=project_root)
     if targets["status"] != "ok":
         return {"status": "error", "error": f"{targets['error']}. No context file was rebuilt."}
     paths = [str(Path(project_root) / t["context_file"]) for t in targets["targets"]]
@@ -2210,6 +2305,10 @@ def _action_parser(action):
             default="",
             help="Keep only this context file (CLAUDE.md, .cursorrules or AGENTS.md)",
         )
+        parser.add_argument(
+            "--project-root",
+            help="The project the context files sit in: names that are one file there, as a link makes them, give one target",
+        )
     return parser
 
 
@@ -2281,7 +2380,7 @@ def _run_action_first(argv):
             override=args.skill_root_override,
         )
     else:
-        result = cmd_resolve_targets(args.ides, args.context_file)
+        result = cmd_resolve_targets(args.ides, args.context_file, args.project_root)
     return result, 0 if result["status"] == "ok" else 1
 
 

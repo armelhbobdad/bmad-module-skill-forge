@@ -3956,8 +3956,11 @@ def _js_package_entries(root: Path, pkg: str, tree_set: set[str],
     maps: list[dict] = []
     unresolved: list[dict] = []
 
+    added: set[tuple[str, str]] = set()
+
     def add(file: str, how: str, subpath: str) -> None:
-        if not any(e["file"] == file and e["subpath"] == subpath for e in entries):
+        if (file, subpath) not in added:
+            added.add((file, subpath))
             entries.append({"language": _file_language(file) or "javascript", "file": file,
                             "package": label, "subpath": subpath, "resolution": how})
 
