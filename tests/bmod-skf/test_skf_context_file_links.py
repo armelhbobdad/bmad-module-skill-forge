@@ -30,7 +30,7 @@ posix_modes = pytest.mark.skipif(os.name == "nt", reason="Windows files have no 
 def _link(path: Path, to, folder: bool = False) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        path.symlink_to(to, target_is_directory=folder)
+        path.symlink_to(Path(to), target_is_directory=folder)  # Windows follows no link that is written with a /
     except OSError:
         pytest.skip("this user cannot make a link here")
     return path
