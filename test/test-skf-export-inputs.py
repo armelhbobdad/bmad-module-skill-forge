@@ -952,7 +952,7 @@ def test_two_ides_give_each_context_file_its_own_skill_root(tmp_path, override):
     resolve = _section(_read(LOAD), "**Context File Resolution:**", "### 1b.")
     [call] = _joined_calls(resolve, "resolve-targets")
     values = {"rebuildManagedSectionsHelper": str(REBUILD_PY), "ides": "claude-code,codex",
-              "skills_output_folder": str(skills), "batch_includes": "zod@1.4.0", "orphan_mode": "keep",
+              "project-root": str(tmp_path), "project_root": str(tmp_path), "skills_output_folder": str(skills), "batch_includes": "zod@1.4.0", "orphan_mode": "keep",
               "export_stage_dir": str(tmp_path / "stage"), "snippet_skill_root_override": override or ""}
     proc = subprocess.run(_documented_argv(call, values), capture_output=True, timeout=60)
     assert proc.returncode == 0, proc.stderr
