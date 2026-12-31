@@ -5074,8 +5074,8 @@ def test_category_b_reads_the_baseline_gaps(tmp_path, capsys):
                   "a dunder such as `__version__` or another Python or Rust underscore name",
                   "or a class member (`App.update`), and step 3's diff would read each as a deleted export",
                   "a member by its own class or one of the file it extends",
-                  "or a member the file neither declares nor proves gone), which step 2 reads by eye. A member in neither "
-                  "list is gone.",
+                  "or a member the file neither declares nor proves gone), which step 2 reads by eye, or that the file "
+                  "may pass on from a package (`passed_on`: its `export *` line). A member in neither list is gone.",
                   "a `skf-verify-provenance-completeness.py` beside it that cannot be loaded",
                   'phase: "detect-changes:category-b"', "Never add a gap or drop one by eye",
                   '"unchecked": [{name, file, export_type}]', "which step 2 reads by eye"):
@@ -5099,7 +5099,8 @@ def test_category_b_reads_the_baseline_gaps(tmp_path, capsys):
                   "`params` and `return_type` of the member's own declaration, wherever it is: only `source_file` and "
                   "`source_line` stay with the entry",
                   "For each `unchecked[]` entry, read its file by eye and record it the same way, at the line that "
-                  "declares it, only when the file still declares it",
+                  "declares it, only when the file still declares it; record one with `passed_on` at that `line` with "
+                  "the entry's own `export_type`, `params` and `return_type`",
                   "Record each name and file once: when a file read by eye whole (at Quick tier, or when the runner "
                   "could not run or left the file unread) holds a name a gap or an `unchecked[]` entry lists, that "
                   "read's record stands and the gap adds none"):

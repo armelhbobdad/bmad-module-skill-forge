@@ -209,7 +209,9 @@ Manifest (build's output):
 
   Each per_file item's exports_affected holds {name, change_type,
   old_line, new_line}, and old_file for an export that moved across files
-  (a MOVED_EXPORT, or a MODIFIED_EXPORT that also changed).
+  (a MOVED_EXPORT, or a MODIFIED_EXPORT that also changed). A MOVED item
+  has `same_content: true` when it is one of classify's moved_files, whose
+  content is as it was, and lacks the key when Category C paired its files.
 
   A tracked document (a doc row of file_entries[]) has no other detector:
   update-skill's Category A never lists it, so a document-only change still
@@ -319,7 +321,14 @@ Apply (update-skill write.md §3):
     DELETED   every entry of the file is removed
     MOVED     the old path's entries are replaced by the new path's
               fresh records, each keeping the keys of the entry of its
-              name it replaces
+              name it replaces. One no record stands for (a class member,
+              `__version__`) takes the new path when the item's content
+              is the same, and is removed with a warning when it is not
+              known to be. A `module` or `package` entry named after the
+              old path and not after the new one is removed with a
+              warning either way. With the same content, a record at the
+              entry's line also stands for a name written with a module
+              prefix (`ops.text.Splitter`) and for a variant (`X_def`)
   and each renamed export takes its new name and fresh fields. A
   MOVED_EXPORT whose fresh record is the runner's (ast-grep) also takes
   its confidence, extraction_method and ast_node_type (the entry's when
@@ -1029,6 +1038,16 @@ Baseline gaps (update-skill detect-changes Category B, step 1):
   minified bundle, a symlink on its path), a dotted `module` or `package`
   name, or a dotted name the rule neither finds nor proves gone (its class
   has a base from another file or is only imported there, say).
+  `unchecked` also holds each name a TS/JS file may pass on from a
+  package, which no rule reads: one the file does not declare, while an
+  `export * from` or `export type * from` line of it names no relative
+  path. The item's `passed_on` is {line, module}: the first such line,
+  and its module when the file has no other `export *` line, else null.
+  Three kinds of name are not listed, since the file dropped them:
+  `default`, one the runner matched in the file itself (by the
+  extraction_method of any of its entries), and one the file declared, in
+  a form the verifier's `declared_line` reads, at the map's
+  source_commit, when git can read it there.
   A module-level name the map writes with a prefix (`ops.text.Splitter`)
   that --extraction holds under its plain name is in neither list.
 
@@ -1219,7 +1238,7 @@ def assemble(payload: dict, *, category_a_doc: dict | None = None, diff: dict | 
     if category_a_doc is not None:
         out["category_a"] = {key: list(_get_list(category_a_doc, "category_a", key))
                              for key in ("modified", "added", "deleted")}
-        moves = [m for m in _get_list(category_a_doc, "moved_files") if isinstance(m, dict)]
+        moves = [{**m, "same_content": True} for m in _get_list(category_a_doc, "moved_files") if isinstance(m, dict)]
         cat_c["renamed_files"] = moves + list(_get_list(cat_c, "renamed_files"))
     else:
         out["category_a"] = {key: list(_get_list(payload, "category_a", key))
@@ -1422,6 +1441,7 @@ def _build_per_file(
             "file_path": new_path,
             "status": "MOVED",
             "old_path": move.get("old_path"),
+            **({"same_content": True} if move.get("same_content") is True else {}),
             "exports_affected": exports_by_file.get(new_path, []),
         })
 
@@ -2162,6 +2182,34 @@ class _Map:
                 self.touched_files.add(_file_of(entry))
 
 
+def _move_unread(pmap: _Map, old: str | None, path: str, same_content: bool, fresh: _Fresh,
+                 warnings: list[str]) -> None:
+    """Give each entry of the moved file `old` that no fresh record at `path` stands for its new path, when the
+    content is the same: all the file declared is still there, at its line. Warn of each other one, which goes
+    with the old path. A record stands for an entry under its name or re-export target. With the same content one
+    at the entry's own line does too, under the plain form of a name written with a module prefix or the base of a
+    bookkeeping variant: at another line it is another declaration."""
+    verifier = _verifier()
+    for index in pmap.indexes_of(old) if old and verifier else []:
+        entry = pmap.doc["entries"][index]
+        name, public, line = _name_of(entry), entry.get("reexported_as"), _line_of(entry.get("source_line"))
+        if not name or fresh.record(name, path) or isinstance(public, str) and fresh.record(public, path):
+            continue
+        forms = verifier.unprefixed(name, old)
+        plain = [fresh.record(form, path) for form in (*forms, *map(verifier.fold_base, forms))]
+        if not same_content:
+            why = f"no extraction record of that name at {path}, where the update paired the file"
+        elif any(record and line in (None, record["source_line"]) for record in plain):
+            continue
+        elif str(entry.get("export_type")).strip().lower() in verifier.NO_DEFINITION_EXPORT_TYPES \
+                and "" in forms and "" not in verifier.unprefixed(name, path):
+            why = "it names the module after its old path"
+        else:
+            pmap.update(index, {"source_file": path})
+            continue
+        warnings.append(f"provenance: {name} in {old}: {why}, entry removed")
+
+
 def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fresh: _Fresh,
                   warnings: list[str], not_public: list[dict]) -> tuple[int, int]:
     """Normal mode: the manifest's file and export changes. Returns (files, exports) for the update block; each
@@ -2211,6 +2259,7 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
             old = _norm_path(item.get("old_path"))
             old_entries = {_name_of(pmap.doc["entries"][i]): pmap.doc["entries"][i]
                            for i in (pmap.indexes_of(old) if old else [])}
+            _move_unread(pmap, old, path, item.get("same_content") is True, fresh, warnings)
             pmap.remove(pmap.indexes_of(old) if old else [])
             for name, key_path in fresh.keys_of(path):
                 record = fresh.record(name, key_path)
@@ -4738,9 +4787,59 @@ def _baseline_verifier():
         spec.loader.exec_module(module)
     except Exception as exc:  # whatever the script raises, the call reports it
         raise ValueError(f"{where}: {exc}; {SETUP_REMEDY}") from exc
-    if not callable(getattr(module, "baseline_gaps", None)):
-        raise ValueError(f"{where}: it has no baseline_gaps; {SETUP_REMEDY}")
+    for name in ("baseline_gaps", "star_lines"):
+        if not callable(getattr(module, name, None)):
+            raise ValueError(f"{where}: it has no {name}; {SETUP_REMEDY}")
     return module
+
+
+def _git_lines(source_root: Path, commit: object, path: str) -> list[str] | None:
+    """The lines of `path` (below the source root) at `commit`, or None when git cannot read it."""
+    if not isinstance(commit, str) or not commit:
+        return None
+    try:
+        # a partial clone fetches a blob it lacks: with no terminal, a private remote refuses instead of asking
+        proc = subprocess.run(["git", "-C", str(source_root), "cat-file", "blob", f"{commit}:./{path}"],
+                              stdin=subprocess.DEVNULL, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+                              capture_output=True, encoding="utf-8-sig", errors="replace", timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return proc.stdout.split("\n") if proc.returncode == 0 else None
+
+
+def _passed_on(provenance: dict, files: set[str], known: set[tuple], source_root: Path, verifier) -> list[dict]:
+    """The `unchecked` items of the entries of `files` not in `known` that their file may pass on from a package
+    (see "Baseline gaps" in the module docstring)."""
+    entries: dict[tuple, list[dict]] = {}
+    for entry in _get_list(provenance, "entries"):
+        if isinstance(entry, dict) and _name_of(entry) and _file_of(entry) in files:
+            entries.setdefault((_name_of(entry), _file_of(entry)), []).append(entry)
+    public = _structural_diff().extract_reexport_map(provenance)
+    stars: dict[str, list[tuple]] = {}
+    before: dict[str, tuple] = {}
+    items = []
+    for (name, file), held in entries.items():
+        kinds = {str(e.get("export_type")).strip().lower() for e in held}
+        if "." in name or name == "default" or kinds & verifier.NO_DEFINITION_EXPORT_TYPES \
+                or Path(file).suffix.lower() not in verifier.TSJS_EXTENSIONS \
+                or (name, file) in known or (public.get(name), file) in known \
+                or any(e.get("extraction_method") in ("ast-grep", "ast_bridge") for e in held):
+            continue
+        if file not in stars:
+            stars[file] = verifier.star_lines(verifier.SourceCache().lines(source_root / file) or [])
+        packages = [star for star in stars[file] if not star[1].startswith((".", "/"))]
+        if not packages:
+            continue
+        if file not in before:
+            before[file] = (_git_lines(source_root, provenance.get("source_commit"), file), verifier.SourceCache())
+        lines, cache = before[file]
+        if lines and verifier.declared_line(file, name, lines=lines, cache=cache, module_fallback=False,
+                                            import_lists=False):
+            continue  # the file declared it itself at the map's commit
+        line, module = packages[0]
+        items.append({"name": name, "file": file, "export_type": held[0].get("export_type"),
+                      "passed_on": {"line": line, "module": module if len(stars[file]) == 1 else None}})
+    return items
 
 
 def baseline_gaps(provenance: dict, extraction: dict, files: list, source_root: Path, verifier) -> dict:
@@ -4758,7 +4857,8 @@ def baseline_gaps(provenance: dict, extraction: dict, files: list, source_root: 
         raise ValueError("provenance `entries` must be an array")  # missing or null: no entry (#684)
     wanted = {f for f in (_norm_path(p) for p in files) if f is not None}
     gaps, unchecked = verifier.baseline_gaps(provenance, source_root, held, wanted, listed)
-    return {"gaps": gaps, "unchecked": unchecked}
+    known = held | listed | {(item["name"], item["file"]) for item in gaps + unchecked}
+    return {"gaps": gaps, "unchecked": unchecked + _passed_on(provenance, wanted, known, source_root, verifier)}
 
 
 def _cmd_baseline_gaps(args: argparse.Namespace) -> int:
