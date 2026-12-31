@@ -116,6 +116,16 @@ Public surface:
   (any other scope type, a family with no barrel, an older snapshot) is
   added as before. not_public[] never counts toward the exit code.
 
+Exports the baseline does not record:
+  A provenance map need not hold every export of its files. A current entry
+  may carry `exported_at_commit: true`, the mark
+  skf-extraction-snapshot.py build gives an export the source had already
+  at the map's own commit. After the pairing above, such an entry that
+  pairs with none goes to not_recorded[], not added[]: the source did not
+  gain it. One whose name is in ambiguous_names[] stays in added[], and one
+  off the public surface goes to not_public[]. An entry with no mark is
+  added as before. not_recorded[] never counts toward the exit code.
+
 File scope (--files FILE):
   For a caller that re-extracted only the files that changed (update-skill's
   Category B), --files limits the diff to the exports of the files FILE
@@ -240,7 +250,7 @@ Output:
     summary:            { added, removed, changed, moved, unchanged,
                           label_changes, ambiguous_names,
                           signature_unverified, not_public,
-                          no_source_file, folded_variants }
+                          not_recorded, no_source_file, folded_variants }
     added:              list of entries present in current but not baseline
     removed:            list of entries present in baseline but not current
     changed:            list of { name, field, baseline_value, current_value,
@@ -268,6 +278,10 @@ Output:
                         not ambiguous (see Public surface): exports off a
                         public-api skill's public surface, left out of
                         added[]. Not drift, never in the exit code
+    not_recorded:       list of current entries marked `exported_at_commit`
+                        that pair with no baseline entry and whose name is
+                        not ambiguous (see Exports the baseline does not
+                        record). Not drift, never in the exit code
     no_source_file:     list of baseline entries that name no file, pair
                         with no current entry and are proven not dropped
                         (see Matching), each with held_at_commit: the map
@@ -286,7 +300,7 @@ Output:
                         step 6's Provenance section so a reviewer can tell
                         which differences the diff collapsed.
 
-  added[], removed[], not_public[] and no_source_file[] hold normalized
+  added[], removed[], not_public[], not_recorded[] and no_source_file[] hold normalized
   records: name, type, signature, params, return_type, file, line, confidence and
   extraction_method, and `public` when the entry carries a true or false
   mark (see Public surface); held_at_commit, found_in and unseen_in as Matching
@@ -322,6 +336,7 @@ Exit codes:
      error} on stdout, or argparse's usage on stderr)
   Label differences (label_changes), unverified signatures
   (signature_unverified), exports off the public surface (not_public),
+  exports the source had at the map's commit (not_recorded),
   entries that name no file (no_source_file) and folded variants
   (folded_variants) do not count toward the exit code.
 """
@@ -866,6 +881,8 @@ def _normalize_entries(
         # unmarked inventory's records are as before.
         if isinstance(entry.get("public"), bool):
             record["public"] = entry["public"]
+        if entry.get("exported_at_commit") is True:
+            record["exported_at_commit"] = True
         if entry.get("unread"):
             record["unread"] = entry["unread"]
         if isinstance(entry.get("declared"), dict):  # the snapshot's, beside a signature that was cut
@@ -1014,7 +1031,7 @@ def _unverified_signature(base_rec: dict, curr_rec: dict) -> dict | None:
 
 
 LISTS = ["added", "removed", "changed", "moved", "ambiguous_names", "label_changes", "signature_unverified",
-         "not_public", "no_source_file", "folded_variants"]
+         "not_public", "not_recorded", "no_source_file", "folded_variants"]
 
 
 def _key_order(key: tuple) -> tuple:
@@ -1106,17 +1123,21 @@ def _diff_records(
     # Emit normalized entries (uniform shape) so added[] and removed[] render
     # into the same report table even though they originate from the
     # snapshot and provenance-map shapes. After the pairing, a leftover
-    # current entry marked off the public surface is no addition, unless its
-    # name is ambiguous: a reviewer may pair it as a move.
+    # current entry marked off the public surface, or exported at the map's
+    # commit already, is no addition, unless its name is ambiguous: a
+    # reviewer may pair it as a move.
     ambiguous = {item["name"] for item in ambiguous_names}
     added: list[dict] = []
     not_public: list[dict] = []
+    not_recorded: list[dict] = []
     for key in added_keys:
         if key in paired_curr:
             continue
-        rec = {field: value for field, value in current[key].items() if field != "declared"}
+        rec = {field: value for field, value in current[key].items() if field not in ("declared", "exported_at_commit")}
         if rec.get("public") is False and rec["name"] not in ambiguous:
             not_public.append(rec)
+        elif current[key].get("exported_at_commit") and rec["name"] not in ambiguous:
+            not_recorded.append(rec)
         else:
             added.append(rec)
     removed = [{field: value for field, value in baseline[k].items() if field != "unread"}
@@ -1208,6 +1229,7 @@ def _diff_records(
         "label_changes": label_changes,
         "signature_unverified": signature_unverified,
         "not_public": not_public,
+        "not_recorded": not_recorded,
         "no_source_file": no_source_file,
         "folded_variants": folded_variants,
         "unchanged_count": unchanged_count,
@@ -1226,6 +1248,7 @@ def _summary(part: dict) -> dict:
         "ambiguous_names": len(part["ambiguous_names"]),
         "signature_unverified": len(part["signature_unverified"]),
         "not_public": len(part["not_public"]),
+        "not_recorded": len(part["not_recorded"]),
         "no_source_file": len(part["no_source_file"]),
         "folded_variants": len(part["folded_variants"]),
     }
@@ -1260,7 +1283,8 @@ def diff_inventories(
 
     Returns a dict with keys: summary, added, removed, changed, moved,
     ambiguous_names, label_changes, signature_unverified, not_public,
-    no_source_file, folded_variants, unchanged_count, applied_transforms;
+    not_recorded, no_source_file, folded_variants, unchanged_count,
+    applied_transforms;
     with group_by, group_by and groups; and with files, file_scope (see the
     module docstring). files limits the diff to the exports of those files,
     and every other export is taken as unchanged. signature_format is the

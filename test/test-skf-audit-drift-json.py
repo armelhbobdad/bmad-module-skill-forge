@@ -437,7 +437,8 @@ def test_step_3_names_only_the_diff_fields_it_reads_itself(tmp_path):
     assert saved["summary"]["removed"] == 1 and saved["removed"][0]["name"] == "a"
     assert isinstance(saved["applied_transforms"], list)
     quiet = re.findall(r"`(\w+)\[\]`", section.split(" are no drift")[0])
-    assert quiet == ["label_changes", "signature_unverified", "not_public", "no_source_file", "folded_variants"]
+    assert quiet == ["label_changes", "signature_unverified", "not_public", "not_recorded", "no_source_file",
+                     "folded_variants"]
     assert all(saved[field] == [] and saved["summary"][field] == 0 for field in quiet)
     structural = _read(STRUCTURAL)
     for gone in ("Read the saved diff from the file:", "An `<entry>` in `added[]` or `removed[]` holds",
@@ -770,6 +771,32 @@ def test_fifteen_added_exports_grade_high_however_they_render(tmp_path):
     assert "**Overall Drift Score: SIGNIFICANT**" in tables and "### HIGH (15)" in tables
     assert "| 1 | added in `api/routes.py` (×15; rep: `g0`, `g1`, `g10`, …) | structural |" in tables
     assert "| **Total** | 15 |" in tables
+
+
+def test_exports_the_source_had_at_the_maps_commit_grade_nothing(tmp_path):
+    """An export the map left out and the source had already at its commit is no addition: a skill read at its own
+    commit is clean. What the source did gain is graded by its own number: four are HIGH each, as before, and three
+    are MEDIUM, also among twenty the map only left out."""
+    entries = [_entry("keep", "pkg/a.py", 1)]
+    old = [_export(f"old{i}", "pkg/a.py", i + 9, exported_at_commit=True) for i in range(20)]
+    new = [_export(f"new{i}", "pkg/a.py", i + 90) for i in range(4)]
+    kept = [_export("keep", "pkg/a.py", 1)]
+    none = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}
+    for name, exports, grades, score in (
+            ("clean", old, none, "CLEAN"), ("four", old + new, {**none, "HIGH": 4}, "SIGNIFICANT"),
+            ("three", old + new[:3], {**none, "MEDIUM": 3}, "SIGNIFICANT")):
+        audit = Audit(tmp_path / name, entries, kept + exports)
+        saved = audit.diff()
+        assert (saved["summary"]["added"], saved["summary"]["not_recorded"]) == (len(exports) - 20, 20)
+        assert "**Not recorded by the skill:** 20 exports" in audit.render(STRUCTURAL)
+        assert [f["name"] for f in audit.project()] == [e["name"] for e in exports[20:]]
+        result = audit.classify()
+        assert (result["by_severity"], result["drift_score"]) == (grades, score), name
+    unmarked = [{k: v for k, v in e.items() if k != "exported_at_commit"} for e in old]
+    audit = Audit(tmp_path / "unmarked", entries, kept + unmarked)
+    audit.diff()
+    audit.project()
+    assert audit.classify()["by_severity"] == {**none, "HIGH": 20}
 
 
 def test_exports_off_the_public_surface_grade_nothing(tmp_path):

@@ -602,7 +602,7 @@ def test_a_public_api_build_marks_the_surface_and_warns_once_without_one() -> No
                   "run, one with errors, or an entry point item the runner could not trace that hides which "
                   "names a module passes on, such as a star import; one that names one name blocks nothing)",
                   'warn "**Public surface not applied:** {problem}; step 3 reports every export the provenance '
-                  'map does not hold as added."',
+                  'map does not hold as added, unless the source had it at the map\'s commit."',
                   "record `public_surface_not_applied: {problem}` for the envelope, once: write the text to "
                   "`{run_dir}/warning.txt` with a file write (the problem can hold quotes)",
                   'run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '

@@ -19,7 +19,9 @@ path (#1131). With
 public-surface rule skf-extraction-inventory.py keeps for create-skill and
 update-skill (#702): every export stays, the one problem the rule gives
 when it reads no surface is kept, and any other scope type marks nothing
-and never loads that helper. Three tests run the real runner (with the
+and never loads that helper. An export the map does not record is marked
+when the source had it at the map's commit already, and the runner's
+warnings join the snapshot's. Some tests run the real runner (with the
 pinned ast-grep) over a scan list and diff the snapshot with
 skf-structural-diff.py, as audit-skill's steps 2 and 3 do. No fixture
 holds a namespace re-export (`via: namespace`), so a change to how the
@@ -2044,6 +2046,349 @@ def test_a_public_api_audit_reports_no_internal_export_as_added(tmp_path):
     line, result = results[False]
     assert line["public_surface"] is None
     assert ([e["name"] for e in result["added"]], result["not_public"]) == (["helper"], [])
+
+
+# --------------------------------------------------------------------------
+# exports the map does not record: in the source at its commit, or new
+# --------------------------------------------------------------------------
+
+ONE = {"a.ts": "export const kept = 1;\nexport const old = 1;\n"}
+
+
+def _commit_again(root: Path, files: dict[str, str]) -> str:
+    """`files` written over the work tree `_committed` made, and committed."""
+    return _committed(root, files)
+
+
+def _names_build(clone: Path, commit: str, files: tuple[str, ...] = ("a.ts",), scope: str | None = None, **runner):
+    """A build over `clone` whose runner finds `kept`, which the map holds, and `old` in each of `files`."""
+    provenance = {"source_repo": SOURCE_REPO, "source_commit": commit,
+                  "entries": [{"export_name": "kept", "source_file": file} for file in files]}
+    exports = [_export(name, file, line) for file in files for line, name in enumerate(("kept", "old"), 1)]
+    snap = mod.build(clone, "Forge", "t", provenance, {"status": "ok", "exports": exports, **runner}, [], [],
+                     scope_type=scope)
+    return snap, [(e["name"], e["file"]) for e in snap["exports"] if e.get("exported_at_commit")]
+
+
+@pytest.mark.parametrize("scope", [None, "full-library", "specific-modules", "component-library", "public-api"])
+@pytest.mark.parametrize("short", [False, True], ids=["whole commit", "short commit"])
+def test_every_export_is_marked_when_the_source_read_is_the_maps_commit(tmp_path, monkeypatch, scope, short):
+    """An audit of a skill at its own commit cannot see an addition: the map left the name out. No second run is
+    made to say so. A name the map holds takes no mark."""
+    monkeypatch.setattr(mod, "_declared_then", lambda *a: pytest.fail("no other source to read"))
+    sha = _committed(tmp_path / CLONE, ONE)
+    snap, marked = _names_build(tmp_path / CLONE, sha[:8].upper() if short else sha, scope=scope)
+    assert marked == [("old", "a.ts")]
+    assert [e["exported_at_commit"] for e in snap["exports"] if "exported_at_commit" in e] == [True]
+
+
+def test_a_name_read_by_eye_is_marked_at_the_maps_commit(tmp_path):
+    """At that commit the mark needs no runner: the source is the one the skill was built from."""
+    clone = tmp_path / CLONE
+    sha = _committed(clone, ONE)
+    provenance = {"source_repo": SOURCE_REPO, "source_commit": sha, "entries": [{"export_name": "kept", "source_file": "a.ts"}]}
+    seen = {"name": "old", "type": "const", "file": "a.ts", "line": 2, "signature": "old"}
+    snap = mod.build(clone, "Quick", "t", provenance, None, ["a.ts"], [seen])
+    assert [e.get("exported_at_commit") for e in snap["exports"]] == [True]
+
+
+@pytest.mark.parametrize("change", ["edited", "staged", "newer commit", "file not in the commit", "local folder",
+                                    "no commit in the map", "commit not in the clone"])
+def test_without_the_maps_commit_no_runner_means_no_mark(tmp_path, change, monkeypatch):
+    """Whatever else the source read is, one file at a time decides, and here no run proves any."""
+    asked = []
+    monkeypatch.setattr(mod, "_declared_then", lambda pinned, files: asked.append(files) or set())
+    clone = tmp_path / ("mine" if change == "local folder" else CLONE)
+    sha = commit = _committed(clone, {**ONE, ".gitignore": "gen.ts\n"})
+    files = ("a.ts",)
+    if change in ("edited", "staged"):
+        _write(clone / "a.ts", ONE["a.ts"] + "export const more = 1;\n")
+        if change == "staged":
+            subprocess.run(["git", "-C", str(clone), "add", "-A"], check=True, capture_output=True, timeout=60)
+    elif change == "newer commit":
+        _commit_again(clone, {"b.ts": "export const b = 1;\n"})
+    elif change == "file not in the commit":
+        _write(clone / "gen.ts", ONE["a.ts"])
+        files = ("gen.ts",)
+    elif change == "no commit in the map":
+        commit = ""
+    elif change == "commit not in the clone":
+        commit = ("0" if sha[0] != "0" else "1") + sha[1:]
+    if change == "local folder":
+        provenance = {"source_root": str(clone), "source_commit": sha, "entries": [{"export_name": "kept", "source_file": "a.ts"}]}
+        runner = {"status": "ok", "exports": [_export("old", "a.ts", 2)]}
+        snap = mod.build(clone, "Forge", "t", provenance, runner, [], [])
+        assert "exported_at_commit" not in snap["exports"][0]
+    else:
+        assert _names_build(clone, commit, files)[1] == []
+    asks = change in ("edited", "staged", "newer commit", "commit not in the clone")
+    assert asked == ([list(files)] if asks else [])
+
+
+def test_the_check_of_the_maps_commit_writes_nothing_into_the_clone(tmp_path):
+    """Other runs read the same clone: a file touched but not changed is no change, and its index stays as it is."""
+    clone = tmp_path / CLONE
+    sha = _committed(clone, ONE)
+    os.utime(clone / "a.ts", (1, 1))
+    index = clone / ".git" / "index"
+    before = index.read_bytes()
+    assert _names_build(clone, sha)[1] == [("old", "a.ts")]
+    assert index.read_bytes() == before
+
+
+@pytest.mark.parametrize("scope", ["public-api", " Public-API "])
+def test_a_public_api_skill_at_a_newer_commit_marks_nothing(tmp_path, monkeypatch, scope):
+    """cognee's `run_migrations`: its file declared it at the map's commit, but no public name was made of it yet, so
+    a file's own text does not say that it is no addition."""
+    monkeypatch.setattr(mod, "_declared_then", lambda *a: pytest.fail("one file does not show the surface"))
+    clone = tmp_path / CLONE
+    sha = _committed(clone, ONE)
+    _commit_again(clone, {"b.ts": "export const b = 1;\n"})
+    assert _names_build(clone, sha, scope=scope)[1] == []
+
+
+@pytest.mark.parametrize("status", [None, "no-ast-grep"])
+def test_no_runner_at_a_newer_commit_marks_nothing(tmp_path, monkeypatch, status):
+    """Names read by eye are found by no rule a second run could follow."""
+    monkeypatch.setattr(mod, "_declared_then", lambda *a: pytest.fail("no runner ran"))
+    clone = tmp_path / CLONE
+    sha = _committed(clone, ONE)
+    _commit_again(clone, {"b.ts": "export const b = 1;\n"})
+    seen = {"name": "old", "type": "const", "file": "a.ts", "line": 2, "signature": "old"}
+    provenance = {"source_repo": SOURCE_REPO, "source_commit": sha, "entries": [{"export_name": "kept", "source_file": "a.ts"}]}
+    snap = mod.build(clone, "Forge", "t", provenance, status and {"status": status}, ["a.ts"], [seen])
+    assert "exported_at_commit" not in snap["exports"][0]
+
+
+class _Ran:
+    """Stands in for subprocess.run: writes `result` where the run is told to, or raises it."""
+
+    def __init__(self, result) -> None:
+        self.result, self.argv, self.files, self.texts, self.kwargs = result, None, None, None, None
+
+    def __call__(self, argv, **kwargs):
+        at = {flag: Path(argv[argv.index(flag) + 1]) for flag in ("--source-root", "--files-from", "-o")}
+        self.argv, self.kwargs = argv, kwargs
+        self.files = json.loads(at["--files-from"].read_text(encoding="utf-8"))
+        self.texts = {f: (at["--source-root"] / f).read_bytes().decode("utf-8") for f in self.files}
+        self.folder = at["-o"].parent
+        if isinstance(self.result, Exception):
+            raise self.result
+        if self.result is not None:
+            _write(at["-o"], self.result)
+
+
+class _Texts:
+    """Stands in for _Pinned: the texts of some files at the map's commit."""
+
+    def __init__(self, texts: dict[str, str]) -> None:
+        self.texts = texts
+
+    def text(self, file: str) -> str | None:
+        return self.texts.get(file)
+
+
+def test_the_second_run_reads_the_files_as_they_were(tmp_path, monkeypatch):
+    """The runner step 2 uses, over the old text of the asked files alone, with no cap and with a time limit; one the
+    commit does not hold, or outside the source, is not handed over. Nothing of it stays behind."""
+    texts = {"src/a.ts": "export const old = '\u00e9';\r\n", "../out.ts": "export const out = 1;\n"}
+    ran = _Ran({"status": "ok", "exports": [_export("old", "src/a.ts", 1), _export("sub", "src\\a.ts", 1)]})
+    monkeypatch.setattr(mod.subprocess, "run", ran)
+    assert mod._declared_then(_Texts(texts), ["src/a.ts", "src/gone.ts", "../out.ts"]) == {
+        ("old", "src/a.ts"), ("sub", "src/a.ts")}
+    assert ran.files == ["src/a.ts"] and ran.texts == {"src/a.ts": texts["src/a.ts"]}
+    assert ran.argv[:2] == [sys.executable, str(RUNNER)] and "--scope-type" not in ran.argv
+    flags = dict(zip(ran.argv[2::2], ran.argv[3::2]))
+    assert (flags["--mode"], flags["--head-cap"], flags["--timeout"]) == ("full", "0", str(mod.THEN_TIMEOUT))
+    assert ran.kwargs["timeout"] == 2 * mod.THEN_TIMEOUT and ran.kwargs["stdin"] == subprocess.DEVNULL
+    assert not ran.folder.exists()
+
+
+@pytest.mark.parametrize("extra", [{"export_type": "re-export"}, {"from": "./x"}])
+def test_a_name_the_old_file_only_passed_on_proves_nothing(monkeypatch, extra):
+    monkeypatch.setattr(mod.subprocess, "run", _Ran({"exports": [_export("old", "a.ts", 1, **extra)]}))
+    assert mod._declared_then(_Texts(ONE), ["a.ts"]) == set()
+
+
+@pytest.mark.parametrize("result", [
+    None, "not json", "[]", {"status": "error"}, {"exports": None}, OSError("no interpreter"),
+    subprocess.TimeoutExpired("runner", 90)], ids=["no file", "not json", "a list", "no exports", "null exports",
+                                                   "cannot start", "too slow"])
+def test_a_second_run_that_fails_proves_nothing(monkeypatch, result):
+    """No proof, no stop: step 3 lists the names as added, as before."""
+    monkeypatch.setattr(mod.subprocess, "run", _Ran(result))
+    assert mod._declared_then(_Texts(ONE), ["a.ts"]) == set()
+
+
+def test_no_old_text_means_no_second_run(monkeypatch):
+    monkeypatch.setattr(mod.subprocess, "run", lambda *a, **k: pytest.fail("nothing to read"))
+    assert mod._declared_then(_Texts({}), ["a.ts"]) == set()
+
+
+def test_the_script_can_run_the_runner_with_its_own_interpreter():
+    """`uv run` installs what a script's own header names, and the second run uses that interpreter."""
+    header = [next(line for line in script.read_text(encoding="utf-8").splitlines() if line.startswith("# dependencies"))
+              for script in (SCRIPT, RUNNER)]
+    assert header[0] == header[1] == '# dependencies = ["pyyaml"]'
+
+
+# What one file exports can hang on another. Each form: the files that stay, the file that gains `fresh` as it was and
+# as it is, the names step 3 must list as added and, of those the source had, the ones it can prove.
+KEPT_OLD = "export const kept = 1;\nexport const old = 1;\n"
+FRESH = "export const fresh = 1;\n"
+PY = "def kept() -> None:\n    pass\n\n\ndef old() -> None:\n    pass\n"
+PY_FRESH = "\n\ndef fresh() -> None:\n    pass\n"
+BARREL = "export const own = 1;\n"
+TYPES = "export declare function kept(): void;\nexport declare function old(): void;\n"
+FORMS = {
+    "declared": ({}, ("a.ts", KEPT_OLD, KEPT_OLD + FRESH), {"a.ts": {"fresh"}}, {"a.ts": {"old"}}),
+    # storybook's `normalizeOptions`: in the file, but exported only now
+    "private-then": ({}, ("a.ts", KEPT_OLD + "function fresh() {}\n", KEPT_OLD + "export function fresh() {}\n"),
+                     {"a.ts": {"fresh"}}, {"a.ts": {"old"}}),
+    "imported-then": ({"x.ts": FRESH}, ("a.ts", "import { fresh } from './x';\n" + KEPT_OLD, KEPT_OLD + FRESH),
+                      {"a.ts": {"fresh"}}, {"a.ts": {"old"}, "x.ts": {"fresh"}}),
+    "star": ({"index.ts": "export * from './x';\n" + BARREL}, ("x.ts", KEPT_OLD, KEPT_OLD + FRESH),
+             {"x.ts": {"fresh"}}, {"x.ts": {"old"}, "index.ts": {"own"}}),
+    "star-as": ({"index.ts": "export * as ns from './x';\n" + BARREL}, ("x.ts", KEPT_OLD, KEPT_OLD + FRESH),
+                {"x.ts": {"fresh"}, "index.ts": {"ns"}}, {"x.ts": {"old"}, "index.ts": {"own"}}),
+    "named": ({"index.ts": "export { old, fresh } from './x';\n" + BARREL}, ("x.ts", KEPT_OLD, KEPT_OLD + FRESH),
+              {"x.ts": {"fresh"}, "index.ts": {"old", "fresh"}}, {"x.ts": {"old"}, "index.ts": {"own"}}),
+    "renamed": ({"index.ts": "export { x as old, y as fresh } from './x';\n" + BARREL},
+                ("x.ts", "export const x = 1;\n", "export const x = 1;\nexport const y = 1;\n"),
+                {"x.ts": {"y"}, "index.ts": {"old", "fresh"}}, {"x.ts": {"x"}, "index.ts": {"own"}}),
+    "import-then-export": ({"index.ts": "import { old, fresh } from './x';\nexport { old, fresh };\n" + BARREL},
+                           ("x.ts", KEPT_OLD, KEPT_OLD + FRESH),
+                           {"x.ts": {"fresh"}, "index.ts": {"old", "fresh"}}, {"x.ts": {"old"}, "index.ts": {"own"}}),
+    "python-star": ({"pkg/__init__.py": "from .x import *\n\n\ndef own() -> None:\n    pass\n"},
+                    ("pkg/x.py", PY, PY + PY_FRESH), {"pkg/x.py": {"fresh"}},
+                    {"pkg/x.py": {"old"}, "pkg/__init__.py": {"own"}}),
+    "python-all": ({"pkg/__init__.py": "from . import x\nfrom .x import *\n\n__all__ = x.__all__ + ['own']\n\n\n"
+                                       "def own() -> None:\n    pass\n"},
+                   ("pkg/x.py", "__all__ = ['kept', 'old']\n" + PY,
+                    "__all__ = ['kept', 'old', 'fresh']\n" + PY + PY_FRESH), {"pkg/x.py": {"fresh"}},
+                   {"pkg/x.py": {"old"}, "pkg/__init__.py": {"own"}}),
+    # the manifest names the file only now: the file exported `old` all along
+    "entry-point": ({"b.js": KEPT_OLD}, ("package.json", '{"name": "e", "type": "module", "exports": "./a.js"}',
+                                         '{"name": "e", "type": "module", "exports": "./b.js"}'),
+                    {}, {"b.js": {"old"}}),
+    "types-beside": ({"x.d.ts": TYPES}, ("x.js", KEPT_OLD, KEPT_OLD + FRESH), {"x.js": {"fresh"}},
+                     {"x.js": {"old"}, "x.d.ts": {"old"}}),
+    "types-first": ({"x.js": KEPT_OLD}, ("x.d.ts", TYPES, TYPES + "export declare function fresh(): void;\n"),
+                    {"x.d.ts": {"fresh"}}, {"x.js": {"old"}, "x.d.ts": {"old"}}),
+    "rust-use": ({"src/lib.rs": "mod x;\npub use x::*;\npub fn own() {}\n"},
+                 ("src/x.rs", "pub fn kept() {}\npub fn old() {}\n",
+                  "pub fn kept() {}\npub fn old() {}\npub fn fresh() {}\n"),
+                 {"src/x.rs": {"fresh"}}, {"src/x.rs": {"old"}, "src/lib.rs": {"own"}}),
+    "new-file": ({"a.ts": KEPT_OLD}, ("b.ts", None, FRESH), {"b.ts": {"fresh"}}, {"a.ts": {"old"}}),
+}
+
+
+@pytest.fixture(scope="module")
+def forms(tmp_path_factory):
+    """The clone at a commit newer than the map's, the map, which holds each `kept`, and the runner's JSON."""
+    base = tmp_path_factory.mktemp("forms")
+    clone = base / CLONE
+    then = {f"{form}/{file}": text for form, (stay, (gains, old, _), *_) in FORMS.items()
+            for file, text in {**stay, gains: old}.items() if text is not None}
+    sha = _committed(clone, then)
+    _commit_again(clone, {f"{form}/{gains}": now for form, (_, (gains, _, now), *_) in FORMS.items()})
+    files = sorted({f"{form}/{file}" for form, (stay, (gains, *_), *_) in FORMS.items() for file in (*stay, gains)
+                    if not file.endswith(".json")})
+    scan, out = _write(base / "scan.json", files), base / "extraction.json"
+    done = subprocess.run([sys.executable, str(RUNNER), "--mode", "full", "--source-root", str(clone), "--files-from",
+                           str(scan), "--head-cap", "0", "-o", str(out)], capture_output=True, text=True,
+                          encoding="utf-8", timeout=300, check=False)
+    assert done.returncode == 0, done.stderr
+    provenance = {"source_repo": SOURCE_REPO, "source_commit": sha,
+                  "entries": [{"export_name": "kept", "source_file": file} for file in files]}
+    runner = json.loads(out.read_text(encoding="utf-8"))
+    found = {}
+
+    def diff(scope: str | None) -> dict:
+        if scope not in found:
+            snap = mod.build(clone, "Forge", "t", provenance, runner, [], [], scope_type=scope)
+            found[scope] = diff_mod.diff_inventories(provenance["entries"], snap["exports"])
+        return found[scope]
+    return diff
+
+
+def _of(rows: list[dict], form: str) -> dict[str, set[str]]:
+    held: dict[str, set[str]] = {}
+    for row in rows:
+        if row["file"].startswith(f"{form}/"):
+            held.setdefault(row["file"].removeprefix(f"{form}/"), set()).add(row["name"])
+    return held
+
+
+@pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
+@pytest.mark.parametrize("scope", [None, "full-library", "specific-modules", "component-library"])
+@pytest.mark.parametrize("form", FORMS)
+def test_a_new_export_stays_added_whatever_file_it_hangs_on(forms, form, scope):
+    """At a newer commit: what the source gained is added, also when the file that shows it did not change, and what
+    it had is listed apart, unless a file only passes the name on, which proves nothing."""
+    _, _, added, had = FORMS[form]
+    diff = forms(scope)
+    assert _of(diff["added"], form) == added
+    assert _of(diff["not_recorded"], form) == had
+
+
+@pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
+def test_a_public_api_audit_of_a_newer_commit_adds_every_form_as_before(forms):
+    """Whether a name was public hangs on every file above it, so this scope type proves none here."""
+    diff = forms("public-api")
+    assert diff["not_recorded"] == []
+    names = {form: {name for held in (added, had) for names in held.values() for name in names}
+             for form, (_, _, added, had) in FORMS.items()}
+    listed = {form: {name for held in (_of(diff["added"], form), _of(diff["not_public"], form))
+                     for names in held.values() for name in names} for form in FORMS}
+    assert listed == names
+
+
+# --------------------------------------------------------------------------
+# the runner's warnings
+# --------------------------------------------------------------------------
+
+
+def _outside(file: str) -> str:
+    return (f"public entry point {file} (subpath '.' of package p) is outside the files in scope: widen scope.include "
+            "to document the names it exports (entry_point_diff.outside_scope), which effective_denominator leaves out")
+
+
+@pytest.mark.parametrize("files, said", [
+    (["a.ts"], "1 public entry point of the source is not in the provenance map, so this audit does not read what it "
+               "declares: a.ts"),
+    (["a.ts", "b.ts", "c.ts"], "3 public entry points of the source are not in the provenance map, so this audit does "
+                               "not read what they declare: a.ts, b.ts, c.ts"),
+    (["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"], "5 public entry points of the source are not in the provenance map, so "
+                                               "this audit does not read what they declare: a.ts, b.ts, c.ts and 2 "
+                                               "more")])
+def test_the_runners_warnings_reach_the_snapshot(tmp_path, files, said):
+    """Each once, as the runner wrote it, and the entry points outside the scan list as one line that does not tell a
+    user to widen a scope an audit does not have."""
+    runner = {"status": "ok", "exports": [], "warnings": [_outside(files[0]), "no reader for x.zig", 7,
+                                                          *map(_outside, files[1:])]}
+    snap = mod.build(_tree(tmp_path, {}), "Forge", "t", None, runner, [], [])
+    assert snap["warnings"] == ["no reader for x.zig", said]
+
+
+def test_a_runner_without_warnings_adds_none(tmp_path):
+    for runner in ({"status": "ok"}, {"status": "ok", "warnings": None}, None):
+        assert mod.build(_tree(tmp_path, {}), "Forge", "t", None, runner, [], [])["warnings"] == []
+
+
+@pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
+def test_the_runners_own_words_for_an_entry_point_are_read(tmp_path):
+    """The runner writes the sentence, this script reads it: a change of its words must fail here."""
+    root = _tree(tmp_path / "src", {"package.json": '{"name": "p", "exports": "./index.ts"}',
+                                    "index.ts": "export * from './a';\n", "a.ts": "export const a = 1;\n"})
+    out = tmp_path / "x.json"
+    subprocess.run([sys.executable, str(RUNNER), "--mode", "full", "--source-root", str(root), "--files-from",
+                    str(_write(tmp_path / "scan.json", ["a.ts"])), "--head-cap", "0", "-o", str(out)],
+                   capture_output=True, timeout=300, check=True)
+    snap = mod.build(root, "Forge", "t", None, json.loads(out.read_text(encoding="utf-8")), [], [])
+    assert [w for w in snap["warnings"] if "entry point" in w] == [
+        "1 public entry point of the source is not in the provenance map, so this audit does not read what it "
+        "declares: index.ts"]
 
 
 @pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")

@@ -1414,6 +1414,65 @@ class TestPublicSurface:
         assert r["summary"]["not_public"] == 2 and r["added"] == []
 
 
+class TestExportsTheBaselineDoesNotRecord:
+    """skf-extraction-snapshot.py build marks `exported_at_commit: true` on an export the map does not hold and the
+    source had already at the map's commit: such a leftover goes to not_recorded[], never added[]."""
+
+    def test_an_unpaired_marked_export_is_not_recorded_not_added(self):
+        r = diff_inventories([_prov_entry()], [
+            _snap_export(), _snap_export(name="old", file="a.py", line=3, exported_at_commit=True),
+            _snap_export(name="fresh", file="a.py", line=9)])
+        assert [a["name"] for a in r["added"]] == ["fresh"]
+        assert [(n["name"], n["file"], n["line"]) for n in r["not_recorded"]] == [("old", "a.py", 3)]
+        assert (r["summary"]["added"], r["summary"]["not_recorded"], r["summary"]["unchanged"]) == (1, 1, 1)
+        # the item is the normalized record added[] holds, without the mark the list itself says
+        assert set(r["not_recorded"][0]) == set(r["added"][0])
+
+    @pytest.mark.parametrize("mark", [False, None, "true", 1], ids=repr)
+    def test_only_true_is_a_mark(self, mark):
+        r = diff_inventories([], [_snap_export(exported_at_commit=mark)])
+        assert [a["name"] for a in r["added"]] == ["search"] and r["not_recorded"] == []
+
+    @pytest.mark.parametrize("line", [27, 31], ids=["unchanged", "changed"])
+    def test_a_marked_export_the_baseline_holds_is_compared(self, line):
+        r = diff_inventories([_prov_entry()], [_snap_export(line=line, exported_at_commit=True)])
+        assert r["added"] == r["not_recorded"] == r["removed"] == []
+        assert (r["summary"]["unchanged"], r["summary"]["changed"]) == ((1, 0) if line == 27 else (0, 1))
+
+    def test_a_move_onto_a_marked_export_is_a_move(self):
+        r = diff_inventories([_prov_entry()], [_snap_export(file="cognee/impl.py", exported_at_commit=True)])
+        assert [m["current_file"] for m in r["moved"]] == ["cognee/impl.py"]
+        assert r["added"] == r["not_recorded"] == r["removed"] == []
+
+    def test_an_ambiguous_name_stays_in_added(self):
+        base = [_route("GET", "routes/a.ts", 1), _route("GET", "routes/b.ts", 1)]
+        r = diff_inventories(base, [_route("GET", "routes/c.ts", 1, exported_at_commit=True)])
+        assert [a["name"] for a in r["ambiguous_names"]] == ["GET"]
+        assert [a["file"] for a in r["added"]] == ["routes/c.ts"] and r["not_recorded"] == []
+
+    def test_one_off_the_public_surface_is_listed_as_that(self):
+        r = diff_inventories([], [_snap_export(public=False, exported_at_commit=True)])
+        assert (len(r["not_public"]), r["not_recorded"], r["added"]) == (1, [], [])
+
+    def test_it_is_tagged_and_summed_by_library(self):
+        base = [_prov_entry(source_library="lib-a")]
+        curr = [_snap_export(source_library="lib-a"),
+                _snap_export(name="old", file="a/x.py", source_library="lib-a", exported_at_commit=True),
+                _snap_export(name="old", file="b/x.py", source_library="lib-b", exported_at_commit=True)]
+        r = diff_inventories(base, curr, group_by="source_library")
+        assert [(n["source_library"], n["name"]) for n in r["not_recorded"]] == [("lib-a", "old"), ("lib-b", "old")]
+        assert {g["source_library"]: g["summary"]["not_recorded"] for g in r["groups"]} == {"lib-a": 1, "lib-b": 1}
+        assert r["summary"]["not_recorded"] == 2 and r["added"] == []
+
+    def test_it_is_no_difference_for_the_exit_code(self, tmp_path):
+        base = _write(tmp_path / "b.json", {"entries": [_prov_entry()]})
+        curr = _write(tmp_path / "c.json", {"exports": [
+            _snap_export(), _snap_export(name="old", file="a.py", exported_at_commit=True)]})
+        res = _run([str(base), str(curr)])
+        assert res.returncode == 0, res.stdout
+        assert json.loads(res.stdout)["summary"]["not_recorded"] == 1
+
+
 class TestCurrentExtra:
     """--current-extra adds to a recipe runner's records what the recipes do not record (update-skill Category B)."""
 

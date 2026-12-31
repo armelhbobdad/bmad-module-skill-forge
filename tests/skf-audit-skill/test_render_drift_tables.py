@@ -354,6 +354,34 @@ def test_one_export_off_the_public_surface_reads_in_the_singular(tmp_path):
     assert "| **Total Drift Items** | 0 |" in out
 
 
+def test_exports_the_skill_never_recorded_are_a_note_not_added_rows(tmp_path):
+    """The snapshot marks an export the map lacks and the source had at the map's commit already: no Added row, no
+    Total Drift Items, one note that names the first ten and how many more."""
+    exports = [_export("keep", "pkg/a.py", 1), _export("fresh", "pkg/a.py", 4)]
+    exports += [_export(f"old{i:02}", "pkg/b.py", i + 1, exported_at_commit=True) for i in range(12)]
+    diff = _diff(tmp_path, [_entry("keep", "pkg/a.py", 1)], exports)
+    assert (diff["summary"]["added"], diff["summary"]["not_recorded"]) == (1, 12)
+    out = render.render_structural(diff)
+    assert _rows(_section(out, "### Added Exports (1)")) == ["| `fresh` | function | `def fresh()` | `pkg/a.py:4` | T1 |"]
+    assert "| **Total Drift Items** | 1 |" in out
+    named = ", ".join(f"`old{i:02}` (`pkg/b.py`)" for i in range(10))
+    assert ("**Not recorded by the skill:** 12 exports the provenance map does not hold were in the source already at "
+            "the commit the skill was built from (`not_recorded[]` in the saved diff), so they are not reported as "
+            f"added and are excluded from Total Drift Items: {named} and 2 more.") in _section(out, "### Summary")
+    assert "old10" not in out and "**Off the public surface:**" not in out
+
+
+def test_one_export_the_skill_never_recorded_reads_in_the_singular(tmp_path):
+    exports = [_export("keep", "pkg/a.py", 1), _export("old", "pkg/a.py", 3, exported_at_commit=True)]
+    out = render.render_structural(_diff(tmp_path, [_entry("keep", "pkg/a.py", 1)], exports))
+    assert ("**Not recorded by the skill:** 1 export the provenance map does not hold was in the source already at the "
+            "commit the skill was built from (`not_recorded[]` in the saved diff), so it is not reported as added and "
+            "is excluded from Total Drift Items: `old` (`pkg/a.py`).") in out
+    assert "| **Total Drift Items** | 0 |" in out
+    assert "**Not recorded by the skill:**" not in render.render_structural(
+        _diff(tmp_path, [_entry("keep", "pkg/a.py", 1)], exports[:1]))
+
+
 def test_a_map_entry_with_no_source_file_is_named_as_the_maps_fault(tmp_path):
     """L352: a proven entry has no Removed row and no Total Drift Items, and the note names it and says how to fix it;
     a removal beside it keeps both."""

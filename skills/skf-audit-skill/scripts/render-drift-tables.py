@@ -43,6 +43,10 @@ structural DIFF [--file-drift FILE]
                                 diff left out of Added Exports, which are
                                 not drift; the first ten of not_public[]
                                 as `name` (`file`), then `and N more`)
+    **Not recorded by the skill:** (only when summary.not_recorded is
+                                above 0: the exports the source had
+                                already at the map's commit, which are not
+                                drift, named the same way)
     **Provenance map entries to fix:** (only when no_source_file[] is
                                 non-empty, or a removed[] entry has
                                 found_in or unseen_in: the entries that
@@ -548,6 +552,13 @@ def _count(summary: dict, key: str) -> int:
 # --------------------------------------------------------------------------
 
 
+def _first_ones(diff: dict, key: str, count: int) -> str:
+    """`: name (file), ... and N more` for a note's exports, "" when the diff lists none."""
+    named = [f"{export_cell(r)} ({where(r.get('file'))})" for r in _records(diff, key)[:NAMED_IN_NOTE]]
+    more = f" and {count - len(named)} more" if named and count > len(named) else ""
+    return f": {', '.join(named)}{more}" if named else ""
+
+
 def _shape(rec: dict):
     """An export's signature: its signature, else its params and return type."""
     if rec.get("signature"):
@@ -701,14 +712,19 @@ def render_structural(diff, file_drift=None, file_drift_skipped=None) -> str:
     not_public = _count(summary, "not_public")
     if not_public:
         one = not_public == 1
-        named = [f"{export_cell(r)} ({where(r.get('file'))})"
-                 for r in _records(diff, "not_public")[:NAMED_IN_NOTE]]
-        more = f" and {not_public - len(named)} more" if named and not_public > len(named) else ""
-        listed = f": {', '.join(named)}{more}" if named else ""
+        listed = _first_ones(diff, "not_public", not_public)
         block += (f"\n\n**Off the public surface:** {not_public} {'export' if one else 'exports'} the provenance "
                   f"map does not hold {'is' if one else 'are'} off this public-api skill's public surface "
                   f"(`not_public[]` in the saved diff), so {'it is' if one else 'they are'} not reported as added "
                   f"and {'is' if one else 'are'} excluded from Total Drift Items{listed}.")
+    not_recorded = _count(summary, "not_recorded")
+    if not_recorded:
+        one = not_recorded == 1
+        block += (f"\n\n**Not recorded by the skill:** {not_recorded} {'export' if one else 'exports'} the "
+                  f"provenance map does not hold {'was' if one else 'were'} in the source already at the commit the "
+                  f"skill was built from (`not_recorded[]` in the saved diff), so {'it is' if one else 'they are'} "
+                  f"not reported as added and {'is' if one else 'are'} excluded from Total Drift "
+                  f"Items{_first_ones(diff, 'not_recorded', not_recorded)}.")
     unlocated = _records(diff, "no_source_file")
     kept = [r for r in _records(diff, "removed") if r.get("found_in") or r.get("unseen_in")]
     if unlocated or kept:
