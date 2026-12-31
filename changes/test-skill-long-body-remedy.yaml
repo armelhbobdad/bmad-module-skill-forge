@@ -3,4 +3,4 @@ scope: skf-test-skill
 summary: |
   When SKILL.md is over the line limit, the gap in a test report no longer tells you to run `npx skill-check split-body`, a command of another tool that Skill Forge does not install. It now says to move the largest `## Full ...` sections into `references/*.md` with Skill Forge's own `skf-shard-body.py`, or to trim the body by hand. The gap and its severity stay as they were.
 
-# prs: [<pull request number>]
+prs: [1532]

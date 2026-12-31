@@ -3,4 +3,4 @@ scope: skf-test-skill
 summary: |
   In naive mode, Test Skill no longer blocks a correct example that hands an async function's promise to a framework, such as `plugins: [storybookTest()]` in a Vitest config. It called the missing `await` a High gap. It is now an Info note, so such a skill can pass where it was blocked, but only when a line shows that the option takes a promise: a sentence of the skill, or the source line that types or documents the option. The note quotes that line. Without one the High gap stays: write in the skill, with its source, that the option takes a promise, then test again. An example that uses the result of the call itself without an `await` stays a High gap too.
 
-# prs: [<pull request number>]
+prs: [1532]
