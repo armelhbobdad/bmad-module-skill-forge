@@ -1117,7 +1117,11 @@ class TestCoverageAdapter:
         # a file no rule reads, with a line and without
         ("Serve", {"reason": "unchecked", "source": "serve.go:9"}, "the source may still declare it (`serve.go:9`)"),
         ("Serve", {"reason": "unchecked", "source": None}, "the source may still declare it"),
-    ], ids=["base-unread", "in-a-base", "another-class", "a-go-file", "no-file"])
+        ("App.status", {"reason": "unchecked", "source": "pkg/app.py:4", "defined_at": "pkg/app.py:6"},
+         "a method sets it on `self` at `pkg/app.py:6`"),
+        ("Serve", {"reason": "unchecked", "source": "serve.go:4", "defined_at": "pkg/app.py:6"},
+         "the source still declares it at `pkg/app.py:6`"),
+    ], ids=["base-unread", "in-a-base", "another-class", "a-go-file", "no-file", "on-self", "declared-elsewhere"])
     def test_a_name_the_source_declares_or_may_declare_is_never_told_to_go(self, name: str, item: dict, still: str):
         stale = [{"name": name, "fabricated": False, "defined_at": None, "declared_in": None, "entries": []} | item]
         [record] = mod.from_coverage({"branch": "enumerated", "missing": [], "stale": [name]}, stale=stale)

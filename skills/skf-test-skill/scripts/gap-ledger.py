@@ -181,7 +181,8 @@ cites (never read; default `metadata.json`):
             `Stale documentation: {name}` at the line that documents the
             name, else `SKILL.md`. One whose `reason` is `unchecked`, or a
             dotted name's `defined`, is told to check and keep it, not to
-            remove it, with its `defined_at` when it has one; one with an
+            remove it, with its `defined_at` when it has one (an `unchecked`
+            dotted name's is the line that sets it on `self`); one with an
             `unread_class` is `Not checked by script: {name} (class not
             read)`, and names that class. That line is one the --inventory
             result records for the name when it records any (below). With
@@ -2033,7 +2034,9 @@ def _stale_gaps(cov: dict, surface: dict | None, stale: object, scored: set[str]
         if item.get("reason") == "unchecked" or ("." in name and item.get("reason") == "defined"):
             # no reason to remove it: the source declares it, in a base of its class too, or no script could tell
             declared = item.get("defined_at")
-            still = (f"the source still declares it at `{declared}`" if isinstance(declared, str) else
+            on_self = "." in name and item.get("reason") == "unchecked"
+            still = (f"{'a method sets it on `self`' if on_self else 'the source still declares it'} at `{declared}`"
+                     if isinstance(declared, str) else
                      f"the source may still declare it{f' (`{cited}`)' if isinstance(cited, str) and cited else ''}")
             records.append(_gap(
                 "Medium", "stale-documentation", f"Stale documentation: {name}", doc or "SKILL.md",

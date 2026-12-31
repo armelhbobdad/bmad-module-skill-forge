@@ -6045,6 +6045,23 @@ PYTHON_BASES = {
     "assigned": ("Exception = make()", "Exception", "", "", "args ghost", _unread("Exception")),
     "imported": ("from errors import Exception", "Exception", "", "", "args ghost", _unread("Exception", "errors")),
 }
+# What a method sets on `self` (the files, {member of App: the first line that sets it, or its declaration, or None}).
+_SETS = "    def __init__(self, status):\n        self.status = status\n"
+ON_SELF = {
+    "own": ({"app.py": "class App(Exception):\n" + _SETS + "        self.first, self.second = 1, 2\n        self.bare: int\n"
+             "        other.elsewhere = self.read\n        self.part.inner = 'told'\n"
+             "    if FAST:\n        async def run(self):\n            self.late = self.status = 1\n"
+             "    class Meta:\n        def __init__(self):\n            self.nested = 1\n\n\n"
+             "def patch(self):\n    self.loose = 1\n"},
+            {"status": "app.py:3", "first": "app.py:4", "second": "app.py:4", "bare": "app.py:5", "late": "app.py:10"}
+            | dict.fromkeys(("elsewhere", "read", "part", "inner", "told", "nested", "loose", "ghost"))),
+    "a-base-of-the-file": ({"app.py": "class App(Base):\n    pass\n\n\nclass Base:\n" + _SETS}, {"status": "app.py:7", "ghost": None}),
+    "a-base-of-another-file": (_py_app("from .base import Base", base="class Base:\n" + _SETS),
+                               {"status": "pkg/base.py:3", "ghost": None}),
+    "beside-a-base-not-read": ({"app.py": "from requests import Session\n\n\nclass App(Session):\n" + _SETS},
+                               {"status": "app.py:6"}),
+    "typescript": ({"src/app.ts": "export class App {\n  constructor() {\n    this.status = 1;\n  }\n}\n"}, {"status": None}),
+}
 INHERITED = {
     "py-absolute": (_py_app("from pkg.base import Base"), _PY_AT, None),
     "py-relative": (_py_app("from .base import Base"), _PY_AT, None),
@@ -6235,6 +6252,9 @@ class TestAnInheritedMember:
         found: dict[str, object] = {}
         for item in mod.classify_stale([e["export_name"] for e in prov["entries"]], prov, src):
             key = (item["fabricated"], item["reason"], item["defined_at"] is not None, "unread_class" in item)
+            if key == (False, "unchecked", True, False):
+                found[item["name"]] = f"self at {item['defined_at']}"
+                continue
             assert key in ((True, "not-defined", False, False), (False, "unchecked", False, True),
                            (False, "defined", True, False), (False, "defined", False, False)), item
             assert item["declared_in"] is None and "renames" not in item, item
@@ -6263,6 +6283,31 @@ class TestAnInheritedMember:
         result = mod.verify({"exports": names}, self._entries(rel, line - 1, *names), src)
         assert [s["export_name"] for s in result["stale"]] == sorted(names)
         assert result["summary"]["line_check_skipped"] == 0
+
+    @pytest.mark.parametrize("case", ON_SELF)
+    def test_an_attribute_a_method_sets_on_self_is_not_checked(self, tmp_path: Path, case: str) -> None:
+        files, members = ON_SELF[case]
+        src, rel, line = self._app(tmp_path, files)
+        wanted = {f"App.{name}": at and f"self at {at}" for name, at in members.items()}
+        prov = self._entries(rel, line, *wanted)
+        assert self._classified(prov, src) == wanted
+        result = mod.verify({"exports": list(wanted)}, prov, src)
+        assert [s["export_name"] for s in result["stale"]] == sorted(name for name, at in wanted.items() if at is None)
+        assert result["summary"]["line_check_skipped"] == sum(at is not None for at in wanted.values())
+
+    def test_the_first_line_that_sets_it_on_self_is_a_right_line_too(self, tmp_path: Path) -> None:
+        src, rel, _ = self._app(tmp_path, ON_SELF["own"][0])
+        for line, listed in ((3, []), (10, ["App.status"]), (2, ["App.status"])):
+            result = mod.verify({"exports": ["App.status"]}, self._entries(rel, line, "App.status"), src)
+            assert [s["export_name"] for s in result["stale"]] == listed
+            assert result["summary"]["line_check_skipped"] == (not listed)
+
+    def test_a_declaration_comes_before_a_line_that_sets_it_on_self(self, tmp_path: Path) -> None:
+        src, rel, line = self._app(tmp_path, _py_app("") | {
+            "pkg/app.py": "from .base import Base\n\n\nclass App(Exception, Base):\n    def stop(self):\n"
+                          "        self.update = self.args = None\n"})
+        assert self._classified(self._entries(rel, line, "App.update", "App.args"), src) == {
+            "App.update": _PY_AT, "App.args": _PYTHON}
 
     @pytest.mark.parametrize("case", PYTHON_BASES)
     def test_a_class_of_python_itself_is_read_from_the_interpreter(self, tmp_path: Path, case: str) -> None:
