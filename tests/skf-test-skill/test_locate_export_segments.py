@@ -1318,6 +1318,39 @@ def test_async_check_reads_class_methods_tied_to_their_owner():
             "its ledger record's `export`.") in section
 
 
+def test_async_check_knows_a_promise_a_framework_option_takes():
+    """`plugins: [storybookTest()]` is the framework's own correct use, and was a High finding: §2.5 names the case, asks
+    for a quoted line that shows the option takes a promise, and keeps the High finding without one and for a call
+    whose result the example uses itself."""
+    section = _flow(_section_25())
+    start = section.index("- **async**, that High finding would be raised, but each call is itself the value")
+    rule = section[start:section.index("- **sync** and", start)]
+    assert "(`plugins: [storybookTest()]`), and a line shows that this option takes a promise" in rule
+    assert ("→ no High finding but advice, an **Info severity** finding: `naive-coherence: \\`{name}\\` described as "
+            "async but its promise goes to \\`{option}\\`, which takes one`") in rule
+    assert "Its `issue` quotes that line with its `file:line`" in rule
+    for no_proof in ("What you know of the framework is no proof", "a type whose declaration the source does not hold",
+                     "a sentence that only says not to `await` the call"):
+        assert no_proof in rule, no_proof
+    assert "Without such a line the High finding stays" in rule
+    assert ("It stays too when the example uses the result of one of the calls itself: it reads a member of it, or "
+            "stores it and reads it with no `await`.") in rule
+    assert "or whose promise goes to a framework option shown to take one (the same section)," in _flow(
+        (COHERENCE.parent / "scoring-rules.md").read_text(encoding="utf-8"))
+
+
+def test_the_script_gives_the_facts_that_rule_reads(tmp_path):
+    """The call in the option is unawaited and hands nothing on, so §2.5's rule decides it; its line shows the option."""
+    text = FRONTMATTER + ("## Usage\n\n```ts\nimport { stories } from 'demo';\nexport default defineConfig({\n"
+                          "  plugins: [stories({ dir: 'x' })],\n});\n```\n\n```ts\nconst all = stories();\n"
+                          "console.log(all.length);\n```\n")
+    (tmp_path / "SKILL.md").write_text(text, encoding="utf-8")
+    [entry] = _run(tmp_path, ["stories"])["exports"]
+    assert entry["awaitedCount"] == 0
+    assert [(c["awaited"], c["chainedMember"], c["text"]) for c in entry["calls"]] == [
+        (False, None, "plugins: [stories({ dir: 'x' })],"), (False, None, "const all = stories();")]
+
+
 def test_async_check_never_decides_from_the_word_async():
     section = _flow(_section_25())
     assert r"\basync\b" not in section and "grep" not in section

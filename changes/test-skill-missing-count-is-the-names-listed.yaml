@@ -1,0 +1,6 @@
+type: fixed
+scope: skf-test-skill
+summary: |
+  The Coverage Summary of a test report no longer says `Missing Documentation: 0` beside a gap for a missing export. For a skill whose coverage is measured against the count stored in `metadata.json` (`stats.effective_denominator`), the number was that count less the documented exports, whatever names were missing. It is now the number of names the report lists as missing, and when the stored count holds more exports than the report can name, the line says how many. No score and no gap changes.
+
+# prs: [<pull request number>]

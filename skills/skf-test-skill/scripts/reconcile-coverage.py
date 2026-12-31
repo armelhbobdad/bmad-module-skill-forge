@@ -27,8 +27,9 @@ It covers the four branches §2c enumerates:
     stale. Without `allSet`, Stale = documented_set − barrel_set.
 
   * "scalar"  (§2b's scalar branch, stats.effective_denominator): the
-    denominator is effective_denominator, Missing = max(0, denominator −
-    Documented), Export Coverage = min(100, Documented / denominator * 100).
+    denominator is effective_denominator, Missing = the number of names
+    `missing` lists, or denominator − Documented when that is more (the
+    stored count then holds exports beyond those names), Export Coverage = min(100, Documented / denominator * 100).
     The numerator's set: when the surface counts its named set S
     (`setCounted`, the surface's `denominator.setCounted`: a scope set, not
     `all`, each of whose names sits at the file that defines it, read
@@ -38,7 +39,8 @@ It covers the four branches §2c enumerates:
     denominator. Otherwise (`all`, a set read by eye or from an incomplete
     extraction, no surface, or an empty S, which warns): look each
     documented name up in SKILL.md ∪ references/*.md, Documented = count
-    present, or `verifiedNumerator`; `missing` lists no name. On a surface
+    present, or `verifiedNumerator`; `missing` lists the declared names
+    `verifiedAbsent` gives with it, else no name. On a surface
     read from CommonJS modules both count only the names the surface holds.
     Stale: on a surface read from the source (`sourceRead`, its
     `guards.deflation.applicable`, or a counted set), documented_set − (S ∪
@@ -154,6 +156,7 @@ Input schema (one object):
     "skillPackagePath": "/path/to/skill",                  # scalar/stack: SKILL.md ∪ references
     "verifiedNumerator": <int>,                            # scalar: overrides the lookup count
     "verifiedNames": ["a", ...],                           # scalar: the names it counts (read on a CommonJS surface)
+    "verifiedAbsent": ["c", ...],                          # scalar: the declared names it does not count (missing)
     "undecided": [ {"export", "at", "rule", "reading", "other_gap"} ]  # any branch: the inventory's open readings
   }
 
@@ -171,8 +174,9 @@ Output (stdout, one object):
                                  # that could not be, each name none of them holds (`why`: the sign that the package
                                  # may export it all the same, else null; `at`: a member's place), and each member
                                  # of the module's one value that one of them holds
-    "missing": [names],          # enumerated, scalar counting its set: source names not documented; others: []
-    "missingCount": <int>,       # always present; never negative
+    "missing": [names],          # enumerated, scalar counting its set: source names not documented; scalar on
+                                 # the verified numerator: the declared names it does not count; others: []
+    "missingCount": <int>,       # always present; never negative, never below the number of `missing` names
     "stale": [names],            # enumerated, scalar on a source-read surface: documented names not in source
     "staleCount": <int>,         # always present
     "staleApplicable": <bool>,   # true for enumerated and scalar on a source-read surface
@@ -627,6 +631,8 @@ def _validate(inp):
         verified = inp.get("verifiedNumerator")
         if verified is not None and (not isinstance(verified, int) or isinstance(verified, bool) or verified < 0):
             return "verifiedNumerator must be an integer >= 0"
+        if inp.get("verifiedAbsent") is not None and not isinstance(inp["verifiedAbsent"], list):
+            return "`verifiedAbsent` must be a list of names when present"
         if source == "scalar" and inp.get("barrelSet") is not None:
             if not isinstance(inp["barrelSet"], list):
                 return "scalar branch: `barrelSet` must be a list of names"
@@ -694,8 +700,9 @@ def _scalar_surface(inp, denominator):
         if len(named) != denominator:
             warnings.append(
                 f"the `{set_name}` set holds {len(named)} names and the stored count "
-                f"(`stats.effective_denominator`) is {denominator}: the denominator stays the stored count, so "
-                "`missing` and `missingCount` can differ")
+                f"(`stats.effective_denominator`) is {denominator}: the denominator stays the stored count"
+                + (f", and `missingCount` counts the {denominator - len(named)} it holds beyond the set too"
+                   if len(named) < denominator else ""))
         out.update({"documentedNames": sorted(documented_set & named), "missing": sorted(named - documented_set),
                     "surfaceSet": set_name, "surfaceSetSize": len(named)})
     return out
@@ -942,7 +949,7 @@ def _reconcile(inp, doc_text=None):
             "upstream §2b guard should HALT before reconciliation"
         )
 
-    numerator_source = "lookup"
+    numerator_source, missing = "lookup", []
     surface = _scalar_surface(inp, denominator) if source == "scalar" and _reads_surface(inp) else None
     counts_as = surface["names"] if surface is not None else {}
     # a name a CommonJS reading lacks is no export the stored count can hold, so it stands for none of them
@@ -952,12 +959,13 @@ def _reconcile(inp, doc_text=None):
         # extra never offsets an undocumented export. Neither the doc-text lookup nor §2b's verified count is
         # read: both count names without knowing which the set holds.
         documented = len(surface["documentedNames"])
-        numerator_source = "surface"
+        numerator_source, missing = "surface", surface["missing"]
     elif source == "scalar" and inp.get("verifiedNumerator") is not None:
         # §2b's numerator ground truth found the declared count padded: its
         # verified count is authoritative and replaces the lookup.
         documented = inp["verifiedNumerator"]
         numerator_source = "verified"
+        missing = inp.get("verifiedAbsent") or []
         if held is not None and inp.get("verifiedNames") is not None:
             documented = len({counts_as.get(name, name) for name in inp["verifiedNames"]} & held)
     else:
@@ -995,8 +1003,9 @@ def _reconcile(inp, doc_text=None):
         "denominatorSource": source,
         "denominator": denominator,
         "documented": documented,
-        "missing": [],
-        "missingCount": max(0, denominator - documented),
+        "missing": missing,
+        # the names listed and the count are independent measures too: the count never says fewer than are listed
+        "missingCount": max(len(missing), denominator - documented),
         "numeratorSurplus": surplus,
         "stale": [],
         "staleCount": 0,
@@ -1011,8 +1020,7 @@ def _reconcile(inp, doc_text=None):
         # Stale is valid against the whole surface whether or not the branch counts its set.
         result.update({"stale": surface["stale"], "staleCount": len(surface["stale"]), "staleApplicable": True})
         if surface["counted"]:
-            result.update({key: surface[key] for key in ("documentedNames", "missing", "surfaceSet",
-                                                         "surfaceSetSize")})
+            result.update({key: surface[key] for key in ("documentedNames", "surfaceSet", "surfaceSetSize")})
         result.update(warnings=surface["warnings"], **surface["countedAs"])
     return result
 
@@ -1381,6 +1389,13 @@ def render(coverage, surface=None, signatures=None, inputs=None):
                   + (f": {'; '.join(incomplete)}" if incomplete else "")]
     else:
         capped = coverage.get("coverageCapped")
+        # a result that names its missing exports counts those, and beside them what only the stored count holds
+        listed = len(_string_list(coverage, "missing", "--coverage"))
+        if named or listed:
+            beyond = (missing_count or 0) - listed
+            missing_count = f"{listed}" + (
+                f", plus {beyond} the stored count holds beyond the names listed" if beyond > 0 else "")
+            capped = False
         floored = " (a floored residual: the numerator exceeds the denominator)" if capped else ""
         lines += [f"- **Exports Found:** {denominator}",
                   f"- **Documented:** {documented} ({coverage_pct})",
@@ -1637,6 +1652,7 @@ def apply_file_inputs(inp, args):
             raise InputFileError(f"--verified {args.verified} is not a verify-declared-numerator.py result")
         if data.get("inflated") is True:
             inp["verifiedNumerator"], inp["verifiedNames"] = data.get("verified"), data.get("present")
+            inp["verifiedAbsent"] = data.get("absent")
     return inp
 
 

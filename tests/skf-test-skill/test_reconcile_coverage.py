@@ -551,7 +551,67 @@ def test_scalar_warns_when_its_set_differs_from_the_stored_count():
     assert out["surfaceSetSize"] == 280 and out["denominator"] == 216
     [warning] = out["warnings"]
     assert "280" in warning and "216" in warning and "`tier_a_include`" in warning
-    assert (out["documented"], out["missingCount"], len(out["missing"])) == (200, 16, 80)
+    assert (out["documented"], out["missingCount"], len(out["missing"])) == (200, 80, 80)
+    assert out["exportCoverage"] == mod.round2(200 / 216 * 100)  # the score reads the stored count, as before
+
+
+def _summary_line(out, label="Missing Documentation"):
+    [line] = [ln for ln in mod.render(out, {"exports": []}).splitlines() if ln.startswith(f"- **{label}:**")]
+    return line.partition(":** ")[2]
+
+
+@pytest.mark.parametrize("stored, documented, missing, count, line, coverage", [
+    (2, "ab", ["c"], 1, "1", 100.0),
+    (2, "a", ["b", "c"], 2, "2", 50.0),
+    (3, "ab", ["c"], 1, "1", 66.67),
+    (5, "ab", ["c"], 3, "1, plus 2 the stored count holds beyond the names listed", 40.0),
+    (5, "abc", [], 2, "0, plus 2 the stored count holds beyond the names listed", 60.0),
+    (2, "abc", [], 0, "0", 100.0),
+], ids=["fewer-stored", "fewer-stored-two-missing", "equal", "more-stored", "more-stored-all-named", "surplus"])
+def test_a_counted_set_reports_as_many_missing_names_as_it_lists(stored, documented, missing, count, line, coverage):
+    """The set and the stored count are two measures: the number printed is the number of names listed as missing,
+    which is the number of their gaps, and what only the stored count holds stands beside it. No coverage moves."""
+    out = reconcile({"denominatorSource": "scalar", "denominatorValue": stored, "skillPackagePath": "/unused",
+                     "exports": [{"name": n, "kind": "function"} for n in documented], "barrelSet": ["a", "b", "c"],
+                     "allSet": ["a", "b", "c"], "surfaceSet": "tier_a_include", "sourceRead": True,
+                     "setCounted": True})
+    assert (out["missing"], out["missingCount"], out["exportCoverage"]) == (missing, count, coverage)
+    assert _summary_line(out) == line
+    gaps = mod._gap_ledger().from_coverage(out, surface={"exports": []})
+    assert [g["title"] for g in gaps] == [f"Missing export: {n}" for n in missing] + (
+        [f"2 of {stored} exports not documented beyond the tier_a_include set"] if stored == 5 else [])
+    beyond = "`missingCount` counts the 2 it holds beyond the set too"
+    assert [beyond in w for w in out["warnings"]] == ([] if stored == 3 else [stored == 5])
+
+
+@pytest.mark.parametrize("stored, line, count", [
+    (2, "1", 1), (3, "1", 1), (5, "1, plus 2 the stored count holds beyond the names listed", 3),
+], ids=["fewer-stored", "equal", "more-stored"])
+def test_a_verified_numerator_reports_as_many_missing_names_as_it_lists(tmp_path, stored, line, count):
+    """The padded count's branch: its gaps are the declared names the skill lacks, so the number is theirs."""
+    skill = tmp_path / "skill"
+    skill.mkdir()
+    (skill / "SKILL.md").write_bytes(b"`a()` and `b()`")
+    numerator = {"skipped": False, "declared": 3, "verified": 2, "present": ["a", "b"], "absent": ["c"],
+                 "inflated": True}
+    proc = _run_cli(["--denominator-source", "scalar", "--skill-dir", str(skill), "--verified",
+                     _write(tmp_path / "n.json", numerator), "--coverage-inputs",
+                     _write(tmp_path / "ci.json", {"effectiveDenominator": stored, "stack": None}), "--inventory",
+                     _write(tmp_path / "i.json", {"exports": [{"name": n, "kind": "function"} for n in "ab"]})])
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out = json.loads(proc.stdout)
+    assert (out["numeratorSource"], out["documented"], out["missing"], out["missingCount"]) == (
+        "verified", 2, ["c"], count)
+    assert out["exportCoverage"] == min(100.0, mod.round2(2 / stored * 100))
+    assert _summary_line(out) == line
+    gaps = mod._gap_ledger().from_coverage(out, numerator=numerator)
+    assert [g["title"] for g in gaps] == ["Missing export: c"]
+
+
+def test_the_verified_absent_names_must_be_a_list():
+    out = reconcile({"denominatorSource": "scalar", "denominatorValue": 2, "exports": [], "verifiedNumerator": 1,
+                     "verifiedAbsent": "c", "skillPackagePath": "/unused"}, doc_text="")
+    assert out["code"] == "INVALID_INPUT" and "`verifiedAbsent` must be a list" in out["error"]
 
 
 @pytest.mark.parametrize("overrides", [{"sourceRead": False, "setCounted": False},
