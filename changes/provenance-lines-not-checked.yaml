@@ -1,6 +1,6 @@
 type: fixed
 scope: skf-update-skill, skf-create-stack-skill
 summary: |
-  Update Skill's evidence report and the warnings of a stack built from a project now say how many entries had a source line that was not checked, as Create Skill's report does: entries in a file that is not Python, TypeScript or JavaScript, entries for a whole module or package, members of a class with a base that cannot be read, and attributes a method only sets on `self`. Before, such a run could read as if every line had been checked. The note changes no result.
+  Update Skill's evidence report and the warnings of a stack built from a project now say how many entries had a source line that was not checked, as Create Skill's report does: entries in a file that is not Python, TypeScript or JavaScript, entries for a whole module or package, and members recorded at the line of their class that the class does not declare, when a base cannot be read or a method only sets them on `self`. Before, such a run could read as if every line had been checked. The note changes no result.
 
 # prs: [<pull request number>]

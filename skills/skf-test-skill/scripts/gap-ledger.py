@@ -183,8 +183,8 @@ cites (never read; default `metadata.json`):
             dotted name's `defined`, is told to check and keep it, not to
             remove it, with its `defined_at` when it has one (an `unchecked`
             dotted name's is the line that sets it on `self`); one with an
-            `unread_class` is `Not checked by script: {name} (class not
-            read)`, and names that class. That line is one the --inventory
+            `unread_classes` is `Not checked by script: {name} (class not
+            read)`, and names each such class. That line is one the --inventory
             result records for the name when it records any (below). With
             --skill-dir, the text gives a line too: the
             first that writes it as an export, the first tier that holds
@@ -624,8 +624,8 @@ ACTIONS = {
     "signature-mismatch": "update each documented signature to the one the source defines",
     "fabricated-signature": "remove each name from the skill, or correct it to the export the source defines",
     "stale-documentation": "check each name against the source and the brief's scope, then update its documentation, "
-                           "remove it when the source lacks the name, or fix the scope (Update Skill does not repair "
-                           "it)",
+                           "remove it when the source lacks the name (a class member: when no class its class "
+                           "inherits from has it either), or fix the scope (Update Skill does not repair it)",
     "missing-type": "document each type, with its fields or members, from the source",
     "missing-command": "document each command, with its synopsis, arguments and flags, from its declaration in the "
                        "source (Update Skill does not repair it)",
@@ -1812,26 +1812,22 @@ def _unchecked_star_gap(name: str, stars: list[dict], doc: str | None, mapped: l
 UNREAD_CLASS_TITLE = " (class not read)"
 
 
-def _unread_class_gap(name: str, unread: dict, doc: str | None) -> dict:
-    """A documented member (`App.update`) that no class the check read declares, while its own class or one it
-    inherits from (`unread`, classify-stale's `unread_class`) was not read: the Medium gap that names that class."""
+def _unread_class_gap(name: str, unread: list, doc: str | None) -> dict:
+    """A documented member (`App.update`) that no class the check read declares, while its own class or some it
+    inherits from (`unread`, classify-stale's `unread_classes`) were not read: the Medium gap that names each."""
     owner, _, member = name.rpartition(".")
-    base, module = unread.get("name"), unread.get("module")
-    named = f"`{base}`{f' of `{module}`' if module else ''}"
-    if base and unread.get("base") is not False:
-        why, holder = f"`{owner}` inherits from {named}, which the check could not read", named
-    elif base:
-        why = f"`{owner}` comes from {f'`{module}`' if module else 'a value'}, which the check could not read"
-        holder = named
-    elif module:
-        why, holder = f"the check could not parse `{module}`", f"`{owner}`"
-    else:
-        why, holder = f"`{owner}` inherits from an expression, which the check could not read", "that base"
+    classes = []
+    for item in unread:
+        base, module = item.get("name"), item.get("module")
+        classes.append(f"`{base}` of `{module}`" if base and module else f"`{base}`" if base else
+                       f"`{module}`, which does not parse" if module else "a base that is an expression")
+    why = f"the check could not read {'; '.join(classes)}"
     at = doc or "SKILL.md"
     return _gap(
         "Medium", "stale-documentation", f"Not checked by script: {name}{UNREAD_CLASS_TITLE}", at,
-        f"Check that {holder} has `{member}`: {why}. When it has, the documentation at {at} stays; when it has not, "
-        f"correct `{name}` or remove it.",
+        f"Check that `{owner}` has `{member}`, itself or from a class it inherits from: {why}. When it has, the "
+        f"documentation at {at} stays; correct or remove `{name}` only when neither `{owner}` nor any class it "
+        "inherits from has it.",
         issue=f"{_documents(doc, name)}, which the enumerated source API surface lacks; {why}", export=name)
 
 
@@ -2008,6 +2004,9 @@ def _stale_gaps(cov: dict, surface: dict | None, stale: object, scored: set[str]
             # an entry point exports it from a file the brief scopes out (#796)
             records.append(_scoped_out_gap(name, outside[name], doc, _brief_of(surface)))
             continue
+        if isinstance(item.get("unread_classes"), list) and "." in name:
+            records.append(_unread_class_gap(name, item["unread_classes"], doc))
+            continue
         if item.get("defined_at") is None:
             # no file declares it, and the skill cites a file that passes on another package's names (#1005), or
             # its provenance map cites such a star's own line (#1070)
@@ -2028,9 +2027,6 @@ def _stale_gaps(cov: dict, surface: dict | None, stale: object, scored: set[str]
                 records.append(_unchecked_star_gap(
                     name, through, doc, [s for s in mapped if (cited_path(s["file"]), s["statement"]) not in given]))
                 continue
-        if isinstance(item.get("unread_class"), dict) and "." in name:
-            records.append(_unread_class_gap(name, item["unread_class"], doc))
-            continue
         if item.get("reason") == "unchecked" or ("." in name and item.get("reason") == "defined"):
             # no reason to remove it: the source declares it, in a base of its class too, or no script could tell
             declared = item.get("defined_at")
@@ -2041,7 +2037,8 @@ def _stale_gaps(cov: dict, surface: dict | None, stale: object, scored: set[str]
             records.append(_gap(
                 "Medium", "stale-documentation", f"Stale documentation: {name}", doc or "SKILL.md",
                 f"Check `{name}` against the source and correct its documentation at {doc or 'SKILL.md'} only where "
-                f"it differs: {still}, so do not remove it for this gap alone.",
+                f"it differs: {still}, so do not remove it for this gap alone"
+                f"{'' if isinstance(declared, str) else '; remove it only when the source lacks it'}.",
                 issue=f"{_documents(doc, name)}, which the enumerated source API surface lacks, though {still}",
                 export=name))
             continue

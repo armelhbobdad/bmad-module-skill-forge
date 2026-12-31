@@ -397,7 +397,8 @@ def test_the_line_check_notes_the_entries_it_did_not_check():
             "out of reach` to the Coverage Analysis section, "
             "`{N}` that count and `{M}` its `summary.entries_checked`.") in section
     assert "counts each in `summary.line_check_skipped`" in section
-    assert "or of a member whose class extends one it cannot read, such as an installed package's" in section
+    assert ("or of a member recorded at the line of its class that the class does not declare, when a class it inherits from "
+            "cannot be read, such as an installed package's, or a Python method only sets it on `self`, and counts") in section
     verifier = _read(REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "skf-verify-provenance-completeness.py")
     assert '"line_check_skipped": line_check_skipped,' in verifier
     assert '"entries_checked": len(raw_entry_names),' in verifier

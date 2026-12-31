@@ -430,7 +430,7 @@ def build(report: str, ledger: str, score: str | None = None, health_check: bool
     unread = sum(str(r.get("title")).endswith(gl.UNREAD_CLASS_TITLE) for r in ledger_data["records"])
     if unread:
         kept.append(f"class-members-unchecked: {unread} documented member(s) belong to a class that is, or inherits "
-                    "from, one the check could not read; the report lists a gap for each, which names that class")
+                    "from, one the check could not read; the report lists a gap for each, which names what was not read")
     if kept:
         payload["warnings"] = kept
     return payload

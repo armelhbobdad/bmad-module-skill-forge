@@ -465,8 +465,25 @@ def test_the_result_counts_the_members_of_a_class_the_check_could_not_read(tmp_p
     assert [w.split(":")[0] for w in payload["warnings"]] == ["kept", "commonjs-names-unchecked", "class-members-unchecked"]
     assert payload["warnings"][2] == (
         "class-members-unchecked: 2 documented member(s) belong to a class that is, or inherits from, one the check could "
-        "not read; the report lists a gap for each, which names that class")
+        "not read; the report lists a gap for each, which names what was not read")
     assert (payload["verdict"], payload["score"], payload["exit_code"]) == ("PASS", 90, 0)
+
+
+def test_each_warning_the_script_adds_stands_in_the_contract_and_the_schema():
+    codes = re.findall(r'kept\.append\(f"([a-z-]+): ', (TS / "scripts" / "build-result-context.py").read_text(encoding="utf-8"))
+    assert {"commonjs-names-unchecked", "class-members-unchecked"} <= set(codes)
+    schema = TS.parent / "bmod-skf" / "scripts" / "schemas" / "skf-test-result-envelope.v1.json"
+    for text in (TS / "references" / "invocation-contract.md", schema):
+        told = text.read_text(encoding="utf-8")
+        assert [code for code in codes if code not in told] == [], text.name
+
+
+def test_the_severity_table_says_which_missing_member_is_not_fabricated():
+    rules = (TS / "references" / "scoring-rules.md").read_text(encoding="utf-8")
+    [row] = [line for line in rules.splitlines() if line.startswith("| Critical") and "`fabricated-signature`" in line]
+    for said in ("A Python or TypeScript/JavaScript class member is not fabricated when a class the cited class inherits from "
+                 "declares it", "`unread_classes`", "One no class declares, with every base read, stays fabricated"):
+        assert said in row, said
 
 
 def test_the_resolver_warning_has_a_producer():

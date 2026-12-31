@@ -1048,7 +1048,9 @@ NOT_ROUTED_REASONS = {
     "stale-documentation": (
         "the source has no line to repair the name from, so a person removes its documentation when the name is "
         "gone from the source, fixes the brief's scope when the surface missed it, or, when the source still "
-        "declares the name, keeps the documentation and re-runs Test Skill at a tier that classifies it"),
+        "declares the name, keeps the documentation and re-runs Test Skill at a tier that classifies it; for a "
+        "class member (`App.update`) that person follows the gap's own remediation instead and keeps the "
+        "documentation when the class, or one it inherits from, has the member, with no new Test Skill run"),
     "metadata-drift": (
         "update-skill recounts `stats.exports_public_api`, `stats.exports_documented` and "
         "`stats.effective_denominator` each time it writes metadata.json, so a metadata patch to them does not hold "

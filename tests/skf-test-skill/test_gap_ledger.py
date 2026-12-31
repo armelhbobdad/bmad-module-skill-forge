@@ -1130,30 +1130,31 @@ class TestCoverageAdapter:
             f"the skill documents `{name}`, which the enumerated source API surface lacks, though {still}")
         assert record["remediation"] == (
             f"Check `{name}` against the source and correct its documentation at SKILL.md only where it differs: "
-            f"{still}, so do not remove it for this gap alone.")
+            f"{still}, so do not remove it for this gap alone"
+            f"{'' if item.get('defined_at') else '; remove it only when the source lacks it'}.")
 
-    @pytest.mark.parametrize("name, unread, why, holder", [
-        ("App.update", ("Widget", "acme-ui", True),
-         "`App` inherits from `Widget` of `acme-ui`, which the check could not read", "`Widget` of `acme-ui`"),
-        ("App.update", ("Exception", None, True), "`App` inherits from `Exception`, which the check could not read", "`Exception`"),
-        ("App.update", (None, None, True), "`App` inherits from an expression, which the check could not read", "that base"),
-        ("App.update", (None, "pkg/base.py", True), "the check could not parse `pkg/base.py`", "`App`"),
-        ("pkg.Http.update", ("Client", "acme", False), "`pkg.Http` comes from `acme`, which the check could not read",
-         "`Client` of `acme`"),
-        ("Old.update", ("Old", None, False), "`Old` comes from a value, which the check could not read", "`Old`"),
-    ], ids=["a-package-s-base", "a-builtin", "a-call", "a-file-that-does-not-parse", "the-class-itself", "a-required-value"])
-    def test_a_member_of_a_class_not_read_names_that_class(self, name: str, unread: tuple, why: str, holder: str):
+    @pytest.mark.parametrize("name, unread, named", [
+        ("App.update", [("Widget", "acme-ui")], "`Widget` of `acme-ui`"),
+        ("App.update", [("Exception", None)], "`Exception`"),
+        ("App.update", [(None, None)], "a base that is an expression"),
+        ("App.update", [(None, "pkg/base.py")], "`pkg/base.py`, which does not parse"),
+        ("pkg.Http.update", [("Client", "acme")], "`Client` of `acme`"),
+        # neither base alone shows that the member is not there (`value` of `class Color(str, Enum)`)
+        ("App.update", [("Session", "requests"), ("BaseModel", "pydantic")], "`Session` of `requests`; `BaseModel` of `pydantic`"),
+    ], ids=["a-package-s-base", "a-builtin", "a-call", "a-file-that-does-not-parse", "the-class-itself", "two-bases"])
+    def test_a_member_of_a_class_not_read_names_each_such_class(self, name: str, unread: list, named: str):
         """The skill may well document an inherited member: no Critical that says to remove it, and no silence either."""
         item = {"name": name, "fabricated": False, "reason": "unchecked", "source": "pkg/app.py:4", "defined_at": None,
-                "declared_in": None, "entries": [], "unread_class": dict(zip(("name", "module", "base"), unread))}
+                "declared_in": None, "entries": [], "unread_classes": [{"name": n, "module": m} for n, m in unread]}
         [record] = mod.from_coverage({"branch": "enumerated", "missing": [], "stale": [name]}, stale=[item])
         assert brief([record]) == [("Medium", "stale-documentation", f"Not checked by script: {name} (class not read)",
                                     "SKILL.md", name)]
         assert record["severity"] not in mod.BLOCKING
+        why, owner = f"the check could not read {named}", name.removesuffix(".update")
         assert record["issue"] == f"the skill documents `{name}`, which the enumerated source API surface lacks; {why}"
         assert record["remediation"] == (
-            f"Check that {holder} has `update`: {why}. When it has, the documentation at SKILL.md stays; when it has not, "
-            f"correct `{name}` or remove it.")
+            f"Check that `{owner}` has `update`, itself or from a class it inherits from: {why}. When it has, the documentation "
+            f"at SKILL.md stays; correct or remove `{name}` only when neither `{owner}` nor any class it inherits from has it.")
 
     @pytest.mark.parametrize("item", [
         {"reason": "defined", "source": "pkg/app.py:4"}, {"reason": "no-entry", "source": None}], ids=["defined", "no-entry"])
@@ -2695,6 +2696,14 @@ class TestCoverageAdapter:
                                     surface=surface, stale=stale)
         assert [(r["severity"], r["title"]) for r in records] == [
             ("Critical", "Fabricated signature: Mock"), ("Medium", "Stale documentation: Spy")]
+
+    def test_a_member_of_a_class_not_read_is_no_name_of_the_star(self):
+        """The file the skill cites holds an `export *` too: no package exports `App.ghost`, so the gap names the class."""
+        surface = self.EXCLUDED_SURFACE | {"unresolvedStars": [self.RUNNER]}
+        item = self.MAPPED | {"name": "App.ghost", "fabricated": False, "reason": "unchecked",
+                              "unread_classes": [{"name": "Widget", "module": "acme-ui"}]}
+        [record] = mod.from_coverage({"branch": "enumerated", "missing": [], "stale": ["App.ghost"]}, surface=surface, stale=[item])
+        assert (record["severity"], record["title"]) == ("Medium", "Not checked by script: App.ghost (class not read)")
 
     @pytest.mark.parametrize("excluded, message", [
         (["Rescoped"], "'excluded' must be an object"),

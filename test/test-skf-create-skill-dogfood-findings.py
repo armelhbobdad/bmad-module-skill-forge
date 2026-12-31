@@ -179,7 +179,8 @@ def test_the_provenance_record_names_the_entries_whose_line_was_not_checked():
     section = _slice(_read(REFS / "validate.md"), "### 7a.", "### 8.")
     record = _slice(section, "Record the result on the evidence report's `Provenance lines` line", "\n")
     assert (f"`{LINES_NOT_CHECKED}` when `summary.line_check_skipped` ({{N}}) is above 0") in record
-    assert "and a member whose class extends one the helper cannot read, such as an installed package's)" in record
+    assert ("and a member recorded at the line of its class that the class does not declare, when the helper cannot read a "
+            "class it inherits from, such as an installed package's, or a Python method only sets it on `self`)") in record
     # The verifier reports the count the record reads.
     verifier = _read(REPO / "skills" / "bmod-skf" / "scripts" / "skf-verify-provenance-completeness.py")
     assert '"line_check_skipped": line_check_skipped,' in verifier
