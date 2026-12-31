@@ -86,6 +86,7 @@ def _brief(url, **fields) -> dict:
         (f"ssh://git:{SECRET}@github.com/a/b", "ssh://git@github.com/a/b", "is no GitHub URL"),
         (f"{SECRET}@github.com/a/b", "github.com/a/b", "is not on GitHub"),
         (KEY, CLEAN, "names no repository"),
+        (f"https://git.acme.com/a/b?token={SECRET}", "https://git.acme.com/a/b", "is not on GitHub"),
         (f"{CLEAN}/tree/x?token={SECRET}", f"{CLEAN}/tree/x", "names a path inside a repository"),
     ],
 )
@@ -218,7 +219,8 @@ def test_a_yaml_error_gives_its_problem_and_its_line():
     # A tag is the one part of a line that PyYAML's problem itself quotes.
     assert said(_yaml_error(f"a: 1\nb: !{LOGIN} x")) == (
         f"could not determine a constructor for the tag '!{CLEAN}' at line 2")
-    assert said(yaml.MarkedYAMLError(context="while reading")) == "while reading"
+    mark = _yaml_error(BROKEN_BRIEF).problem_mark
+    assert said(yaml.MarkedYAMLError(context="while reading", context_mark=mark)) == "while reading at line 4"
     # An error with no mark, and one that is not YAML's, keep their text.
     unmarked = _yaml_error("a: \x07")
     assert said(unmarked) == str(unmarked) and said(OSError("no such file")) == "no such file"
