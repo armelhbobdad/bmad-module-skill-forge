@@ -717,10 +717,8 @@ class _Pinned:
         return self.texts.get(file)
 
     def is_read(self) -> bool:
-        """True when the source read (the first root) is that commit, with no change of its own. `git status`,
-        since `git diff` rewrites the index of a clone other runs read too."""
-        if self.commit is None:
-            return False
+        """True when the source read (the first root) is that commit, which the map must record, with no change of its
+        own. `git status`, since `git diff` rewrites the index of a clone other runs read too."""
         code, head, _ = self._git(self.roots[0], "rev-parse", "--verify", "HEAD")
         return code == 0 and head.strip().lower().startswith(self.commit.lower()) and self._git(
             self.roots[0], "-c", "core.fsmonitor=", "status", "--porcelain", "--untracked-files=no")[:2] == (0, "")

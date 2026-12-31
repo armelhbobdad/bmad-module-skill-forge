@@ -2055,11 +2055,6 @@ def test_a_public_api_audit_reports_no_internal_export_as_added(tmp_path):
 ONE = {"a.ts": "export const kept = 1;\nexport const old = 1;\n"}
 
 
-def _commit_again(root: Path, files: dict[str, str]) -> str:
-    """`files` written over the work tree `_committed` made, and committed."""
-    return _committed(root, files)
-
-
 def _names_build(clone: Path, commit: str, files: tuple[str, ...] = ("a.ts",), scope: str | None = None, **runner):
     """A build over `clone` whose runner finds `kept`, which the map holds, and `old` in each of `files`."""
     provenance = {"source_repo": SOURCE_REPO, "source_commit": commit,
@@ -2080,6 +2075,63 @@ def test_every_export_is_marked_when_the_source_read_is_the_maps_commit(tmp_path
     snap, marked = _names_build(tmp_path / CLONE, sha[:8].upper() if short else sha, scope=scope)
     assert marked == [("old", "a.ts")]
     assert [e["exported_at_commit"] for e in snap["exports"] if "exported_at_commit" in e] == [True]
+
+
+def test_a_name_the_map_holds_in_another_file_alone_is_marked(tmp_path):
+    """storybook declares `Props` in many files, and a map can hold one of them."""
+    clone = tmp_path / CLONE
+    sha = _committed(clone, {**ONE, "b.ts": ONE["a.ts"]})
+    provenance = {"source_repo": SOURCE_REPO, "source_commit": sha, "entries": [
+        {"export_name": name, "source_file": file} for name, file in (("old", "a.ts"), ("kept", "b.ts"))]}
+    runner = {"status": "ok", "exports": [_export("old", "a.ts", 2), _export("old", "b.ts", 2)]}
+    snap = mod.build(clone, "Forge", "t", provenance, runner, [], [])
+    assert [(e["file"], e.get("exported_at_commit")) for e in snap["exports"]] == [("a.ts", None), ("b.ts", True)]
+
+
+@pytest.mark.parametrize("read, marked", [("own", [("old", "a.ts")]), ("newer", [])])
+def test_the_commit_of_the_tree_read_counts_not_the_clones(tmp_path, monkeypatch, read, marked):
+    """The clone SKF keeps can stand at another commit than the tree an audit reads."""
+    monkeypatch.setattr(mod, "_declared_then", lambda *a: set())
+    clone, tree = tmp_path / CLONE, tmp_path / "tree"
+    sha = _committed(clone, ONE)
+    subprocess.run(["git", "clone", "-q", str(clone), str(tree)], check=True, capture_output=True, timeout=60)
+    _committed(clone if read == "own" else tree, {"b.ts": "export const b = 1;\n"})
+    provenance = {"source_repo": SOURCE_REPO, "source_commit": sha,
+                  "entries": [{"export_name": "kept", "source_file": "a.ts"}]}
+    snap = mod.build(tree, "Forge", "t", provenance, {"status": "ok", "exports": [_export("old", "a.ts", 2)]}, [], [],
+                     recorded_root=clone)
+    assert [(e["name"], e["file"]) for e in snap["exports"] if e.get("exported_at_commit")] == marked
+
+
+def test_an_untracked_file_beside_the_source_is_no_change_of_it(tmp_path):
+    clone = tmp_path / CLONE
+    sha = _committed(clone, ONE)
+    _write(clone / "notes.txt", "mine")
+    assert _names_build(clone, sha)[1] == [("old", "a.ts")]
+
+
+def test_a_map_that_holds_every_export_asks_git_nothing_more(tmp_path, monkeypatch):
+    monkeypatch.setattr(mod._Pinned, "is_read", lambda self: pytest.fail("nothing to settle"))
+    clone = tmp_path / CLONE
+    sha = _committed(clone, ONE)
+    provenance = {"source_repo": SOURCE_REPO, "source_commit": sha,
+                  "entries": [{"export_name": "old", "source_file": "a.ts"}]}
+    snap = mod.build(clone, "Forge", "t", provenance, {"status": "ok", "exports": [_export("old", "a.ts", 2)]}, [], [])
+    assert "exported_at_commit" not in snap["exports"][0]
+
+
+def test_the_check_of_the_maps_commit_starts_no_file_monitor(tmp_path):
+    """`core.fsmonitor` of the user's git config: git's own would stay behind for a clone that is Skill Forge's."""
+    clone, monitor, started = tmp_path / CLONE, tmp_path / "monitor", tmp_path / "started"
+    sha = _committed(clone, ONE)
+    _write(monitor, f"#!/bin/sh\necho ran >> '{started.as_posix()}'\nexit 1\n")
+    os.chmod(monitor, 0o755)
+    subprocess.run(["git", "-C", str(clone), "config", "core.fsmonitor", monitor.as_posix()], check=True, timeout=60)
+    subprocess.run(["git", "-C", str(clone), "status"], check=True, capture_output=True, timeout=60)
+    assert started.exists()  # git starts it, when it is asked as a user asks
+    started.unlink()
+    assert _names_build(clone, sha)[1] == [("old", "a.ts")]
+    assert not started.exists()
 
 
 def test_a_name_read_by_eye_is_marked_at_the_maps_commit(tmp_path):
@@ -2106,7 +2158,7 @@ def test_without_the_maps_commit_no_runner_means_no_mark(tmp_path, change, monke
         if change == "staged":
             subprocess.run(["git", "-C", str(clone), "add", "-A"], check=True, capture_output=True, timeout=60)
     elif change == "newer commit":
-        _commit_again(clone, {"b.ts": "export const b = 1;\n"})
+        _committed(clone, {"b.ts": "export const b = 1;\n"})
     elif change == "file not in the commit":
         _write(clone / "gen.ts", ONE["a.ts"])
         files = ("gen.ts",)
@@ -2143,7 +2195,7 @@ def test_a_public_api_skill_at_a_newer_commit_marks_nothing(tmp_path, monkeypatc
     monkeypatch.setattr(mod, "_declared_then", lambda *a: pytest.fail("one file does not show the surface"))
     clone = tmp_path / CLONE
     sha = _committed(clone, ONE)
-    _commit_again(clone, {"b.ts": "export const b = 1;\n"})
+    _committed(clone, {"b.ts": "export const b = 1;\n"})
     assert _names_build(clone, sha, scope=scope)[1] == []
 
 
@@ -2153,7 +2205,7 @@ def test_no_runner_at_a_newer_commit_marks_nothing(tmp_path, monkeypatch, status
     monkeypatch.setattr(mod, "_declared_then", lambda *a: pytest.fail("no runner ran"))
     clone = tmp_path / CLONE
     sha = _committed(clone, ONE)
-    _commit_again(clone, {"b.ts": "export const b = 1;\n"})
+    _committed(clone, {"b.ts": "export const b = 1;\n"})
     seen = {"name": "old", "type": "const", "file": "a.ts", "line": 2, "signature": "old"}
     provenance = {"source_repo": SOURCE_REPO, "source_commit": sha, "entries": [{"export_name": "kept", "source_file": "a.ts"}]}
     snap = mod.build(clone, "Forge", "t", provenance, status and {"status": status}, ["a.ts"], [seen])
@@ -2201,6 +2253,8 @@ def test_the_second_run_reads_the_files_as_they_were(tmp_path, monkeypatch):
     flags = dict(zip(ran.argv[2::2], ran.argv[3::2]))
     assert (flags["--mode"], flags["--head-cap"], flags["--timeout"]) == ("full", "0", str(mod.THEN_TIMEOUT))
     assert ran.kwargs["timeout"] == 2 * mod.THEN_TIMEOUT and ran.kwargs["stdin"] == subprocess.DEVNULL
+    # a run that ends with an error is no error of the build, and what it prints is not the build's own line
+    assert ran.kwargs["check"] is False and ran.kwargs["capture_output"] is True
     assert not ran.folder.exists()
 
 
@@ -2291,7 +2345,7 @@ def forms(tmp_path_factory):
     then = {f"{form}/{file}": text for form, (stay, (gains, old, _), *_) in FORMS.items()
             for file, text in {**stay, gains: old}.items() if text is not None}
     sha = _committed(clone, then)
-    _commit_again(clone, {f"{form}/{gains}": now for form, (_, (gains, _, now), *_) in FORMS.items()})
+    _committed(clone, {f"{form}/{gains}": now for form, (_, (gains, _, now), *_) in FORMS.items()})
     files = sorted({f"{form}/{file}" for form, (stay, (gains, *_), *_) in FORMS.items() for file in (*stay, gains)
                     if not file.endswith(".json")})
     scan, out = _write(base / "scan.json", files), base / "extraction.json"
