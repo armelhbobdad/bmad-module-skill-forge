@@ -1910,7 +1910,7 @@ def test_forge_tier_follows_the_ast_extraction_protocol():
     for token in ("§4's helper takes each file's exports from its `exports[]`",
                   "an export a file defines in a form Known Limitation #11 in `{extractionPatternsData}` lists",
                   "a file `file_issues[]` names", "`entry_point_diff.extraction_gaps[]`",
-                  "Step 2 already read those of the modified, added and moved files into `{run_dir}/export-details.json`"):
+                  "Step 2 already read those of the modified and added files into `{run_dir}/export-details.json`"):
         assert token in forge, token
     # what the workers read holds at every tier, Quick included
     workers = _slice(one_b, "**What the workers read (every tier):**", "\n")
@@ -4842,7 +4842,6 @@ def test_the_run_folder_carries_the_helper_files_and_step_7_removes_it(tmp_path,
     ratio = _fence(_slice(detect, "#### 2.2", "### 3."), "uv run {buildChangeManifestHelper} deletion-ratio")
     build = _fence(_slice(detect, "### 3. Build Change Manifest", "### 4."), "uv run {buildChangeManifestHelper} build")
     for token in ('[--file-compare "{run_dir}/category-d-compare.json" --provenance-map "{provenance_map_path}"]',
-                  '[--extraction "{run_dir}/extraction.json"] [--export-details "{run_dir}/export-details.json"]',
                   '[--new-files "{run_dir}/new-files.json"]'):
         assert token in build, token
     three = _slice(detect, "### 3. Build Change Manifest", "### 4.")
@@ -4853,8 +4852,7 @@ def test_the_run_folder_carries_the_helper_files_and_step_7_removes_it(tmp_path,
     forge.mkdir()
     provenance = forge / "provenance-map.json"
     provenance.write_bytes(json.dumps({"entries": [{"export_name": "a", "source_file": "a.py"},
-                                                   {"export_name": "b", "source_file": "b.py"},
-                                                   {"export_name": "M.x", "source_file": "m.py"}],
+                                                   {"export_name": "b", "source_file": "b.py"}],
                                        "file_entries": [{"file_name": "docs/authoritative/AGENTS.md",
                                                          "file_type": "doc", "source_file": "AGENTS.md",
                                                          "content_hash": "sha256:old"}]}).encode("utf-8"))
@@ -4862,9 +4860,7 @@ def test_the_run_folder_carries_the_helper_files_and_step_7_removes_it(tmp_path,
     run_dir.mkdir()
     (run_dir / "category-a.json").write_bytes(json.dumps({
         "status": "ok", "mode": "diff", "category_a": {"modified": ["a.py"], "added": ["c.py"], "deleted": ["b.py"]},
-        "moved_files": [{"old_path": "m.py", "new_path": "n.py"}]}).encode("utf-8"))
-    for name in ("extraction.json", "export-details.json"):
-        (run_dir / name).write_bytes(b'{"exports": []}')
+        "moved_files": []}).encode("utf-8"))
     (run_dir / "category-b-diff.json").write_bytes(json.dumps({
         "removed": [], "added": [], "moved": [], "signature_unverified": [],
         "changed": [{"name": "a", "field": "params", "baseline_value": [], "current_value": ["x"], "file": "a.py",
@@ -4888,15 +4884,12 @@ def test_the_run_folder_carries_the_helper_files_and_step_7_removes_it(tmp_path,
     values = {"provenance_map_path": str(provenance), "run_dir": str(run_dir)}
     assert manifest.main(_call_args(ratio, "buildChangeManifestHelper", values)) == 0
     ratio_out = json.loads(capsys.readouterr().out)
-    assert ratio_out["deletion_ratio"] == 0.0 and ratio_out["renamed_or_moved_count"] == 2  # moves, not a loss
+    assert ratio_out["deletion_ratio"] == 0.0 and ratio_out["renamed_or_moved_count"] == 1  # a rename, not a loss
     assert manifest.main(_call_args(build, "buildChangeManifestHelper", values)) == 0
     out = json.loads(capsys.readouterr().out)
     counts = out["counts"]
     assert (counts["files_deleted"], counts["files_added"], counts["files_moved"], counts["exports_modified"]) == \
-        (0, 0, 2, 1)
-    # a member of a moved file that no record holds at the new path is a deleted export, not a silent loss
-    assert [e for item in out["per_file"] if item["file_path"] == "n.py" for e in item["exports_affected"]] == [
-        {"name": "M.x", "change_type": "DELETED_EXPORT", "old_line": None, "new_line": None, "old_file": "m.py"}]
+        (0, 0, 1, 1)
     assert counts["docs_modified"] == 1 and out["category_d"]["docs_modified"] == ["AGENTS.md"]
     # the report names the document, from the manifest's category_d
     applied = _slice(_read(REPORT), "### Changes Applied", "### Export Changes")
@@ -5081,10 +5074,8 @@ def test_category_b_reads_the_baseline_gaps(tmp_path, capsys):
                   "a dunder such as `__version__` or another Python or Rust underscore name",
                   "or a class member (`App.update`), and step 3's diff would read each as a deleted export",
                   "a member by its own class or one of the file it extends",
-                  "each entry of a modified file, or of a moved one (looked up at its new path, the item's `file`; "
-                  "the map holds it at `old_file`), that no export of",
                   "or a member the file neither declares nor proves gone), which step 2 reads by eye, or that the file "
-                  "may pass on from a package (`passed_on`: its `export * from` line). A member in neither list is gone.",
+                  "may pass on from a package (`passed_on`: its `export *` line). A member in neither list is gone.",
                   "a `skf-verify-provenance-completeness.py` beside it that cannot be loaded",
                   'phase: "detect-changes:category-b"', "Never add a gap or drop one by eye",
                   '"unchecked": [{name, file, export_type}]', "which step 2 reads by eye"):
@@ -5092,7 +5083,7 @@ def test_category_b_reads_the_baseline_gaps(tmp_path, capsys):
     assert "Never pick these names by eye" not in step_1
     call = _fence(step_1, "uv run {buildChangeManifestHelper} baseline-gaps")
     for token in ('--provenance-map "{provenance_map_path}"', '--extraction "{run_dir}/extraction.json"',
-                  '--files "{run_dir}/category-a.json"', '--source-root "{source_root}"',
+                  '--files "{run_dir}/modified-files.json"', '--source-root "{source_root}"',
                   '-o "{run_dir}/baseline-gaps.json"'):
         assert token in call, token
     workers = _slice(detect, "2. **What the recipes do not record.**", "\n")
@@ -5110,7 +5101,6 @@ def test_category_b_reads_the_baseline_gaps(tmp_path, capsys):
                   "For each `unchecked[]` entry, read its file by eye and record it the same way, at the line that "
                   "declares it, only when the file still declares it; record one with `passed_on` at that `line` with "
                   "the entry's own `export_type`, `params` and `return_type`",
-                  "read the modified, added and moved files and each return ONLY",
                   "Record each name and file once: when a file read by eye whole (at Quick tier, or when the runner "
                   "could not run or left the file unread) holds a name a gap or an `unchecked[]` entry lists, that "
                   "read's record stands and the gap adds none"):
@@ -5131,8 +5121,6 @@ def test_category_b_reads_the_baseline_gaps(tmp_path, capsys):
     (run_dir / "extraction.json").write_bytes(json.dumps({"exports": [
         {"export_name": "run", "export_type": "function", "source_file": "pkg/__init__.py",
          "source_line": 4}]}).encode("utf-8"))
-    (run_dir / "category-a.json").write_bytes(json.dumps({"category_a": {
-        "modified": ["pkg/__init__.py"], "added": [], "deleted": []}, "moved_files": []}).encode("utf-8"))
     (run_dir / "modified-files.json").write_bytes(json.dumps(["pkg/__init__.py"]).encode("utf-8"))
     manifest = _module(BUILD_MANIFEST, "skf_build_change_manifest_baseline_gaps")
     values = {"provenance_map_path": str(provenance), "run_dir": str(run_dir), "source_root": str(source)}

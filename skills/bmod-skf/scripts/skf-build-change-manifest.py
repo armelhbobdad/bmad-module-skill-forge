@@ -102,7 +102,7 @@ Subcommands:
   baseline-gaps --provenance-map <file> --extraction <file> --files <file>
                 --source-root <dir> -o <file>
       Category B's baseline gaps (see "Baseline gaps" below): each map
-      entry of the files --files gives that the runner did not report and
+      entry of the files --files lists that the runner did not report and
       its file still declares, written to -o through a temporary file and
       a rename. Prints {"status": "written", "output": <-o>, "gaps": N,
       "unchecked": N}.
@@ -161,16 +161,6 @@ Helper files in place of typed slices (update-skill detect-changes §2.1):
   --new-files <file>        build only: the output of skf-new-file-diff.py:
                             each new_files[] item goes to scripts_added or
                             assets_added by its kind
-  --extraction <file>       build only, with --category-a and
-                            --provenance-map (without either it adds
-                            nothing): the recipe runner's output, and
-  --export-details <file>   the exports read by eye. Each map entry of a
-                            file of moved_files that neither holds at the
-                            new path, under its name or its re-export
-                            target, is a deleted_exports item at that
-                            path, with its old_file: apply drops it, so
-                            the manifest says so. deletion-ratio does not
-                            count these
   Either Category D file makes the two files the category_d slice. A given
   file replaces the input's own slice. Either way, every category_c
   rename then takes its pair out of the lists it was found in: a renamed
@@ -219,8 +209,9 @@ Manifest (build's output):
 
   Each per_file item's exports_affected holds {name, change_type,
   old_line, new_line}, and old_file for an export that moved across files
-  (a MOVED_EXPORT, or a MODIFIED_EXPORT that also changed) and for a
-  DELETED_EXPORT of a moved file.
+  (a MOVED_EXPORT, or a MODIFIED_EXPORT that also changed). A MOVED item
+  has `same_content: true` when it is one of classify's moved_files, whose
+  content is as it was, and lacks the key when Category C paired its files.
 
   A tracked document (a doc row of file_entries[]) has no other detector:
   update-skill's Category A never lists it, so a document-only change still
@@ -330,9 +321,13 @@ Apply (update-skill write.md §3):
     DELETED   every entry of the file is removed
     MOVED     the old path's entries are replaced by the new path's
               fresh records, each keeping the keys of the entry of its
-              name it replaces. One with no fresh record is removed, with
-              a warning when the manifest lists no DELETED_EXPORT for it
-              (Category C's pairs, whose class members no step looks up)
+              name it replaces. One no record stands for (a class member,
+              `__version__`) takes the new path when the item's content
+              is the same, and is removed with a warning when it is not
+              known to be. A `module` or `package` entry named after the
+              old path is removed with a warning either way. A record
+              also stands for a name written with a module prefix
+              (`ops.text.Splitter`) and for a variant (`X_def`)
   and each renamed export takes its new name and fresh fields. A
   MOVED_EXPORT whose fresh record is the runner's (ast-grep) also takes
   its confidence, extraction_method and ast_node_type (the entry's when
@@ -1021,13 +1016,12 @@ Baseline gaps (update-skill detect-changes Category B, step 1):
   The recipe runner never reports a module, an alias that renames, a
   dunder such as `__version__`, another Python or Rust `_` name or a class
   member (`App.update`), so the diff would read each such map entry as a
-  deleted export. baseline-gaps lists, for step 2 to read by eye, each
-  entry of a file --files gives whose name and file no export of
-  --extraction (the runner's JSON, or {"exports": []} when it could not
-  run) holds, under its name or its re-export target, and whose file still
-  declares it. --files is classify's output, which gives the modified
-  files and each file of moved_files (its entries are looked up at the new
-  path), or a JSON array of paths. The selection and the declaration rule
+  deleted export. baseline-gaps
+  lists, for step 2 to read by eye, each entry of a file --files lists
+  (the modified files, Category A's modified-files.json) whose name and file
+  no export of --extraction (the runner's JSON, or {"exports": []} when
+  it could not run) holds, under its name or its re-export target, and
+  whose file still declares it. The selection and the declaration rule
   are skf-verify-provenance-completeness.py's `baseline_gaps` (the rule
   audit-skill's extraction snapshot applies), loaded from this folder: a
   verifier that cannot be loaded is an error, never an empty list. A
@@ -1042,19 +1036,16 @@ Baseline gaps (update-skill detect-changes Category B, step 1):
   file the lookup will not read (outside the source root, a test file or a
   minified bundle, a symlink on its path), a dotted `module` or `package`
   name, or a dotted name the rule neither finds nor proves gone (its class
-  has a base from another file or is only imported there, say). An item of
-  a moved file, whose `file` is the new path, also gives its `old_file`,
-  where the map holds the entry.
-
+  has a base from another file or is only imported there, say).
   `unchecked` also holds each name a TS/JS file may pass on from a
-  package, which no rule reads: one the file does not declare, while it
-  holds an `export * from` or `export type * from` line whose module is no
-  relative path. The first such line is the item's `passed_on` ({line,
-  module}). A name the file dropped is in neither list, that line or not:
-  one the runner matched in the file itself (by its entry's
-  extraction_method), and one the file declared at the map's
-  source_commit, when git can read the file there.
-
+  package, which no rule reads: one the file does not declare, while an
+  `export * from` or `export type * from` line of it names no relative
+  path. The item's `passed_on` is {line, module}: the first such line,
+  and its module when the file has no other `export *` line, else null.
+  Three kinds of name are not listed, since the file dropped them:
+  `default`, one the runner matched in the file itself (by the
+  extraction_method of any of its entries), and one the file declared at
+  the map's source_commit, when git can read it there.
   A module-level name the map writes with a prefix (`ops.text.Splitter`)
   that --extraction holds under its plain name is in neither list.
 
@@ -1245,7 +1236,7 @@ def assemble(payload: dict, *, category_a_doc: dict | None = None, diff: dict | 
     if category_a_doc is not None:
         out["category_a"] = {key: list(_get_list(category_a_doc, "category_a", key))
                              for key in ("modified", "added", "deleted")}
-        moves = [m for m in _get_list(category_a_doc, "moved_files") if isinstance(m, dict)]
+        moves = [{**m, "same_content": True} for m in _get_list(category_a_doc, "moved_files") if isinstance(m, dict)]
         cat_c["renamed_files"] = moves + list(_get_list(cat_c, "renamed_files"))
     else:
         out["category_a"] = {key: list(_get_list(payload, "category_a", key))
@@ -1257,29 +1248,6 @@ def assemble(payload: dict, *, category_a_doc: dict | None = None, diff: dict | 
                              for key in ("modified_exports", "new_exports", "deleted_exports", "moved_exports")}
     out["category_c"] = cat_c
     return apply_renames(out)
-
-
-def _moved_files(category_a_doc: dict) -> list[dict]:
-    """classify's same-content moves, {old_path, new_path}."""
-    return [m for m in _get_list(category_a_doc, "moved_files") if isinstance(m, dict)
-            and _norm_path(m.get("old_path")) and _norm_path(m.get("new_path"))]
-
-
-def moved_file_deletions(moves: list[dict], provenance: dict, extraction: dict | None,
-                         details: dict | None) -> list[dict]:
-    """A deleted_exports item, at the new path, for each map entry of a moved file that no record holds there."""
-    held = {(_name_of(record), _file_of(record)) for record in
-            _exports_of(extraction, "--extraction file") + _exports_of(details, "--export-details file")}
-    public = _structural_diff().extract_reexport_map(provenance)
-    new_of = {_norm_path(m["old_path"]): _norm_path(m["new_path"]) for m in moves}
-    gone: dict[tuple, dict] = {}
-    for entry in filter(lambda e: isinstance(e, dict), _get_list(provenance, "entries")):
-        name, old = _name_of(entry), _file_of(entry)
-        new = new_of.get(old)
-        if new and name and (name, new) not in held and (public.get(name), new) not in held:
-            gone.setdefault((name, new), {"name": name, "file": new, "old_file": old,
-                                          "old_line": _line_of(entry.get("source_line"))})
-    return list(gone.values())
 
 
 # --------------------------------------------------------------------------
@@ -1427,7 +1395,7 @@ def _build_per_file(
             "new_line": entry.get("new_line") or entry.get("line"),
         }
         if entry.get("old_file"):
-            change["old_file"] = entry["old_file"]  # the file its entry is at, when that is another one
+            change["old_file"] = entry["old_file"]  # a move across files: a MOVED_EXPORT, or a MODIFIED_EXPORT
         exports_by_file.setdefault(path, []).append(change)
 
     for e in b_modified:
@@ -1471,6 +1439,7 @@ def _build_per_file(
             "file_path": new_path,
             "status": "MOVED",
             "old_path": move.get("old_path"),
+            **({"same_content": True} if move.get("same_content") is True else {}),
             "exports_affected": exports_by_file.get(new_path, []),
         })
 
@@ -2211,6 +2180,35 @@ class _Map:
                 self.touched_files.add(_file_of(entry))
 
 
+def _move_unread(pmap: _Map, old: str | None, path: str, same_content: bool, fresh: _Fresh,
+                 warnings: list[str]) -> None:
+    """Give each entry of the moved file `old` that no fresh record at `path` stands for its new path, when the
+    content is the same: all the file declared is still there, at its line. Warn of each other one, which goes
+    with the old path. A record stands for an entry under its name or re-export target, under the plain form of a
+    name written with a module prefix, and under the base of a bookkeeping variant."""
+    verifier = _verifier()
+    for index in pmap.indexes_of(old) if old and verifier else []:
+        entry = pmap.doc["entries"][index]
+        name = _name_of(entry)
+        if not name:
+            continue
+        # behind a class the file exports, the rest is its member (`App.update`), not a plain name
+        owner = fresh.record(name.split(".")[0], path)
+        forms = [name] if owner and owner["export_type"] != "function" else verifier.unprefixed(name, old)
+        forms = [*forms, *map(verifier.fold_base, forms), entry.get("reexported_as")]
+        if any(form and fresh.record(form, path) for form in forms):
+            continue
+        if not same_content:
+            why = f"no extraction record at {path}, where the update paired the file"
+        elif str(entry.get("export_type")).strip().lower() in verifier.NO_DEFINITION_EXPORT_TYPES \
+                and "" in verifier.unprefixed(name, old) and "" not in verifier.unprefixed(name, path):
+            why = "it names the module after its old path"
+        else:
+            pmap.update(index, {"source_file": path})
+            continue
+        warnings.append(f"provenance: {name} in {old}: {why}, entry removed")
+
+
 def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fresh: _Fresh,
                   warnings: list[str], not_public: list[dict]) -> tuple[int, int]:
     """Normal mode: the manifest's file and export changes. Returns (files, exports) for the update block; each
@@ -2260,6 +2258,7 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
             old = _norm_path(item.get("old_path"))
             old_entries = {_name_of(pmap.doc["entries"][i]): pmap.doc["entries"][i]
                            for i in (pmap.indexes_of(old) if old else [])}
+            _move_unread(pmap, old, path, item.get("same_content") is True, fresh, warnings)
             pmap.remove(pmap.indexes_of(old) if old else [])
             for name, key_path in fresh.keys_of(path):
                 record = fresh.record(name, key_path)
@@ -2274,12 +2273,6 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
                                  fresh.async_drop(name, key_path)) if carried \
                     else _new_entry(record, pmap.library_for(key_path, name, old=old))
                 pmap.add(entry)
-            listed_gone = {_name_of(c) for c in item.get("exports_affected") or [] if isinstance(c, dict)}
-            for name, entry in old_entries.items():
-                if name not in listed_gone and not any(fresh.record(known, path) for known
-                                                       in (name, entry.get("reexported_as")) if known):
-                    warnings.append(f"provenance: {name} in {old}: no extraction record at {path}, where the file "
-                                    "moved, entry removed")
             continue
         if status == "ADDED":
             for name, key_path in fresh.keys_of(path):
@@ -4147,8 +4140,8 @@ def docs_only_manifest(doc_hashes: dict) -> dict:
 def _category_d(args: argparse.Namespace) -> dict | None:
     """Category D from --file-compare (typed by --provenance-map) and --new-files, else None. Raises ValueError."""
     if not args.file_compare and not args.new_files:
-        if args.provenance_map and not args.extraction:
-            raise ValueError("--provenance-map goes with --file-compare or --extraction")
+        if args.provenance_map:
+            raise ValueError("--provenance-map goes with --file-compare")
         return None
     if args.file_compare and not args.provenance_map:
         raise ValueError("--file-compare needs --provenance-map, which types each row by its file_entries[] row")
@@ -4165,8 +4158,7 @@ def _cmd_build(args: argparse.Namespace) -> int:
     try:
         if args.doc_hashes:
             if (args.input or args.category_a or args.category_b_diff or args.category_c or args.ccc_pairs
-                    or args.file_compare or args.new_files or args.provenance_map or args.extraction
-                    or args.export_details):
+                    or args.file_compare or args.new_files or args.provenance_map):
                 raise ValueError("--doc-hashes takes no other input")
             doc_hashes = _load_helper_file(Path(args.doc_hashes), "--doc-hashes file", "changed")
             manifest = docs_only_manifest(doc_hashes)
@@ -4175,12 +4167,6 @@ def _cmd_build(args: argparse.Namespace) -> int:
             cat_d = _category_d(args)
             if cat_d is not None:
                 payload = {**payload, "category_d": cat_d}
-            if args.category_a and args.provenance_map and args.extraction:
-                payload["category_b"]["deleted_exports"] += moved_file_deletions(
-                    _moved_files(_load_helper_file(Path(args.category_a), "--category-a file", "category_a")),
-                    _load_json_file(Path(args.provenance_map), "--provenance-map file"),
-                    _load_json_file(Path(args.extraction), "--extraction file"),
-                    _optional_json(args.export_details, "--export-details file"))
             manifest = build_manifest(payload)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -4800,7 +4786,7 @@ def _baseline_verifier():
         spec.loader.exec_module(module)
     except Exception as exc:  # whatever the script raises, the call reports it
         raise ValueError(f"{where}: {exc}; {SETUP_REMEDY}") from exc
-    for name in ("baseline_gaps", "package_stars"):
+    for name in ("baseline_gaps", "star_lines"):
         if not callable(getattr(module, name, None)):
             raise ValueError(f"{where}: it has no {name}; {SETUP_REMEDY}")
     return module
@@ -4820,35 +4806,44 @@ def _git_lines(source_root: Path, commit: object, path: str) -> list[str] | None
     return proc.stdout.split("\n") if proc.returncode == 0 else None
 
 
-def _passed_on(gone: dict, source_root: Path, commit: object, old_of: dict, verifier) -> list[dict]:
-    """The `unchecked` items of the entries of `gone` (by (name, file), each one the lookup calls gone) that their
-    file may pass on from a package (see "Baseline gaps" in the module docstring)."""
-    stars: dict[str, list] = {}
-    before: dict[str, list[str] | None] = {}
+def _passed_on(provenance: dict, files: set[str], known: set[tuple], source_root: Path, verifier) -> list[dict]:
+    """The `unchecked` items of the entries of `files` not in `known` that their file may pass on from a package
+    (see "Baseline gaps" in the module docstring)."""
+    entries: dict[tuple, list[dict]] = {}
+    for entry in _get_list(provenance, "entries"):
+        if isinstance(entry, dict) and _name_of(entry) and _file_of(entry) in files:
+            entries.setdefault((_name_of(entry), _file_of(entry)), []).append(entry)
+    public = _structural_diff().extract_reexport_map(provenance)
+    stars: dict[str, list[tuple]] = {}
+    before: dict[str, tuple] = {}
     items = []
-    for (name, file), entry in gone.items():
-        if entry.get("extraction_method") in ("ast-grep", "ast_bridge"):
-            continue  # the runner matched it in the file itself, so the file dropped it
+    for (name, file), held in entries.items():
+        kinds = {str(e.get("export_type")).strip().lower() for e in held}
+        if "." in name or name == "default" or kinds & verifier.NO_DEFINITION_EXPORT_TYPES \
+                or Path(file).suffix.lower() not in verifier.TSJS_EXTENSIONS \
+                or (name, file) in known or (public.get(name), file) in known \
+                or any(e.get("extraction_method") in ("ast-grep", "ast_bridge") for e in held):
+            continue
         if file not in stars:
-            lines = verifier.SourceCache().lines(source_root / file)
-            stars[file] = verifier.package_stars(lines) if lines else []
-        if not stars[file]:
+            stars[file] = verifier.star_lines(verifier.SourceCache().lines(source_root / file) or [])
+        packages = [star for star in stars[file] if not star[1].startswith((".", "/"))]
+        if not packages:
             continue
         if file not in before:
-            before[file] = _git_lines(source_root, commit, old_of.get(file, file))
-        if before[file] and verifier.declared_line(file, name, lines=before[file], module_fallback=False,
-                                                   import_lists=False):
+            before[file] = (_git_lines(source_root, provenance.get("source_commit"), file), verifier.SourceCache())
+        lines, cache = before[file]
+        if lines and verifier.declared_line(file, name, lines=lines, cache=cache, module_fallback=False,
+                                            import_lists=False):
             continue  # the file declared it itself at the map's commit
-        line, module = stars[file][0]
-        items.append({"name": name, "file": file, "export_type": entry.get("export_type"),
-                      "passed_on": {"line": line, "module": module}})
+        line, module = packages[0]
+        items.append({"name": name, "file": file, "export_type": held[0].get("export_type"),
+                      "passed_on": {"line": line, "module": module if len(stars[file]) == 1 else None}})
     return items
 
 
-def baseline_gaps(provenance: dict, extraction: dict, files: list, source_root: Path, verifier,
-                  moves: list | tuple = ()) -> dict:
-    """{"gaps", "unchecked"}: the map entries of `files`, and of each file of `moves` at its new path, that the
-    runner's `extraction` lacks and whose file still declares them (see "Baseline gaps" in the module docstring)."""
+def baseline_gaps(provenance: dict, extraction: dict, files: list, source_root: Path, verifier) -> dict:
+    """{"gaps", "unchecked"}: the map entries of `files` the runner's `extraction` lacks whose file still declares
+    them (see "Baseline gaps" in the module docstring)."""
     if not isinstance(extraction, dict):
         raise ValueError("--extraction file has no `exports` array: is it the helper's output?")
     held = {(name, file) for e in _exports_of(extraction, "--extraction file")
@@ -4859,23 +4854,10 @@ def baseline_gaps(provenance: dict, extraction: dict, files: list, source_root: 
               if isinstance(item, dict) and isinstance(item.get("name"), str) and _norm_path(item.get("file"))}
     if provenance.get("entries") is not None and not isinstance(provenance["entries"], list):
         raise ValueError("provenance `entries` must be an array")  # missing or null: no entry (#684)
-    new_of = {_norm_path(m.get("old_path")): _norm_path(m.get("new_path")) for m in moves}
-    old_of = {new: old for old, new in new_of.items()}
-    wanted = {f for f in (_norm_path(p) for p in files) if f is not None} | set(old_of)
-    entries = [{**e, "source_file": new_of[_file_of(e)]} if _file_of(e) in new_of else e
-               for e in _get_list(provenance, "entries") if isinstance(e, dict)]
-    gaps, unchecked = verifier.baseline_gaps({**provenance, "entries": entries}, source_root, held, wanted, listed)
+    wanted = {f for f in (_norm_path(p) for p in files) if f is not None}
+    gaps, unchecked = verifier.baseline_gaps(provenance, source_root, held, wanted, listed)
     known = held | listed | {(item["name"], item["file"]) for item in gaps + unchecked}
-    public = _structural_diff().extract_reexport_map(provenance)
-    gone = {(name, file): e for e in entries if (name := _name_of(e)) and (file := _file_of(e)) in wanted
-            and Path(file).suffix.lower() in verifier.TSJS_EXTENSIONS and "." not in name
-            and str(e.get("export_type")).strip().lower() not in verifier.NO_DEFINITION_EXPORT_TYPES
-            and (name, file) not in known and (public.get(name), file) not in known}
-    unchecked += _passed_on(gone, source_root, provenance.get("source_commit"), old_of, verifier)
-    for item in gaps + unchecked:
-        if item["file"] in old_of:
-            item["old_file"] = old_of[item["file"]]  # where the map holds the entry
-    return {"gaps": gaps, "unchecked": unchecked}
+    return {"gaps": gaps, "unchecked": unchecked + _passed_on(provenance, wanted, known, source_root, verifier)}
 
 
 def _cmd_baseline_gaps(args: argparse.Namespace) -> int:
@@ -4883,16 +4865,14 @@ def _cmd_baseline_gaps(args: argparse.Namespace) -> int:
         source_root = Path(args.source_root)
         if not source_root.is_dir():
             raise ValueError(f"--source-root {args.source_root} is not a folder")
-        files, moves = _load_json_file(Path(args.files), "--files file"), []
-        if isinstance(files, dict) and isinstance(files.get("category_a"), dict):  # classify's output
-            files, moves = files["category_a"].get("modified"), _moved_files(files)
+        files = _load_json_file(Path(args.files), "--files file")
         if not (isinstance(files, list) and all(isinstance(f, str) for f in files)):
-            raise ValueError(f"--files file {args.files} must hold a JSON array of paths or classify's output")
+            raise ValueError(f"--files file {args.files} must hold a JSON array of paths")
         provenance = _load_json_file(Path(args.provenance_map), "--provenance-map file")
         if not isinstance(provenance, dict):
             raise ValueError(f"--provenance-map file {args.provenance_map} must hold a JSON object")
         extraction = _load_json_file(Path(args.extraction), "--extraction file")
-        result = baseline_gaps(provenance, extraction, files, source_root, _baseline_verifier(), moves)
+        result = baseline_gaps(provenance, extraction, files, source_root, _baseline_verifier())
         _write_json_atomic(Path(args.output), result)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -4922,12 +4902,7 @@ def _build_parser() -> argparse.ArgumentParser:
                          help="skf-hash-content.py compare output: Category D's modified and deleted files")
     p_build.add_argument("--new-files", metavar="FILE", help="skf-new-file-diff.py output: Category D's new files")
     p_build.add_argument("--provenance-map", metavar="FILE",
-                         help="the map the update starts from: each --file-compare row's file_type, and a moved file's "
-                              "entries")
-    p_build.add_argument("--extraction", metavar="FILE",
-                         help="the recipe runner's output: with --provenance-map, an entry of a moved file that it and "
-                              "--export-details lack at the new path is a deleted export")
-    p_build.add_argument("--export-details", metavar="FILE", help="the workers' export details, read with --extraction")
+                         help="the map --file-compare compared: each row's file_type")
     p_build.set_defaults(func=_cmd_build)
 
     p_ratio = sub.add_parser(
@@ -5100,8 +5075,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_base.add_argument("--extraction", required=True, metavar="FILE",
                         help="the recipe runner's output ({\"exports\": []} when it could not run)")
     p_base.add_argument("--files", required=True, metavar="FILE",
-                        help="the files whose entries are checked: classify's output (the modified files, and each "
-                             "moved file at its new path), or a JSON array of paths")
+                        help="the files whose entries are checked: Category A's modified-files.json")
     p_base.add_argument("--source-root", required=True, metavar="DIR", help="the source tree the files are read in")
     p_base.add_argument("-o", "--output", required=True, metavar="FILE", help="where to write the gaps")
     p_base.set_defaults(func=_cmd_baseline_gaps)

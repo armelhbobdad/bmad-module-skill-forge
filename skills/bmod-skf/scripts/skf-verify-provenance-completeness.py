@@ -2932,12 +2932,11 @@ def _star_module(text: str, code: str) -> str | None:
     return match.group(2) if match else None
 
 
-def package_stars(lines: list[str]) -> list[tuple[int, str]]:
-    """(line, module) of each `export *` or `export type *` statement of a TS/JS file whose module is no relative
-    path: the names it passes on stand in a package, not in the file. For skf-build-change-manifest.py's
-    `baseline-gaps`."""
+def star_lines(lines: list[str]) -> list[tuple[int, str]]:
+    """(line, module) of each `export *` or `export type *` statement of a TS/JS file, for
+    skf-build-change-manifest.py's `baseline-gaps`."""
     return [(number, module) for number, (text, code) in enumerate(zip(lines, _js_code_lines(lines)), start=1)
-            if (module := _star_module(text, code)) is not None and not module.startswith((".", "/"))]
+            if (module := _star_module(text, code)) is not None]
 
 
 def _star_line(entry: dict, source_root: Path) -> str | None:
@@ -3813,6 +3812,15 @@ def _on_path(parts: tuple[str, ...], prefix: list[str]) -> bool:
     order (`ops.text` in `pkg/ops/text.py`)."""
     module = iter([*parts[:-1], parts[-1].split(".")[0]])
     return all(segment in module for segment in prefix)
+
+
+def unprefixed(name: str, file: str) -> list[str]:
+    """`name` as written, then less each longer prefix that names folders or the module on the file's path:
+    `ops.text.Splitter`, `text.Splitter` and `Splitter` in `pkg/ops/text.py`. The last item is "" for a name that
+    is all prefix (`ops.text`). For skf-build-change-manifest.py's `apply`."""
+    parts, segments = tuple(file.split("/")), name.split(".")
+    return [".".join(segments[skipped:]) for skipped in range(len(segments) + 1)
+            if _on_path(parts, segments[:skipped])]
 
 
 def _dotted_line(file: str, name: str, source_root: Path, cache: _SourceCache) -> _DottedAnswer:
