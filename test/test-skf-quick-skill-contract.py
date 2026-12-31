@@ -1538,18 +1538,25 @@ def test_an_ambiguous_name_offers_every_candidate_and_headless_keeps_the_pick():
                    '"gate": "resolve-target.ambiguous-package"', 'continue as on `status: "ok"`'):
         assert needle in headless, needle
     assert "HARD HALT" not in headless
-    # The question names what the warning names: a project on another host, and a registry that did not answer in time.
+    # The question holds the line, and the line names what the warning names: a project on another host, and a registry
+    # that did not answer in time.
+    assert "`{its registry}`\n\n{others}\n\nSelect: [C] Continue with 1" in gate
     [others] = [line for line in gate.splitlines() if "`{others}` names" in line]
     for needle in ("When the entry's `other_host` is set", "its project is at `{other_host.url}`, which is not on GitHub",
                    "takes `/skf-brief-skill` on a local clone", "each registry that `registry_outcomes` gives as `timeout`"):
         assert needle in others, needle
-    # A name one registry gave while another was silent asks nothing; the line is said and recorded in both modes. An
-    # ambiguous run goes on by the same branch, so the branch names the one warning it records.
+    # A name one registry gave while another was silent asks nothing. An ambiguous run goes on by the same branch, so the
+    # branch names the one warning it is about. A headless run records it at once, for a later halt to carry; the user of
+    # an interactive one can still give another target, so §5 records it, for the target it confirms.
     [taken] = [line for line in registry.splitlines() if line.startswith('- **On `status: "ok"`**')]
+    record = ('write it to `{run_dir}/warning.txt` with a file write, then run `uv run {emitEnvelopeHelper} record --run-dir '
+              '"{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`.')
     assert ("When `warning` starts with `registry_not_read:`, a registry did not answer in time, so the name was taken from "
-            "another one: show that line and record it, in interactive mode too: write it to `{run_dir}/warning.txt` with a "
-            'file write, then run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat '
-            '"{run_dir}/warning.txt")"`. Proceed to §3a.') in taken
+            "another one: show that line. In interactive mode §5 records it, once the target is final. In headless mode, where "
+            f"no other target can follow, record it here, so that a halt below carries it too: {record} Proceed to §3a.") in taken
+    assert ("**In interactive mode**, when the last lookup of §3 showed a `registry_not_read:` line and it names this "
+            f"`{{resolved_url}}`, record it: {record} A line about a target the user has replaced since is not recorded.") in _step(
+                "### 5. Confirm Resolution", "### 6. ")
     resolver = _resolver()
     doc = resolver.__doc__[resolver.__doc__.index("resolve output"):]
     for field in ("also_found_in", "warning"):

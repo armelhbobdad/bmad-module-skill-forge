@@ -2017,6 +2017,8 @@ def test_quick_skill_documents_the_registry_lookup_and_the_hints():
                   "a JavaScript, TypeScript, Python or Rust language hint asks only that language's registry",
                   "lists every candidate and asks which project to build",
                   "keeps the first registry's pick (npm, then PyPI, then crates.io)", "`also_found_in` warning",
+                  "a project on another host; a skill of that one takes Brief Skill on a local clone",
+                  "only one other holds the name and gives a GitHub repository, QS builds that one and records a `registry_not_read` warning",
                   "its GitHub URL, its registry page URL or a language hint (`language=` on a batch line)"):
         assert token in lookup, token
     assert "Ecosystem check (skipped until agentskills.io offers a registry API)" in section
