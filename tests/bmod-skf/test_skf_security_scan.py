@@ -1125,11 +1125,13 @@ def test_a_begin_marker_with_no_key_behind_it_is_no_finding(tmp_path, after):
     "sntrys_a", "dp.st.a", "dp.st.",
 ])
 def test_a_hostile_line_of_keys_scans_in_linear_time(tmp_path, cpu_growth, unit):
-    """Eight times the length may take eight times the CPU time, not 64: every new pattern reads its text once."""
+    """Eight times the length may take eight times the CPU time, not 64: every new pattern reads its text once. The
+    address in e.md has the signs its rule waits for, and gives a finding whose excerpt is redacted."""
     def package(name: str, length: int) -> Path:
         line = (unit * (length // len(unit) + 1))[:length]
         return _package(tmp_path / name, {"a.md": line + "\n", "b.md": f"Authorization: Bearer {line}!\n",
-                                          "c.md": f"x://u:{line}\n", "d.md": f"token={line}(\n"})
+                                          "c.md": f"x://u:{line}\n", "d.md": f"token={line}(\n",
+                                          "e.md": f"{line} x://u:x7Kq9vLm2Rt5@db.acme.io\n"})
 
     assert cpu_growth(lambda pkg: mod.run_scan(pkg, timeout=600), package("short", 5_000),
                       package("long", 40_000)) < 24
