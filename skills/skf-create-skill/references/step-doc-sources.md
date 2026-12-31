@@ -66,7 +66,7 @@ uv run {detectDocsHelper} \
 
 ### 2a. Docs-Only: Hash the Brief's Documentation URLs
 
-Runs only when `source_type` is `"docs-only"` (§2 routed here). Build the URL list: every `doc_urls[].cite_url` step 3c §1's helper printed, in that order, followed by every subpage URL that step 3c (fetch-docs) actually fetched through subpage discovery, the `[EXT:{url}]` provenance set of the doc-fetch inventory. Include a brief URL even if step 3c could not fetch it; the helper fetches independently of the agent's web tools.
+Runs only when `source_type` is `"docs-only"` (§2 routed here). Build the URL list: every `doc_urls[].cite_url` step 3c §1's helper printed, in that order, followed by the address of each subpage that step 3c (fetch-docs) fetched, as its `[EXT:...]` citation in the doc-fetch inventory gives it: without a login. Include a brief URL even if step 3c could not fetch it; the helper fetches independently of the agent's web tools.
 
 Write the list to `{run_dir}/doc-urls.json`, a JSON array of URLs, with a file write, never `echo` or a heredoc, and give that file to the `hash-urls` subcommand, saving what it prints. It fetches each URL and hashes the raw response bytes with the same primitive `skf-audit-skill` step 5a (`compare-hashes`) uses, so a hash recorded here compares byte-for-byte at audit time. Do not hash the markdown a web-fetch tool rendered in step 3c: the audit re-fetches raw bytes, and a rendered-markdown hash would report every page as drifted.
 

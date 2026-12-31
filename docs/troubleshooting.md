@@ -130,7 +130,7 @@ Brief Skill reads GitHub repositories and local folders only, so give it the fol
 
 ### A skill holds the login of its source address
 
-Export Skill warns that a file `holds the login or the key of a source address` when a package still has the password, the token or the `?token=...` of the address it was built from. Skill Forge 14.6.1 and older wrote that address into the skill's files as you gave it; since 14.6.2 the address stands there without its login.
+Export Skill warns that a file `holds the login or the key of a source address` when a package still has the password, the token or the `?token=...` of the address it was built from. Skill Forge 14.6.1 and older wrote that address into the skill's files as you gave it. 14.6.2 writes it there without its login, but it still cited a documentation page with the login that an older brief holds for it.
 
 **Fix:** renew the password or the token first when the skill was committed or published. The export names a password, and a token or a key that it recognises: it does not recognise a short token that stands alone before the `@`. Then update the skill (`@Ferris US <name>`), which takes the login out of its files. Build it again with `@Ferris CS <name>` when the update finds no change, or when the skill was built from documentation alone, since an update leaves the pages such a skill cites as they are and only names them. Create Skill still opens a page with a login that an older brief holds for it, but the new skill cites the page without it. These places stay for you:
 

@@ -1094,8 +1094,9 @@ def _pages(tmp_path, *pages, scripts=SCRIPTS):
     (f"https://user:s3cr-3t@{HOST}/guide?token=a#b", None, f"https://{HOST}/guide?token=a#b"),
     ("https://user:s3cr-3t@github.com/a/b?token=a#b", None, "https://github.com/a/b?token=a#b")])
 def test_a_documentation_page_is_read_with_its_login_and_cited_without_it(given, fetched, cited, tmp_path):
-    [entry, bare] = json.loads(_pages(tmp_path, {"url": given, "label": "Guide", "cite_url": given}, given))["doc_urls"]
-    assert entry == {"url": fetched or given, "label": "Guide", "cite_url": cited}
+    entry = {"url": f" {given} ", "label": f"Guide, {given}", "cite_url": given, "notes": [1]}
+    [entry, bare] = json.loads(_pages(tmp_path, entry, given))["doc_urls"]
+    assert entry == {"url": fetched or given, "label": f"Guide, {cited.replace('%20', ' ')}", "cite_url": cited, "notes": [1]}
     assert bare == {"url": fetched or given, "cite_url": cited}
 
 
@@ -1104,6 +1105,9 @@ def test_a_page_without_a_login_is_printed_as_before_and_cited_so(tmp_path):
     printed = _pages(tmp_path, *({"url": page, "source": "homepage"} for page in pages))
     assert printed == json.dumps({"assembly_shape": "standard", "gate_signal": None, "doc_urls": [
         {"url": page, "source": "homepage", "cite_url": page} for page in pages]}) + "\n"
+    typed = f"https://{HOST}/a b"  # no login, so its label stays as it was typed
+    [entry] = json.loads(_pages(tmp_path, {"url": typed, "label": typed}))["doc_urls"]
+    assert entry == {"url": f"https://{HOST}/a%20b", "label": typed, "cite_url": f"https://{HOST}/a%20b"}
 
 
 @pytest.mark.parametrize("body", [None, "raise RuntimeError\n", "def (\n", "x = 1\n"])
@@ -1112,8 +1116,10 @@ def test_a_page_is_still_read_when_no_helper_tells_its_login(body, tmp_path):
     (scripts / "skf-source-root.py").unlink()
     if body is not None:
         (scripts / "skf-source-root.py").write_text(body, encoding="utf-8")
-    [login, clean] = json.loads(_pages(tmp_path, LOGIN, f"https://{HOST}/guide", scripts=scripts))["doc_urls"]
-    assert login == {"url": LOGIN, "cite_url": f"{HOST}/acme/widgets.git"}
+    entry = {"url": f" {LOGIN} ", "label": f"Guide, {LOGIN}", "notes": [1]}
+    [login, clean] = json.loads(_pages(tmp_path, entry, f"https://{HOST}/guide", scripts=scripts))["doc_urls"]
+    bare = f"{HOST}/acme/widgets.git"
+    assert login == {"url": LOGIN, "label": f"Guide, {bare}", "notes": [1], "cite_url": bare}
     assert clean == {"url": f"https://{HOST}/guide", "cite_url": f"https://{HOST}/guide"}
 
 
@@ -1155,6 +1161,18 @@ def test_a_scan_prints_no_login_and_every_other_version_as_it_stands(tmp_path):
     assert "cr-3t" not in _run("skf-scan-manifests.py", "scan", folder, "--format", "markdown").stdout
 
 
+@pytest.mark.parametrize("text, version", [
+    ("github:user:s3cr-3t@a/lib#v1.2.0", "1.2.0"), ("file:/srv/lib-4.1.0.tgz", "4.1.0"),  # 1.0.0 up to 14.6.2
+    (f"git+https://user:s3cr-3t@{HOST}/a/lib.git#v1.2.0", "1.0.0"), ("file:../lib-4.1.0.tgz", "1.0.0"), ("^1.2.3", "1.2.3")])
+def test_a_stack_takes_its_own_version_from_the_text_the_scan_prints(text, version, tmp_path):
+    (tmp_path / "package.json").write_text(json.dumps({"dependencies": {"lib": text}}), encoding="utf-8")
+    [lib] = json.loads(_run("skf-scan-manifests.py", "scan", tmp_path).stdout)["manifests"][0]["deps"]
+    bundle = {"mode": "code", "per_library_extractions": [{"library": "lib", "file_count": 1, "version": lib["version"]}]}
+    (tmp_path / "bundle.json").write_text(json.dumps(bundle), encoding="utf-8")
+    ran = _run("skf-skill-inventory.py", "version", "primary", "--bundle", tmp_path / "bundle.json")
+    assert json.loads(ran.stdout)["version"] == version, ran.stderr
+
+
 def test_a_scan_goes_on_without_the_rules_of_versions(tmp_path):
     scripts = shutil.copytree(SCRIPTS, tmp_path / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
     (scripts / "skf-library-versions.py").unlink()
@@ -1166,18 +1184,18 @@ def test_a_scan_goes_on_without_the_rules_of_versions(tmp_path):
 
 @pytest.mark.parametrize("text, said", [
     (f"name: a\nsource_repo: {LOGIN}: x\n", "mapping values are not allowed here at line 2"),
-    (f"name: a\n\nsource_repo: [{LOGIN}\nname: b\n", "expected ',' or ']', but got ':' at line 4"),
-    (f"source_repo: 'a' {LOGIN}\n", "expected <block end>, but found '<scalar>' at line 1"),
-    (f'source_repo: "{LOGIN}\n', "found unexpected end of stream at line 2"),
+    (f"name: a\n\nsource_repo: [{LOGIN}\nname: b\n",
+     "while parsing a flow sequence at line 3, expected ',' or ']', but got ':' at line 4"),
+    (f'source_repo: "{LOGIN}\n', "while scanning a quoted scalar at line 1, found unexpected end of stream at line 2"),
     (f"source_repo: {LOGIN}\n---\na: 1\n", "a skill brief is a single document; this text holds 2"),
-    (f"source_repo: {LOGIN}\x07\n", "special characters are not allowed")])
-def test_a_brief_that_is_not_yaml_is_named_by_its_line_alone(text, said, tmp_path):
+    (f"source_repo: {LOGIN}\x07\n", "special characters are not allowed at line 1")])
+def test_a_brief_that_is_not_yaml_is_named_by_its_lines_alone(text, said, tmp_path):
     brief = tmp_path / "skill-brief.yaml"
     brief.write_text(text, encoding="utf-8")
     for command in ("resolve", "keep-login"):
         ran = _run("skf-source-tree.py", command, "--brief", brief)
         shown = json.loads(ran.stderr.splitlines()[0])["message"]
-        assert shown.startswith(f"ValueError: cannot read {brief.as_posix()}: it is not valid YAML: ") and said in shown
+        assert shown.startswith(f"ValueError: cannot read {brief.as_posix()}: it is not valid YAML: ") and shown.endswith(said)
         assert "cr-3t" not in ran.stdout + ran.stderr and HOST not in ran.stdout + ran.stderr
 
 
@@ -1252,4 +1270,8 @@ def test_create_skill_fetches_a_page_with_its_login_and_shows_and_cites_it_witho
     assert _lines(fetch, "`{url, label, pages}`: `url` is its `{cite_url}`")
     assert _lines(fetch, "Failed: {each `{cite_url}` with its reason}")
     assert _lines(fetch, "Store the markdown content with `{cite_url}` as provenance source")
-    assert _lines("skf-create-skill/references/step-doc-sources.md", "every `doc_urls[].cite_url` step 3c §1's helper printed")
+    assert _lines(fetch, "cite it `[EXT:{llms-url}]` without its login (§1)")
+    assert _lines(fetch, "Cite each one `[EXT:{subpage-url}]` without its login (§1).")
+    [pages] = _lines("skf-create-skill/references/step-doc-sources.md", "every `doc_urls[].cite_url` step 3c §1's helper printed")
+    assert "followed by the address of each subpage that step 3c (fetch-docs) fetched, as its `[EXT:...]` citation" in pages
+    assert "gives it: without a login." in pages

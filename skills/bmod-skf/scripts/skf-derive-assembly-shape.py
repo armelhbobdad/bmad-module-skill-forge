@@ -97,19 +97,25 @@ def _addresses():
     return module
 
 
-def _cite_url(url: str) -> str:
-    """The address of a page without its login. Without that helper all up to its last `@` goes, so no page is lost."""
+def _without_login(entry: dict[str, Any], url: str) -> dict[str, Any]:
+    """`entry` with the address of its page, `url`, as a file holds it in `cite_url`, and with the login of that address
+    in none of its other texts. Without that helper all up to the last `@` of the address goes, so no page is lost."""
+    given = entry["url"].strip()
     try:
-        return _addresses().without_login(url, page=True)
+        rules = _addresses()
+        cite, known = rules.without_login(url, page=True), (given, rules.without_login(given, page=True))
+        texts = {key: rules.cut(value, known) for key, value in entry.items() if isinstance(value, str)}
     except Exception:  # noqa: BLE001 - nothing about the form of an address stops the fetch
-        return url.rpartition("@")[2]
+        cite, bare = url.rpartition("@")[2], given.rpartition("@")[2]
+        texts = {key: value.replace(given, bare) for key, value in entry.items() if isinstance(value, str)}
+    return {**entry, **texts, "cite_url": cite}
 
 
 def doc_urls(brief: dict[str, Any]) -> list[dict[str, Any]]:
     """The brief's doc_urls entries, each URL as skf-detect-docs.py's
     shell_encoded prints it, but a `file://` one, whose path is read as it
-    is written, and its `cite_url`. An entry that is a bare URL reads as its
-    `url`, and one with no URL is left out."""
+    is written, and its `cite_url` (see _without_login). An entry that is a
+    bare URL reads as its `url`, and one with no URL is left out."""
     entries = brief.get("doc_urls")
     out = []
     for entry in entries if isinstance(entries, list) else []:
@@ -118,7 +124,7 @@ def doc_urls(brief: dict[str, Any]) -> list[dict[str, Any]]:
             url = entry["url"].strip()
             if not url.lower().startswith("file://"):
                 url = _SHELL_READ_RE.sub(lambda m: quote(m.group(), safe=""), url)
-            out.append({**entry, "url": url, "cite_url": _cite_url(url)})
+            out.append({**_without_login(entry, url), "url": url})
     return out
 
 

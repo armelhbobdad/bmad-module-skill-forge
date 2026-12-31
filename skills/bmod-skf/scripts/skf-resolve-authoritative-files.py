@@ -283,6 +283,27 @@ def scope_match(
 # --------------------------------------------------------------------------
 
 
+# A piece that PyYAML quotes in its words for a problem, and the ones that hold nothing of the text it read: one
+# character, and the name of a token, such as `<block end>`.
+_QUOTED_RE = re.compile(r"""\s?(?<!\w)(['"])(.*?)\1""", re.S)
+_PLAIN_PIECE_RE = re.compile(r"\\(?:x..|u.{4}|U.{8}|.)|.|<[a-z ]+>", re.S)
+
+
+def yaml_problem(exc: yaml.YAMLError, text: str) -> str:
+    """What is wrong with `text`, which PyYAML refused with `exc`, and in which
+    line: where the part it was reading starts, and where the problem is. Unlike
+    PyYAML's own message it quotes nothing of the text, which can hold the login
+    of an address."""
+    if isinstance(exc, yaml.reader.ReaderError):  # it counts characters, not lines
+        return f"{str(exc).splitlines()[0]} at line {text.count(chr(10), 0, exc.position) + 1}"
+    if not isinstance(exc, yaml.MarkedYAMLError):
+        return str(exc)
+    return ", ".join(
+        _QUOTED_RE.sub(lambda piece: piece[0] if _PLAIN_PIECE_RE.fullmatch(piece[2]) else "", words)
+        + (f" at line {mark.line + 1}" if mark else "")
+        for words, mark in ((exc.context, exc.context_mark), (exc.problem, exc.problem_mark)) if words)
+
+
 def parse_brief_yaml(text: str):
     """The one document a skill brief's YAML text holds, or None when it holds none.
 
@@ -290,15 +311,13 @@ def parse_brief_yaml(text: str):
     second, empty document, so `yaml.safe_load` refuses such a brief. A
     document that holds no value (empty, or an explicit null such as `~`) is
     skipped wherever it stands; more than one document that holds a value is
-    refused with yaml.YAMLError, as is text that is not YAML. That error names
-    the problem and the number of its line: PyYAML's own quotes the line, which
-    can hold the login of an address.
+    refused with yaml.YAMLError, as is text that is not YAML, in the words of
+    yaml_problem.
     """
     try:
         documents = [doc for doc in yaml.safe_load_all(text) if doc is not None]
-    except yaml.MarkedYAMLError as exc:
-        mark = exc.problem_mark or exc.context_mark
-        raise yaml.YAMLError(f"{exc.problem or exc.context}{f' at line {mark.line + 1}' if mark else ''}") from None
+    except yaml.YAMLError as exc:
+        raise yaml.YAMLError(yaml_problem(exc, text)) from None
     if len(documents) > 1:
         raise yaml.YAMLError(
             f"a skill brief is a single document; this text holds {len(documents)}"

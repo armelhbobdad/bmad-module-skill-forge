@@ -74,9 +74,11 @@ LEGACY = "---\n" + BODY + "---\n"
 # A second document that holds something: no reader can tell which is the brief.
 TWO_DOCUMENTS = "---\n" + BODY + "---\nname: other-skill\n"
 SINGLE = "a single document"
-# The line that is not YAML holds a login, as each address of a brief of 14.6.1 or older can.
-NOT_YAML = BODY.replace("https://github.com/foo/bar", "https://jane:s3cr-3t@git.example.test/foo/bar: x")
-REFUSED = {"two-documents": SINGLE, "not-yaml": "mapping values are not allowed here at line 3"}
+# The quote of its third line is not closed: that line is where the problem starts, and it holds a login, as each address
+# of a brief of 14.6.1 or older can.
+NOT_YAML = BODY.replace("https://github.com/foo/bar", '"https://jane:s3cr-3t@git.example.test/foo/bar')
+REFUSED = {"two-documents": SINGLE, "not-yaml": "while scanning a quoted scalar at line 3, found unexpected end of stream at line "
+           f"{BODY.count(chr(10)) + 1}"}
 
 
 def _write(path: Path, text: str) -> Path:
@@ -142,11 +144,25 @@ def test_a_brief_of_no_document_is_none(text):
 
 
 @pytest.mark.parametrize("text, said", [
-    ("scope: [unclosed\n", "expected ',' or ']', but got '<stream end>' at line 2"),
     (NOT_YAML, REFUSED["not-yaml"]),
-    ("a: 1\nb: 'x' https://jane:s3cr-3t@git.example.test\n", "expected <block end>, but found '<scalar>' at line 2"),
-    ("a: 1\n\nb: \"https://jane:s3cr-3t@git.example.test\n", "found unexpected end of stream at line 4")])
-def test_text_that_is_not_yaml_is_a_yaml_error_that_names_the_line_alone(text, said):
+    ("scope: [unclosed\n", "while parsing a flow sequence at line 1, expected ',' or ']', but got '<stream end>' at line 2"),
+    ("a: 1\nb: 'x' https://jane:s3cr-3t@h.test\n",
+     "while parsing a block mapping at line 1, expected <block end>, but found '<scalar>' at line 2"),
+    ("a: 1\nb: https://jane:s3cr-3t@h.test: x\n", "mapping values are not allowed here at line 2"),
+    # What PyYAML quotes: one character and the name of a token stay, and a name that the text gives goes.
+    ("a: 1\nb: !https://jane:s3cr-3t@h.test/x y\n", "could not determine a constructor for the tag at line 2"),
+    ("a: !s3'cr-3t y\n", "could not determine a constructor for the tag at line 1"),
+    ("a: *s3cr-3t\n", "found undefined alias at line 1"),
+    ("a: &s3cr-3t 1\nb: 2\nc: &s3cr-3t 1\n", "found duplicate anchor; first occurrence at line 1, second occurrence at line 3"),
+    ("%TAG !s3cr! x\n%TAG !s3cr! x\n--- a\n", "duplicate tag handle at line 2"),
+    ("a: @s3cr\n", "while scanning for the next token, found character '@' that cannot start any token at line 1"),
+    ('a: "\\s3cr"\n', "while scanning a double-quoted scalar at line 1, found unknown escape character 's' at line 1"),
+    ('a: "\\x\n3cr"\n', "while scanning a double-quoted scalar at line 1, "
+     "expected escape sequence of 2 hexadecimal numbers, but found '\\n' at line 1"),
+    # A character that YAML takes nowhere is given by its place in the whole text.
+    ("a: 1\n\nb: s3cr\x07\n", "unacceptable character #x0007: special characters are not allowed at line 3"),
+    ("\x07s3cr\n", "unacceptable character #x0007: special characters are not allowed at line 1")])
+def test_text_that_is_not_yaml_is_a_yaml_error_that_quotes_none_of_it(text, said):
     with pytest.raises(yaml.YAMLError) as caught:
         resolver.parse_brief_yaml(text)
     assert str(caught.value) == said and caught.value.__cause__ is None and caught.value.__suppress_context__
@@ -154,17 +170,14 @@ def test_text_that_is_not_yaml_is_a_yaml_error_that_names_the_line_alone(text, s
 
 @pytest.mark.parametrize("error, said", [
     # PyYAML gives no line of the problem for a number of base 60 with too many places, and could give none at all.
-    (yaml.MarkedYAMLError("in a number", yaml.Mark("", 0, 2, 0, "s3cr", 0), "too many places"), "too many places at line 3"),
-    (yaml.MarkedYAMLError("in a number", yaml.Mark("", 0, 2, 0, "s3cr", 0)), "in a number at line 3"),
-    (yaml.MarkedYAMLError(None, None, "too many places"), "too many places")])
-def test_an_error_without_a_line_of_its_problem_is_named_by_what_it_has(error, said, monkeypatch):
-    def refused(text):
-        raise error
-
-    monkeypatch.setattr(resolver.yaml, "safe_load_all", refused)
-    with pytest.raises(yaml.YAMLError) as caught:
-        resolver.parse_brief_yaml("a: 1\n")
-    assert str(caught.value) == said
+    (yaml.MarkedYAMLError("in a number", yaml.Mark("", 0, 2, 0, "s3cr", 0), "too many places"),
+     "in a number at line 3, too many places"),
+    (yaml.MarkedYAMLError(None, None, "too many places"), "too many places"),
+    (yaml.MarkedYAMLError(None, None, "can't read '\\x07', '\\u2028', '\\U000e0001' or 's3cr'"),
+     "can't read '\\x07', '\\u2028', '\\U000e0001' or"),
+    (yaml.YAMLError("too many documents"), "too many documents")])
+def test_an_error_is_named_by_what_it_has(error, said):
+    assert resolver.yaml_problem(error, "") == said
 
 
 def test_load_brief_reads_a_legacy_brief(tmp_path):
