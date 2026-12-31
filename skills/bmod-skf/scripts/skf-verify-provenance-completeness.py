@@ -4675,7 +4675,7 @@ class _DeclarationLookup:
         for base in outside:
             answer = _MEMBER_NO_OWNER if base is None else self._member(
                 parts, (*base.split("."), path[-1]), cited=False)
-            if answer == _MEMBER_NO_OWNER and base and taken.isdisjoint((base, "*")):
+            if answer == _MEMBER_NO_OWNER and taken.isdisjoint((base, "*")):
                 answer = _py_known(f"builtins.{base}", path[-1])
             # a base whose imports only go round in a circle is not read either
             answers.append(_Unread(base, None) if answer in (_MEMBER_NO_OWNER, _MEMBER_ASKED) else answer)

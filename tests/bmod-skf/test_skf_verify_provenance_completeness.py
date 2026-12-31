@@ -5996,13 +5996,14 @@ class TestAMemberStaysWithItsOwnClass:
 
 
 # What a class that inherits gives: (the files, the member `update` of App, the invented member `ghost` of App), each
-# answer a `file:line`, "python" (a class of Python itself declares it), the class that is not read, or None (every base
+# answer a `file:line`, _PYTHON (a class of Python itself declares it), the class that is not read, or None (every base
 # is read, none declares it).
 def _unread(name: str | None, module: str | None = None, base: bool = True) -> dict:
     """What classify-stale says of a member whose class it cannot follow: the class it did not read."""
     return {"name": name, "module": module, "base": base}
 
 
+_PYTHON = "declared, with no file:line"
 _PY_BASE = "class Base(object):\n    def update(self): ...\n"
 _PY_AT = "pkg/base.py:2"
 _TS_BASE = "export class Base {\n  update() {}\n}\n"
@@ -6043,7 +6044,6 @@ PYTHON_BASES = {
     "no-class": ("", "len", "", "", "args ghost", _unread("len")),
     "assigned": ("Exception = make()", "Exception", "", "", "args ghost", _unread("Exception")),
     "imported": ("from errors import Exception", "Exception", "", "", "args ghost", _unread("Exception", "errors")),
-    "relative-module": ("from .enum import Enum", "Enum", "", "", "value ghost", _unread("Enum", ".enum")),
 }
 INHERITED = {
     "py-absolute": (_py_app("from pkg.base import Base"), _PY_AT, None),
@@ -6067,7 +6067,7 @@ INHERITED = {
                           *[_unread("Session", "requests")] * 2),
     "py-package-unread-as": (_py_app("from requests import Session as Http", "Http"), *[_unread("Session", "requests")] * 2),
     "py-not-in-the-package": (_py_app("from . import Gone", "Gone"), *[_unread("Gone", ".")] * 2),
-    "py-builtin": (_py_app("", "dict"), "python", None),
+    "py-builtin": (_py_app("", "dict"), _PYTHON, None),
     "py-builtin-a-star-may-hide": (_py_app("from .mid import Mid", "Mid", mid="from .gone import *\n\n\nclass Mid(dict): ...\n"),
                                    *[_unread("dict")] * 2),
     "py-call": (_py_app("from .base import make", "make()"), _unread(None), _unread(None)),
@@ -6075,6 +6075,8 @@ INHERITED = {
     "py-no-class": (_py_app("from .other import Base", other="x = 1\n"), _unread("Base", ".other"), _unread("Base", ".other")),
     "py-unparsed": (_py_app("from .base import Base", base="class Base(:\n    def update(self): ...\n"),
                     *[_unread(None, "pkg/base.py")] * 2),
+    "py-relative-is-not-pythons-own": ({"app.py": "from .builtins import dict\n\n\nclass App(dict):\n    pass\n"},
+                                       *[_unread("dict", ".builtins")] * 2),
     "py-circle": (_py_app("from .ring import Base", ring="from .app import Base\n"), *[_unread("Base")] * 2),
     "py-named-as-its-import": ({"app.py": "from app import Base\n\n\nclass App(Base):\n    pass\n"},
                                *[_unread("Base", "app")] * 2),
@@ -6237,7 +6239,7 @@ class TestAnInheritedMember:
                            (False, "defined", True, False), (False, "defined", False, False)), item
             assert item["declared_in"] is None and "renames" not in item, item
             found[item["name"]] = item["defined_at"] or item.get("unread_class") or (
-                None if item["fabricated"] else "python")
+                None if item["fabricated"] else _PYTHON)
         return found
 
     @pytest.mark.parametrize("case", INHERITED)
@@ -6266,7 +6268,7 @@ class TestAnInheritedMember:
     def test_a_class_of_python_itself_is_read_from_the_interpreter(self, tmp_path: Path, case: str) -> None:
         imports, bases, has, lacks, unsure, unread = PYTHON_BASES[case]
         src, rel, line = self._app(tmp_path, _py_app(imports, bases))
-        wanted = {f"App.{name}": answer for names, answer in ((has, "python"), (lacks, None), (unsure, unread))
+        wanted = {f"App.{name}": answer for names, answer in ((has, _PYTHON), (lacks, None), (unsure, unread))
                   for name in names.split()}
         prov = self._entries(rel, line, *wanted)
         assert self._classified(prov, src) == wanted
