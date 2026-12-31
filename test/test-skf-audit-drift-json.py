@@ -1635,7 +1635,11 @@ def test_every_run_creates_a_fresh_report():
                  "prior_findings", "Recent audit found"):
         assert gone not in init, gone
     create = _slice(init, "### 6. Create Drift Report", "### 7.")
-    assert create.split("\n", 2)[2].lstrip().startswith("Create `{outputFile}` from `{templateFile}`:")
+    # Only the choice of the source the later steps read comes before it: no gate, no stop, no earlier report.
+    before, made, _rest = create.partition("Create `{outputFile}` from `{templateFile}`:")
+    assert made and before.split("\n", 2)[2].startswith("**What the later steps read.** When `{source_tree}` is set")
+    for gate in ("HALT", "GATE", "[F]", "[C]", "{outputFile}", "drift-report-"):
+        assert gate not in before, gate
 
 
 def test_the_version_note_names_only_bound_values():

@@ -835,7 +835,7 @@ def test_report_surfaces_source_commit():
 
 
 def test_clone_not_updated_names_commands_that_work():
-    """test-skill's suggested checkout of source_ref never reaches a new branch or HEAD commit."""
+    """test-skill's own message does not say that another skill may need the clone where it is."""
     five = _slice(_read(REPORT), "### 5. Workflow Chaining Recommendations", "### 5b.")
     note = _slice(five, "When `{run_dir}/warnings.jsonl` holds a `workspace-clone-not-updated:` line", "\n")
     assert "`git -C \"{workspace_clone}\" fetch --depth 1 origin '{target_commit}'`" in note
