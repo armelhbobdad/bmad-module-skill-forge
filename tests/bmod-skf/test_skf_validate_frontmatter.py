@@ -640,8 +640,11 @@ class TestDefaultStackName:
         try:
             if os.access(folder, os.R_OK):
                 pytest.skip("this user reads every folder")
-            assert mod.check_default_stack_name("my_app", str(skills)) == {
-                **mod.check_name("my-app-stack"), "changed": True, "earlier_stack": None}
+            result = mod.check_default_stack_name("my_app", str(skills))
+            earlier = result.pop("earlier_stack")
+            assert result == {**mod.check_name("my-app-stack"), "changed": True}
+            # From Python 3.14 on, pathlib passes over the locked link and the older stack is found.
+            assert earlier is None or (locked, earlier) == ("another-link", "my_app-stack")
         finally:
             folder.chmod(0o755)
 
