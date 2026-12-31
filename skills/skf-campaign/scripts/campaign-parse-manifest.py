@@ -130,7 +130,8 @@ _BRIEF_INPUTS = _shared("skf-validate-brief-inputs.py")
 GITHUB_URL_RE = _PINS._GITHUB_URL_RE
 KEBAB_RE = _BRIEF_INPUTS.KEBAB_RE
 VERSION_RE = _BRIEF_INPUTS.SEMVER_RE
-MAX_NAME = _shared("skf-validate-frontmatter.py").MAX_SKILL_NAME_LENGTH
+_FRONTMATTER = _shared("skf-validate-frontmatter.py")
+MAX_NAME = _FRONTMATTER.MAX_SKILL_NAME_LENGTH
 
 
 def canonical_repo_url(repo_url: str) -> Tuple[Optional[str], Optional[str]]:
@@ -217,7 +218,8 @@ def stack_name(campaign_name: Any, project_name: Optional[str] = None) -> str:
     """
     name = _capstone_name(campaign_name, CAPSTONE_SUFFIX)
     if project_name:  # an empty project name is no project name
-        own = {(project_name + STACK_SUFFIX).casefold(), name_from_repo(project_name) + STACK_SUFFIX}
+        own = {(project_name + STACK_SUFFIX).casefold(), name_from_repo(project_name) + STACK_SUFFIX,
+               _FRONTMATTER.default_stack_name(project_name)}  # the last: create-stack-skill's own rule
         if (name + STACK_SUFFIX).casefold() in own:
             name = _capstone_name(campaign_name, ALTERNATE_SUFFIX)
     return name

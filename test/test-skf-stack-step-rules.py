@@ -2702,8 +2702,8 @@ def test_the_stack_name_names_every_path_and_envelope():
     holders = {path.relative_to(STACK).as_posix(): _read(path).count("{project_name}-stack")
                for path in sorted(STACK.rglob("*.md"))
                if "{project_name}-stack" in _read(path) or "{project}-stack" in _read(path)}
-    # Only the default itself, in step 1 §0 and the contract, names the old form.
-    assert holders == {"references/invocation-contract.md": 1, "references/init.md": 1}, holders
+    # Only the default itself, in step 1 §0 and the contract, and what step 1 says of it name the old form.
+    assert holders == {"references/invocation-contract.md": 1, "references/init.md": 3}, holders
     # Every staged halt payload names the stack by {stack_name}; the emitter types no other name.
     for path in sorted(REFS.glob("*.md")):
         for payload in re.findall(r'`(\{"phase": "<phase>".*?\})`', _read(path)):
@@ -2731,6 +2731,7 @@ def test_every_envelope_carries_the_quality_score():
     pytest.param("a" * 60, 1, id="66-chars-with-suffix"),
     pytest.param("acme--web", 1, id="two-hyphens"),
     pytest.param("Acme-web", 1, id="upper-case"),
+    pytest.param("-foo", 1, id="leading-hyphen"),
 ])
 def test_the_stack_name_check_runs_as_written(given, verdict):
     # Step 7's pre-commit check refuses these names for the stack's folder, which
@@ -2738,14 +2739,78 @@ def test_the_stack_name_check_runs_as_written(given, verdict):
     init = _read(INIT)
     zero = _sections(_body(init))["0"]
     assert _helper_script(init, "frontmatterValidator") == FRONTMATTER
-    call = _call(zero, "frontmatterValidator")
-    assert call.strip() == "uv run {frontmatterValidator} --check-name '{stack_name}'"
+    [call] = [line for line in _fence_lines(zero) if "--check-name" in line]
+    assert call.strip() == "uv run {frontmatterValidator} --check-name='{stack_name}'"
     stack_name = given if given.endswith("-stack") else f"{given}-stack"
     argv = _argv(call, "frontmatterValidator", {"{stack_name}": stack_name})
     result = subprocess.run([sys.executable, str(FRONTMATTER), *argv], capture_output=True, text=True)
     assert result.returncode == verdict, result.stdout
     assert 'HALT (exit 3, `halt_reason: "helper-missing"`, phase `init:stack-name`, no `skill_name`)' in zero
     assert "{each `issues[]` message}" in zero
+
+
+def _default_name(project_name: str, skills_folder: Path) -> tuple[int, dict]:
+    """What step 1's default-name call, typed as it is written, prints for a project."""
+    zero = _sections(_body(_read(INIT)))["0"]
+    [call] = [line for line in _fence_lines(zero) if "--default-stack-name" in line]
+    assert call.strip() == ("uv run {frontmatterValidator} --default-stack-name='{project_name}' "
+                            '--skills-folder "{skills_output_folder}"')
+    argv = _argv(call, "frontmatterValidator",
+                 {"{project_name}": project_name, "{skills_output_folder}": str(skills_folder)})
+    result = subprocess.run([sys.executable, str(FRONTMATTER), *argv], capture_output=True, text=True, encoding="utf-8")
+    return result.returncode, json.loads(result.stdout)
+
+
+@pytest.mark.parametrize(("project_name", "stack_name"), [
+    ("acme-web", "acme-web-stack"), ("my_app", "my-app-stack"), ("MyApp", "myapp-stack"), ("My App", "my-app-stack"),
+    (" acme", "acme-stack"), ("a" * 70, "a" * 58 + "-stack"),
+])
+def test_step_7_takes_the_default_name_step_1_binds(project_name, stack_name, tmp_path):
+    """`<project>-stack` used to go through the run unchecked, and step 7 refused most of these names."""
+    code, out = _default_name(project_name, tmp_path / "skills")
+    assert (code, out["name"], out["changed"], out["earlier_stack"]) == (
+        0, stack_name, stack_name != f"{project_name}-stack", None)
+    staged = tmp_path / "staged" / "SKILL.md"
+    staged.parent.mkdir()
+    staged.write_text(f"---\nname: {stack_name}\ndescription: The stack of a project.\n---\n\n# Stack\n", encoding="utf-8")
+    argv = _argv(_call(_read(GENERATE), "frontmatterValidator"), "frontmatterValidator",
+                 {"{skill_staging}": staged.parent.as_posix(), "{stack_name}": stack_name})
+    gate = subprocess.run([sys.executable, str(FRONTMATTER), *argv], capture_output=True, text=True, encoding="utf-8")
+    assert gate.returncode == 0 and json.loads(gate.stdout)["issues"] == [], gate.stdout
+
+
+def test_a_project_name_with_nothing_for_a_skill_name_asks_or_halts(tmp_path):
+    code, out = _default_name("!!!", tmp_path)
+    assert (code, out["name"]) == (1, "")
+    zero = _sections(_body(_read(INIT)))["0"]
+    [empty] = [line for line in zero.splitlines() if line.startswith("- **`name` is empty**")]
+    for rule in ("ask \"**What is this stack called?**", "asking again for one the check refuses",
+                 "In headless mode, halt as for a refused `stack_name` above", "Pass `stack_name` and re-run."):
+        assert rule in empty, rule
+    assert "a project name that gives no stack name (`input-invalid`)" in _slice(
+        _read(CONTRACT), "## Exit Codes", "## Result Contract")
+    assert "step 1: the stack's name, asked only when none was given and the project's name gives none (headless: HALT " \
+           "`input-invalid`, exit 2)" in _contract_row("Gates")
+    assert "`my_app` gives `my-app-stack`" in _contract_row("Inputs")
+
+
+def test_step_1_names_a_changed_default_once_and_an_earlier_stack():
+    init = _read(INIT)
+    zero = _sections(_body(init))["0"]
+    assert zero.index("--check-name") < zero.index("**Default name.**") < zero.index("**Ownership, phase 1.**")
+    assert "When neither the input nor a bare name gave the name" in zero
+    # No new stop: without the helper, or with an older one, the run goes on as it did.
+    assert "go on with the name unchecked, as step 7 checks it again" in zero
+    # Of the stack's name, not of the project's: one of 59 to 64 characters can be a skill name itself.
+    assert init.count("This stack is named `{stack_name}`, since `{project_name}-stack` is not a skill name.") == 1
+    assert "{when `{stack_name}` is `{project_name}-stack`: , or leave the name out: SKF then makes a valid one of the " \
+           "project's name}" in zero
+    [changed] = [line for line in zero.splitlines() if line.startswith("- **`changed` is true, with a `name`:**")]
+    assert "say once, in one line" in changed and "workflow_warnings" not in changed
+    [earlier] = [line for line in zero.splitlines() if line.startswith("- **`earlier_stack` is not null:**")]
+    for rule in ("beside it and does not rename or delete it", "remove the old one with `@Ferris DS {earlier_stack}`",
+                 'code: "earlier-stack-name"'):
+        assert rule in earlier, rule
 
 
 # --- #606 item 5: {scan_root} from project_path or one question -------------------
@@ -4361,7 +4426,7 @@ def test_step_1_reads_the_published_stack():
     assert _helper_script(init, "skillInventory") == INVENTORY
     zero = _sections(_body(init))["0"]
     phase_1 = _paragraph(zero, "**Ownership, phase 1.**")
-    assert zero.index("--check-name '{stack_name}'") < zero.index("**Ownership, phase 1.**")
+    assert zero.index("--check-name='{stack_name}'") < zero.index("**Ownership, phase 1.**")
     assert "`{skill_group}` (`{skills_output_folder}/{stack_name}/`)" in phase_1
     (binds,) = [p for p in zero.split("\n\n") if p.startswith("Bind `{write_verdict}`")]
     for token in ("`{prior_active_version}` ← `write_check.marked_active_version`",
