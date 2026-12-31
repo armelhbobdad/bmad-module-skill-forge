@@ -5905,6 +5905,40 @@ class TestAPackageThatImportsItselfByName:
         assert out["warnings"][1:] == [f"{file} line {line}: `{text}` {_QUICK_UNREAD}" for file, line, text in named]
         assert out["reexport_files"] == [f"{folder}/{f}" for f in ("main.py", "read.py", "sub/__init__.py")]
 
+    def test_a_star_import_in_a_module_of_a_subpackage(self, tmp_path, capsys) -> None:
+        """Named from the package the module was followed from: `sub` alone is another library, and pkg.read is read."""
+        out = self._follow(tmp_path, capsys, "pkg", {
+            "pkg/__init__.py": "from .sub import *\nfrom .read import *\n", "pkg/read.py": "def read():\n    pass\n",
+            "pkg/sub/__init__.py": "from .m import *\n",
+            "pkg/sub/m.py": "from sub.more import *\nfrom pkg.read import *\nfrom pkg.more import *\n",
+            "pkg/sub/more.py": "", "pkg/more.py": ""})[1]
+        assert self._unlisted(out) == [("pkg/sub/m.py", 3, "from pkg.more import *", None)]
+
+    def test_a_star_import_of_the_other_package_is_another_library(self, tmp_path, capsys) -> None:
+        """Two packages of one source, the name of one beginning like the other's."""
+        root = _tree(tmp_path / "r", {"pkg/__init__.py": "", "pkg/x.py": "", "pkg_more/__init__.py": "from .m import *\n",
+                                      "pkg_more/m.py": "from pkg.x import *\nfrom pkg_more.y import *\n",
+                                      "pkg_more/y.py": ""})
+        listing = tmp_path / "tree.txt"
+        listing.write_text("".join(f"{f.relative_to(root).as_posix()}\n" for f in root.rglob("*.py")), encoding="utf-8")
+        assert mod.main(["--language", "python", "--source-root", str(root), "--tree-file", str(listing), "--entry-file",
+                         "pkg/__init__.py", "--entry-file", "pkg_more/__init__.py", "--follow"]) == 0
+        assert self._unlisted(json.loads(capsys.readouterr().out)) == [
+            ("pkg_more/m.py", 2, "from pkg_more.y import *", None)]
+
+    def test_a_name_of_folders_that_all_hold_an_init_ends_no_search(self, tmp_path, capsys) -> None:
+        """foo.foo in foo/foo/foo is a plain package's name; foo.foo.foo, with foo a namespace, is the one that counts."""
+        out = self._follow(tmp_path, capsys, "foo/foo", {
+            "foo/foo/__init__.py": "from .foo import *\n", "foo/foo/foo/__init__.py": "from foo.foo.foo.x import *\n",
+            "foo/foo/foo/x.py": "class X:\n    pass\n"})[1]
+        assert [e["name"] for e in out["exports"]] == ["X"]
+
+    def test_a_relative_import_above_the_source_root_names_no_file(self, tmp_path, capsys) -> None:
+        """Never the file of that name in the root itself."""
+        out = _full(capsys, _tree(tmp_path, {"pkg/__init__.py": "from ...far import *\nfrom .near import Near\n",
+                                             "pkg/near.py": "class Near:\n    pass\n", "far.py": "class Far:\n    pass\n"}))[1]
+        assert [p["name"] for p in out["entry_point_diff"]["public"] if p["entry"] == "pkg/__init__.py"] == ["Near"]
+
     def test_an_entry_file_that_is_no_init_names_no_star_import(self, tmp_path, capsys) -> None:
         """As in 14.6.4: only a module that quick mode follows itself."""
         root = _tree(tmp_path / "r", {"pkg/__init__.py": "", "pkg/main.py": "from pkg.more import *\n\n\nX = 1\n"})
