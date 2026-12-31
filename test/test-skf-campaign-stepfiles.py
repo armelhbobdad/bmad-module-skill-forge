@@ -1234,8 +1234,8 @@ def test_the_capstone_always_passes_its_own_stack_name() -> None:
                   "the campaign name as a skill name, less a trailing `-stack`, plus `-campaign`, cut so the `-stack` "
                   "SS appends still fits in 64 characters", "`acme-web` gives `acme-web-campaign-stack`",
                   "`campaign` when nothing usable is left",
-                  "When `-campaign` would land on the project's own stack, `{project_name}-stack`, it takes "
-                  "`-capstone` instead (`capstone` for the fallback)", "Never leave it out"):
+                  "When `-campaign` would land on the project's own stack (`{project_name}-stack`, or the skill name SS "
+                  "makes of it), it takes `-capstone` instead (`capstone` for the fallback)", "Never leave it out"):
         assert token in line, token
     for stale in ("leave the input out", "when it prints null", "SS names the stack `{project_name}-stack`",
                   "with `-campaign` added"):
