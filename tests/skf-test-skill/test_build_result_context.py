@@ -452,6 +452,53 @@ def test_the_result_counts_the_names_a_commonjs_reading_left_unchecked(tmp_path)
                                            "for each"]
 
 
+def test_the_result_counts_the_members_of_a_class_the_check_could_not_read(tmp_path):
+    """Such a member may be invented or inherited: a pass that lists one says so in its warnings, and keeps its score."""
+    def gap(title: str) -> dict:
+        return {"severity": "Medium", "category": "stale-documentation", "title": title, "source": "SKILL.md", "remediation": "x"}
+    report = _report(tmp_path, testResult="'pass'", score="'90%'", threshold="'80%'")
+    score = _score(tmp_path, totalScore=90)
+    ledger = _ledger(tmp_path, [gap("Not checked by script: App.get (class not read)"),
+                                gap("Not checked by script: App.set (class not read)"), gap("Stale documentation: run"),
+                                gap("Not found in the source: c (CommonJS export)")])
+    payload = mod.build(str(report), str(ledger), str(score), warnings=["kept"])
+    assert [w.split(":")[0] for w in payload["warnings"]] == ["kept", "commonjs-names-unchecked", "class-members-unchecked"]
+    assert payload["warnings"][2] == (
+        "class-members-unchecked: 2 documented member(s) belong to a class that is, or inherits from, one the check could "
+        "not read; the report lists a gap for each, which names what was not read")
+    assert (payload["verdict"], payload["score"], payload["exit_code"]) == ("PASS", 90, 0)
+
+
+def test_each_warning_the_script_adds_stands_in_the_contract_and_the_schema():
+    codes = re.findall(r'kept\.append\(f"([a-z-]+): ', (TS / "scripts" / "build-result-context.py").read_text(encoding="utf-8"))
+    assert {"commonjs-names-unchecked", "class-members-unchecked"} <= set(codes)
+    schema = TS.parent / "bmod-skf" / "scripts" / "schemas" / "skf-test-result-envelope.v1.json"
+    for text in (TS / "references" / "invocation-contract.md", schema):
+        told = text.read_text(encoding="utf-8")
+        assert [code for code in codes if code not in told] == [], text.name
+
+
+def test_the_severity_table_says_which_missing_member_is_not_fabricated():
+    rules = (TS / "references" / "scoring-rules.md").read_text(encoding="utf-8")
+    [row] = [line for line in rules.splitlines() if line.startswith("| Critical") and "`fabricated-signature`" in line]
+    for said in ("A Python or TypeScript/JavaScript class member is not fabricated when a class the cited class inherits from "
+                 "declares it", "`unread_classes`", "One no class declares, with every base read, stays fabricated",
+                 "Some real members do too, such as an attribute a JavaScript method only sets on `this`",
+                 "a member of a value (`client.get` where `client = Client()`)", "check the source before you remove one",
+                 "but for a class member that a class declares or a method only sets on `self`, or whose class or base was not read: "
+                 "the Medium `stale-documentation` row reads those"):
+        assert said in row, said
+
+
+def test_the_class_member_warning_is_a_medium_gap_that_moves_no_score():
+    """The schema and the contract say what the gaps the warning counts are."""
+    for doc in (TS / "references" / "invocation-contract.md", SCHEMA):
+        text = re.sub(r"\s+", " ", doc.read_text(encoding="utf-8"))
+        at = text.index("class-members-unchecked")
+        assert "each a Medium gap that names each such class" in text[at:at + 700], doc.name
+        assert "moves no score or verdict" in text[at:at + 700], doc.name
+
+
 def test_the_resolver_warning_has_a_producer():
     """SKILL.md On Activation keeps the resolver's failure, and report.md §4c hands that one warning on."""
     skill_md = (TS / "SKILL.md").read_text(encoding="utf-8")

@@ -23,6 +23,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 import yaml
 
 REPO = Path(__file__).resolve().parent.parent
@@ -158,19 +159,35 @@ def test_only_a_local_folder_or_another_host_skips_doc_detection():
     assert "or adds the README entry `readme-entry` builds" in record and "(a `file://` URL for a local source)" in record
 
 
+LINES_NOT_CHECKED = ("source lines not checked for {N} entries: no definition-line rule for their file or export type, "
+                     "a base class out of reach, or an attribute only set on self")
+
+
+@pytest.mark.parametrize("step, says", [
+    (("skf-update-skill", "references", "verify-publish.md"),
+     f"`{LINES_NOT_CHECKED}` when `summary.line_check_skipped` ({{N}}) is above 0"),
+    (("skf-create-stack-skill", "references", "generate-output.md"),
+     "When its `summary.line_check_skipped` ({N}) is above 0, record one more (`severity: \"info\"`, "
+     f"`code: \"provenance-lines-skipped\"`, `message`: `{LINES_NOT_CHECKED}`)."),
+], ids=["update", "stack"])
+def test_update_skill_and_a_stack_name_the_lines_not_checked_too(step, says):
+    """A count of 0 stale lines said nothing about the entries whose line was never checked, and neither step said so."""
+    assert says in _read(REPO.joinpath("skills", *step))
+
+
 def test_the_provenance_record_names_the_entries_whose_line_was_not_checked():
     section = _slice(_read(REFS / "validate.md"), "### 7a.", "### 8.")
     record = _slice(section, "Record the result on the evidence report's `Provenance lines` line", "\n")
-    assert ("`source lines not checked for {N} entries: no definition-line rule for their file or export type` "
-            "when `summary.line_check_skipped` ({N}) is above 0") in record
+    assert (f"`{LINES_NOT_CHECKED}` when `summary.line_check_skipped` ({{N}}) is above 0") in record
+    assert ("and a member recorded at the line of its class that the class does not declare, when the helper cannot read a "
+            "class it inherits from, such as an installed package's, or a Python method only sets it on `self`)") in record
     # The verifier reports the count the record reads.
     verifier = _read(REPO / "skills" / "bmod-skf" / "scripts" / "skf-verify-provenance-completeness.py")
     assert '"line_check_skipped": line_check_skipped,' in verifier
     # The evidence-report template §8 fills has the slot, after the no-tree one.
     sections = _read(REPO / "skills" / "bmod-skf" / "scripts" / "shared" / "references" / "skill-sections.md")
     template = next(line for line in sections.splitlines() if line.startswith("- Provenance lines: {pass"))
-    assert ("{; source lines not checked: no local source tree}{; source lines not checked for {N} entries: "
-            "no definition-line rule for their file or export type}") in template
+    assert ("{; source lines not checked: no local source tree}{; " + LINES_NOT_CHECKED + "}") in template
 
 
 def test_extraction_rules_name_the_supplementary_patterns():

@@ -27,9 +27,13 @@ The rules mirror the Circuit Breakers table in
       (`--next US`) unless AS routes to it (`next_workflow` is
       `update-skill`: upstream moved past the skill's ref, so an update is
       due however clean the audited tree read); MINOR and SIGNIFICANT
-      continue. A CLEAN skip with no upstream move (`upstream_moved` not
-      true) also passes over TS and EX when the skill is current: given
-      --forge-data-folder, --skills-output-folder, --sidecar and --skill,
+      continue, and the message of drift says so when the audit could
+      not read the skill's own commit (`baseline_tree_unavailable` in
+      `warnings`). The message of a CLEAN skip says so when the audit
+      did not check upstream (`upstream_moved` null). A CLEAN skip with
+      no upstream move (`upstream_moved` not true) also passes over TS
+      and EX when the skill is current: given --forge-data-folder,
+      --skills-output-folder, --sidecar and --skill,
       forge-status.py (beside this script, loaded in process, so its rule
       keeps one owner) gives the skill an entry whose `next` is null (its
       active version passed its test and is the exported one, with no
@@ -161,6 +165,10 @@ VS_VERDICTS = ("FEASIBLE", "CONDITIONALLY_FEASIBLE", "NOT_FEASIBLE")
 ERROR_STATUSES = frozenset({"error", "failed"})
 EXPORT_ROUTE = "export-skill"
 UPDATE_ROUTE = "update-skill"
+# Added to a CLEAN skip when the audit says neither that upstream moved nor that it did not.
+UPSTREAM_NOT_CHECKED = "The audit did not check whether upstream moved."
+# Added to the drift of an audit that could not read the skill's own commit.
+NOT_ITS_COMMIT = "The drift was measured against another commit than the one the skill was built from."
 # Why a message names SS and not US.
 STACK_NOTE = "a stack skill, which Update Skill refuses and Create Stack Skill builds again"
 # Create Stack Skill reads none of them from the published stack.
@@ -421,14 +429,19 @@ def _gate_as(result: dict, next_code: str | None, folders: dict | None = None) -
     severity = _token(raw)
     if severity not in AS_SEVERITIES:
         return _off_the_rule("AS", "severity", raw, "CLEAN, MINOR, SIGNIFICANT or CRITICAL")
-    moved = _field(result, "upstream_moved", "upstream_moved") is True
+    upstream = _field(result, "upstream_moved", "upstream_moved")
+    moved = upstream is True
+    # An envelope from before SKF recorded the field says nothing of upstream, so neither does the message.
+    held = any(isinstance(part, dict) and "upstream_moved" in part for part in (result, result.get("summary")))
+    unasked = f" {UPSTREAM_NOT_CHECKED}" if upstream is None and held else ""
+    elsewhere = f" {NOT_ITS_COMMIT}" if "baseline_tree_unavailable" in str(result.get("warnings")) else ""
     ref = _field(result, "upstream_ref", "upstream_ref")
     handoff = {"target_ref": ref.strip()} if moved and isinstance(ref, str) and ref.strip() else None
     audited = _audited(result, folders)
     if severity == "CRITICAL":
         rebuild = _stack_rebuild(**audited)
         then = f"run {rebuild}, {STACK_INPUTS}: it is {STACK_NOTE}" if rebuild else "run US on the skill"
-        return _halt("AS", "CRITICAL", f"AS found CRITICAL drift: review the drift report, then {then}.", handoff)
+        return _halt("AS", "CRITICAL", f"AS found CRITICAL drift: review the drift report, then {then}.{elsewhere}", handoff)
     if severity == "CLEAN" and next_code == "US":
         if _field(result, "next_workflow", "next_workflow") == UPDATE_ROUTE:
             where = f" to {ref.strip()}" if isinstance(ref, str) and ref.strip() else ""
@@ -439,10 +452,10 @@ def _gate_as(result: dict, next_code: str | None, folders: dict | None = None) -
             name, version = entry["name"], entry["active_version"]
             message = (f"No drift detected and {name} is current: its active version {version} passed its test "
                        f"and is the exported one, and the forge tier has not changed since that test: skipping "
-                       f"US, and TS and EX where they come right after it. Run TS {name} to test it again.")
+                       f"US, and TS and EX where they come right after it. Run TS {name} to test it again.{unasked}")
             return _decision("AS", "skip", "current", message, skip=CURRENT_SKIP)
-        return _decision("AS", "skip", "CLEAN", "No drift detected: skipping update.", skip="US")
-    return _go("AS", _to_update(f"AS drift severity {severity}.", next_code, audited), handoff)
+        return _decision("AS", "skip", "CLEAN", f"No drift detected: skipping update.{unasked}", skip="US")
+    return _go("AS", _to_update(f"AS drift severity {severity}.{elsewhere}", next_code, audited), handoff)
 
 
 def _gate_vs(result: dict) -> dict:

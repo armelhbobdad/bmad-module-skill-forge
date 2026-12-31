@@ -253,6 +253,26 @@ def test_without_any_login_the_run_says_what_to_do(machine, server):  # 14.6.1: 
     assert created["reason"] == opened["reason"] == "upstream-unreachable"
 
 
+def test_a_commit_that_cannot_be_fetched_says_why(machine, server):
+    """An audit reads the commit a skill records, not a ref: its message said only that it could not be fetched."""
+    head = git(machine.work, "rev-parse", "HEAD")
+
+    def read(address, commit):
+        out = machine.run("resolve", "--metadata", machine._metadata(address, commit, "main"), "--target-ref", commit)
+        assert (out["status"], out["reason"], out["tree"]) == ("unavailable", "fetch-failed", None), out
+        front = f"Could not fetch {commit} from {server.url()}: the commit could not be fetched: "
+        assert out["message"].startswith((front + "fatal: ", front + "error: ")), out["message"]
+        return out["message"]
+
+    said = read(server.url(), head)
+    assert "The server asks for a login" in said and "`gh auth setup-git`" in said
+    said = read(server.url("alice:wr0ng"), head)
+    assert "The server did not take the login in the address" in said and "wr0ng" not in said and "alice" not in said
+    server.logins = {}
+    assert "login" not in read(server.url(), "d" * 40), "the repository is read, and does not hold that commit"
+    assert not list((machine.folder / "ws" / "trees").glob("*")), "a tree that was not filled is removed"
+
+
 @pytest.mark.parametrize("held", ["file", "clone"])
 def test_a_renewed_password_in_the_helper_is_found(held, machine, server):
     """14.6.1: an old password in the file ended every run. The helper keeps the new one, whatever is refused."""

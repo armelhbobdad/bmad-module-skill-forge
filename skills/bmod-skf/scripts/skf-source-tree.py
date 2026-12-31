@@ -285,7 +285,8 @@ ref
 advance
 
   Moves the shared clone (--clone) to --target, the commit the update
-  recorded, so test-skill and audit-skill read that commit there. It takes
+  recorded, so test-skill and audit-skill read that commit there (an
+  audit reads a tree of its own when the clone is at another). It takes
   the clone's `.skf-workspace.lock`, the lock create-skill takes
   (`fcntl.flock` on POSIX, the lock `flock -x` takes, and
   `msvcrt.locking` on Windows), waiting up to --lock-timeout seconds, and
@@ -1403,21 +1404,24 @@ def _locate_run(given: Path) -> tuple[Path, Path | None]:
 
 
 def _seed(tree: Path, sha: str, name: str, clone: str | None, usable: bool, remote: _Remote,
-          remote_ref: str | None) -> bool:
+          remote_ref: str | None) -> str | None:
     """Fetch one commit into refs/skf/<name> of the tree.
 
     From the shared clone when it holds the commit (a local fetch only reads
-    the clone), otherwise from the remote. True when the ref names a commit.
+    the clone), otherwise from the remote. None when the ref then names a
+    commit, else why it does not, with git's last error line.
     """
-    dest = f"refs/skf/{name}"
+    dest, asked = f"refs/skf/{name}", None
     if usable and clone and sha and _ok(_git(clone, "cat-file", "-e", f"{sha}^{{commit}}")):
         _git(tree, "fetch", "--quiet", "--no-tags", "--depth", "1", "--", str(clone), f"+{sha}:{dest}")
         if _rev(tree, dest):
-            return True
+            return None
     if remote_ref:
-        remote.git(tree, "fetch", "--quiet", "--no-tags", "--depth", "1", "--", remote, f"+{remote_ref}:{dest}",
-                   timeout=NETWORK_TIMEOUT_SEC)
-    return _rev(tree, dest) is not None
+        asked = remote.git(tree, "fetch", "--quiet", "--no-tags", "--depth", "1", "--", remote, f"+{remote_ref}:{dest}",
+                           timeout=NETWORK_TIMEOUT_SEC)
+    if _rev(tree, dest):
+        return None
+    return "the commit could not be fetched" + (f": {_err(asked)}" if remote_ref and not _ok(asked) else "")
 
 
 def _make_tree(source_repo: str, repo: str, sha: str, clone: str | None, usable: bool, remote: _Remote,
@@ -1436,10 +1440,11 @@ def _make_tree(source_repo: str, repo: str, sha: str, clone: str | None, usable:
               "source_repo": _addresses().without_login(source_repo, page=False), "clone": clone}
     _write_run_file(run, RUN_FILE, record)
     init = _git(run, "init", "--quiet", "--template=", repo)
-    if _ok(init) and _seed(tree, sha, "target", clone, usable, remote, remote_ref):
+    error = _seed(tree, sha, "target", clone, usable, remote, remote_ref) if _ok(init) else _err(init)
+    if error is None:
         return tree, record, None
     _rmtree(run)
-    return None, None, _err(init) if not _ok(init) else "the commit could not be fetched"
+    return None, None, error
 
 
 def _check_out(tree: Path) -> tuple[str | None, tuple[int, bytes, str] | None]:
@@ -1584,7 +1589,7 @@ def open_tree(args: argparse.Namespace) -> tuple[int, dict]:
     if moved is False:
         base = target_commit
     elif pin_full and _seed(tree, pin_full, "base", clone, usable, remote,
-                            pin_full if SHA40_RE.match(pin_full) else None):
+                            pin_full if SHA40_RE.match(pin_full) else None) is None:
         base = _rev(tree, "refs/skf/base")
 
     files = _diff(tree, base, target_commit) if base else None

@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-audit-skill, skf-create-skill, skf-update-skill
+prs: [1526]
+summary: |
+  When git cannot fetch one commit of a repository, the message now ends with git's own error, as it does for a branch or a tag, and says how to give git a login when the server asks for one. Until now it said only that the commit could not be fetched.

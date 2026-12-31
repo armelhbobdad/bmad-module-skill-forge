@@ -1,0 +1,6 @@
+type: fixed
+scope: skf-create-skill, skf-update-skill
+summary: |
+  The provenance check no longer lists a skill's internal exports as orphaned. Create Skill records the exports no entry point gives and leaves them out of the skill's public export list on purpose, and each one was then listed as an export that had been removed. The provenance map now marks them with `internal: true`. If nothing else was found, Update Skill's `Provenance` line goes from `WARN` to `PASS` and Create Skill's `Provenance lines` to a pass. A map written before this version has no marks, so its internal exports are still listed until you create the skill again.
+
+prs: [1523]

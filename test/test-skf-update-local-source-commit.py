@@ -534,15 +534,22 @@ def test_the_docs_say_a_local_update_records_its_commit():
 
 
 def test_troubleshooting_names_a_checkout_that_works():
-    """The halt's checkout line names the pinned commit for a local folder, whose source_ref `local` names no ref."""
+    """The halt's checkout line names the pinned commit, whatever source_ref the skill records."""
     trouble = _slice(_read(DOCS / "troubleshooting.md"), "### Test Skill stops with `workspace-drift`", "\n### ")
-    for token in ("names the skill's `source_ref` when that is a tag or a branch, and the pinned commit otherwise",
+    for token in ("names that commit, not the skill's `source_ref`: checking out a branch leaves the folder on the branch's newer "
+                  "commit, and Skill Forge's clone may not hold the tag",
                   "records `source_ref` `local`, which names no ref",
                   # #1351 review RC2-unset-ref / F1: the hint reaches an older skill from a folder of the project too
                   "for it, and for a skill made from a folder of your project before SKF recorded `source_ref`, the "
                   "message also offers to run Update Skill",
                   "A commit elsewhere in your project does not stop a skill built from one of its folders"):
         assert token in trouble, token
+    # both texts said that the message names a branch, which reaches no commit
+    after = _slice(_read(DOCS / "troubleshooting.md"), "right after an update, the update's report says why", "\n")
+    assert after.endswith("Test Skill's own message does not remind you of that.")
+    note = _slice(_read(REPORT),
+                  "Name these commands even though test-skill's own message names some:", "\n")
+    assert note.endswith(": that message does not say that another skill may need the clone where it is.")
     # an update records the folder's commit only when it writes (#1344 review K1), and the check reads commits
     for token in ("offers to run Update Skill, which records the commit the folder is on when it writes. An update "
                   "that finds no change keeps the pin (as when the commit changed only files the skill does not "
