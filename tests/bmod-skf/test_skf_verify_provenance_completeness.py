@@ -6084,8 +6084,9 @@ SHARED_LINES = {
                         {"id": 1, "up": 2, "ghost": None, "no": None}),
     "a-text-over-lines": ("export class Base {\n  a = `\n  {{ ghost; }} stop }\n  `; b = 1\n  c = 2; d = '; ghost;'\n}\n",
                           {"a": 2, "c": 5, "d": 5, "ghost": None, "stop": None}),
-    "constructor": ("export class Base {\n  constructor(@Log public name: string, private readonly id = 1, plain: ghost) {}\n  run() {} go() {}\n}\n",
-                    {"name": 2, "id": 2, "run": 3, "go": 3, "readonly": None, "plain": None, "ghost": None}),
+    "constructor": ("export class Base {\n  constructor(@Log public name: string, private readonly id = 1, public bare, plain: ghost) {}\n"
+                    "  run() {} go() {}\n}\n",
+                    {"name": 2, "id": 2, "bare": 2, "run": 3, "go": 3, "readonly": None, "plain": None, "ghost": None}),
     "constructor-over-lines": (
         "export class Base {\n  private constructor(\n    @Inject(TOKEN) private readonly id: Map<K, V>,\n    @Optional()\n"
         "    public name?: string, plain = { public: 1, ghost },\n    readonly data: {\n      ghost: 1;\n    },\n  ) { this.late = 1; }\n"
