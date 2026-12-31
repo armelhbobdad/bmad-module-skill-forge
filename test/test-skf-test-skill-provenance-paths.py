@@ -393,9 +393,11 @@ def test_the_line_check_notes_the_entries_it_did_not_check():
     section = _flow(_slice(_read(COVERAGE), "### 4c. Provenance Line Check",
                            "### 5. Write the Coverage Analysis Section"))
     assert ("when that count is above 0, add the note `Provenance line check: source lines not checked for {N} of "
-            "{M} entries: no definition-line rule for their file or export type` to the Coverage Analysis section, "
+            "{M} entries: no definition-line rule for their file or export type, or a base class "
+            "out of reach` to the Coverage Analysis section, "
             "`{N}` that count and `{M}` its `summary.entries_checked`.") in section
     assert "counts each in `summary.line_check_skipped`" in section
+    assert "or of a member whose class extends one it cannot read, such as an installed package's" in section
     verifier = _read(REPO_ROOT / "skills" / "bmod-skf" / "scripts" / "skf-verify-provenance-completeness.py")
     assert '"line_check_skipped": line_check_skipped,' in verifier
     assert '"entries_checked": len(raw_entry_names),' in verifier

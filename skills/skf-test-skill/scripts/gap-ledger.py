@@ -179,7 +179,9 @@ cites (never read; default `metadata.json`):
             entry's star lifts included) needs it, and a
             malformed one is then INVALID_INPUT. Any other is a Medium `stale-documentation` gap
             `Stale documentation: {name}` at the line that documents the
-            name, else `SKILL.md`. That line is one the --inventory result
+            name, else `SKILL.md`. One whose `reason` is `unchecked`, or a
+            dotted name's `defined`, is told to check and keep it, not to
+            remove it, with its `defined_at` when it has one. That line is one the --inventory result
             records for the name when it records any (below). With
             --skill-dir, the text gives a line too: the
             first that writes it as an export, the first tier that holds
@@ -618,8 +620,9 @@ ACTIONS = {
     "missing-export": "document each export from its definition in the source",
     "signature-mismatch": "update each documented signature to the one the source defines",
     "fabricated-signature": "remove each name from the skill, or correct it to the export the source defines",
-    "stale-documentation": "check each name against the source and the brief's scope, then update or remove its "
-                           "documentation or fix the scope (Update Skill does not repair it)",
+    "stale-documentation": "check each name against the source and the brief's scope, then update its documentation, "
+                           "remove it when the source lacks the name, or fix the scope (Update Skill does not repair "
+                           "it)",
     "missing-type": "document each type, with its fields or members, from the source",
     "missing-command": "document each command, with its synopsis, arguments and flags, from its declaration in the "
                        "source (Update Skill does not repair it)",
@@ -1994,6 +1997,18 @@ def _stale_gaps(cov: dict, surface: dict | None, stale: object, scored: set[str]
                 records.append(_unchecked_star_gap(
                     name, through, doc, [s for s in mapped if (cited_path(s["file"]), s["statement"]) not in given]))
                 continue
+        if item.get("reason") == "unchecked" or ("." in name and item.get("reason") == "defined"):
+            # no reason to remove it: the source declares it, in a base of its class too, or no script could tell
+            declared = item.get("defined_at")
+            still = (f"the source still declares it at `{declared}`" if isinstance(declared, str) else
+                     f"the source may still declare it{f' (`{cited}`)' if isinstance(cited, str) and cited else ''}")
+            records.append(_gap(
+                "Medium", "stale-documentation", f"Stale documentation: {name}", doc or "SKILL.md",
+                f"Check `{name}` against the source and correct its documentation at {doc or 'SKILL.md'} only where "
+                f"it differs: {still}, so do not remove it for this gap alone.",
+                issue=f"{_documents(doc, name)}, which the enumerated source API surface lacks, though {still}",
+                export=name))
+            continue
         records.append(_gap(
             "Medium", "stale-documentation", f"Stale documentation: {name}", doc or "SKILL.md",
             f"Check `{name}` against the source and update or remove its documentation at "

@@ -1108,6 +1108,35 @@ class TestCoverageAdapter:
                                          "at references/connectors.md:3: the enumerated source surface does not "
                                          "export it.")
 
+    @pytest.mark.parametrize("name, item, still", [
+        # a member of a class whose base the lookup does not read, one a base declares, one another class's line clears
+        ("App.get", {"reason": "unchecked", "source": "pkg/app.py:4"}, "the source may still declare it (`pkg/app.py:4`)"),
+        ("App.update", {"reason": "defined", "source": "pkg/app.py:4", "defined_at": "pkg/base.py:2"},
+         "the source still declares it at `pkg/base.py:2`"),
+        ("App.close", {"reason": "defined", "source": "pkg/app.py:4"}, "the source may still declare it (`pkg/app.py:4`)"),
+        # a file no rule reads, with a line and without
+        ("Serve", {"reason": "unchecked", "source": "serve.go:9"}, "the source may still declare it (`serve.go:9`)"),
+        ("Serve", {"reason": "unchecked", "source": None}, "the source may still declare it"),
+    ], ids=["base-unread", "in-a-base", "another-class", "a-go-file", "no-file"])
+    def test_a_name_the_source_declares_or_may_declare_is_never_told_to_go(self, name: str, item: dict, still: str):
+        stale = [{"name": name, "fabricated": False, "defined_at": None, "declared_in": None, "entries": []} | item]
+        [record] = mod.from_coverage({"branch": "enumerated", "missing": [], "stale": [name]}, stale=stale)
+        assert brief([record]) == [("Medium", "stale-documentation", f"Stale documentation: {name}", "SKILL.md", name)]
+        assert record["issue"] == (
+            f"the skill documents `{name}`, which the enumerated source API surface lacks, though {still}")
+        assert record["remediation"] == (
+            f"Check `{name}` against the source and correct its documentation at SKILL.md only where it differs: "
+            f"{still}, so do not remove it for this gap alone.")
+
+    @pytest.mark.parametrize("item", [
+        {"reason": "defined", "source": "pkg/app.py:4"}, {"reason": "no-entry", "source": None}], ids=["defined", "no-entry"])
+    def test_any_other_stale_name_keeps_its_advice(self, item: dict):
+        stale = [{"name": "run", "fabricated": False, "defined_at": None, "declared_in": None, "entries": []} | item]
+        [record] = mod.from_coverage({"branch": "enumerated", "missing": [], "stale": ["run"]}, stale=stale)
+        assert record["issue"] == "the skill documents `run`, which the enumerated source API surface lacks"
+        assert record["remediation"] == ("Check `run` against the source and update or remove its documentation at "
+                                         "SKILL.md: the enumerated source surface does not export it.")
+
     def test_a_fabricated_names_issue_names_the_line_that_documents_it(self, tmp_path: Path):
         """#923: the issue names the line that writes the name, here in references/, while the Source stays the
         file its provenance cites; without the skill package the issue names no file."""
