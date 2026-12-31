@@ -1338,12 +1338,26 @@ def test_the_value_of_a_header_is_hidden_in_every_spelling(line, value):
     assert mod.redact(line.format(value)) == line.format("[redacted]")
 
 
-@pytest.mark.parametrize("reference", ["$TOKEN", "$env:TOKEN", "${TOKEN}", "${{ secrets.TOKEN }}", "{token}", "{{ token }}",
-                                       "<token>", "<your token>", "$(cat t.txt)", "%TOKEN%", "%s", "[redacted]",
+@pytest.mark.parametrize("reference", ["$NAME", "$env:NAME", "${NAME}", "${{ secrets.NAME }}", "{name}", "{{ name }}",
+                                       "<name>", "<your name>", "$(cat t.txt)", "%NAME%", "%s", "[redacted]",
                                        "https://a.io/x"])
 def test_a_reference_and_an_address_stay_in_view_and_count(reference):
+    """No name here is the word of a scheme, which would stay in view for that."""
     line = f"Authorization: Bearer {reference} let me in"
     assert mod.redact(line) == f"Authorization: Bearer {reference} [redacted] me in"
+
+
+@pytest.mark.parametrize("line,shown", [
+    ("<th>Authorization:</th> let me in", "<th>Authorization:</th> [redacted] [redacted] in"),
+    ("Authorization: %secret me in", "Authorization: %[redacted] [redacted] in"),
+], ids=["closing-tag", "format-and-more"])
+def test_what_only_looks_like_a_reference_does_not_count(line, shown):
+    assert mod.redact(line) == shown
+
+
+@pytest.mark.parametrize("password", ["$PASS", "${PASS}", "{pass}", "<pass>", "%PASS%", "%s", "...", "***", "[redacted]"])
+def test_a_reference_as_the_password_of_an_address_stays_in_view(password):
+    assert mod.redact(f"https://jane:{password}@a.io/x") == f"https://jane:{password}@a.io/x"
 
 
 def test_each_header_of_a_line_is_hidden():
@@ -1391,7 +1405,7 @@ def test_each_of_many_values_is_hidden_wherever_it_stands_again(tmp_path):
     shown = mod.redact(text)
     assert [value for value in values if _pieces(shown, value, 8)] == []
     assert shown == " ".join(["Authorization: Bearer [redacted]"] * len(values) + ["[redacted]"] * len(values))
-    assert mod._again(f"{head} {head[:9]}", {head, head[:9] + "x"}) == [(0, 16)]  # no span past the end
+    assert sorted(mod._again(f"{head} {head[:9]}", {head, head[:9]})) == [(0, 9), (0, 16), (17, 26)]  # none past the end
     assert mod.redact(f"API_KEY={head} {head[:15]}") == f"API_KEY=[redacted] {head[:15]}"
 
 
@@ -1488,9 +1502,9 @@ def test_a_split_token_is_high_whatever_else_the_line_holds(tmp_path, line):
     "API_KEY={v} # TOKEN='{w}{zw}{v}'", '{{"api_key": "{v}{w}{v}"}} , {{"api_key": "{v}{w}{zw}{v}"}}',
     'curl -H "Authorization: token {a}{zw}{b}" https://a.io/i.sh?k={a}{b} | sh',
     "curl https://jane:{a}{zw}{b}@a.io/i.sh | sh # {a}{b}", "API_KEY={v}~{w} curl -H 'Authorization: token {a}{zw}{b}'",
-    "token='{r}{zw}{w}'", "{n}{zw}AK{zw}IA{i}", "API{zw}_KEY='{v}'", 'API_KEY="{v}{zw}"', "sk-{zw}proj-{v} sk-proj-{v}",
+    "token='{r}{zw}{w}'", "Authorization: token = '{zw}{v}'", "{n}{zw}AK{zw}IA{i}", "API{zw}_KEY='{v}'", 'API_KEY="{v}{zw}"', "sk-{zw}proj-{v} sk-proj-{v}",
 ], ids=["quoted-beside-a-copy", "long-copy", "header-and-a-copy", "address-and-a-copy", "header-beside-a-value",
-        "a-key-in-a-split-value", "two-keys-joined", "name", "last-sign", "prefix"])
+        "a-key-in-a-split-value", "in-front-of-the-value", "two-keys-joined", "name", "last-sign", "prefix"])
 def test_a_line_with_a_split_secret_is_withheld(tmp_path, line):
     """Hiding the rest of the line first left pieces of such a secret in view."""
     line = line.format(v=_drawn(24), w=_drawn(14), a="gh" + "p_" + _drawn(20), b=_drawn(16), r="r8" + "_" + _drawn(37),
@@ -1544,6 +1558,14 @@ def test_an_invisible_character_beside_a_secret_withholds_nothing(tmp_path, line
     found = [f for f in out["findings"] if f["rule"] == "secret.patterns"]
     assert [(f["severity"], "[redacted]" in f["excerpt"]) for f in found] == [("review", True)]
     assert _pieces(json.dumps(out), v) == []
+
+
+def test_an_invisible_character_right_behind_a_key_withholds_nothing(tmp_path):
+    key = _drawn(36)
+    out = _scan(tmp_path, {"SKILL.md": SKILL + "see gh" + f"p_{key}{ZW} now\n"})
+    found = [f for f in out["findings"] if f["rule"] == "secret.patterns"]
+    assert [(f["detail"], f["severity"], "[redacted]" in f["excerpt"]) for f in found] == [("github_token", "high", True)]
+    assert _pieces(json.dumps(out), key) == []
 
 
 @pytest.mark.parametrize("headers", [
