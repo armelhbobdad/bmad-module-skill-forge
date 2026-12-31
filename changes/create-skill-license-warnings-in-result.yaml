@@ -1,4 +1,5 @@
 type: fixed
 scope: skf-create-skill
+prs: [1528]
 summary: |
   Create Skill wrote the warnings about the upstream license of copied scripts and assets into the evidence report only, so a headless run, a pipeline or a `--batch` run did not get them on the result line. `SKF_CREATE_SKILL_RESULT_JSON` now lists them in `warnings`, as Update Skill's result does: `upstream-license: ...` when a copied file has no license or notice file in its source, and `upstream-license-not-shipped: ...` when the license could not be looked up. They are notes: the status, the exit code and the package stay the same. You have nothing to do.

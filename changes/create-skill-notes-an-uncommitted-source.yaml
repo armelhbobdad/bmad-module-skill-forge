@@ -1,4 +1,5 @@
 type: fixed
 scope: skf-create-skill
+prs: [1528]
 summary: |
   Create Skill reads a local source folder as it stands and records the commit its git repository is on, but it did not say when the two differ, so a cited line could be missing at the recorded commit. When a source file the skill was made from was changed or added and not committed, the evidence report and `warnings` in `SKF_CREATE_SKILL_RESULT_JSON` now have a `source-not-committed: ...` line that names up to three such files. The same line appears for a folder that git does not track inside another repository, which gets the commit of that repository. It is a note: the status, the exit code and the skill stay the same, and a folder without such changes gets no line. To record a commit that holds the files, commit them and build the skill again.
