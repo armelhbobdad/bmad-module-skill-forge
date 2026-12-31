@@ -4019,6 +4019,10 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
                         (extract, "The Quick-tier source is read through `gh_bridge`"),
                         (extract, "its `source_ref` is `HEAD`"), (texts[f"{shared}extraction-patterns.md"], "`gh_bridge.read_file(github_repo, path, source_ref)`"),
                         (capture, '- **Local path:** `git -C "{source_root}" rev-parse HEAD`, if the path is a git repo'),
+                        # Step 6 says when a file the skill used is not in that commit as it was read.
+                        (create["skills/skf-create-skill/references/validate.md"], "    --check-commit \\\n"),
+                        (create["skills/skf-create-skill/references/validate.md"], "one line that starts with `source-not-committed:`"),
+                        (texts[f"{scripts}skf-verify-provenance-completeness.py"], 'return [f"source-not-committed: {len(changed)}'),
                         (capture, "- **Quick tier, source on github.com:** `gh api"),
                         (capture, "(not a git repo, API unavailable), set `source_commit: null`"),
                         *((texts[f"{shared}skill-sections.md"], f"[{tag}:") for tag in ("AST", "SRC", "EXT"))):
@@ -4050,8 +4054,8 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
                   f"it has no provenance map and no citations for its exports, and its `source_commit` {ref_only}",
                   "- **A stack skill:** its `metadata.json` names no repository and no commit.",
                   "- **A skill built from any other local folder:**",
-                  "`source_commit` is the commit its git repository was on, or `null` outside git. Changes you had not committed are read too, "
-                  "and nothing marks them as uncommitted. A folder that git ignores, unless it is a git repository of its own, gets the "
+                  "`source_commit` is the commit its git repository was on, or `null` outside git. Changes you had not committed are read too; "
+                  "when a file the skill cites holds some, Create Skill's evidence report says so, and Update Skill's does not. A folder that git ignores, unless it is a git repository of its own, gets the "
                   "commit of the project around it, which holds none of its files.",
                   "- **A skill built from a repository that Create Skill did not clone:** its files were read from GitHub one by one. At Quick tier, they "
                   "come from the default branch, and `source_commit` is the commit GitHub gave for that branch, if it gave one. After a failed clone, they "
@@ -4075,7 +4079,9 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
             "resolved none | `null`",),
         "Create Skill, from a local folder": (
             "which `source_repo` names | The commit the folder's git repository was on, or `null` outside git.",
-            "does not check for uncommitted changes", "A folder that git ignores inside your project, unless it is a git repository of its own, gets your project's commit, which holds "
+            "so a cited line can come from an edit or a file that no commit holds. When that is so, the evidence report has a "
+            "`source-not-committed` line under Remaining Warnings that names up to three such files. A file in a git submodule "
+            "or behind a symbolic link is not checked, nor is one that git rewrites at checkout, as Git LFS does.", "A folder that git ignores inside your project, unless it is a git repository of its own, gets your project's commit, which holds "
             "none of its files"),
         "Create Skill, docs only": ("(`[EXT:...]`) | `null`",),
         "Stack Skill, from your project's code": (
@@ -4092,7 +4098,7 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
     why = _slice(_read(DOCS / "why-skf.md"), "## How you check a citation", "\n## ")
     for token in (f"no provenance map and no citations for its exports, and its `source_commit` {ref_only}",
                   "A stack skill (SS) records no repository and no commit in its `metadata.json`",
-                  "`source_commit` is `null` outside git, and nothing marks a change you had not committed as uncommitted.",
+                  "`source_commit` is `null` outside git, and only Create Skill's evidence report says when a cited file held changes you had not committed.",
                   "the commit Create Skill recorded for it (`source_commit`)",
                   "When Create Skill did not clone the repository, it read the files from GitHub one by one. At Quick tier, they come from the default "
                   "branch, and `source_commit` is the commit GitHub gave for that branch, if it gave one. After a failed clone, they come from the ref Create "

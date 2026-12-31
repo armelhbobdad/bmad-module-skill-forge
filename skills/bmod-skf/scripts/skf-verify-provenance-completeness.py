@@ -384,8 +384,15 @@ Subcommands:
           "node_kind_findings_count": <int>,
           # the two below appear with --imports only
           "use_check": "checked" | "skipped-no-source-root" | "skipped: <why>",
-          "uses_count": <int>          # entries that use their library there
-        }
+          "uses_count": <int>,         # entries that use their library there
+          # --check-commit only
+          "commit_check": "checked" | "skipped-no-source-root"
+                          | "skipped-no-commit" | "skipped-git-cannot-read"
+        },
+        "warnings": ["source-not-committed: ..."]  # --check-commit only:
+                       # none, or one note that `source_commit` does not hold
+                       # the source files as they are. It moves neither
+                       # `status` nor the exit code.
       }
 
     `missing` / `orphaned` are sorted, deduplicated public names.
@@ -1017,6 +1024,7 @@ import bisect
 import builtins
 import copy
 import enum
+import hashlib
 import importlib.util
 import io
 import itertools
@@ -1150,6 +1158,12 @@ SOURCE_ROOT_HELPER = "skf-source-root.py"
 STACK_RULES_HELPER = "skf-render-stack-metadata.py"
 # classify-stale's `--brief`: a skill brief's YAML and scope glob rules
 BRIEF_RESOLVER_HELPER = "skf-resolve-authoritative-files.py"
+# verify --check-commit: its git calls, with no hooks and no git location variables
+SOURCE_TREE_HELPER = "skf-source-tree.py"
+COMMIT_LIST_TIMEOUT_SEC = 20
+COMMIT_NOTE_FILES = 3  # how many files the note names
+# What makes git write another text into the folder than the commit holds, beside the line ends _is_blob knows
+CHECKOUT_ATTRIBUTES = ("ident", "working-tree-encoding", "filter")
 ATOMIC_WRITE_TIMEOUT_SEC = 60
 
 
@@ -6177,6 +6191,114 @@ def _cited_uses(
         return set(), None, f"skipped: {' '.join(why.split())}"
 
 
+def _commit_git(source_root: Path, *args: str, **more) -> bytes | None:
+    """What a git call of --check-commit prints, called as skf-source-tree.py calls git. None when git cannot say.
+
+    It starts no hook, filter or file monitor of the repository, as `git status` would, and fetches nothing a partial
+    clone lacks.
+    """
+    try:
+        git = _load_sibling_module(SOURCE_TREE_HELPER, "skf_source_tree")._git
+    except ImportError:
+        return None
+    done = git(source_root, *args, timeout=COMMIT_LIST_TIMEOUT_SEC, env={"GIT_NO_LAZY_FETCH": "1"}, **more)
+    return None if done is None or done[0] != 0 else done[1]
+
+
+def _files_of_commit(source_root: Path, commit: str) -> dict[str, tuple[str, str]] | None:
+    """What `commit` holds below `source_root`: {path: (mode, object id)}. None when git cannot say."""
+    listed = _commit_git(source_root, "ls-tree", "-r", "-z", commit)
+    if listed is None:
+        return None
+    held = {}
+    for record in listed.split(b"\0"):
+        head, tab, name = record.partition(b"\t")
+        if tab:
+            mode, _, object_id = head.decode("ascii").split()
+            held[name.decode("utf-8", "surrogateescape")] = (mode, object_id)
+    return held
+
+
+def _rewritten_at_checkout(source_root: Path, paths: list[str]) -> set[str] | None:
+    """Those of `paths` that a git attribute has git write otherwise than the commit holds them (`$Id$` filled in,
+    another encoding, a filter such as Git LFS), so their bytes say nothing about a change. None when git cannot say.
+
+    `check-attr` reads the attributes and starts no filter. It reads the index too, for which git would start the
+    repository's `core.fsmonitor`: the empty value turns that off.
+    """
+    if not paths:
+        return set()
+    told = _commit_git(source_root, "-c", "core.fsmonitor=", "check-attr", "-z", "--stdin", *CHECKOUT_ATTRIBUTES,
+                       given="".join(f"{path}\0" for path in paths).encode("utf-8", "surrogateescape"))
+    if told is None:
+        return None
+    fields = told.decode("utf-8", "surrogateescape").split("\0")
+    return {path for path, value in zip(fields[::3], fields[2::3]) if value not in ("unspecified", "unset")}
+
+
+def _is_blob(data: bytes, object_id: str) -> bool:
+    """True when `object_id` names `data`, or `data` with the line ends a Windows checkout gives it."""
+    kind = "sha256" if len(object_id) == 64 else "sha1"
+    return any(
+        hashlib.new(kind, b"blob %d\0" % len(text) + text, usedforsecurity=False).hexdigest() == object_id
+        for text in (data, data.replace(b"\r\n", b"\n"))
+    )
+
+
+def check_commit(
+    metadata: dict, prov: dict, source_root: Path | None, skill_dir: Path | None = None
+) -> tuple[list[str], str]:
+    """The note that metadata.json's `source_commit` does not hold the source files as they are, and `commit_check`.
+
+    A local folder is read as it stands, while the commit is the HEAD of the repository around it. The files are
+    those of the map's `entries` and `file_entries` and those the skill's own text cites. Left out are one inside a
+    submodule or behind a symlink, since the commit does not list it, and one git rewrites at checkout.
+
+    A limit: paths are compared letter by letter. A file or a source folder renamed by letter case alone, or a name
+    that an old macOS volume writes in another Unicode form, counts as one the commit does not hold.
+    """
+    if source_root is None:
+        return [], "skipped-no-source-root"
+    commit = metadata.get("source_commit")
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{7,64}", commit):
+        return [], "skipped-no-commit"
+    held = _files_of_commit(source_root, commit)
+    if held is None:
+        return [], "skipped-git-cannot-read"
+    used = [_entry_file(item) for key in ("entries", "file_entries") for item in _dict_items(prov.get(key))]
+    if skill_dir is not None:
+        used += [citation["cited_file"] for citation in scan_skill_citations(skill_dir)]
+    checked, changed = 0, []
+    for parts in sorted({parts for path in used if path is not None and (parts := _cited_parts(path))}):
+        path = "/".join(parts)
+        above = [held.get("/".join(parts[:end]), ("", ""))[0] for end in range(1, len(parts) + 1)]
+        if any(mode in ("120000", "160000") for mode in above):
+            continue
+        try:
+            data = (source_root / path).read_bytes()
+        except (OSError, ValueError):
+            continue
+        checked += 1
+        if path not in held or not _is_blob(data, held[path][1]):
+            changed.append(path)
+    rewritten = _rewritten_at_checkout(source_root, [path for path in changed if path in held])
+    if rewritten is None:
+        return [], "skipped-git-cannot-read"
+    changed = [path for path in changed if path not in rewritten]
+    checked -= len(rewritten)
+    if not changed:
+        return [], "checked"
+    if not held:
+        return [f"source-not-committed: metadata.json records commit {commit[:12]}, the one of the repository around "
+                "the source folder, which holds no file of that folder. No cited line can be found at that commit."
+                ], "checked"
+    names = ["".join(char if char.isprintable() else "?" for char in path) for path in changed[:COMMIT_NOTE_FILES]]
+    more = len(changed) - len(names)
+    return [f"source-not-committed: {len(changed)} of the {checked} source files this skill was made from are not in "
+            f"commit {commit[:12]}, which metadata.json records, as they were read: {', '.join(names)}"
+            f"{f' and {more} more' if more else ''}. A line cited from them can be missing at that commit."], "checked"
+
+
 class _InheritedMembers:
     """The entries of a member at the line of a class that inherits it, for
     `verify`, by classify-stale's lookup (`_DeclarationLookup.member`)."""
@@ -6225,6 +6347,7 @@ def verify(
     skill_dir: Path | None = None,
     check_kinds: bool = False,
     imports_file: str | None = None,
+    with_commit: bool = False,
 ) -> dict:
     """Compute the completeness / orphan / stale / citation / node-kind
     report. `imports_file` (verify --imports) lets a line of a file that
@@ -6387,6 +6510,8 @@ def verify(
         **kind_summary,
         **use_summary,
     }
+    if with_commit:
+        result["warnings"], result["summary"]["commit_check"] = check_commit(metadata, prov, source_root, skill_dir)
     return result
 
 
@@ -7238,7 +7363,8 @@ def _cmd_verify(args: argparse.Namespace) -> int:
 
     try:
         result = verify(
-            metadata, prov, source_root, skill_dir, args.check_node_kinds, args.imports
+            metadata, prov, source_root, skill_dir, args.check_node_kinds, args.imports,
+            args.check_commit,
         )
     except Exception as exc:  # noqa: BLE001 - exit 2, never read as findings
         return _unexpected("verification", exc)
@@ -7663,6 +7789,15 @@ def _build_parser() -> argparse.ArgumentParser:
             "ask the ast-grep CLI whether each ast-grep entry's ast_node_type "
             "is a node kind of its file's language; skipped when ast-grep is "
             "not found."
+        ),
+    )
+    p.add_argument(
+        "--check-commit",
+        action="store_true",
+        help=(
+            "note in `warnings` when metadata.json's source_commit does not "
+            "hold the source files as they are; changes neither the status "
+            "nor the exit code."
         ),
     )
     p.add_argument(
