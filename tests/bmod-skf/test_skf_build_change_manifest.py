@@ -5788,12 +5788,13 @@ class TestANameAPackageStarPassesOn:
                               check=True, capture_output=True, text=True).stdout.strip()
 
     def _unchecked(self, tmp_path: Path, after: str, entry: dict, *, known: bool = True, new: str = "src/spy.ts",
-                   root: str = "repo") -> tuple[list, list]:
-        """(gaps, unchecked) for one map entry of src/spy.ts, written at BEFORE's commit, when the file holds `after`."""
+                   root: str = "repo", before: str = BEFORE) -> tuple[list, list]:
+        """(gaps, unchecked) for one map entry of src/spy.ts, written at `before`'s commit, when the file holds
+        `after`."""
         repo, src = tmp_path / "repo", tmp_path / root
         (src / "src").mkdir(parents=True)
         self._git(repo, "init", "-q")
-        (src / "src" / "spy.ts").write_bytes(self.BEFORE.encode("utf-8"))
+        (src / "src" / "spy.ts").write_bytes(before.encode("utf-8"))
         self._git(repo, "add", "-A")
         self._git(repo, "commit", "-qm", "before")
         commit = self._git(repo, "rev-parse", "HEAD")
@@ -5820,6 +5821,13 @@ class TestANameAPackageStarPassesOn:
         assert self._unchecked(tmp_path, self.AFTER, {"export_name": "Mocked", "source_line": line}, known=known) == (
             [], [{"name": "Mocked", "file": "src/spy.ts", "export_type": "type", "passed_on": self.LINE}])
 
+    @pytest.mark.parametrize("before, after", [
+        (BEFORE, AFTER + "export * from 'other';\n"), (BEFORE.replace("  type Mocked", "type Mocked"), AFTER),
+    ], ids=["the-first-of-two-stars", "an-import-list-at-column-0-declares-nothing"])
+    def test_the_line_named_and_what_an_import_list_says(self, tmp_path: Path, before: str, after: str) -> None:
+        _, [item] = self._unchecked(tmp_path, after, {"export_name": "Mocked", "source_line": 2}, before=before)
+        assert (item["name"], item["passed_on"]) == ("Mocked", self.LINE)
+
     def test_a_moved_file_and_a_source_folder_below_the_repository(self, tmp_path: Path) -> None:
         entry = {"export_name": "Mocked", "source_line": 5}
         assert self._unchecked(tmp_path / "1", self.AFTER, entry, new="src/kept.ts")[1] == [
@@ -5837,14 +5845,23 @@ class TestANameAPackageStarPassesOn:
         (AFTER.replace("export type * from '@vitest/spy'", "export type * from './spy-types'"),
          {"export_name": "Mocked", "source_line": 5}, True),
         (AFTER, {"export_name": "helpers", "source_line": 1, "export_type": "module"}, True),
-    ], ids=["declared-before", "matched-by-the-runner", "star-gone", "relative-star", "module"])
+        (AFTER + "export class Box {}\n", {"export_name": "Box.gone", "source_line": 11, "export_type": "method"}, False),
+    ], ids=["declared-before", "matched-by-the-runner", "star-gone", "relative-star", "module", "member"])
     def test_a_name_the_file_dropped_still_reads_as_deleted(self, tmp_path: Path, after: str, entry: dict,
                                                             known: bool) -> None:
         assert self._unchecked(tmp_path, after, entry, known=known) == ([], [])
 
-    def test_a_name_the_runner_holds_under_its_target_is_not_listed(self, tmp_path: Path) -> None:
-        entry = {"export_name": "_fn", "source_line": 8, "reexported_as": "fn"}
-        assert self._unchecked(tmp_path, self.AFTER, entry) == ([], [])
+    @pytest.mark.parametrize("entry", [{"export_name": "_fn", "reexported_as": "fn"}, {"export_name": "fn"}],
+                             ids=["under-its-target", "under-its-name"])
+    def test_a_name_the_runner_holds_is_not_listed(self, tmp_path: Path, entry: dict) -> None:
+        assert self._unchecked(tmp_path, self.AFTER, {**entry, "source_line": 8}, known=False) == ([], [])
+
+    def test_a_python_file_passes_no_name_on(self, tmp_path: Path) -> None:
+        (tmp_path / "a.py").write_bytes(b"x = 1\nexport * from 'x'\n")
+        entry = {"export_name": "gone", "export_type": "function", "source_file": "a.py", "source_line": 1,
+                 "extraction_method": "source-read"}
+        assert mod.baseline_gaps({"entries": [entry]}, {"exports": []}, ["a.py"], tmp_path,
+                                 mod._baseline_verifier()) == {"gaps": [], "unchecked": []}
 
 
 class TestAnInheritedMemberKeepsItsLine:
