@@ -3246,7 +3246,7 @@ def test_a_root_or_no_home_folder_shortens_nothing(monkeypatch, home):
     module = ntpath if home == "C:\\" else posixpath
     monkeypatch.setattr(module, "expanduser", lambda _path: home)
     monkeypatch.setattr(module, "realpath", lambda path, **_: path)
-    text = "/etc/x ~/y C:\\Users\\jane"
+    text = "/etc/x ~/y /~/z a / b C:\\Users\\jane C:\\ or \\"
     assert mod._without_folders(text, None, module) == text == mod._without_folders(text, home, module)
 
 

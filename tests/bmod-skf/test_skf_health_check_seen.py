@@ -3164,9 +3164,11 @@ class TestCheckDraft:
         ("C:\\Users\\john_doe", "C:\\Users\\john\\_doe\\x.md"), ("C:\\Users\\john_doe", "c:/users/John\\_Doe/x.md"),
         ("C:\\Users\\john_doe", "C:\\\\Users\\\\john\\_doe"), ("C:\\Users\\john_doe", "/c/Users/john\\_doe"),
         ("C:\\Users\\_john", "C:\\Users\\_john\\x"), ("C:\\Users\\_john", "C:\\\\Users\\\\\\_john"),
-        ("C:\\Users\\John Doe", "/c/Users/John\\ Doe/x"), ("C:\\Users\\John Doe", "C:\\Users\\John\\ Doe")],
+        ("C:\\Users\\John Doe", "/c/Users/John\\ Doe/x"), ("C:\\Users\\John Doe", "C:\\Users\\John\\ Doe"),
+        ("C:\\Users\\_ren\u00e9", "C:\\Users\\_ren\\xe9\\x"), ("\\\\srv\\john_doe", "\\\\srv\\john\\_doe\\x")],
         ids=["backslashes", "slashes-another-case", "doubled", "git-bash", "a-separator-before-a-sign", "all-escaped",
-             "shell-blank", "blank-with-backslashes"])
+             "shell-blank", "blank-with-backslashes", "a-separator-before-a-sign-and-a-code",
+             "share"])
     def test_a_windows_home_with_a_backslash_before_a_sign_is_found(self, tmp_path, windows, monkeypatch, home, text):
         monkeypatch.setattr(windows.Path, "home", staticmethod(lambda: home))
         with pytest.raises(windows.UsageError, match="holds the home folder"):
