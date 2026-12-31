@@ -63,8 +63,8 @@ def test_step_7_records_the_license_warnings():
     assert "record it as §4b records a skipped scan, from `{run_dir}/license-warning.txt`, and continue to §4." in unread
     scan = _section(GENERATE, "**A skipped scan goes to the run log too**", "\n\n")
     assert "with a file write, never `echo`" in scan and '--warning "$(cat "{run_dir}/security-warning.txt")"' in scan
-    # The evidence report keeps them.
-    assert "keep them for §4b, which writes them into the evidence report" in section
+    # The user sees them, and the evidence report keeps them.
+    assert "Display each of its `warnings` and keep them for §4b, which writes them into the evidence report" in section
 
 
 def test_the_license_warnings_reach_the_run_log(tmp_path):
@@ -92,11 +92,12 @@ def test_step_6_notes_what_the_recorded_commit_does_not_hold():
     assert "    --check-commit \\\n" in call[:call.index("```")]
     [note] = [line for line in section.splitlines() if line.startswith("**The recorded commit.**")]
     assert "add it to the evidence report's Remaining Warnings" in note
-    assert f"record it once with `{RECORD}{VERIFY_JSON}`" in note
+    assert f"record it with `{RECORD}{VERIFY_JSON}`. The second run repeats it: record nothing from that one." in note
     assert "It is a note only: it changes neither the `Provenance lines` result nor anything else." in note
     assert section.rstrip().endswith("This section never halts.")
-    # It reads the last run's JSON, so it stands after the fixes and the second run.
-    assert section.index("Fix the findings that have one answer") < section.index(note)
+    # The second run removes the first run's JSON and can leave none, so the note is recorded before the fixes.
+    assert "this first run's `warnings` hold one line" in note and "Before any fix, display it" in note
+    assert section.index("When no JSON is there after the call") < section.index(note) < section.index("Fix the findings that have one answer")
 
 
 @pytest.mark.parametrize("changed", [False, True])

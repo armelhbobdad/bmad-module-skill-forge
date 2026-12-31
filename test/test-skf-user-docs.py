@@ -4078,7 +4078,8 @@ def test_the_docs_say_which_workflows_record_a_commit_sha():
         "Create Skill, from a local folder": (
             "which `source_repo` names | The commit the folder's git repository was on, or `null` outside git.",
             "so a cited line can come from an edit or a file that no commit holds. When that is so, the evidence report has a "
-            "`source-not-committed` line under Remaining Warnings that names such files.", "A folder that git ignores inside your project, unless it is a git repository of its own, gets your project's commit, which holds "
+            "`source-not-committed` line under Remaining Warnings that names up to three such files. A file in a git submodule "
+            "or behind a symbolic link is not checked, nor is one that git rewrites at checkout, as Git LFS does.", "A folder that git ignores inside your project, unless it is a git repository of its own, gets your project's commit, which holds "
             "none of its files"),
         "Create Skill, docs only": ("(`[EXT:...]`) | `null`",),
         "Stack Skill, from your project's code": (

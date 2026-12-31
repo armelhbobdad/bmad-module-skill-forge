@@ -1109,10 +1109,12 @@ SOURCE_ROOT_HELPER = "skf-source-root.py"
 STACK_RULES_HELPER = "skf-render-stack-metadata.py"
 # classify-stale's `--brief`: a skill brief's YAML and scope glob rules
 BRIEF_RESOLVER_HELPER = "skf-resolve-authoritative-files.py"
-# verify --check-commit: its git call, with no hooks and no git location variables
+# verify --check-commit: its git calls, with no hooks and no git location variables
 SOURCE_TREE_HELPER = "skf-source-tree.py"
 COMMIT_LIST_TIMEOUT_SEC = 20
 COMMIT_NOTE_FILES = 3  # how many files the note names
+# What makes git write another text into the folder than the commit holds, beside the line ends _is_blob knows
+CHECKOUT_ATTRIBUTES = ("ident", "working-tree-encoding", "filter")
 ATOMIC_WRITE_TIMEOUT_SEC = 60
 
 
@@ -5625,28 +5627,49 @@ def _cited_uses(
         return set(), None, f"skipped: {' '.join(why.split())}"
 
 
-def _files_of_commit(source_root: Path, commit: str) -> dict[str, tuple[str, str]] | None:
-    """What `commit` holds below `source_root`: {path: (mode, object id)}. None when git cannot say.
+def _commit_git(source_root: Path, *args: str, **more) -> bytes | None:
+    """What a git call of --check-commit prints, called as skf-source-tree.py calls git. None when git cannot say.
 
-    One `ls-tree`, called as skf-source-tree.py calls git. It reads the commit alone, never the index or a file of
-    the folder, so it starts no hook, filter or file monitor of the repository; `git status` would. It fetches
-    nothing a partial clone lacks.
+    It starts no hook, filter or file monitor of the repository, as `git status` would, and fetches nothing a partial
+    clone lacks.
     """
     try:
         git = _load_sibling_module(SOURCE_TREE_HELPER, "skf_source_tree")._git
     except ImportError:
         return None
-    listed = git(source_root, "ls-tree", "-r", "-z", commit, timeout=COMMIT_LIST_TIMEOUT_SEC,
-                 env={"GIT_NO_LAZY_FETCH": "1"})
-    if listed is None or listed[0] != 0:
+    done = git(source_root, *args, timeout=COMMIT_LIST_TIMEOUT_SEC, env={"GIT_NO_LAZY_FETCH": "1"}, **more)
+    return None if done is None or done[0] != 0 else done[1]
+
+
+def _files_of_commit(source_root: Path, commit: str) -> dict[str, tuple[str, str]] | None:
+    """What `commit` holds below `source_root`: {path: (mode, object id)}. None when git cannot say."""
+    listed = _commit_git(source_root, "ls-tree", "-r", "-z", commit)
+    if listed is None:
         return None
     held = {}
-    for record in listed[1].split(b"\0"):
+    for record in listed.split(b"\0"):
         head, tab, name = record.partition(b"\t")
         if tab:
             mode, _, object_id = head.decode("ascii").split()
             held[name.decode("utf-8", "surrogateescape")] = (mode, object_id)
     return held
+
+
+def _rewritten_at_checkout(source_root: Path, paths: list[str]) -> set[str] | None:
+    """Those of `paths` that a git attribute has git write otherwise than the commit holds them (`$Id$` filled in,
+    another encoding, a filter such as Git LFS), so their bytes say nothing about a change. None when git cannot say.
+
+    `check-attr` reads the attributes and starts no filter. It reads the index too, for which git would start the
+    repository's `core.fsmonitor`: the empty value turns that off.
+    """
+    if not paths:
+        return set()
+    told = _commit_git(source_root, "-c", "core.fsmonitor=", "check-attr", "-z", "--stdin", *CHECKOUT_ATTRIBUTES,
+                       given="".join(f"{path}\0" for path in paths).encode("utf-8", "surrogateescape"))
+    if told is None:
+        return None
+    fields = told.decode("utf-8", "surrogateescape").split("\0")
+    return {path for path, value in zip(fields[::3], fields[2::3]) if value not in ("unspecified", "unset")}
 
 
 def _is_blob(data: bytes, object_id: str) -> bool:
@@ -5658,12 +5681,17 @@ def _is_blob(data: bytes, object_id: str) -> bool:
     )
 
 
-def check_commit(metadata: dict, prov: dict, source_root: Path | None) -> tuple[list[str], str]:
+def check_commit(
+    metadata: dict, prov: dict, source_root: Path | None, skill_dir: Path | None = None
+) -> tuple[list[str], str]:
     """The note that metadata.json's `source_commit` does not hold the source files as they are, and `commit_check`.
 
     A local folder is read as it stands, while the commit is the HEAD of the repository around it. The files are
-    those of the map's `entries` and `file_entries`. One inside a submodule or behind a symlink is left out, since
-    the commit does not list it.
+    those of the map's `entries` and `file_entries` and those the skill's own text cites. Left out are one inside a
+    submodule or behind a symlink, since the commit does not list it, and one git rewrites at checkout.
+
+    A limit: paths are compared letter by letter. A file or a source folder renamed by letter case alone, or a name
+    that an old macOS volume writes in another Unicode form, counts as one the commit does not hold.
     """
     if source_root is None:
         return [], "skipped-no-source-root"
@@ -5673,17 +5701,14 @@ def check_commit(metadata: dict, prov: dict, source_root: Path | None) -> tuple[
     held = _files_of_commit(source_root, commit)
     if held is None:
         return [], "skipped-git-cannot-read"
-    recorded = {
-        normalize_path(path)
-        for key in ("entries", "file_entries")
-        for path in map(_entry_file, _dict_items(prov.get(key)))
-        if path is not None
-    }
+    used = [_entry_file(item) for key in ("entries", "file_entries") for item in _dict_items(prov.get(key))]
+    if skill_dir is not None:
+        used += [citation["cited_file"] for citation in scan_skill_citations(skill_dir)]
     checked, changed = 0, []
-    for path in sorted(recorded):
-        parts = path.split("/")
+    for parts in sorted({parts for path in used if path is not None and (parts := _cited_parts(path))}):
+        path = "/".join(parts)
         above = [held.get("/".join(parts[:end]), ("", ""))[0] for end in range(1, len(parts) + 1)]
-        if ".." in parts or any(mode in ("120000", "160000") for mode in above):
+        if any(mode in ("120000", "160000") for mode in above):
             continue
         try:
             data = (source_root / path).read_bytes()
@@ -5692,6 +5717,11 @@ def check_commit(metadata: dict, prov: dict, source_root: Path | None) -> tuple[
         checked += 1
         if path not in held or not _is_blob(data, held[path][1]):
             changed.append(path)
+    rewritten = _rewritten_at_checkout(source_root, [path for path in changed if path in held])
+    if rewritten is None:
+        return [], "skipped-git-cannot-read"
+    changed = [path for path in changed if path not in rewritten]
+    checked -= len(rewritten)
     if not changed:
         return [], "checked"
     if not held:
@@ -5869,7 +5899,7 @@ def verify(
         **use_summary,
     }
     if with_commit:
-        result["warnings"], result["summary"]["commit_check"] = check_commit(metadata, prov, source_root)
+        result["warnings"], result["summary"]["commit_check"] = check_commit(metadata, prov, source_root, skill_dir)
     return result
 
 
