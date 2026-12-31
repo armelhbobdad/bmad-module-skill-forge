@@ -6040,13 +6040,17 @@ INHERITED = {
     "py-rebound": (_py_app("try:\n    from .base import Base\nexcept ImportError:\n    Base = make()"), _PY_AT, _unread("Base")),
     "py-package-unread": (_py_app("from requests import Session", "Session"),
                           *[_unread("Session", "requests")] * 2),
+    "py-package-unread-as": (_py_app("from requests import Session as Http", "Http"), *[_unread("Session", "requests")] * 2),
+    "py-not-in-the-package": (_py_app("from . import Gone", "Gone"), *[_unread("Gone", ".")] * 2),
     "py-builtin": (_py_app("", "dict"), _unread("dict"), _unread("dict")),
     "py-call": (_py_app("from .base import make", "make()"), _unread(None), _unread(None)),
     "py-no-file": (_py_app("from .gone import Base"), _unread("Base", ".gone"), _unread("Base", ".gone")),
     "py-no-class": (_py_app("from .other import Base", other="x = 1\n"), _unread("Base", ".other"), _unread("Base", ".other")),
     "py-unparsed": (_py_app("from .base import Base", base="class Base(:\n    def update(self): ...\n"),
                     *[_unread(None, "pkg/base.py")] * 2),
-    "py-circle": (_py_app("from .ring import Base", ring="from .app import Base\n"), None, None),
+    "py-circle": (_py_app("from .ring import Base", ring="from .app import Base\n"), *[_unread("Base")] * 2),
+    "py-named-as-its-import": ({"app.py": "from app import Base\n\n\nclass App(Base):\n    pass\n"},
+                               *[_unread("Base", "app")] * 2),
     "py-no-base": (_py_app("from .base import Base", "object"), None, None),
     "py-other-class": (_py_app("from .base import Other", "Other", base=_PY_BASE + "\n\nclass Other:\n    pass\n"), None, None),
     "py-from-the-package": (_py_app("from . import Base", __init__=_PY_BASE), "pkg/__init__.py:2", None),
@@ -6077,6 +6081,7 @@ INHERITED = {
                              base="export interface Base {\n  update(): void;\n}\n"), _TS_AT, None),
     "ts-package-unread": (_ts_app("import { EventEmitter } from 'events';", "extends EventEmitter"),
                           *[_unread("EventEmitter", "events")] * 2),
+    "ts-default-unread": (_ts_app("import Widget from 'acme';", "extends Widget"), *[_unread("Widget", "acme")] * 2),
     "ts-builtin": (_ts_app("", "extends Error"), _unread("Error"), _unread("Error")),
     "ts-call": (_ts_app("import { mixin } from './base';", "extends mixin(Object)"), _unread(None), _unread(None)),
     "ts-no-file": (_ts_app("import { Base } from './gone';"), _unread("Base", "./gone"), _unread("Base", "./gone")),
@@ -6141,6 +6146,10 @@ PACKAGES = {
                               _unread("Base", "acme.base")),
     "py-named-as-the-standard-library": (_py_app("from enum import Base") | {"lib/enum/__init__.py": _PY_BASE},
                                          _unread("Base", "enum")),
+    "py-a-relative-import-is-no-package": (_py_app("from .gone import Base") | {
+        ".venv/lib/python3.12/site-packages/gone.py": _PY_BASE}, _unread("Base", ".gone")),
+    "ts-a-relative-import-is-no-package": (_ts_app("import { Base } from './gone';") | _package(
+        folder="node_modules", gone=_TS_BASE), _unread("Base", "./gone")),
     "ts-of-the-repository": (_ts_app(_TS_ACME) | _package(src__index=_TS_BASE), "packages/acme/src/index.ts:2"),
     "ts-scoped": (_ts_app("import { Base } from '@acme/ui';") | _package('{"name": "@acme/ui"}', index=_TS_BASE),
                   "packages/acme/index.ts:2"),
@@ -6154,7 +6163,7 @@ PACKAGES = {
                                       "packages/acme/src/base.ts:2"),
     "ts-two-of-one-name": (_ts_app(_TS_ACME) | _package(index=_TS_BASE) | _package(folder="old/acme", index=_TS_BASE),
                            _unread("Base", "acme")),
-    "ts-a-broken-manifest": (_ts_app(_TS_ACME) | {"a/package.json": "{", "b/package.json": "[]", "c/package.json": '{"name": 3}'}
+    "ts-a-broken-manifest": (_ts_app(_TS_ACME) | {"a/package.json": "{", "b/package.json": "[]", "c/package.json": '{"name": ["acme"]}'}
                              | _package(index=_TS_BASE), "packages/acme/index.ts:2"),
     "ts-installed": (_ts_app(_TS_ACME) | _package('{"types": "index.d.ts"}', "node_modules/acme", **{"index.d": _TS_BASE}),
                      "node_modules/acme/index.d.ts:2"),
@@ -6260,12 +6269,22 @@ class TestAnInheritedMember:
         assert self._classified(self._entries(rel, line, "App.update"), src) == {"App.update": _unread("Base", "acme")}
 
     def test_a_class_the_file_imports_is_not_called_a_base(self, tmp_path: Path) -> None:
-        src, _, _ = self._app(tmp_path, _py_app("from requests import Session") | _ts_app(
+        src, _, _ = self._app(tmp_path, _py_app("from requests import Session", ring="from .ring import Ring\n") | _ts_app(
             "import { Client as Http } from 'acme';\nimport Old = require('old');"))
+        assert self._classified(self._entries("pkg/ring.py", 1, "Ring.get"), src) == {"Ring.get": _unread("Ring", None, False)}
         assert self._classified(self._entries("pkg/app.py", 1, "Session.get"), src) == {
             "Session.get": _unread("Session", "requests", False)}
         assert self._classified(self._entries("src/app.ts", 1, "Http.get", "Old.get"), src) == {
             "Http.get": _unread("Client", "acme", False), "Old.get": _unread("Old", None, False)}
+
+    def test_a_circle_of_exports_spoils_no_later_answer(self, tmp_path: Path) -> None:
+        # the first question goes through one.ts to two.ts and back, the second starts at two.ts
+        src, _, _ = self._app(tmp_path, _ts_app("import { Base } from './one';", **{
+            "one": "export * from './two';\nexport * from './base';\n", "two": "export * from './one';\n",
+            "late": "import { Base } from './two';\nexport class Late extends Base {\n}\n"}))
+        prov = {"entries": self._entries("src/app.ts", 3, "App.update", "App.ghost")["entries"]
+                + self._entries("src/late.ts", 2, "Late.update", "Late.ghost")["entries"]}
+        assert self._classified(prov, src) == {"App.update": _TS_AT, "App.ghost": None, "Late.update": _TS_AT, "Late.ghost": None}
 
     def test_a_class_the_file_imports_or_declares_is_both(self, tmp_path: Path) -> None:
         src, rel, line = self._app(tmp_path, _py_app("") | {

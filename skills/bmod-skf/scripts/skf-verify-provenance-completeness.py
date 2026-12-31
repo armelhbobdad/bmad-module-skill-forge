@@ -4587,7 +4587,9 @@ class _DeclarationLookup:
                 break
             self._members.clear()  # an answer found inside a circle holds for this question only
             answer = self._member(parts, tuple(segments[skipped:]))
-            if answer not in (_MEMBER_NO_OWNER, _MEMBER_ASKED):
+            if answer == _MEMBER_ASKED:  # the file imports the class, in a circle that holds none
+                return _Unread(segments[-2], None, base=False)
+            if answer != _MEMBER_NO_OWNER:
                 return None if answer == _MEMBER_GONE else answer
         return None
 
@@ -4600,10 +4602,10 @@ class _DeclarationLookup:
         return self._members[key]
 
     def _find_member(self, parts: tuple[str, ...], path: tuple[str, ...], cited: bool) -> str | _Unread:
-        """The answer for the member a dotted `path` names in one file. A
-        file an import leads to (not `cited`) also answers for the names it
-        only passes on: a TS/JS re-export or default export, and the star
-        imports and exports of both languages."""
+        """The answer for the member a dotted `path` names in one file, the
+        names a Python star import gives it included. A TS/JS file an import
+        leads to (not `cited`) also answers for the names it only passes on:
+        a re-export, a default export and an `export *`."""
         lines, file, cache = self._lines_of(parts), Path(*parts), self._cited_cache
         if lines is None:
             return _MEMBER_NO_OWNER
@@ -4611,7 +4613,7 @@ class _DeclarationLookup:
             line = declared_line(parts, path[0], lines=lines, cache=cache, module_fallback=False)
             return _MEMBER_GONE if line is None else f"{'/'.join(parts)}:{line}"
         where = cache.once(_word_lines, file, lines)
-        if path[0] not in where and (cited or "*" not in where):
+        if path[0] not in where and "*" not in where:
             return _MEMBER_NO_OWNER
         outside: list[str | None] = []
         if _rule_family(parts[-1]) == "python":
@@ -4633,8 +4635,10 @@ class _DeclarationLookup:
                 return f"{'/'.join(parts)}:{answer[0]}"
             answers.append(_MEMBER_GONE)
         for base in outside:
-            answers.append(_Unread(None, None) if base is None else _member_reached(
-                self._member(parts, (*base.split("."), path[-1]), cited=False), base, None))
+            answer = _MEMBER_NO_OWNER if base is None else self._member(
+                parts, (*base.split("."), path[-1]), cited=False)
+            # a base whose imports only go round in a circle is not read either
+            answers.append(_Unread(base, None) if answer in (_MEMBER_NO_OWNER, _MEMBER_ASKED) else answer)
         return _member_answer(answers)
 
     def _files_of(self, parts: tuple[str, ...], module: str) -> list[tuple[str, ...]]:
