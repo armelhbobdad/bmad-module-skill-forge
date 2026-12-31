@@ -13,6 +13,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 import shutil
 import sys
 
@@ -221,7 +222,7 @@ def test_an_address_given_as_a_file_is_named_without_its_login(tmp_path, call, s
     assert SECRET not in out + err
     assert code or word == "context.json"
     said = json.loads(err)["error"] if err else json.loads(out)["errors"][0]["message"]
-    assert "https://files.acme.com/x" in said, said
+    assert "https://files.acme.com/x" in re.sub(r"\\+", "/", said), said  # Windows writes the path with backslashes
 
 
 # --- broken YAML --------------------------------------------------------------
