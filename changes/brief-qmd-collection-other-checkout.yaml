@@ -1,4 +1,5 @@
 type: fixed
 scope: skf-brief-skill
+prs: [1527]
 summary: |
   At Deep tier, Brief Skill no longer takes over a QMD collection that another checkout indexes. QMD keeps one index for the whole machine, and every checkout names a brief's collection alike (`<skill>-brief`), so writing a brief pointed another checkout's collection of that name at this one. Brief Skill now asks first whose folder the collection indexes, as Create Skill does. It leaves another checkout's collection as it is, and the run goes on: the brief is written but not indexed, and a warning names the command that shows the folder. To index the brief, remove the collection once that checkout no longer needs it, then run Brief Skill again.
