@@ -1587,7 +1587,7 @@ def fields_with_a_path_of_this_machine(prov: dict, project_root: str) -> list[st
 
 def _without_folders(text: str, project_root: str | None, pathmod=os.path) -> str:
     """`text` with the project root as `.` and the home folder as `~`, each where a path starts with it: a helper's
-    error names a file in full, and the user commits the report that quotes it. Both of a folder's paths are found, as
+    error names a file in full, and the report that quotes it is shared with others. Both of a folder's paths are found, as
     given and through its links, a name also with the letter codes of JSON, and on Windows in any letter case, with
     either separator, doubled too, and as Git Bash writes its drive (`/c/Users`)."""
     windows = pathmod is ntpath
