@@ -1,0 +1,6 @@
+type: fixed
+scope: skf-create-skill, skf-update-skill, skf-audit-skill, skf-test-skill, skf-brief-skill, skf-analyze-source
+summary: |
+  When a skill brief is not valid YAML, every command of Create Skill, Update Skill, Audit Skill, Test Skill, Brief Skill and Analyze Source that reads it now names the problem and its line, and the line where the part it was reading starts, such as the one with a quote that is not closed. They quoted the text of the line too, which could show a part of the login of an address on the terminal. Test Skill now also takes a brief of SKF 1.x, which ends with a `---`, where it chooses between a skill's commands and its exports: it refused one there and read it everywhere else.
+
+prs: [1521]

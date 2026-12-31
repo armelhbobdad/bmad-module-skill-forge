@@ -33,6 +33,9 @@ step takes a URL from the brief itself: a brief an older release wrote may hold
 a character a shell reads inside quotes, which each printed URL holds
 percent-encoded, as skf-detect-docs.py prints the URLs it finds. A `file://`
 URL is printed as written: it names a file of the user's own by its path.
+Each entry gives its address twice: `url` is the one to fetch, with a login
+that an older brief can hold, and `cite_url` the one to show and to cite,
+without it (without_login of skf-source-root.py, for a page).
 
 CLI:
   uv run skf-derive-assembly-shape.py <path/to/skill-brief.yaml>
@@ -42,7 +45,7 @@ Output (JSON on stdout):
   {
     "assembly_shape": "whole-language-reference" | "standard",
     "gate_signal":    "language-registry" | null,
-    "doc_urls":       [{"url": str, ...the entry's other keys}, ...]
+    "doc_urls":       [{"url": str, ...the entry's other keys, "cite_url": str}, ...]
   }
 
 Exit codes:
@@ -53,6 +56,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import functools
 import importlib.util
 import json
 import re
@@ -84,11 +88,34 @@ def derive_assembly_shape(brief: dict[str, Any]) -> dict[str, Any]:
     return {"assembly_shape": "standard", "gate_signal": None}
 
 
+@functools.cache
+def _addresses():
+    """skf-source-root.py from this folder: its without_login gives the form of an address that a file holds."""
+    spec = importlib.util.spec_from_file_location("skf_source_root", RESOLVER.with_name("skf-source-root.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _without_login(entry: dict[str, Any], url: str) -> dict[str, Any]:
+    """`entry` with the address of its page, `url`, as a file holds it in `cite_url`, and with the login of that address
+    in none of its other texts. Without that helper all up to the last `@` of the address goes, so no page is lost."""
+    given = entry["url"].strip()
+    try:
+        rules = _addresses()
+        cite, known = rules.without_login(url, page=True), (given, rules.without_login(given, page=True))
+        texts = {key: rules.cut(value, known) for key, value in entry.items() if isinstance(value, str)}
+    except Exception:  # noqa: BLE001 - nothing about the form of an address stops the fetch
+        cite, bare = url.rpartition("@")[2], given.rpartition("@")[2]
+        texts = {key: value.replace(given, bare) for key, value in entry.items() if isinstance(value, str)}
+    return {**entry, **texts, "cite_url": cite}
+
+
 def doc_urls(brief: dict[str, Any]) -> list[dict[str, Any]]:
     """The brief's doc_urls entries, each URL as skf-detect-docs.py's
     shell_encoded prints it, but a `file://` one, whose path is read as it
-    is written. An entry that is a bare URL reads as its `url`, and one with
-    no URL is left out."""
+    is written, and its `cite_url` (see _without_login). An entry that is a
+    bare URL reads as its `url`, and one with no URL is left out."""
     entries = brief.get("doc_urls")
     out = []
     for entry in entries if isinstance(entries, list) else []:
@@ -97,7 +124,7 @@ def doc_urls(brief: dict[str, Any]) -> list[dict[str, Any]]:
             url = entry["url"].strip()
             if not url.lower().startswith("file://"):
                 url = _SHELL_READ_RE.sub(lambda m: quote(m.group(), safe=""), url)
-            out.append({**entry, "url": url})
+            out.append({**_without_login(entry, url), "url": url})
     return out
 
 

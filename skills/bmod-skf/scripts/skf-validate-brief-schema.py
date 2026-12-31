@@ -441,9 +441,16 @@ def _shown(brief: dict) -> dict:
     if isinstance(brief.get("description"), str) and isinstance(given, str):
         shown["description"] = rules.cut(brief["description"], (given, clean))
     if isinstance(docs, list):
-        shown["doc_urls"] = [{**each, "url": rules.without_login(each.get("url"), page=True)}
-                             if isinstance(each, dict) else each for each in docs]
+        shown["doc_urls"] = [_shown_page(rules, each) if isinstance(each, dict) else each for each in docs]
     return shown
+
+
+def _shown_page(rules, entry: dict) -> dict:
+    """An entry of doc_urls with the login of its address in none of its texts, such as a label that repeats it."""
+    given = entry.get("url")
+    clean = rules.without_login(given, page=True)
+    texts = {key: rules.cut(value, (given, clean)) for key, value in entry.items() if isinstance(value, str)}
+    return {**entry, **texts, "url": clean}
 
 
 def _envelope_valid(brief: dict, warnings: list[dict]) -> dict:

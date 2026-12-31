@@ -412,19 +412,23 @@ class TestStackName:
             ("Marketing_Campaign", "marketing", "marketing-capstone"),
             ("campaign", "!!!", "capstone"),
             ("a" * 49 + "-campaign", "a" * 49 + "b" * 20, "a" * 49 + "-capstone"),
+            ("a" * 49 + "-campaign-of-2026", "a" * 49, "a" * 49 + "-capstone"),
+            ("a" * 49 + "-campaign-of-2026", "a" * 49 + "-campaign-of-2026", "a" * 49 + "-capstone"),
+            ("marketing-campaign.git", "Marketing", "marketing-capstone"),
         ],
-        ids=["named-after-the-prefix", "prefix-with-stack", "case", "raw-value-normalised", "fallback", "cut-to-prefix"],
+        ids=["named-after-the-prefix", "prefix-with-stack", "case", "raw-value-normalised", "fallback", "cut-to-prefix",
+             "own-name-cut", "own-name-cut-and-campaign-named-after-it", "own-name-without-git"],
     )
     def test_the_capstone_takes_capstone_when_campaign_lands_on_the_projects_own_stack(
         self, project_name, campaign_name, expected
     ):
-        # SS's own default is `{project_name}-stack`, the raw config value: an operator-named campaign
-        # whose `-campaign` name gives exactly that takes `-capstone` instead.
-        assert (mod.stack_name(campaign_name) + "-stack").casefold() in {
-            (project_name + "-stack").casefold(), mod.name_from_repo(project_name) + "-stack"}
+        # SS's own default is `{project_name}-stack`, or the skill name it makes of that: a campaign whose
+        # `-campaign` name gives exactly that takes `-capstone` instead.
+        own = mod._FRONTMATTER.default_stack_name(project_name)
+        assert mod.stack_name(campaign_name) + "-stack" == own
         name = mod.stack_name(campaign_name, project_name)
         assert name == expected
-        assert (name + "-stack").casefold() != (project_name + "-stack").casefold()
+        assert name + "-stack" != own
         assert mod.is_skill_name(name + "-stack")
 
     @pytest.mark.parametrize(

@@ -670,7 +670,7 @@ def test_a_brief_that_cannot_be_read_shows_no_login(machine):
     for run in (["keep-login"], ["resolve", "--source-repo", "a/b"]):
         ran = subprocess.run([sys.executable, str(SCRIPTS / "skf-source-tree.py"), *run, "--brief", "broken.yaml"], text=True,
                              stdin=subprocess.DEVNULL, capture_output=True, cwd=machine.folder, encoding="utf-8")
-        assert "s3cr-3t" not in ran.stdout + ran.stderr and "h.test/a/b" in ran.stderr, ran
+        assert "s3cr-3t" not in ran.stdout + ran.stderr and "found unexpected end of stream at line 2" in ran.stderr, ran
 
 
 @pytest.mark.skipif(os.name == "nt", reason="git for Windows starts no Python script as this program")

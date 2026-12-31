@@ -1571,8 +1571,12 @@ def brief_surface(path: str) -> str | None:
         import yaml  # --brief only; `uv run` installs it from the header
     except ImportError as exc:
         raise InputError("--brief is read with PyYAML: run the script with `uv run`") from exc
+    inputs = _coverage_inputs()
     try:
-        data = yaml.safe_load(Path(path).read_bytes().decode("utf-8-sig"))
+        resolver = inputs._sibling("skf-resolve-authoritative-files.py", inputs.SHARED_SCRIPTS)
+        data = resolver.parse_brief_yaml(Path(path).read_bytes().decode("utf-8-sig"))
+    except inputs.InputError as exc:
+        raise InputError(str(exc)) from exc
     except (OSError, UnicodeDecodeError) as exc:
         raise InputError(f"cannot read --brief {path}: {exc}") from exc
     except yaml.YAMLError as exc:

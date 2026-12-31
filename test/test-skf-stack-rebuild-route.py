@@ -197,7 +197,8 @@ def test_the_name_of_a_stack_without_the_ending_is_taken_as_it_stands(tmp_path):
             "names) lists it under `skills` with `skf_skill` true, and the `metadata.json` in its `active_path` has "
             "`skill_type` `\"stack\"`. Any other bare name that the run does not take for `skills` or "
             "`project_path` (`SS hono` can name a library, `SS apps/web` a folder), such as one the helper fails on or does "
-            "not list, does not name the stack: say in one line \"SKF could not confirm `{the name}` as a stack it made, so this run uses the stack "
+            "not list, does not name the stack: once the **Default name** call below has bound `{stack_name}`, say in one "
+            "line \"SKF could not confirm `{the name}` as a stack it made, so this run uses the stack "
             "name `{stack_name}`.\" and append `{step: \"step-01\", severity: \"warn\", code: \"stack-name-not-used\", "
             "message: <that line>}` to `workflow_warnings[]`. When the input or a bare name gave the bound name, check "
             "it with the name rule step 7's pre-commit check applies to the stack's folder.")
@@ -257,12 +258,12 @@ def test_the_release_note_says_when_the_offer_names_update_skill():
     ) in unused.read_text(encoding="utf-8")
 
 
-def test_a_resumed_draft_keeps_the_warning_of_an_unused_name():
+def test_a_resumed_draft_keeps_the_warnings_on_the_name():
     """[Y] deletes the run folder that holds it."""
     resume = next(line for line in _read("skills/skf-create-stack-skill/references/init.md").splitlines()
                   if line.startswith("- **[Y]:** delete this run's new folder"))
-    assert "(it holds at most the resolver warning and `stack-name-not-used`)" in resume
-    assert "When this run appended `stack-name-not-used`, record that entry in that folder too" in resume
+    assert "(it holds at most the resolver warning, `stack-name-not-used` and `earlier-stack-name`)" in resume
+    assert "When this run appended `stack-name-not-used` or `earlier-stack-name`, record that entry in that folder too" in resume
     assert resume.index("bind `{run_dir}` to the found folder") < resume.index("When this run appended")
 
 
