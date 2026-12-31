@@ -524,6 +524,174 @@ class TestCheckName:
         assert neither.returncode == 2 and "SKILL.md path is required" in neither.stderr
 
 
+class TestDefaultStackName:
+    """--default-stack-name: the name of a project's stack when the user gives none."""
+
+    @pytest.mark.parametrize("project", [
+        "acme-web", "a", "7", "x" * 58, "acme-stack", "true", "caf\u00e9", "\u043f\u0440\u043e\u0435\u043a\u0442", "stra\u00dfe",
+    ])
+    def test_a_name_the_check_takes_stays_byte_for_byte(self, project):
+        assert mod.check_name(f"{project}-stack")["status"] == "pass"
+        assert mod.check_default_stack_name(project) == {
+            **mod.check_name(f"{project}-stack"), "changed": False, "earlier_stack": None}
+
+    @pytest.mark.parametrize(("project", "name"), [
+        ("my_app", "my-app-stack"), ("MyApp", "myapp-stack"), ("My App", "my-app-stack"), ("acme.web", "acme-web-stack"),
+        ("acme--web", "acme-web-stack"), ("-acme-", "acme-stack"), ("Acme-Stack", "acme-stack-stack"),
+        ("Acme: Web", "acme-web-stack"), ("@acme/web", "acme-web-stack"), ("Caf\u00e9", "caf-stack"),
+        (" acme", "acme-stack"), ("acme ", "acme-stack"), ("\u00a0acme", "acme-stack"),
+        ("x" * 59, "x" * 58 + "-stack"), ("a" * 57 + "_b", "a" * 57 + "-stack"), ("a" * 70 + "_b", "a" * 58 + "-stack"),
+    ])
+    def test_any_other_name_becomes_a_skill_name(self, project, name):
+        assert mod.check_default_stack_name(project) == {**mod.check_name(name), "changed": True, "earlier_stack": None}
+        # The check step 7 makes of the staged SKILL.md, the folder's name included.
+        skill_md = f"---\nname: {name}\ndescription: The stack of a project.\n---\n\n# Stack\n"
+        assert validate_frontmatter(skill_md, skill_dir_name=name)["issues"] == []
+
+    def test_it_is_the_rule_every_derived_skill_name_follows(self):
+        inventory = mod._inventory()
+        for project in ("My_App.v2", "Acme  Web!", "web.git"):
+            assert mod.default_stack_name(project) == inventory.derive_name(f"/work/{project}") + "-stack"
+
+    @pytest.mark.parametrize("project", ["", "___", "!!!", "\u041f\u0440\u043e\u0435\u043a\u0442", " "])
+    def test_a_project_name_with_nothing_for_a_skill_name_fails(self, project):
+        result = mod.check_default_stack_name(project)
+        assert (result["status"], result["name"], result["changed"]) == ("fail", "", True)
+
+    def _stack(self, skills, name, version="1.0.0", **fields):
+        import json
+        package = skills / name / version / name if version else skills / name
+        package.mkdir(parents=True)
+        (package / "SKILL.md").write_text(f"---\nname: {name}\ndescription: A stack.\n---\n", encoding="utf-8")
+        metadata = {"name": name, "version": "1.0.0", "generated_by": "create-stack-skill", "skill_type": "stack", **fields}
+        (package / "metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
+        if version:
+            self._link(skills / name / "active", version)
+
+    @staticmethod
+    def _link(link, target):
+        import os
+        import subprocess
+        try:
+            link.symlink_to(target, target_is_directory=True)
+        except OSError as error:
+            if os.name != "nt" or getattr(error, "winerror", None) not in (1314, 5):
+                raise
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str((link.parent / target).resolve())], check=True,
+                           capture_output=True, timeout=30)
+
+    @pytest.mark.parametrize(("project", "version", "fields", "earlier"), [
+        ("my_app", "1.0.0", {}, "my_app-stack"),
+        ("my_app", None, {}, "my_app-stack"),
+        ("\u041f\u0440\u043e\u0435\u043a\u0442", "1.0.0", {}, "\u041f\u0440\u043e\u0435\u043a\u0442-stack"),
+        ("my_app", "1.0.0", {"generated_by": "another-tool"}, None),
+        ("my_app", "1.0.0", {"skill_type": "single"}, None),
+        ("acme-web", "1.0.0", {}, None),
+    ], ids=["versioned", "flat", "no-new-name", "not-skf", "no-stack", "name-unchanged"])
+    def test_a_stack_under_the_unchanged_name_is_named(self, tmp_path, project, version, fields, earlier):
+        self._stack(tmp_path, f"{project}-stack", version, **fields)
+        before = sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*"))
+        assert mod.check_default_stack_name(project, str(tmp_path))["earlier_stack"] == earlier
+        assert mod.check_default_stack_name(project)["earlier_stack"] is None
+        assert mod.check_default_stack_name("Another App", str(tmp_path))["earlier_stack"] is None
+        assert sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*")) == before
+
+    def test_an_earlier_stack_is_named_beside_the_new_one_too(self, tmp_path):
+        self._stack(tmp_path, "my_app-stack")
+        self._stack(tmp_path, "my-app-stack")
+        assert mod.check_default_stack_name("my_app", str(tmp_path))["earlier_stack"] == "my_app-stack"
+
+    @staticmethod
+    def _unlink(link):
+        try:
+            link.unlink()
+        except OSError:
+            link.rmdir()  # a Windows junction
+
+    @pytest.mark.parametrize("left", [None, "1.0.0"], ids=["no-link", "text-file"])
+    def test_an_earlier_stack_with_no_usable_active_link_is_named(self, tmp_path, left):
+        # A failed link only warned, and a Git checkout without symbolic links leaves a text file in its place.
+        self._stack(tmp_path, "my_app-stack")
+        active = tmp_path / "my_app-stack" / "active"
+        self._unlink(active)
+        if left:
+            active.write_text(left, encoding="utf-8")
+        assert mod.check_default_stack_name("my_app", str(tmp_path))["earlier_stack"] == "my_app-stack"
+
+    def test_a_stack_whose_version_has_no_metadata_is_not_named(self, tmp_path):
+        self._stack(tmp_path, "my_app-stack")
+        (tmp_path / "my_app-stack" / "2.0.0" / "my_app-stack").mkdir(parents=True)
+        active = tmp_path / "my_app-stack" / "active"
+        self._unlink(active)
+        self._link(active, "2.0.0")
+        assert mod._inventory().scan_inventory(str(tmp_path))["skills"][0]["skf_skill"] is True
+        assert mod.check_default_stack_name("my_app", str(tmp_path))["earlier_stack"] is None
+
+    @pytest.mark.parametrize("locked", ["earlier-stack", "another-link", "skills-folder"])
+    def test_a_folder_that_cannot_be_read_costs_no_name(self, tmp_path, locked):
+        import os
+        skills, other = tmp_path / "skills", tmp_path / "other" / "tool"
+        self._stack(skills, "my_app-stack")
+        other.mkdir(parents=True)
+        if locked == "another-link":
+            self._link(skills / "tool", str(other))
+        folder = {"earlier-stack": skills / "my_app-stack", "another-link": other.parent, "skills-folder": skills}[locked]
+        folder.chmod(0)
+        try:
+            if os.access(folder, os.R_OK):
+                pytest.skip("this user reads every folder")
+            result = mod.check_default_stack_name("my_app", str(skills))
+            earlier = result.pop("earlier_stack")
+            assert result == {**mod.check_name("my-app-stack"), "changed": True}
+            # From Python 3.14 on, pathlib passes over the locked link and the older stack is found.
+            assert earlier is None or (locked, earlier) == ("another-link", "my_app-stack")
+        finally:
+            folder.chmod(0o755)
+
+    def test_an_error_in_the_lookup_costs_no_name(self, tmp_path, monkeypatch):
+        def refused(*_):
+            raise PermissionError(13, "Permission denied")
+
+        monkeypatch.setattr(mod, "earlier_stack", refused)
+        assert mod.check_default_stack_name("my_app", str(tmp_path)) == {
+            **mod.check_name("my-app-stack"), "changed": True, "earlier_stack": None}
+
+    def test_one_folder_under_both_names_is_no_earlier_stack(self, tmp_path):
+        # macOS and Windows ignore case, so the new name finds the old folder: to remove the "old" stack would remove
+        # the new one. Elsewhere a link stands in for that.
+        self._stack(tmp_path, "MyApp-stack")
+        if not (tmp_path / "myapp-stack").exists():
+            self._link(tmp_path / "myapp-stack", "MyApp-stack")
+        assert mod.check_default_stack_name("MyApp", str(tmp_path))["earlier_stack"] is None
+
+    def test_a_name_that_stays_needs_no_other_script(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(mod, "INVENTORY_HELPER", tmp_path / "missing.py")
+        self._stack(tmp_path, "acme-web-stack")
+        with pytest.raises(FileNotFoundError):
+            mod.check_default_stack_name("my_app", str(tmp_path))
+        # No older stack is looked for either, which would load that script and swallow its absence.
+        monkeypatch.setattr(mod, "earlier_stack", lambda *_: pytest.fail("looked for an older stack"))
+        assert mod.check_default_stack_name("acme-web", str(tmp_path))["name"] == "acme-web-stack"
+
+    def test_a_missing_skills_folder_holds_no_earlier_stack(self, tmp_path):
+        result = mod.check_default_stack_name("my_app", str(tmp_path / "skills"))
+        assert (result["name"], result["earlier_stack"]) == ("my-app-stack", None)
+
+    def test_cli(self, tmp_path):
+        import json
+        run = TestCheckName()._run
+        self._stack(tmp_path, "my_app-stack")
+        good = run("--default-stack-name=my_app", "--skills-folder", str(tmp_path))
+        assert good.returncode == 0 and json.loads(good.stdout) == {
+            **mod.check_name("my-app-stack"), "changed": True, "earlier_stack": "my_app-stack"}
+        none = run("--default-stack-name=!!!")
+        assert none.returncode == 1 and json.loads(none.stdout)["name"] == ""
+        for argv in (("--default-stack-name=x", "--check-name", "x"), ("SKILL.md", "--default-stack-name=x"),
+                     ("--check-name", "x", "--skills-folder", str(tmp_path))):
+            wrong = run(*argv)
+            assert wrong.returncode == 2 and "--default-stack-name" in wrong.stderr, argv
+
+
 RARE_SEPARATORS = [  # what str.splitlines() also ends a line at, and no editor does
     "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
 

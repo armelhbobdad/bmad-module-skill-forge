@@ -3424,7 +3424,7 @@ class TestFetchDocsProse:
         assert "sha256sum" not in section and "xargs" not in section
         for token in ("fetch up to 10 of the most relevant, at most 4 at a time",
                       "Save each one whose fetch succeeded as `{docs_staging}/subpage-{n}-{k}.md`",
-                      "a failed fetch leaves no file", "Cite each one `[EXT:{subpage-url}]`."):
+                      "a failed fetch leaves no file", "Cite each one `[EXT:{subpage-url}]` without its login (§1)."):
             assert token in three, token
         four = section[section.index("5. **Rate limiting:**"):]
         assert ("on an HTTP 429, start no further subpage fetch for this root URL, keep what was saved, and log "
@@ -3451,7 +3451,7 @@ class TestFetchDocsProse:
             "fetch `{origin}/robots.txt` once per host",
             "add `--user-agent='{agent}'` to this call and to every `filter-urls` call below",
             "When the ladder exits non-zero, try no llms file and read `{url}/sitemap.xml` in item 3.",
-            "copy it to `{docs_staging}/subpage-{n}-1.md`, cite it `[EXT:{llms-url}]`, and fetch no other "
+            "copy it to `{docs_staging}/subpage-{n}-1.md`, cite it `[EXT:{llms-url}]` without its login (§1), and fetch no other "
             "subpage for this root",
             "Manual: fetch each sitemap of the ladder's `sitemaps[]`",
             "Never fetch a URL the helper did not keep. Fetch each one as `kept[]` prints it.",

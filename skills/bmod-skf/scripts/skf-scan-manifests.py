@@ -43,7 +43,7 @@ Subcommand:
               "version": "<the package's own version>" | null,
               "version_dynamic": true | false,
               "description": "<the package's own description>" | null,
-              "deps": [{"name": "...", "version": "...|null"}],
+              "deps": [{"name": "...", "version": "...|null"}],   // an address without its login and its `?...`
               "internal_deps": ["<name of another scanned manifest>", ...]
             },
             ...
@@ -204,6 +204,7 @@ CLI example:
 from __future__ import annotations
 
 import argparse
+import functools
 import importlib.util
 import json
 import re
@@ -1665,6 +1666,28 @@ def scan(root: Path, include_dev: bool = False, workspaces: set[str] | None = No
 # --------------------------------------------------------------------------
 
 
+@functools.cache
+def _version_rules():
+    """skf-library-versions.py from this folder."""
+    path = Path(__file__).resolve().parent / "skf-library-versions.py"
+    spec = importlib.util.spec_from_file_location("skf_library_versions", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _printed_version(version: str, name: str) -> str | None:
+    """A dependency's version text as `scan` prints it: as the files of a stack hold it, so without a login (`written`
+    of skf-library-versions.py, which itself reads what the parsers give, as it stands in the file). Without that
+    helper only a text that can be neither an address nor a path is printed, as in skf-render-stack-metadata.py."""
+    if not re.search(r"[:/\\@%?]", version):
+        return version
+    try:
+        return _version_rules().written(version, name)
+    except Exception:  # noqa: BLE001 - nothing about a version's form stops a scan
+        return None
+
+
 def _cmd_scan(args: argparse.Namespace) -> int:
     root = Path(args.root)
     if not root.is_dir():
@@ -1700,6 +1723,8 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     except ImportError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
+    for dep in (dep for manifest in result["manifests"] for dep in manifest["deps"] if dep["version"]):
+        dep["version"] = _printed_version(dep["version"], dep["name"])
     if args.format == "markdown":
         text = render_catalogs(result)
         buffer = getattr(sys.stdout, "buffer", None)
