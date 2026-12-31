@@ -2795,9 +2795,9 @@ def exports_after(metadata: object, pmap: _Map, update_type: str) -> list:
     # an entry added under its declared name, re-exported under a public one: exports[] lists the public name
     public = {_name_of(e): e["reexported_as"] for e in pmap.doc["entries"]
               if isinstance(e, dict) and isinstance(e.get("reexported_as"), str) and e["reexported_as"]}
-    # one Create Skill records and keeps out of exports[] on purpose: a move, or a rename, does not list it
-    internal = {_name_of(e) for e in pmap.doc["entries"] if isinstance(e, dict) and e.get("internal") is True} - {
-        _name_of(e) for e in pmap.doc["entries"] if isinstance(e, dict) and e.get("internal") is not True}
+    # what Create Skill records and keeps out of exports[] on purpose: no move and no rename lists it
+    internal = held - {_name_of(e) for e in pmap.doc["entries"]
+                       if isinstance(e, dict) and e.get("internal") is not True}
     renamed = dict(pmap.renamed)
     gone = ({n for n in pmap.removed if n} | set(renamed)) - held
     if update_type == "full":

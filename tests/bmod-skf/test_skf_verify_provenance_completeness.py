@@ -7902,7 +7902,7 @@ class TestFixMoves:
 
     def test_what_moves_no_citation_of_a_file(self, tmp_path: Path) -> None:
         """A pair made by likeness, a move with no old path, one to the same path, and one file at two places."""
-        skill_md = "[AST:src/lib/config.py:L6] [SRC:src/lib/config.py]\n"
+        skill_md = "[AST:src/lib/config.py:L6] [SRC:src/lib/config.py] [SRC: ]\n"
         old = "src/lib/config.py"
         cases = [([self._file("n.py", old, same=None)], 0), ([self._file("n.py", old, same="true")], 0),
                  ([self._file("n.py", None)], 0), ([self._file("n.py", " ")], 0), ([self._file(None, old)], 0),
@@ -7932,6 +7932,12 @@ class TestFixMoves:
         assert code == 0 and (pkg.skill / "SKILL.md").read_text(encoding="utf-8") == (
             "[AST:src/lib/config.py:L7] [SRC:src/lib/config.py]\n")
         assert len(mod.scan_skill_citations(pkg.skill)) == 1
+        # an entry a map puts at line 0 has a citation with that line, not with none
+        entry = {"export_name": "Z", "source_file": "src/lib/config.py", "source_line": 0}
+        plan = mod.plan_fixes({"citations": [], "stale": [
+            {**entry, "entry_index": 0, "reason": "line-not-definition", "definition_lines": [7]}]},
+            {"entries": [entry]}, pkg.skill)
+        assert plan["provenance"]["entries"][0]["source_line"] == 7 and plan["markdown"] == {}
 
     def test_gap_records_move_only_the_moved_in_map_records(self, tmp_path: Path) -> None:
         def record(name: str, outcome: str, citation: str, new: str | None = None, in_map: bool = True,
