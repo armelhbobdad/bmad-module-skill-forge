@@ -25,8 +25,9 @@ The rules mirror the Circuit Breakers table in
       A redirect or a skipped target halts: there is no brief to go on with.
   AS  CRITICAL drift halts; CLEAN skips an update that comes next
       (`--next US`) unless AS routes to it (`next_workflow` is
-      `update-skill`: upstream moved past the skill's ref, so an update is
-      due however clean the audited tree read); MINOR and SIGNIFICANT
+      `update-skill`, or `create-stack-skill` for a stack: upstream moved
+      past the skill's ref, so an update is due however clean the audited
+      tree read); MINOR and SIGNIFICANT
       continue, and the message of drift says so when the audit could
       not read the skill's own commit (`baseline_tree_unavailable` in
       `warnings`). The message of a CLEAN skip says so when the audit
@@ -116,7 +117,8 @@ stack_rebuild, from the two folders and the skill) the `message` names
 `SS <name>`, since Update Skill refuses every stack. An AS whose skill is given
 as a path is looked up by the `skill_name` of its result. The decision is the
 same, and with a value missing or nothing to read the message names US, as for
-any other skill.
+any other skill. The journal asks the same look-up (stack_to_rebuild) and stops
+the chain before the US step.
 
 `handoff` is set only after an AS whose result says upstream moved
 (`upstream_moved` true) and names the new ref (`upstream_ref`): a continue,
@@ -133,6 +135,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import functools
 import importlib.util
 import json
 import re
@@ -164,7 +167,8 @@ AS_SEVERITIES = ("CLEAN", "MINOR", "SIGNIFICANT", "CRITICAL")
 VS_VERDICTS = ("FEASIBLE", "CONDITIONALLY_FEASIBLE", "NOT_FEASIBLE")
 ERROR_STATUSES = frozenset({"error", "failed"})
 EXPORT_ROUTE = "export-skill"
-UPDATE_ROUTE = "update-skill"
+# The second is the same route for a stack skill.
+UPDATE_ROUTES = ("update-skill", "create-stack-skill")
 # Added to a CLEAN skip when the audit says neither that upstream moved nor that it did not.
 UPSTREAM_NOT_CHECKED = "The audit did not check whether upstream moved."
 # Added to the drift of an audit that could not read the skill's own commit.
@@ -392,16 +396,23 @@ def current_skill(forge_data_folder=None, skills_output_folder=None, sidecar=Non
     return entry if all(when <= tested for when in changed) else None
 
 
+@functools.lru_cache(maxsize=None)
+def _scanned_rebuild(skills_output_folder: Path, forge_data_folder: Path, skill: str) -> str | None:
+    """forge-status.py's stack_rebuild, which scans the inventory: one scan for a gate call and the journal's question
+    after it."""
+    status = _load_forge_status()
+    try:
+        return status and status.stack_rebuild(skills_output_folder, forge_data_folder, skill)
+    except (OSError, ValueError):
+        return None
+
+
 def _stack_rebuild(forge_data_folder=None, skills_output_folder=None, sidecar=None, skill=None) -> str | None:
     """forge-status.py's code that builds `skill` again when it is a stack, else None (a value missing or nothing to
     read, too)."""
     if not all((forge_data_folder, skills_output_folder)) or not _one_folder(skill):
         return None
-    status = _load_forge_status()
-    try:
-        return status and status.stack_rebuild(Path(skills_output_folder), Path(forge_data_folder), skill)
-    except (OSError, ValueError):
-        return None
+    return _scanned_rebuild(Path(skills_output_folder), Path(forge_data_folder), skill)
 
 
 def _audited(result: dict, folders: dict | None) -> dict:
@@ -411,6 +422,14 @@ def _audited(result: dict, folders: dict | None) -> dict:
     if not folders.get("skill") or _one_folder(folders["skill"]):
         return folders
     return {**folders, "skill": _field(result, "skill_name", "skill_name")}
+
+
+def stack_to_rebuild(result: dict, folders: dict) -> tuple[str, str] | None:
+    """The stack skill `folders` name, or the one `result` names when they hold a path, and the code that builds it
+    again; None for any other skill, and when nothing can be read. pipeline-journal.py stops a chain by it."""
+    folders = _audited(result, folders)
+    rebuild = _stack_rebuild(**folders)
+    return (folders["skill"], rebuild) if rebuild else None
 
 
 def _to_update(message: str, next_code: str | None, folders: dict) -> str:
@@ -443,7 +462,7 @@ def _gate_as(result: dict, next_code: str | None, folders: dict | None = None) -
         then = f"run {rebuild}, {STACK_INPUTS}: it is {STACK_NOTE}" if rebuild else "run US on the skill"
         return _halt("AS", "CRITICAL", f"AS found CRITICAL drift: review the drift report, then {then}.{elsewhere}", handoff)
     if severity == "CLEAN" and next_code == "US":
-        if _field(result, "next_workflow", "next_workflow") == UPDATE_ROUTE:
+        if _field(result, "next_workflow", "next_workflow") in UPDATE_ROUTES:
             where = f" to {ref.strip()}" if isinstance(ref, str) and ref.strip() else ""
             message = _to_update(f"AS found no drift, but upstream moved{where}: updating.", next_code, audited)
             return _go("AS", message, handoff)
@@ -495,6 +514,7 @@ def gate(code: str, text: str | None, *, next_code: str | None = None, minimum: 
     an AN redirect, whether the skill is a stack, whose message names SS in
     place of US (_stack_rebuild).
     """
+    _scanned_rebuild.cache_clear()
     code = code.upper()
     result, problem = read_result(code, text)
     if problem:

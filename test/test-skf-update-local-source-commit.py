@@ -503,8 +503,9 @@ def test_the_repair_route_for_workspace_drift_names_the_update():
     action = ("put the source back at the commit the skill pins, fetched first if git does not have it (for a skill "
               "built from a folder of your project, that checkout moves the whole repository and takes a skill committed after the pin off the disk) or, "
               "for such a folder, run US <skill>, which records the folder's commit when it writes (one that finds "
-              "no change keeps the pin)")
-    assert f"| {action.replace('US <skill>', '`US <skill>`')} |" in row
+              "no change keeps the pin); for a stack skill, which US refuses, run SS with the inputs the stack was built "
+              "with")
+    assert f"| {action.replace('US <skill>', '`US <skill>`').replace('run SS', 'run `SS`')} |" in row
     spec = importlib.util.spec_from_file_location("pipeline_journal",
                                                   REPO_ROOT / "skills" / "skf-forger" / "scripts" / "pipeline-journal.py")
     journal = importlib.util.module_from_spec(spec)
