@@ -1414,14 +1414,14 @@ class TestPublicSurface:
         assert r["summary"]["not_public"] == 2 and r["added"] == []
 
 
-def _audited(baseline, current, at_commit=(), **options):
-    """The diff of an audit's snapshot: it says which files are what the baseline's commit holds, here none."""
+def _audited(baseline, current, at_commit=("held.py",), **options):
+    """The diff of an audit's snapshot read at the baseline's own commit, which holds these files."""
     return diff_inventories(baseline, current, at_commit=set(at_commit), **options)
 
 
 class TestExportsTheBaselineDoesNotRecord:
-    """skf-extraction-snapshot.py build marks `exported_at_commit: true` on an export the map does not hold and the
-    source had already at the map's commit: such a leftover goes to not_recorded[], never added[]."""
+    """skf-extraction-snapshot.py build marks `exported_at_commit: true` on an export the map does not hold when the
+    source read is the map's own commit: such a leftover goes to not_recorded[], never added[]."""
 
     def test_an_unpaired_marked_export_is_not_recorded_not_added(self):
         r = _audited([_prov_entry()], [
@@ -1449,11 +1449,11 @@ class TestExportsTheBaselineDoesNotRecord:
         assert [m["current_file"] for m in r["moved"]] == ["cognee/impl.py"]
         assert r["added"] == r["not_recorded"] == r["removed"] == []
 
-    def test_an_ambiguous_name_stays_in_added(self):
+    def test_an_ambiguous_name_of_a_file_the_commit_does_not_hold_stays_in_added(self):
         base = [_route("GET", "routes/a.ts", 1), _route("GET", "routes/b.ts", 1)]
-        r = _audited(base, [_route("GET", "routes/c.ts", 1, exported_at_commit=True)])
+        r = _audited(base, [_route("GET", "gen/c.ts", 1, public=False)])
         assert [a["name"] for a in r["ambiguous_names"]] == ["GET"]
-        assert [a["file"] for a in r["added"]] == ["routes/c.ts"] and r["not_recorded"] == []
+        assert [a["file"] for a in r["added"]] == ["gen/c.ts"] and r["not_recorded"] == r["not_public"] == []
 
     def test_one_off_the_public_surface_is_listed_as_that(self):
         r = _audited([], [_snap_export(public=False, exported_at_commit=True)])
@@ -1471,7 +1471,7 @@ class TestExportsTheBaselineDoesNotRecord:
 
     def test_it_is_no_difference_for_the_exit_code(self, tmp_path):
         base = _write(tmp_path / "b.json", {"entries": [_prov_entry()]})
-        curr = _write(tmp_path / "c.json", {"files_at_map_commit": [], "exports": [
+        curr = _write(tmp_path / "c.json", {"files_at_map_commit": ["a.py"], "exports": [
             _snap_export(), _snap_export(name="old", file="a.py", exported_at_commit=True)]})
         res = _run([str(base), str(curr)])
         assert res.returncode == 0, res.stdout
@@ -1508,7 +1508,7 @@ class TestReadAtTheBaselinesOwnCommit:
         (set(), [], ["gone", "kept", "went"])], ids=["not the one it moved to", "not the one it moved from", "none"])
     def test_a_row_of_any_other_file_stays_drift(self, files, apart, drift):
         r = _audited(self.BASE, self.CURRENT, files)
-        assert sorted({row["name"] for row in r["read_differently"]}) == apart
+        assert sorted({row["name"] for row in r.get("read_differently", [])}) == apart
         assert sorted({row["name"] for kind in ("removed", "changed", "moved") for row in r[kind]}) == drift
         plain = diff_inventories(self.BASE, self.CURRENT)
         assert r["moved"] == plain["moved"]
@@ -1525,7 +1525,7 @@ class TestReadAtTheBaselinesOwnCommit:
         base = [*self.BASE, _prov_entry(export_name="nowhere", source_file=None, source_line=None)]
         for files, apart in (({"a.py", "b.py"}, True), (set(), False)):
             r = _audited(base, self.CURRENT, files)
-            assert ("nowhere" in [row["name"] for row in r["read_differently"]]) is apart
+            assert ("nowhere" in [row["name"] for row in r.get("read_differently", [])]) is apart
             assert ("nowhere" in [row["name"] for row in r["removed"]]) is not apart
 
     def test_a_name_on_both_sides_is_no_move_to_judge(self):
@@ -1555,8 +1555,8 @@ class TestReadAtTheBaselinesOwnCommit:
 
     @pytest.mark.parametrize("value", [None, True, "a.py", {"a.py": 1}], ids=repr)
     def test_only_a_list_says_which_commit_was_read(self, value):
-        assert mod.at_commit_from_data({"exports": [], "files_at_map_commit": value}) is None
-        assert mod.at_commit_from_data([]) is None
+        assert mod.at_commit_from_data({"exports": [], "files_at_map_commit": value}) == set()
+        assert mod.at_commit_from_data([]) == set()
 
     def test_any_other_caller_gets_the_same_bytes_as_before(self, tmp_path):
         """Update Skill's slice and the drift sentinel compare a runner's inventory, which says nothing of a commit:

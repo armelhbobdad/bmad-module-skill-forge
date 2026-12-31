@@ -139,7 +139,7 @@ def _diff(tmp_path: Path, entries: list, exports: list, *extra: str, snapshot: d
     """What skf-structural-diff.py saves, as step 3 §1 runs it."""
     baseline = _write_json(tmp_path / "provenance-map.json", {"entries": entries, **provenance})
     current = _write_json(tmp_path / "extraction-snapshot.json", {
-        "exports": exports, "files_at_map_commit": [], **(snapshot or {})})
+        "exports": exports, **(snapshot or {})})
     out = tmp_path / "structural-diff.json"
     proc = subprocess.run([sys.executable, str(DIFF), str(baseline), str(current), "-o", str(out), *extra],
                           capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
@@ -356,11 +356,11 @@ def test_one_export_off_the_public_surface_reads_in_the_singular(tmp_path):
 
 
 def test_exports_the_skill_never_recorded_are_a_note_not_added_rows(tmp_path):
-    """The snapshot marks an export the map lacks and the source had at the map's commit already: no Added row, no
-    Total Drift Items, one note that names the first ten and how many more."""
+    """The snapshot marks an export the map lacks when the source read is the map's own commit: no Added row, no Total
+    Drift Items, one note that names the first ten and how many more. One of a generated file is still added."""
     exports = [_export("keep", "pkg/a.py", 1), _export("fresh", "pkg/a.py", 4)]
     exports += [_export(f"old{i:02}", "pkg/b.py", i + 1, exported_at_commit=True) for i in range(12)]
-    diff = _diff(tmp_path, [_entry("keep", "pkg/a.py", 1)], exports)
+    diff = _diff(tmp_path, [_entry("keep", "pkg/a.py", 1)], exports, snapshot={"files_at_map_commit": ["pkg/b.py"]})
     assert (diff["summary"]["added"], diff["summary"]["not_recorded"]) == (1, 12)
     out = render.render_structural(diff)
     assert _rows(_section(out, "### Added Exports (1)")) == ["| `fresh` | function | `def fresh()` | `pkg/a.py:4` | T1 |"]
@@ -374,7 +374,8 @@ def test_exports_the_skill_never_recorded_are_a_note_not_added_rows(tmp_path):
 
 def test_one_export_the_skill_never_recorded_reads_in_the_singular(tmp_path):
     exports = [_export("keep", "pkg/a.py", 1), _export("old", "pkg/a.py", 3, exported_at_commit=True)]
-    out = render.render_structural(_diff(tmp_path, [_entry("keep", "pkg/a.py", 1)], exports))
+    out = render.render_structural(_diff(tmp_path, [_entry("keep", "pkg/a.py", 1)], exports,
+                                         snapshot={"files_at_map_commit": ["pkg/a.py"]}))
     assert ("**Not recorded by the skill:** 1 export the provenance map does not hold was in the source already at the "
             "commit the skill was built from (`not_recorded[]` in the saved diff), so it is not reported as added and "
             "is excluded from Total Drift Items: `old` (`pkg/a.py`).") in out

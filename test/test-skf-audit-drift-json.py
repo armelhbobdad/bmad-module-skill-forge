@@ -323,7 +323,7 @@ class Audit:
                                       {"entries": entries, **provenance})
         self.snapshot = self.forge_version / "extraction-snapshot.json"
         if exports is not None:
-            _write_json(self.snapshot, {"exports": exports, "files_at_map_commit": list(at_commit)})
+            _write_json(self.snapshot, {"exports": exports, **({"files_at_map_commit": at_commit} if at_commit else {})})
         self.data.mkdir(parents=True)
         self.values = {
             "{provenanceMap}": str(self.provenance),
@@ -432,7 +432,7 @@ def test_step_3_names_only_the_diff_fields_it_reads_itself(tmp_path):
     assert ("§1b the names in `removed[]` (an export in the provenance map but not in the snapshot) and in "
             "`no_source_file[]`, with both counts in `summary`; §5 those names and the count of `read_differently`; and "
             "§6 records `applied_transforms`") in section
-    audit = Audit(tmp_path, [_entry("a", "a.py", 1)], [_export("b", "b.py", 2)])
+    audit = Audit(tmp_path, [_entry("a", "a.py", 1)], [_export("b", "b.py", 2)], ("held.py",))
     saved = audit.diff()
     assert saved["summary"]["removed"] == 1 and saved["removed"][0]["name"] == "a"
     assert isinstance(saved["applied_transforms"], list)
@@ -784,24 +784,25 @@ def test_an_audit_of_the_skills_own_commit_is_clean_and_says_what_it_could_not_c
         saved = audit.diff()
         findings, tables = audit.project(), audit.render(STRUCTURAL)
         result = audit.classify()
-        scores[name] = (saved["summary"]["read_differently"], len(findings), result["drift_score"], _next_workflow(result))
+        scores[name] = (saved["summary"].get("read_differently"), len(findings), result["drift_score"],
+                        _next_workflow(result))
         assert ("**Read differently from the map:** 3 exports" in tables) is (name == "own")
-    assert scores == {"own": (3, 0, "CLEAN", None), "newer": (0, 3, "CRITICAL", "update-skill")}
+    assert scores == {"own": (3, 0, "CLEAN", None), "newer": (None, 3, "CRITICAL", "update-skill")}
 
 
 def test_exports_the_source_had_at_the_maps_commit_grade_nothing(tmp_path):
-    """An export the map left out and the source had already at its commit is no addition: a skill read at its own
-    commit is clean. What the source did gain is graded by its own number: four are HIGH each, as before, and three
-    are MEDIUM, also among twenty the map only left out."""
+    """An export the map left out is no addition when the source read is the map's own commit: the skill is clean. One
+    of a file that commit does not hold, as a generated one, is graded by its own number: four are HIGH each, as
+    before, and three are MEDIUM, also among twenty the map only left out."""
     entries = [_entry("keep", "pkg/a.py", 1)]
     old = [_export(f"old{i}", "pkg/a.py", i + 9, exported_at_commit=True) for i in range(20)]
-    new = [_export(f"new{i}", "pkg/a.py", i + 90) for i in range(4)]
+    new = [_export(f"new{i}", "pkg/gen.py", i + 90) for i in range(4)]
     kept = [_export("keep", "pkg/a.py", 1)]
     none = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}
     for name, exports, grades, score in (
             ("clean", old, none, "CLEAN"), ("four", old + new, {**none, "HIGH": 4}, "SIGNIFICANT"),
             ("three", old + new[:3], {**none, "MEDIUM": 3}, "SIGNIFICANT")):
-        audit = Audit(tmp_path / name, entries, kept + exports)
+        audit = Audit(tmp_path / name, entries, kept + exports, ("pkg/a.py",))
         saved = audit.diff()
         assert (saved["summary"]["added"], saved["summary"]["not_recorded"]) == (len(exports) - 20, 20)
         assert "**Not recorded by the skill:** 20 exports" in audit.render(STRUCTURAL)

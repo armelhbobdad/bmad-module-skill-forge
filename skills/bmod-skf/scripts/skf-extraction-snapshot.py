@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pyyaml"]
+# dependencies = []
 # ///
 """SKF Extraction Snapshot: audit-skill's current export inventory, built by script.
 
@@ -147,21 +147,17 @@ build
   holds it. Each line is read by itself, so
   `module.exports = require('x')` split over several is not seen.
 
-  Exports the map does not record (with --provenance-map). A map need not
-  hold every export of its files, so one it lacks is an addition only when
-  the source did not export it yet at the map's `source_commit`. Each
-  export proven to have been one there carries `exported_at_commit: true`,
-  and step 3's diff lists it under `not_recorded[]`, not `added[]`. When
-  --source-root is that commit with no change of its own, every export of a
-  file the commit holds is. Those files are then `files_at_map_commit`:
-  step 3's diff reports nothing of them as removed, changed or moved.
-  At any other commit the recipe runner reads the text each file had at the
-  map's, found as above, and proves the names that file declared and
-  exported itself. A name it only passed on (`export { a } from './x'`, or
-  an import it exports) proves nothing there: the file can name what the
-  other one did not hold yet. Nor does anything for a public-api skill,
-  whose surface no single file shows, for a file read by eye, or with no
-  runner. No proof, no mark, and no warning says so.
+  The map's own commit (with --provenance-map). When --source-root is the
+  map's `source_commit` with no change of its own, the source gained and
+  lost nothing since the skill was built. `files_at_map_commit` then lists
+  the files in scope that commit holds, and each export of theirs the map
+  does not record carries `exported_at_commit: true`: step 3's diff lists
+  it under `not_recorded[]`, not `added[]`, and reports nothing of those
+  files as removed, changed or moved. A file git does not hold as it is, a
+  link, a generated file or one git was told not to look at, is not listed.
+  At any other commit neither is written. That a file declared a name at
+  the map's commit does not say the name was public then: another file can
+  make it so later.
 
   Warnings of the runner. Its `warnings` join the snapshot's, the public
   entry points outside the files in scope as one line: the bounded scan
@@ -180,9 +176,9 @@ build
                       skf-source-root.py records: relative to
                       --project-root inside it, else ~/... under the home
                       folder, else as given>",
-      "files_at_map_commit": [the files in scope the map's `source_commit`
-                              holds, when --source-root is that commit with
-                              no change of its own; else none],
+      "files_at_map_commit"?: [the files in scope the map's `source_commit`
+                               holds; only when --source-root is that commit
+                               with no change of its own and it holds any],
       "bounded_scan": true | false,
       "bounded_scan_source": "provenance-map" | "source-tree-fallback",
       "runner_status": "ok" | "incomplete" | "no-ast-grep" | null,
@@ -339,7 +335,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 from bisect import bisect_left
 from collections import Counter
 from functools import lru_cache
@@ -369,9 +364,6 @@ CCC_LIMIT = 5
 SEARCH_TIMEOUT = 600
 # Seconds git may take to print one file of the map's commit.
 BLOB_TIMEOUT = 60
-# Seconds the runner's ast-grep may take over the files as they were at the map's commit, and the run as a whole:
-# build has to end within a shell tool's limit, and what no run proves stays an addition.
-THEN_TIMEOUT = 45
 # The runner's warning for a public entry point the files in scope leave out, and how many of them one line names.
 ENTRY_OUTSIDE_RE = re.compile(r"public entry point (?P<file>.+?) \(subpath .*\) is outside the files in scope")
 ENTRIES_NAMED = 3
@@ -723,14 +715,15 @@ class _Pinned:
     def files_read(self) -> set[str]:
         """The files the source read (the first root) has as that commit holds them: none unless it is that commit with
         no change of its own. `git status`, since `git diff` rewrites the index of a clone other runs read too. It is
-        silent on a file marked assume-unchanged or skip-worktree, which `ls-files -v` lists by another letter."""
+        silent on a file marked assume-unchanged or skip-worktree, which `ls-files -v` lists by another letter, and on
+        what a link points to: `-s` gives a file's mode, 100644 or 100755, and 120000 for a link."""
         root, quiet = self.roots[0], ("-c", "core.fsmonitor=")
         if (self.commit is None
                 or not self._git(root, "rev-parse", "--verify", "HEAD")[1].lower().startswith(self.commit.lower())
                 or self._git(root, *quiet, "status", "--porcelain", "--untracked-files=no")[:2] != (0, "")):
             return set()
-        listed = self._git(root, *quiet, "ls-files", "-v", "-z")[1]
-        return {row.removeprefix("H ") for row in listed.split("\0") if row.startswith("H ")}
+        listed = self._git(root, *quiet, "ls-files", "-v", "-s", "-z")[1]
+        return {row.partition("\t")[2] for row in listed.split("\0") if row.startswith("H 100")}
 
     def holders(self, words: set[str]) -> list[str] | None:
         """The files of the whole repository that hold one of `words` as a
@@ -991,42 +984,11 @@ def _same_declarations(provenance: dict, pinned: _Pinned, source_root: Path, var
     return [{"name": name, "file": file} for (name, file), proven in same.items() if proven]
 
 
-def _declared_then(pinned: _Pinned, files: list[str]) -> set[tuple[str, str]]:
-    """The (name, file) of each export the runner finds declared in one of `files` as it was at the map's commit.
-    One the file only passes on is left out: it can name what the other file did not hold yet."""
-    texts = {file: text for file in files if (text := pinned.text(file)) is not None}
-    if not texts:
-        return set()
-    with tempfile.TemporaryDirectory(prefix="skf-then-", ignore_cleanup_errors=True) as folder:
-        tree, listed, result = Path(folder, "source").resolve(), Path(folder, "files.json"), Path(folder, "out.json")
-        try:
-            inside = {file: path for file in texts if (path := (tree / file).resolve()).is_relative_to(tree)}
-            for file, path in inside.items():
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(texts[file].encode("utf-8"))
-            listed.write_text(json.dumps(sorted(inside)), encoding="utf-8")
-            subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "skf-extract-public-api.py"),
-                            "--mode", "full", "--source-root", str(tree), "--files-from", str(listed),
-                            "--head-cap", "0", "--timeout", str(THEN_TIMEOUT), "-o", str(result)],
-                           stdin=subprocess.DEVNULL, capture_output=True, check=False, timeout=2 * THEN_TIMEOUT)
-            exports = _read_object(result, "runner result").get("exports")
-        except (OSError, ValueError, subprocess.TimeoutExpired, SnapshotError):
-            return set()
-    return {(e.get("export_name"), _posix(str(e.get("source_file")))) for e in exports or []
-            if not e.get("from") and e.get("export_type") != "re-export"}
-
-
-def _mark_exported_then(exports: list[dict], provenance: dict, pinned: _Pinned, held: set[str], by_file: bool) -> None:
-    """Mark each export the map does not record and that the source exported at the map's commit already.
-    `held`: its files_read. `by_file`: at another commit, one file's text can prove that."""
+def _mark_exported_then(exports: list[dict], provenance: dict, held: set[str]) -> None:
+    """Mark each export of a `held` file (_Pinned.files_read) that the map does not record."""
     recorded = {(name, file) for name, file, _ in _map_entries(provenance)}
-    unrecorded = [e for e in exports if (e["name"], e["file"]) not in recorded]
-    if not unrecorded or pinned.commit is None:
-        return
-    then = _declared_then(pinned, sorted({e["file"] for e in unrecorded})) if by_file and not held else set()
-    for export in unrecorded:
-        # a file git does not hold at that commit, as a generated one, proves nothing
-        if (export["name"], export["file"]) in then or export["file"] in held:
+    for export in exports:
+        if export["file"] in held and (export["name"], export["file"]) not in recorded:
             export["exported_at_commit"] = True
 
 
@@ -1196,14 +1158,15 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
                             + ", ".join(f"{u['name']} ({u['file']})" for u in unchecked))
     surface_state = _mark_public(ordered, runner, scope_type)
     held = pinned.files_read() if provenance is not None else set()
-    if provenance is not None:
-        _mark_exported_then(ordered, provenance, pinned, held, by_file=ran and not _public_api(scope_type))
+    if held:
+        _mark_exported_then(ordered, provenance, held)
+    at_commit = [f["file"] for f in files if f["file"] in held]
     warnings += _runner_warnings(runner)
     return {
         "extraction_date": _run_date(date),
         "confidence_tier": tier,
         "source_root": root_text if root_text is not None else str(source_root),
-        "files_at_map_commit": [f["file"] for f in files if f["file"] in held],
+        **({"files_at_map_commit": at_commit} if at_commit else {}),
         "bounded_scan": provenance is not None,
         "bounded_scan_source": "provenance-map" if provenance is not None else "source-tree-fallback",
         "runner_status": runner_status,

@@ -116,27 +116,19 @@ Public surface:
   (any other scope type, a family with no barrel, an older snapshot) is
   added as before. not_public[] never counts toward the exit code.
 
-Exports the baseline does not record:
-  A provenance map need not hold every export of its files. A current entry
-  may carry `exported_at_commit: true`, the mark
-  skf-extraction-snapshot.py build gives an export the source had already
-  at the map's own commit. After the pairing above, such an entry that
-  pairs with none goes to not_recorded[], not added[]: the source did not
-  gain it. One whose name is in ambiguous_names[] stays in added[], and one
-  off the public surface goes to not_public[]. An entry with no mark is
-  added as before. not_recorded[] never counts toward the exit code.
-
 A current inventory read at the baseline's own commit:
-  Such a snapshot lists `files_at_map_commit`: the files it read that are
-  what the map's commit holds. Nothing in them can have been removed,
-  changed or moved, so a difference there is one between two readings: its
-  row stands in read_differently[], not in removed[], changed[] or moved[],
-  and never counts toward the exit code. A move needs both its files on the
-  list, and an entry that names no file is held by the commit as a whole.
-  A name in ambiguous_names[] is no move to pair then, so its marked entry
-  goes to not_recorded[] too.
-  An inventory without the field (any but an audit's snapshot) is compared
-  as before: no mark counts, and the result has neither of the two lists.
+  skf-extraction-snapshot.py build lists `files_at_map_commit` in such a
+  snapshot: the files it read that are what the map's commit holds. Nothing
+  in them can have been added, removed, changed or moved since, so a
+  difference there is one between two readings. An entry the baseline does
+  not record, marked `exported_at_commit: true`, goes to not_recorded[],
+  not added[] (or to not_public[], off the public surface). A row of
+  removed[], changed[] or moved[] stands in read_differently[] instead: a
+  move needs both its files on the list, and an entry that names no file is
+  held by the commit as a whole. A name in ambiguous_names[] is no move to
+  pair then, so both its sides go there too. Neither list counts toward the
+  exit code. Any other inventory is compared as before: no mark counts, and
+  the result has neither list.
 
 File scope (--files FILE):
   For a caller that re-extracted only the files that changed (update-skill's
@@ -292,13 +284,13 @@ Output:
                         public-api skill's public surface, left out of
                         added[]. Not drift, never in the exit code
     not_recorded:       list of current entries marked `exported_at_commit`
-                        that pair with no baseline entry and whose name is
-                        not ambiguous (see Exports the baseline does not
-                        record). Not drift, never in the exit code
+                        that pair with no baseline entry
     read_differently:   list of the removed, changed and moved rows of files
                         that are what the baseline's commit holds, each with
                         read_as, the name of its list; the summary counts
-                        their exports. Not drift, never in the exit code
+                        their exports. Both only for an inventory read at
+                        the baseline's own commit (see there). Not drift,
+                        never in the exit code
     no_source_file:     list of baseline entries that name no file, pair
                         with no current entry and are proven not dropped
                         (see Matching), each with held_at_commit: the map
@@ -353,7 +345,8 @@ Exit codes:
      error} on stdout, or argparse's usage on stderr)
   Label differences (label_changes), unverified signatures
   (signature_unverified), exports off the public surface (not_public),
-  exports the source had at the map's commit (not_recorded),
+  what an audit of the map's own commit reads otherwise (not_recorded and
+  read_differently),
   entries that name no file (no_source_file) and folded variants
   (folded_variants) do not count toward the exit code.
 """
@@ -723,15 +716,15 @@ def same_from_data(data: object) -> set[tuple]:
             if isinstance(item, dict) and isinstance(item.get("name"), str) and _file_key(item.get("file"))}
 
 
-def at_commit_from_data(data: object) -> set[str] | None:
-    """The file keys of an extraction snapshot's `files_at_map_commit`; None
+def at_commit_from_data(data: object) -> set[str]:
+    """The file keys of an extraction snapshot's `files_at_map_commit`; empty
     for an inventory that has none, whose diff is as it always was.
 
     >>> at_commit_from_data({"exports": [], "files_at_map_commit": ["./a.ts"]})
     {'a.ts'}
     """
     listed = data.get("files_at_map_commit") if isinstance(data, dict) else None
-    return {key for key in map(_file_key, listed) if key} if isinstance(listed, list) else None
+    return {key for key in map(_file_key, listed) if key} if isinstance(listed, list) else set()
 
 
 # --------------------------------------------------------------------------
@@ -1082,7 +1075,7 @@ def _diff_records(
     variants: dict[tuple, str] | None = None,
     same: set[tuple] | frozenset = frozenset(),
     unsourced: tuple[dict[str, bool], dict[str, list[str]], dict[str, dict]] | None = None,
-    at_commit: set[str] | None = None,
+    at_commit: set[str] | frozenset = frozenset(),
 ) -> dict:
     """Diff two (name, file)-keyed record sets: the LISTS, plus the counts
     unchanged_count, changed_exports (exports with a changed field) and
@@ -1160,10 +1153,10 @@ def _diff_records(
     # Emit normalized entries (uniform shape) so added[] and removed[] render
     # into the same report table even though they originate from the
     # snapshot and provenance-map shapes. After the pairing, a leftover
-    # current entry marked off the public surface, or exported at the map's
-    # commit already, is no addition, unless its name is ambiguous: a
-    # reviewer may pair it as a move, which that commit itself cannot show.
-    ambiguous = set() if at_commit else {item["name"] for item in ambiguous_names}
+    # current entry marked off the public surface is no addition, unless its
+    # name is ambiguous: a reviewer may pair it as a move, which a file as
+    # the map's commit holds it cannot show. A marked entry is none either.
+    ambiguous = {item["name"] for item in ambiguous_names}
     added: list[dict] = []
     not_public: list[dict] = []
     not_recorded: list[dict] = []
@@ -1171,9 +1164,9 @@ def _diff_records(
         if key in paired_curr:
             continue
         rec = {field: value for field, value in current[key].items() if field not in ("declared", "exported_at_commit")}
-        if rec.get("public") is False and rec["name"] not in ambiguous:
+        if rec.get("public") is False and (rec["name"] not in ambiguous or unchanged_files(key[1])):
             not_public.append(rec)
-        elif at_commit is not None and current[key].get("exported_at_commit") and rec["name"] not in ambiguous:
+        elif at_commit and current[key].get("exported_at_commit"):
             not_recorded.append(rec)
         else:
             added.append(rec)
@@ -1337,13 +1330,13 @@ def diff_inventories(
     variants: dict[tuple, str] | None = None,
     same: set[tuple] | frozenset = frozenset(),
     unsourced: tuple[dict[str, bool], dict[str, list[str]], dict[str, dict]] | None = None,
-    at_commit: set[str] | None = None,
+    at_commit: set[str] | frozenset = frozenset(),
 ) -> dict:
     """Compute the structural diff between two export inventories.
 
     Returns a dict with keys: summary, added, removed, changed, moved,
     ambiguous_names, label_changes, signature_unverified, not_public,
-    not_recorded and read_differently (unless at_commit is None), no_source_file,
+    not_recorded and read_differently (with at_commit), no_source_file,
     folded_variants, unchanged_count, applied_transforms;
     with group_by, group_by and groups; and with files, file_scope (see the
     module docstring). files limits the diff to the exports of those files,
@@ -1382,7 +1375,7 @@ def diff_inventories(
         curr_groups[_group_of(entry, group_by) if group_by else None].append(entry)
     values = sorted(set(base_groups) | set(curr_groups), key=lambda v: (v is None, v or ""))
 
-    lists = [name for name in LISTS if at_commit is not None or name not in COMMIT_LISTS]
+    lists = [name for name in LISTS if at_commit or name not in COMMIT_LISTS]
     total: dict = {name: [] for name in LISTS}
     total.update(unchanged_count=0, changed_exports=0, read_exports=0)
     groups: list[dict] = []

@@ -602,7 +602,7 @@ def test_a_public_api_build_marks_the_surface_and_warns_once_without_one() -> No
                   "run, one with errors, or an entry point item the runner could not trace that hides which "
                   "names a module passes on, such as a star import; one that names one name blocks nothing)",
                   'warn "**Public surface not applied:** {problem}; step 3 reports every export the provenance '
-                  'map does not hold as added, unless the source had it at the map\'s commit."',
+                  'map does not hold as added, unless the source read is the commit the skill was built from."',
                   "record `public_surface_not_applied: {problem}` for the envelope, once: write the text to "
                   "`{run_dir}/warning.txt` with a file write (the problem can hold quotes)",
                   'run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '
@@ -722,7 +722,9 @@ def test_a_clean_audit_says_how_many_entries_it_could_not_confirm() -> None:
                         .read_text(encoding="utf-8"))["properties"]["warnings"]["description"]
     assert "map_entries_not_confirmed (with their count) when the source read is the commit the skill was built" in schema
     docs = (SRC.parent / "docs" / "workflows.md").read_text(encoding="utf-8")
-    assert "is then listed in a **Read differently from the map** note, not graded, and the run warns" in docs
+    assert ("is listed in a **Read differently from the map** note, and the run warns `map_entries_not_confirmed` with "
+            "the count") in docs
+    assert "Neither is graded or counted in Total Drift Items. A file the commit does not hold as it is" in docs
     assert "With `map_entries_not_confirmed`, the source did not change, but the audit could not confirm" in docs
 
 
