@@ -6146,6 +6146,8 @@ PACKAGES = {
                               _unread("Base", "acme.base")),
     "py-named-as-the-standard-library": (_py_app("from enum import Base") | {"lib/enum/__init__.py": _PY_BASE},
                                          _unread("Base", "enum")),
+    "py-the-nearest-module-first": (_py_app("from tools.base import Base") | {
+        "tools/base.py": _PY_BASE, "other/tools/__init__.py": "", "other/tools/base.py": "\n" + _PY_BASE}, "tools/base.py:2"),
     "py-a-relative-import-is-no-package": (_py_app("from .gone import Base") | {
         ".venv/lib/python3.12/site-packages/gone.py": _PY_BASE}, _unread("Base", ".gone")),
     "ts-a-relative-import-is-no-package": (_ts_app("import { Base } from './gone';") | _package(
@@ -6167,6 +6169,8 @@ PACKAGES = {
                              | _package(index=_TS_BASE), "packages/acme/index.ts:2"),
     "ts-installed": (_ts_app(_TS_ACME) | _package('{"types": "index.d.ts"}', "node_modules/acme", **{"index.d": _TS_BASE}),
                      "node_modules/acme/index.d.ts:2"),
+    "ts-installed-with-no-manifest": (_ts_app("import { Base } from 'acme/base';") | {
+        "node_modules/acme/base.ts": _TS_BASE}, _unread("Base", "acme/base")),
     "ts-installed-beside-the-file": (_ts_app(_TS_ACME) | _package("{}", "src/node_modules/acme", index=_TS_BASE),
                                      "src/node_modules/acme/index.ts:2"),
     "ts-installed-types": (_ts_app("import { Base } from '@acme/ui';") | _package(
