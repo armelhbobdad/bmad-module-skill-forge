@@ -7836,6 +7836,109 @@ class TestFixMoves:
         assert out["warnings"] == ["provenance: citation [AST:src/lib/config.py:L6] at SKILL.md:3 not moved "
                                    "(inside-manual-block): LIMIT"]
 
+    @staticmethod
+    def _file(new: object, old: object, *changes: dict, same: object = True) -> dict:
+        """A MOVED item of a change manifest."""
+        return {"file_path": new, "status": "MOVED", "old_path": old, "same_content": same,
+                "exports_affected": list(changes)}
+
+    def test_a_file_that_only_moved_takes_every_citation_along(self, tmp_path: Path) -> None:
+        """At an export's line or not, a range, no line, either prefix, however the path is written, in every file.
+        `config.py.bak`, `lib/config.py` and an `[EXT:]` citation name other things."""
+        skill_md = ("[AST:src/lib/config.py:L6] [SRC:./src/lib/config.py:L99] [SRC: src\\lib\\config.py :L7-L9]\n"
+                    "[SRC:src/lib/config.py] [AST:src/lib/old.py:L5]\n"
+                    "[SRC:src/lib/config.py.bak:L6] [SRC:lib/config.py] [EXT:src/lib/config.py] [SRC:]\n")
+        pkg = _fix_package(tmp_path, skill_md=skill_md, api_md="- [AST:src/lib/config.py:L7-8] [AST:src/lib/config.py]\n",
+                           entries=MOVES_ENTRIES)
+        before = pkg.prov.read_bytes()
+        code, out = _moves(pkg, {"per_file": [self._file("src/core/config.py", "src/lib/config.py")]})
+        assert code == 0 and out["warnings"] == [] and out["summary"]["citations_moved"] == 6
+        assert (pkg.skill / "SKILL.md").read_text(encoding="utf-8") == (
+            "[AST:src/core/config.py:L6] [SRC:src/core/config.py:L99] [SRC: src/core/config.py :L7-L9]\n"
+            "[SRC:src/core/config.py] [AST:src/lib/old.py:L5]\n"
+            "[SRC:src/lib/config.py.bak:L6] [SRC:lib/config.py] [EXT:src/lib/config.py] [SRC:]\n")
+        assert (pkg.skill / "references" / "api.md").read_text(encoding="utf-8") == (
+            "- [AST:src/core/config.py:L7-8] [AST:src/core/config.py]\n")
+        assert [(a["fixed"], a["export_names"]) for a in out["applied"]][:4] == [
+            ("[AST:src/core/config.py:L6]", ["LIMIT"]), ("[SRC:src/core/config.py:L99]", []),
+            ("[SRC: src/core/config.py :L7-L9]", ["DEFAULT"]), ("[SRC:src/core/config.py]", [])]
+        assert pkg.prov.read_bytes() == before
+
+    def test_two_exports_at_one_line_move_with_their_file(self, tmp_path: Path) -> None:
+        """A line several entries record is no `shared-line` here: all of them move."""
+        pkg = _fix_package(tmp_path, skill_md="[AST:src/lib/util.ts:L1]\n", api_md="", entries=FIX_ENTRIES)
+        code, out = _moves(pkg, {"per_file": [self._file("src/util.ts", "src/lib/util.ts")]})
+        assert code == 0 and out["applied"][0]["export_names"] == ["WIDTH", "size"]
+        assert (pkg.skill / "SKILL.md").read_text(encoding="utf-8") == "[AST:src/util.ts:L1]\n"
+
+    def test_files_that_move_in_a_chain_move_each_citation_once(self, tmp_path: Path) -> None:
+        """`a` to `b` and `b` to `c`, beside an export that moves inside a third file: one pass. A line of `b` where
+        the update has just cited an export new to `a`'s copy may be either one's."""
+        skill_md = "[SRC:a.py:L1] [SRC:b.py:L1] [SRC:b.py:L2] [SRC:a.py] [SRC:b.py] [AST:src/lib/config.py:L6]\n"
+        chain = [self._file("b.py", "a.py"), self._file("c.py", "b.py"),
+                 *_manifest(("src/lib/config.py", [_move("LIMIT", 6, 7)]))["per_file"]]
+        pkg = _fix_package(tmp_path / "1", skill_md=skill_md, api_md="", entries=MOVES_ENTRIES)
+        code, out = _moves(pkg, {"per_file": chain})
+        assert code == 0 and (pkg.skill / "SKILL.md").read_text(encoding="utf-8") == (
+            "[SRC:b.py:L1] [SRC:c.py:L1] [SRC:c.py:L2] [SRC:b.py] [SRC:c.py] [AST:src/lib/config.py:L7]\n")
+        chain[0]["exports_affected"] = [{"name": "fresh", "change_type": "NEW_EXPORT", "new_line": 2}]
+        pkg = _fix_package(tmp_path / "2", skill_md=skill_md, api_md="", entries=MOVES_ENTRIES)
+        code, out = _moves(pkg, {"per_file": chain})
+        assert code == 1 and out["warnings"] == [
+            "provenance: citation [SRC:b.py:L2] at SKILL.md:1 not moved (shared-line): fresh"]
+        assert (pkg.skill / "SKILL.md").read_text(encoding="utf-8") == (
+            "[SRC:b.py:L1] [SRC:c.py:L1] [SRC:b.py:L2] [SRC:b.py] [SRC:c.py] [AST:src/lib/config.py:L7]\n")
+
+    def test_a_moved_file_leaves_a_manual_block_and_says_so(self, tmp_path: Path) -> None:
+        skill_md = ("a [AST:src/lib/config.py:L6]\n<!-- [MANUAL:notes] -->\nKeep [AST:src/lib/config.py:L6] and "
+                    "[SRC:src/lib/config.py].\n<!-- [/MANUAL:notes] -->\n")
+        pkg = _fix_package(tmp_path, skill_md=skill_md, api_md="", entries=MOVES_ENTRIES)
+        code, out = _moves(pkg, {"per_file": [self._file("config.py", "src/lib/config.py")]})
+        assert code == 1 and out["warnings"] == [
+            "provenance: citation [AST:src/lib/config.py:L6] at SKILL.md:3 not moved (inside-manual-block): LIMIT",
+            "provenance: citation [SRC:src/lib/config.py] at SKILL.md:3 not moved (inside-manual-block): no export named"]
+        assert (pkg.skill / "SKILL.md").read_text(encoding="utf-8") == skill_md.replace(
+            "a [AST:src/lib/config.py:L6]", "a [AST:config.py:L6]")
+
+    def test_what_moves_no_citation_of_a_file(self, tmp_path: Path) -> None:
+        """A pair made by likeness, a move with no old path, one to the same path, and one file at two places."""
+        skill_md = "[AST:src/lib/config.py:L6] [SRC:src/lib/config.py] [SRC: ]\n"
+        old = "src/lib/config.py"
+        cases = [([self._file("n.py", old, same=None)], 0), ([self._file("n.py", old, same="true")], 0),
+                 ([self._file("n.py", None)], 0), ([self._file("n.py", " ")], 0), ([self._file(None, old)], 0),
+                 ([self._file("./src/lib/config.py", old)], 0),
+                 ([self._file("n.py", old), self._file("m.py", old)], 1)]
+        for number, (items, want) in enumerate(cases):
+            pkg = _fix_package(tmp_path / str(number), skill_md=skill_md, api_md="", entries=MOVES_ENTRIES)
+            code, out = _moves(pkg, {"per_file": items})
+            assert (code, out["applied"], [w["why"] for w in out["left_as_warn"]]) == (
+                want, [], ["shared-line"] * 2 * want), items
+            assert (pkg.skill / "SKILL.md").read_text(encoding="utf-8") == skill_md
+
+    def test_an_export_that_leaves_a_moved_file_goes_its_own_way(self, tmp_path: Path) -> None:
+        pkg = _fix_package(tmp_path, skill_md="[AST:src/lib/config.py:L6] [AST:src/lib/config.py:L7]\n", api_md="",
+                           entries=MOVES_ENTRIES)
+        code, _out = _moves(pkg, {"per_file": [
+            self._file("n.py", "src/lib/config.py"),
+            *_manifest(("other.py", [_move("LIMIT", 6, 2, old_file="src/lib/config.py")]))["per_file"]]})
+        assert code == 0
+        assert (pkg.skill / "SKILL.md").read_text(encoding="utf-8") == "[AST:other.py:L2] [AST:n.py:L7]\n"
+
+    def test_a_citation_with_no_line_is_no_line_of_another_fix(self, tmp_path: Path) -> None:
+        """`fix --verify` and a moved export read lines alone: `[SRC:path]` stays, and `verify` does not count it."""
+        pkg = _fix_package(tmp_path, skill_md="[AST:src/lib/config.py:L6] [SRC:src/lib/config.py]\n", api_md="",
+                           entries=MOVES_ENTRIES)
+        code, _out = _moves(pkg, _manifest(("src/lib/config.py", [_move("LIMIT", 6, 7)])))
+        assert code == 0 and (pkg.skill / "SKILL.md").read_text(encoding="utf-8") == (
+            "[AST:src/lib/config.py:L7] [SRC:src/lib/config.py]\n")
+        assert len(mod.scan_skill_citations(pkg.skill)) == 1
+        # an entry a map puts at line 0 has a citation with that line, not with none
+        entry = {"export_name": "Z", "source_file": "src/lib/config.py", "source_line": 0}
+        plan = mod.plan_fixes({"citations": [], "stale": [
+            {**entry, "entry_index": 0, "reason": "line-not-definition", "definition_lines": [7]}]},
+            {"entries": [entry]}, pkg.skill)
+        assert plan["provenance"]["entries"][0]["source_line"] == 7 and plan["markdown"] == {}
+
     def test_gap_records_move_only_the_moved_in_map_records(self, tmp_path: Path) -> None:
         def record(name: str, outcome: str, citation: str, new: str | None = None, in_map: bool = True,
                    category: str = "MODIFIED_EXPORT") -> dict:
