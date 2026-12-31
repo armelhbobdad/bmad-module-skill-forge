@@ -485,13 +485,14 @@ class TestALineTheExtractionHoldsAPartOf:
         (ICONS, ICONS.replace(" | ", "  |  ")),
         (TYPED, TYPED.replace("'", '"')),
         (FEWER.replace(" | ", "|"), FEWER.replace(" | ", "  |  ")),
+        (FEWER.replace(" | ", "  |  "), FEWER.replace(" | ", "|")),
         (MINIFIED, MINIFIED),
         (MINIFIED, MINIFIED.replace(";function", "; function")),
     ], ids=["another-body", "its-body", "one-more-line", "its-value", "a-comment", "a-comment-in-the-return-type", "the-same",
-            "only-quotes", "only-spacing", "only-quotes-of-a-stated-type", "past-the-limit-by-spacing", "a-list",
-            "a-list-only-spacing"])
+            "only-quotes", "only-spacing", "only-quotes-of-a-stated-type", "past-the-limit-by-spacing",
+            "under-the-limit-by-spacing", "a-list", "a-list-only-spacing"])
     def test_no_change(self, pinned, upstream, tmp_path) -> None:
-        assert max(map(len, upstream.split("\n"))) > 10000
+        assert max(map(len, f"{pinned}\n{upstream}".split("\n"))) > 10000
         result = _compare(tmp_path, _ts(index=pinned + "\n"), _ts(index=upstream + "\n"))
         assert not _news(result)
         assert _names(result, "unread") == []
@@ -540,9 +541,10 @@ class TestALineTheExtractionHoldsAPartOf:
             assert (_names(result, "changed"), _names(result, "unread")) == ([], unread)
 
     def test_a_name_the_file_declares_no_more_is_compared_with_nothing(self, tmp_path) -> None:
-        now = MINIFIED.replace("function a(e){return e}", "import{a}from'./other.js'")
-        result = _compare(tmp_path, _ts(index=MINIFIED + "\n"), _ts(index=now + "\n"))
-        assert "f" not in _names(result, "changed")
+        for number, now in enumerate(("import{a}from'./other.js'", "const{a}=load()")):
+            result = _compare(tmp_path / str(number), _ts(index=MINIFIED + "\n"),
+                              _ts(index=MINIFIED.replace("function a(e){return e}", now) + "\n"))
+            assert "f" not in _names(result, "changed")
 
 
 @needs_ast_grep
