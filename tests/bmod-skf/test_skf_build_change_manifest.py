@@ -5721,6 +5721,13 @@ class TestAMovedFileKeepsItsEntries:
                                    ("Report", moves[types]), ("addon_decorators", moves[types])}
         assert not out["warnings"]
 
+    def test_a_member_of_a_class_named_like_its_file(self, tmp_path: Path) -> None:
+        """`App` is a class here, not a module prefix, though the file is `App.ts` and also has an `update`."""
+        old, new = "src/App.ts", "src/core/App.ts"
+        out = self._run(tmp_path, {old: new}, [("App.update", "method", old, 2, {})],
+                        [("App", "class", new, 1), ("update", "function", new, 5)])
+        assert set(out["map"]) == {(name, new) for name in ("App", "App.update", "update")}
+
     def test_a_renamed_package_folder(self, tmp_path: Path) -> None:
         """cocoindex 1.0.0 with `python/cocoindex` renamed and nothing else changed: about 30 names read as deleted
         when the update compared them letter by letter."""
@@ -5868,12 +5875,14 @@ class TestANameAPackageStarPassesOn:
         (AFTER.replace("export type *", "// export type *"), {"export_name": "Mocked", "source_line": 5}, True),
         (AFTER.replace("export type * from '@vitest/spy'", "export type * from './spy-types'"),
          {"export_name": "Mocked", "source_line": 5}, True),
+        (AFTER.replace("export type * from '@vitest/spy'", "export type * from '/src/spy-types'"),
+         {"export_name": "Mocked", "source_line": 5}, True),
         (AFTER, {"export_name": "Own", "source_line": 7, "extraction_method": "ast_bridge"}, False),
         (AFTER, {"export_name": "default", "source_line": 7}, False),
         (AFTER, {"export_name": "helpers", "source_line": 1, "export_type": " Module "}, True),
         (AFTER + "export class Box {}\n", {"export_name": "Box.gone", "source_line": 11, "export_type": "method"}, False),
-    ], ids=["declared-before", "matched-by-the-runner", "matched-by-the-bridge", "default", "star-gone",
-            "relative-star", "module", "member"])
+    ], ids=["declared-before", "matched-by-the-runner", "star-gone", "relative-star", "absolute-star",
+            "matched-by-the-bridge", "default", "module", "member"])
     def test_a_name_the_file_dropped_still_reads_as_deleted(self, tmp_path: Path, after: str, entry: dict,
                                                             known: bool) -> None:
         assert self._unchecked(tmp_path, after, entry, known=known) == ([], [])
@@ -5890,6 +5899,18 @@ class TestANameAPackageStarPassesOn:
     def test_a_name_the_runner_holds_or_lists_is_not_listed(self, tmp_path: Path, entry: dict) -> None:
         assert self._unchecked(tmp_path, self.AFTER, {**entry, "source_line": 8}, known=False,
                                listed=("Listed",)) == ([], [])
+
+    def test_a_name_the_file_still_declares_is_a_gap_only(self, tmp_path: Path) -> None:
+        gaps, unchecked = self._unchecked(tmp_path, self.AFTER + "export type Late = 1;\n",
+                                          {"export_name": "Late", "source_line": 7}, known=False)
+        assert [(g["name"], g["line"]) for g in gaps] == [("Late", 10)] and unchecked == []
+
+    def test_a_file_the_update_does_not_look_at_lists_nothing(self, tmp_path: Path) -> None:
+        for name in ("a.ts", "b.ts"):
+            (tmp_path / name).write_bytes(self.AFTER.encode("utf-8"))
+        rows = [{"export_name": "Mocked", "export_type": "type", "source_file": name} for name in ("a.ts", "b.ts")]
+        out = mod.baseline_gaps({"entries": rows}, {"exports": []}, ["a.ts"], tmp_path, mod._baseline_verifier())
+        assert [(u["name"], u["file"]) for u in out["unchecked"]] == [("Mocked", "a.ts")]
 
     def test_a_python_file_passes_no_name_on(self, tmp_path: Path) -> None:
         (tmp_path / "a.py").write_bytes(b"x = 1\nexport * from 'x'\n")
