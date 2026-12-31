@@ -589,6 +589,7 @@ def _resolve_outside_cwd(command: str) -> str | None:
 # skf-detect-registry.py and skf-disqualify-candidates.py for _git, the
 # second for _addresses too, skf-extract-public-api.py for _git and _resolve_outside_cwd,
 # skf-extraction-inventory.py for _resolve_outside_cwd,
+# skf-verify-provenance-completeness.py for _git,
 # skf-health-check-seen.py for _run and _resolve_outside_cwd,
 # skf-extraction-snapshot.py for parse_remote, skf-drift-sentinel.py for
 # resolve, close, parse_remote, clone_path, another_login_may_read,
