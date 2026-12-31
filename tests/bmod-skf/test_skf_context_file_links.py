@@ -325,7 +325,8 @@ def test_one_context_file_takes_the_root_the_full_run_gives(linked):
     assert result["targets"] == [_target(CODEX, "claude-code", root=".claude/skills/")] and len(result["warnings"]) == 1
 
 
-def test_without_the_project_the_names_alone_count(linked):
+def test_without_the_project_the_names_alone_count(linked, monkeypatch):
+    monkeypatch.chdir(linked)
     result = mod.cmd_resolve_targets("claude-code,codex")
     assert result["targets"] == [_target(CLAUDE, "claude-code"), _target(CODEX, "codex")] and result["warnings"] == []
 
