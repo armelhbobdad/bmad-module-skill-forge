@@ -58,10 +58,14 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import yaml
-
 # Shipped scripts are consumer files, not a place for interpreter caches.
 sys.dont_write_bytecode = True
+
+# What a message says of broken YAML, with no login in it.
+_spec = importlib.util.spec_from_file_location(
+    "campaign_messages", Path(__file__).resolve().with_name("campaign-messages.py"))
+messages = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(messages)
 
 SHARED_SCRIPTS = Path(__file__).parent.parent.parent / "bmod-skf" / "scripts"
 VALIDATE_PINS_PATH = SHARED_SCRIPTS / "skf-validate-pins.py"
@@ -123,7 +127,7 @@ def _emit_error(message: str, code: str) -> None:
 
 def _load_yaml(path: Path) -> Any:
     with open(path, encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        return messages.load_yaml(f.read())
 
 
 def _malformed_target(targets: List[Any]) -> Optional[str]:

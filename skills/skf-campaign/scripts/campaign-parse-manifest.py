@@ -446,9 +446,9 @@ def run(path: str, brief: bool = False) -> int:
 
     if brief:
         try:
-            data = yaml.safe_load(text)
+            data = messages.load_yaml(text)
         except yaml.YAMLError as exc:
-            return _fail("BRIEF_PARSE_ERROR", f"Brief is not valid YAML: {messages.yaml_problem(exc)}")
+            return _fail("BRIEF_PARSE_ERROR", f"Brief is not valid YAML: {exc}")
         if not isinstance(data, dict):
             return _fail("BRIEF_PARSE_ERROR", "Brief is not a YAML mapping")
         result = parse_brief(data)
@@ -463,9 +463,9 @@ def run_stack_name(state_file: str, project_name: Optional[str] = None) -> int:
     if not path.is_file():
         return _fail("STATE_NOT_FOUND", f"State file not found: {state_file}")
     try:
-        state = yaml.safe_load(path.read_text(encoding="utf-8"))
+        state = messages.load_yaml(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
-        return _fail("STATE_PARSE_ERROR", f"Failed to parse state file: {messages.yaml_problem(exc)}")
+        return _fail("STATE_PARSE_ERROR", f"Failed to parse state file: {exc}")
     if not isinstance(state, dict) or not isinstance(state.get("campaign"), dict):
         return _fail("STATE_PARSE_ERROR", "State file has no campaign mapping")
     _emit({"stack_name": stack_name(state["campaign"].get("name"), project_name)})

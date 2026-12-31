@@ -336,9 +336,9 @@ def _load_brief(path: str) -> dict[str, Any]:
     if not Path(path).is_file():
         raise GateError(f"Brief not found: {path}", "BRIEF_NOT_FOUND")
     try:
-        brief = yaml.safe_load(Path(path).read_text(encoding="utf-8-sig"))
+        brief = messages.load_yaml(Path(path).read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
-        raise GateError(f"Brief unreadable: {messages.yaml_problem(exc)}", "BRIEF_UNREADABLE") from exc
+        raise GateError(f"Brief unreadable: {exc}", "BRIEF_UNREADABLE") from exc
     if not isinstance(brief, dict):
         raise GateError(f"Brief is not a YAML mapping: {path}", "BRIEF_UNREADABLE")
     return brief
@@ -348,9 +348,9 @@ def _load_state(path: str) -> dict[str, Any]:
     if not Path(path).is_file():
         raise GateError(f"State file not found: {path}", "STATE_NOT_FOUND")
     try:
-        state = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+        state = messages.load_yaml(Path(path).read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
-        raise GateError(f"Failed to parse state file: {messages.yaml_problem(exc)}", "STATE_PARSE_ERROR") from exc
+        raise GateError(f"Failed to parse state file: {exc}", "STATE_PARSE_ERROR") from exc
     if not isinstance(state, dict) or not isinstance(state.get("skills"), list):
         raise GateError("State file is not a campaign state (no skills[] list)", "STATE_PARSE_ERROR")
     campaign = state.get("campaign")

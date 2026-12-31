@@ -421,10 +421,10 @@ def run(
             return _err(f"{label} file unreadable: {p}: {exc}", f"{label.upper()}_UNREADABLE")
 
     try:
-        state = yaml.safe_load(texts["State"])
-        brief = yaml.safe_load(texts["Brief"])
+        state = _messages().load_yaml(texts["State"])
+        brief = _messages().load_yaml(texts["Brief"])
     except yaml.YAMLError as exc:
-        return _err(f"Failed to parse YAML: {_messages().yaml_problem(exc)}", "PARSE_ERROR")
+        return _err(f"Failed to parse YAML: {exc}", "PARSE_ERROR")
     if not isinstance(state, dict) or not isinstance(brief, dict):
         return _err("State and brief must each be a YAML mapping", "PARSE_ERROR")
 

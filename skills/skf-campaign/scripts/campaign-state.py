@@ -583,9 +583,9 @@ def _brief_template(source: str) -> tuple[str, dict]:
     """The template's leading comment block and its mapping (empty for an empty template)."""
     text = read_text(source, "Brief template")
     try:
-        mapping = yaml.safe_load(text)
+        mapping = messages.load_yaml(text)
     except yaml.YAMLError as exc:
-        raise StateError(EXIT_INPUT, "brief-template-invalid", f"Brief template is not YAML: {messages.yaml_problem(exc)}") from exc
+        raise StateError(EXIT_INPUT, "brief-template-invalid", f"Brief template is not YAML: {exc}") from exc
     if mapping is None:
         mapping = {}
     if not isinstance(mapping, dict):
@@ -744,9 +744,9 @@ def _brief_with_pin(source: str, names: list[str], pin: str | None) -> bytes:
     """campaign-brief.yaml with each named target's pin set to `pin`, its leading comment block kept."""
     text = read_text(source, "Brief")
     try:
-        brief = yaml.safe_load(text)
+        brief = messages.load_yaml(text)
     except yaml.YAMLError as exc:
-        raise StateError(EXIT_INPUT, "input-unreadable", f"Brief is not YAML: {messages.yaml_problem(exc)}") from exc
+        raise StateError(EXIT_INPUT, "input-unreadable", f"Brief is not YAML: {exc}") from exc
     targets = brief.get("targets") if isinstance(brief, dict) else None
     if not isinstance(targets, list):
         raise StateError(EXIT_INPUT, "input-unreadable", "Brief is no YAML mapping with a targets list")

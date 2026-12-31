@@ -70,8 +70,6 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-import yaml
-
 # Shipped scripts are consumer files, not a place for interpreter caches.
 sys.dont_write_bytecode = True
 
@@ -92,7 +90,7 @@ def _emit_error(message: str, code: str) -> None:
 
 def _load_yaml(path: Path) -> Any:
     with open(path, encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        return messages.load_yaml(f.read())
 
 
 def _malformed_target(targets: List[Any]) -> Optional[str]:

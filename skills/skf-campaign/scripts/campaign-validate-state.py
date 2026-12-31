@@ -87,9 +87,9 @@ def _emit(envelope: dict) -> None:
 
 def _load_yaml_text(text: str) -> tuple[Any, str | None]:
     try:
-        data = yaml.safe_load(text)
+        data = messages.load_yaml(text)
     except yaml.YAMLError as exc:
-        return None, f"State is not valid YAML: {messages.yaml_problem(exc)}"
+        return None, f"State is not valid YAML: {exc}"
     if data is None:
         return None, "State file is empty"
     if not isinstance(data, dict):

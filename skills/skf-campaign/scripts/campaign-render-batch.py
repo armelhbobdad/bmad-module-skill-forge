@@ -292,7 +292,7 @@ def join_results(batch_map: Dict[str, Any], batch_summary: Dict[str, Any]) -> Di
 
 
 def _load_yaml_mapping(path: str) -> Dict[str, Any]:
-    data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    data = messages.load_yaml(Path(path).read_text(encoding="utf-8"))
     if data is None:
         return {}
     if not isinstance(data, dict):
@@ -313,7 +313,7 @@ def run(
     try:
         state = _load_yaml_mapping(state_file)
     except (yaml.YAMLError, ValueError) as exc:
-        return _err(f"Failed to parse state YAML: {messages.yaml_problem(exc)}", "STATE_PARSE_ERROR", 2)
+        return _err(f"Failed to parse state YAML: {exc}", "STATE_PARSE_ERROR", 2)
 
     # Brief problems preserve step-06's missing-brief HALT (exit 8): repo_urls
     # live only in the brief, so a missing/unreadable/corrupt brief is fatal here.
@@ -324,7 +324,7 @@ def run(
     except OSError as exc:
         return _err(f"Brief unreadable: {exc}", "missing-brief", 8)
     except (yaml.YAMLError, ValueError) as exc:
-        return _err(f"Brief unparseable: {messages.yaml_problem(exc)}", "missing-brief", 8)
+        return _err(f"Brief unparseable: {exc}", "missing-brief", 8)
 
     try:
         skip = _skip_list(directive_file)

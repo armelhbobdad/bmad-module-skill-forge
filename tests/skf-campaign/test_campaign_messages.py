@@ -135,9 +135,9 @@ def test_an_address_in_another_field_is_shown_without_its_login(tmp_path, call, 
 # --- broken YAML --------------------------------------------------------------
 
 BROKEN_BRIEF = f'campaign_name: demo\ntargets:\n  - name: b\n    repo_url: "{LOGIN}" x\n'
-BRIEF_PROBLEM = "expected <block end>, but found '<scalar>' at line 4"
+BRIEF_PROBLEM = "while parsing a block mapping at line 3, expected <block end>, but found '<scalar>' at line 4"
 BROKEN_STATE = f'campaign:\n  name: demo\nskills:\n  - name: b\n    workarounds_applied: ["see {LOGIN}" x]\n'
-STATE_PROBLEM = "expected ',' or ']', but got '<scalar>' at line 5"
+STATE_PROBLEM = "while parsing a flow sequence at line 5, expected ',' or ']', but got '<scalar>' at line 5"
 TARGETS = {"targets": [{"name": "b", "repo_url": CLEAN, "tier": "A", "pin": None, "depends_on": []}], "errors": []}
 INIT = ("init", "--state-file", "new.yaml", "--targets-file", "targets.json", "--name=demo", "--soft-target", "90",
         "--soft-fallback", "80", "--brief-out", "out.yaml")
@@ -191,39 +191,46 @@ def test_a_broken_state_gives_the_problem_and_the_line_number(tmp_path, call, sc
     assert error == said + STATE_PROBLEM
 
 
-@pytest.mark.parametrize("script, argv", [
-    ("provenance", BOTH), ("validate-pins", BOTH), ("deps", ("--state-file", "state.yaml", "--compute")),
-    ("report", ("--state-file", "state.yaml", "--template", "template.md", "--output", "report.md")),
-])
-def test_the_scripts_that_parse_an_open_file_quote_no_line(tmp_path, call, script, argv):
-    """PyYAML quotes the line of a string only. These four hand it the file, and keep its words."""
+READERS = {
+    "parse-manifest": ("--stack-name", "state.yaml"), "provenance": BOTH, "validate-pins": BOTH,
+    "deps": ("--state-file", "state.yaml", "--compute"), "render-batch": BOTH,
+    "report": ("--state-file", "state.yaml", "--template", "template.md", "--output", "report.md"),
+    "render-kickoff": (*BOTH, "--skill", "b", "--template", "template.md"),
+    "quality-gate": ("resolve", "--state-file", "state.yaml", "--skill", "b"),
+    "state": ("set-skill", "--state-file", "state.yaml", "--skill", "b", "--pin", "1.2.0"),
+    "validate-state": ("--state-file", "state.yaml"),
+}
+
+
+@pytest.mark.parametrize("value, problem", [
+    (f"!{LOGIN} y", "could not determine a constructor for the tag at line 5"),
+    (f"*{SECRET}@github.com y", "found undefined alias at line 5"), (f'["see {LOGIN}" x]', STATE_PROBLEM),
+], ids=["tag", "alias", "line"])
+@pytest.mark.parametrize("script", READERS)
+def test_no_script_quotes_a_part_of_a_broken_state(tmp_path, call, script, value, problem):
+    """PyYAML's own words quote the line of a string, and a tag or an alias whatever it reads from."""
     _write(tmp_path, "template.md", "x\n")
-    for state, brief in ((BROKEN_STATE, _brief(CLEAN)), (_state(), BROKEN_BRIEF)):
-        _write(tmp_path, "state.yaml", state)
-        _write(tmp_path, "brief.yaml", brief)
-        _, out, err = call(script, *argv)
-        assert SECRET not in out + err
-        if state is BROKEN_STATE:
-            assert "line 5" in json.loads(err)["error"]
+    _write(tmp_path, "brief.yaml", _brief(CLEAN))
+    _write(tmp_path, "state.yaml", f"campaign:\n  name: demo\nskills:\n  - name: b\n    x: {value}\n")
+    code, out, err = call(script, *READERS[script])
+    assert code in (1, 2, 3) and SECRET not in out + err and "at line 5" in out + err
+    error = json.loads(err)["error"] if err else json.loads(out)["errors"][0]["message"]
+    assert error.endswith(": " + problem)
 
 
-def _yaml_error(text: str) -> yaml.YAMLError:
-    with pytest.raises(yaml.YAMLError) as caught:
-        yaml.safe_load(text)
-    return caught.value
+def test_no_campaign_script_reads_yaml_whose_error_it_shows_by_itself():
+    """campaign-state.py alone does, in _loose_state, which drops the error."""
+    calls = {path.name: path.read_text(encoding="utf-8").count("yaml.safe_load") for path in SCRIPTS.glob("*.py")}
+    assert {name: count for name, count in calls.items() if count} == {
+        "campaign-messages.py": 3, "campaign-state.py": 1}
 
 
-def test_a_yaml_error_gives_its_problem_and_its_line():
-    said = messages.yaml_problem
-    assert said(_yaml_error(BROKEN_BRIEF)) == BRIEF_PROBLEM
-    # A tag is the one part of a line that PyYAML's problem itself quotes.
-    assert said(_yaml_error(f"a: 1\nb: !{LOGIN} x")) == (
-        f"could not determine a constructor for the tag '!{CLEAN}' at line 2")
-    mark = _yaml_error(BROKEN_BRIEF).problem_mark
-    assert said(yaml.MarkedYAMLError(context="while reading", context_mark=mark)) == "while reading at line 4"
-    # An error with no mark, and one that is not YAML's, keep their text.
-    unmarked = _yaml_error("a: \x07")
-    assert said(unmarked) == str(unmarked) and said(OSError("no such file")) == "no such file"
+def test_broken_yaml_gives_its_problem_and_its_line():
+    assert messages.load_yaml("a: [1]") == {"a": [1]} and messages.load_yaml("") is None
+    for text, problem in ((BROKEN_BRIEF, BRIEF_PROBLEM), ("a: 1\nb: \x07", "unacceptable character #x0007: special characters are not allowed at line 2")):
+        with pytest.raises(yaml.YAMLError) as caught:
+            messages.load_yaml(text)
+        assert str(caught.value) == problem and caught.value.__cause__ is None and caught.value.__context__ is None
 
 
 # --- a target that got into a brief by hand -----------------------------------
@@ -338,4 +345,8 @@ def test_a_partial_install_keeps_the_message_and_leaves_the_login_out(tmp_path):
     alone = _load("campaign-messages", folder)
     assert alone.address(LOGIN) == "github.com/a/b" and alone.address(None) is None
     assert alone.quoted(f"see `{LOGIN}` here") == "see `github.com/a/b` here"
-    assert alone.yaml_problem(_yaml_error(BROKEN_BRIEF)) == BRIEF_PROBLEM
+    for text, problem in ((BROKEN_BRIEF, "it cannot be read at line 4"), (f"a: 1\nb: !{LOGIN} x", "it cannot be read at line 2"),
+                          ("a: \x07", "it cannot be read")):
+        with pytest.raises(yaml.YAMLError) as caught:
+            alone.load_yaml(text)
+        assert str(caught.value) == problem
