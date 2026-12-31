@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-create-skill
+summary: |
+  Create Skill records the README of a GitHub repository whose owner has an underscore (`https://github.com/jane_acme/lib`), so that an audit can tell when it changes. Such a repository got no README entry. The next Create Skill run records it, and you have nothing else to do.

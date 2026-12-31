@@ -805,6 +805,26 @@ def test_remove_orphans_checks_each_path_again_before_it_removes(tmp_path, monke
     assert out["errors"]["vanished-temporal"].startswith("qmd collection show exited 1")
 
 
+def test_a_worktree_nested_in_the_project_is_another_checkout(tmp_path, monkeypatch):
+    """Setup listed its collections as orphans of this project, and --orphan-action=remove deleted the index the
+    other checkout uses. A submodule, and a worktree that is gone, stay this project's."""
+    paths, removed = {}, []
+    for name, gitdir in (("lane", "worktrees/lane"), ("sub", "modules/sub"), ("gone", None)):
+        checkout = tmp_path / "wt" / name
+        paths[f"{name}-brief"] = str(checkout / "skills")
+        if gitdir:
+            (checkout / "skills").mkdir(parents=True)
+            (checkout / ".git").write_text(f"gitdir: ../../.git/{gitdir}\n", encoding="utf-8")
+    seen = mod.classify(list(paths), [], project_root=tmp_path, paths=paths)
+    assert seen["orphaned"] == ["gone-brief", "sub-brief"] and seen["foreign_filtered_sample"] == ["lane-brief"]
+    # From the worktree itself, its collection is its own.
+    assert mod.classify(list(paths), [], project_root=tmp_path / "wt" / "lane", paths=paths)["orphaned"] == ["lane-brief"]
+    monkeypatch.setattr(mod, "_run_qmd", _fake_qmd(paths, removed))
+    out = mod.remove_orphans(["lane-brief", "sub-brief"], tmp_path)
+    assert out["removed"] == ["sub-brief"] == removed
+    assert out["errors"] == {"lane-brief": "its Path lies in a git worktree nested in the project"}
+
+
 def test_remove_orphans_without_qmd_removes_nothing(tmp_path, monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda name: None)
     out = mod.remove_orphans(["x-brief"], tmp_path)

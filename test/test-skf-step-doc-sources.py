@@ -585,6 +585,19 @@ class TestRecordSources:
     def test_every_github_form_names_the_repository(self, source_repo: str) -> None:
         assert _detect_docs().parse_github_repo(source_repo) == ("acme", "lib")
 
+    @pytest.mark.parametrize("head", ["https://github.com/", "git@github.com:", "ssh://git@github.com/", "github.com/", ""])
+    def test_an_owner_may_hold_an_underscore(self, head: str) -> None:
+        """No README entry was recorded for such a source: the pattern refused the owner."""
+        detect_docs = _detect_docs()
+        for owner in ("jane_acme", "a_", "a_b-c_1"):
+            assert detect_docs.parse_github_repo(f"{head}{owner}/lib.git") == (owner, "lib"), owner
+        for owner in ("_jane", "-jane", "ja.ne", "ja ne", ""):
+            assert detect_docs.parse_github_repo(f"{head}{owner}/lib") is None, owner
+
+    def test_the_readme_of_such_an_owner_is_recorded(self, tmp_path: pathlib.Path) -> None:
+        assert _detect_docs().readme_url("https://github.com/jane_acme/lib", "v1.0", str(tmp_path)) == (
+            "https://raw.githubusercontent.com/jane_acme/lib/v1.0/README.md")
+
     def test_a_repository_name_keeps_its_dots_and_other_hosts_are_not_github(self) -> None:
         detect_docs = _detect_docs()
         assert detect_docs.parse_github_repo("https://github.com/vercel/next.js") == ("vercel", "next.js")

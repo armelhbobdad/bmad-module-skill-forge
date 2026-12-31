@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-init-forge
+summary: |
+  Setup no longer offers to remove the QMD collection of a git worktree that lies inside your project, such as one in `.claude/worktrees/`, and `--orphan-action=remove` leaves it alone. Setup took it for an orphan of this project, and removing it deleted the index that the other checkout uses. A collection whose worktree folder is gone is still offered. You have nothing to do.

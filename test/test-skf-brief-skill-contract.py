@@ -717,6 +717,13 @@ def test_a_brief_collection_another_checkout_holds_is_never_replaced():
                      "Any other answer (`absent`, `ours`, or `unknown`, a non-zero exit, no JSON or no helper path, none of which "
                      "shows another checkout's folder) indexes the collection as below."):
         assert sentence in creation and sentence in create, sentence
+    # The later sections, Embed Verification and Registry Update, are of this file and not of this section.
+    assert "run nothing else in this file (no `remove`, `add`, embed or registration)" in creation
+    assert "Drop this project's registry entry of that name, " in creation
+    assert "then log the warning below and record it" in creation
+    # The module's page on the registry names both workflows that ask.
+    page = _read(REPO / "skills" / "bmod-skf" / "scripts" / "knowledge" / "qmd-registry.md")
+    assert "indexing nothing. Brief Skill asks the same of its `{name}-brief`." in page
     assert fences[1] == (
         'uv run {forgeTierRwHelper} remove-qmd-collection --target "{forgeTierFile}" --name \'{skill-name}-brief\'\n'
         f"{RECORD}--warning \"QMD collection {{skill-name}}-brief indexes another checkout's folder, so this run left it as "
@@ -779,6 +786,11 @@ def test_qmd_registration_never_halts_after_the_write():
                    f'record the warning: `{RECORD}--warning "QMD registry not updated: skf-forge-tier-rw.py '
                    'not found"`'):
         assert needle in missing, needle
+    # Both calls of the helper this file makes have a rule for their own failure.
+    calls = set(re.findall(r"\{forgeTierRwHelper\} ([a-z-]+)", qmd))
+    [failed] = [line for line in _section(qmd, "## Error Handling").splitlines() if line.startswith("- If a registry call of ")]
+    assert calls == {"remove-qmd-collection", "register-qmd-collection"} == set(re.findall(r"`([a-z]+-qmd-collection)`", failed))
+    assert "QMD registry not updated: <its message>" in failed and ", and continue." in failed
     # The brief is indexed before the registry update, so a missing helper still leaves it searchable.
     assert qmd.index("## Collection Creation") < qmd.index("## Registry Update")
 

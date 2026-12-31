@@ -2,4 +2,4 @@ type: fixed
 scope: skf-brief-skill
 prs: [1527]
 summary: |
-  A headless Brief Skill run no longer warns that `target_repo` does not look like a path when it is the bare name of an existing folder (`packages/lib`), starts with `../`, or is a Windows path (`C:\src\lib`). The run read the folder all the same, so nothing else changes. A name that is no folder still gets the warning.
+  A headless Brief Skill run no longer warns that `target_repo` does not look like a path when it is the bare name of an existing folder (`packages/lib`), starts with `../`, or is a Windows path (`C:\src\lib`). Spaces or one pair of quotes around the value no longer bring it either. The run read the folder all the same, so nothing else changes. A bare name that is no folder, such as `lodash`, still gets the warning.

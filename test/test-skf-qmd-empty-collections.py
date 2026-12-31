@@ -738,6 +738,7 @@ def test_the_docs_say_what_setup_does_with_the_mark():
     assert "pending (" in _section(registry, "### Example 3")
     hygiene = (ROOT / "skills" / "skf-init-forge" / "references" / "auto-index.md").read_text(encoding="utf-8")
     assert "`pending_cleared`" in _section(hygiene, "### 2.")
+    assert "still lies inside this project and in no git worktree nested in it" in _section(hygiene, "### 3.")
     [call] = [block for block in _section(hygiene, "### 4.").split("```")
               if block.startswith("bash") and "clean-stale" in block]
     assert '--clear-pending-from "{run_dir}/qmd-classify.json"' in call
