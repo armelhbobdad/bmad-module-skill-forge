@@ -47,6 +47,11 @@ structural DIFF [--file-drift FILE]
                                 above 0: the exports the source had
                                 already at the map's commit, which are not
                                 drift, named the same way)
+    **Read differently from the map:** (only when
+                                summary.read_differently is above 0: the
+                                exports whose rows this audit's reading of
+                                the map's own commit gave, which are not
+                                drift; the first ten with what differs)
     **Provenance map entries to fix:** (only when no_source_file[] is
                                 non-empty, or a removed[] entry has
                                 found_in or unseen_in: the entries that
@@ -559,6 +564,31 @@ def _first_ones(diff: dict, key: str, count: int) -> str:
     return f": {', '.join(named)}{more}" if named else ""
 
 
+def _readings(diff: dict, count: int) -> str:
+    """The first exports of `read_differently[]`, each with where the map has it and what the two readings say."""
+    exports: dict[tuple, list[dict]] = {}
+    for r in _records(diff, "read_differently"):
+        file = r.get("current_file") if r.get("read_as") == "moved" else r.get("file")
+        exports.setdefault((r.get("source_library"), r.get("name"), file), []).append(r)
+    named = []
+    for (_, _, file), rows in list(exports.items())[:NAMED_IN_NOTE]:
+        at, says = where(file), []
+        for r in rows:
+            field, held, read = r.get("field"), r.get("baseline_value"), r.get("current_value")
+            if r.get("read_as") == "removed":
+                at, says = where(file, r.get("line")), ["not found"]
+            elif r.get("read_as") == "moved":
+                at = where(r.get("previous_file"), r.get("previous_line"))
+                says.append(f"found in {where(file, r.get('line'))}")
+            elif field in ("type", "line"):
+                says.append(f"{field} {code(held)} in the map, {code(read)} in the source")
+            else:
+                says.append({"params": "other parameters", "return_type": "another return type"}.get(
+                    field, "another signature"))
+        named.append(f"{export_cell(rows[0])} ({at}): {', '.join(says)}")
+    return "; ".join(named) + (f"; and {count - len(named)} more" if count > len(named) else "")
+
+
 def _shape(rec: dict):
     """An export's signature: its signature, else its params and return type."""
     if rec.get("signature"):
@@ -725,6 +755,16 @@ def render_structural(diff, file_drift=None, file_drift_skipped=None) -> str:
                   f"skill was built from (`not_recorded[]` in the saved diff), so {'it is' if one else 'they are'} "
                   f"not reported as added and {'is' if one else 'are'} excluded from Total Drift "
                   f"Items{_first_ones(diff, 'not_recorded', not_recorded)}.")
+    differs = _count(summary, "read_differently")
+    if differs:
+        one = differs == 1
+        block += (f"\n\n**Read differently from the map:** {differs} {'export' if one else 'exports'} of the "
+                  f"provenance map {'does' if one else 'do'} not read as the map says (`read_differently[]` in the "
+                  "saved diff). The source is the commit the skill was built from, so this is no drift: "
+                  f"{'it is' if one else 'they are'} not reported as removed, moved or changed and "
+                  f"{'is' if one else 'are'} excluded from Total Drift Items. Either the map's entry is wrong or this "
+                  "audit read the source in another way. Test Skill checks the recorded file and line of such an entry "
+                  f"in Python, TypeScript and JavaScript. {_readings(diff, differs)}.")
     unlocated = _records(diff, "no_source_file")
     kept = [r for r in _records(diff, "removed") if r.get("found_in") or r.get("unseen_in")]
     if unlocated or kept:

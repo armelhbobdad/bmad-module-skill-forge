@@ -316,14 +316,14 @@ class Audit:
     a compose-mode stack) and this run's stage data folder, driven through
     the prose's own commands."""
 
-    def __init__(self, tmp_path: Path, entries: list, exports: list | None, **provenance):
+    def __init__(self, tmp_path: Path, entries: list, exports: list | None, at_commit: tuple = (), **provenance):
         self.forge_version = tmp_path / "forge" / "demo" / "1.0.0"
         self.data = self.forge_version / ".skf-audit" / TIMESTAMP
         self.provenance = _write_json(self.forge_version / "provenance-map.json",
                                       {"entries": entries, **provenance})
         self.snapshot = self.forge_version / "extraction-snapshot.json"
         if exports is not None:
-            _write_json(self.snapshot, {"exports": exports})
+            _write_json(self.snapshot, {"exports": exports, "files_at_map_commit": list(at_commit)})
         self.data.mkdir(parents=True)
         self.values = {
             "{provenanceMap}": str(self.provenance),
@@ -430,15 +430,15 @@ def test_step_3_names_only_the_diff_fields_it_reads_itself(tmp_path):
     helper saves (BMad Builder leanness)."""
     section = _flow(_slice(_read(STRUCTURAL), "The saved diff holds every set §5 renders.", "### 1b."))
     assert ("§1b the names in `removed[]` (an export in the provenance map but not in the snapshot) and in "
-            "`no_source_file[]`, with both counts in `summary`; §5 the names in `no_source_file[]`; and §6 records "
-            "`applied_transforms`") in section
+            "`no_source_file[]`, with both counts in `summary`; §5 those names and the count of `read_differently`; and "
+            "§6 records `applied_transforms`") in section
     audit = Audit(tmp_path, [_entry("a", "a.py", 1)], [_export("b", "b.py", 2)])
     saved = audit.diff()
     assert saved["summary"]["removed"] == 1 and saved["removed"][0]["name"] == "a"
     assert isinstance(saved["applied_transforms"], list)
     quiet = re.findall(r"`(\w+)\[\]`", section.split(" are no drift")[0])
-    assert quiet == ["label_changes", "signature_unverified", "not_public", "not_recorded", "no_source_file",
-                     "folded_variants"]
+    assert quiet == ["label_changes", "signature_unverified", "not_public", "not_recorded", "read_differently",
+                     "no_source_file", "folded_variants"]
     assert all(saved[field] == [] and saved["summary"][field] == 0 for field in quiet)
     structural = _read(STRUCTURAL)
     for gone in ("Read the saved diff from the file:", "An `<entry>` in `added[]` or `removed[]` holds",
@@ -771,6 +771,22 @@ def test_fifteen_added_exports_grade_high_however_they_render(tmp_path):
     assert "**Overall Drift Score: SIGNIFICANT**" in tables and "### HIGH (15)" in tables
     assert "| 1 | added in `api/routes.py` (×15; rep: `g0`, `g1`, `g10`, …) | structural |" in tables
     assert "| **Total** | 15 |" in tables
+
+
+def test_an_audit_of_the_skills_own_commit_is_clean_and_says_what_it_could_not_confirm(tmp_path):
+    """The same two readings grade CRITICAL one commit later. At the map's own commit nothing is graded, the score is
+    CLEAN and no update follows; the note and the step's warning keep the count in sight."""
+    entries = [_entry("gone", "a.py", 1), _entry("kept", "a.py", 5), _entry("went", "a.py", 9)]
+    exports = [_export("kept", "a.py", 6), _export("went", "b.py", 2)]
+    scores = {}
+    for name, files in (("own", ("a.py", "b.py")), ("newer", ())):
+        audit = Audit(tmp_path / name, entries, exports, files)
+        saved = audit.diff()
+        findings, tables = audit.project(), audit.render(STRUCTURAL)
+        result = audit.classify()
+        scores[name] = (saved["summary"]["read_differently"], len(findings), result["drift_score"], _next_workflow(result))
+        assert ("**Read differently from the map:** 3 exports" in tables) is (name == "own")
+    assert scores == {"own": (3, 0, "CLEAN", None), "newer": (0, 3, "CRITICAL", "update-skill")}
 
 
 def test_exports_the_source_had_at_the_maps_commit_grade_nothing(tmp_path):

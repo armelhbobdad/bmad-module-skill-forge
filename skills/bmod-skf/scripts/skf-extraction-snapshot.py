@@ -153,7 +153,8 @@ build
   export proven to have been one there carries `exported_at_commit: true`,
   and step 3's diff lists it under `not_recorded[]`, not `added[]`. When
   --source-root is that commit with no change of its own, every export of a
-  file the commit holds is.
+  file the commit holds is. Those files are then `files_at_map_commit`:
+  step 3's diff reports nothing of them as removed, changed or moved.
   At any other commit the recipe runner reads the text each file had at the
   map's, found as above, and proves the names that file declared and
   exported itself. A name it only passed on (`export { a } from './x'`, or
@@ -179,6 +180,9 @@ build
                       skf-source-root.py records: relative to
                       --project-root inside it, else ~/... under the home
                       folder, else as given>",
+      "files_at_map_commit": [the files in scope the map's `source_commit`
+                              holds, when --source-root is that commit with
+                              no change of its own; else none],
       "bounded_scan": true | false,
       "bounded_scan_source": "provenance-map" | "source-tree-fallback",
       "runner_status": "ok" | "incomplete" | "no-ast-grep" | null,
@@ -716,12 +720,17 @@ class _Pinned:
             self.texts[file] = next((text for root in self.roots if (text := self._blob(root, file)) is not None), None)
         return self.texts.get(file)
 
-    def is_read(self) -> bool:
-        """True when the source read (the first root) is that commit, which the map must record, with no change of its
-        own. `git status`, since `git diff` rewrites the index of a clone other runs read too."""
-        code, head, _ = self._git(self.roots[0], "rev-parse", "--verify", "HEAD")
-        return code == 0 and head.strip().lower().startswith(self.commit.lower()) and self._git(
-            self.roots[0], "-c", "core.fsmonitor=", "status", "--porcelain", "--untracked-files=no")[:2] == (0, "")
+    def files_read(self) -> set[str]:
+        """The files the source read (the first root) has as that commit holds them: none unless it is that commit with
+        no change of its own. `git status`, since `git diff` rewrites the index of a clone other runs read too. It is
+        silent on a file marked assume-unchanged or skip-worktree, which `ls-files -v` lists by another letter."""
+        root, quiet = self.roots[0], ("-c", "core.fsmonitor=")
+        if (self.commit is None
+                or not self._git(root, "rev-parse", "--verify", "HEAD")[1].lower().startswith(self.commit.lower())
+                or self._git(root, *quiet, "status", "--porcelain", "--untracked-files=no")[:2] != (0, "")):
+            return set()
+        listed = self._git(root, *quiet, "ls-files", "-v", "-z")[1]
+        return {row.removeprefix("H ") for row in listed.split("\0") if row.startswith("H ")}
 
     def holders(self, words: set[str]) -> list[str] | None:
         """The files of the whole repository that hold one of `words` as a
@@ -1007,18 +1016,17 @@ def _declared_then(pinned: _Pinned, files: list[str]) -> set[tuple[str, str]]:
             if not e.get("from") and e.get("export_type") != "re-export"}
 
 
-def _mark_exported_then(exports: list[dict], provenance: dict, pinned: _Pinned, by_file: bool) -> None:
+def _mark_exported_then(exports: list[dict], provenance: dict, pinned: _Pinned, held: set[str], by_file: bool) -> None:
     """Mark each export the map does not record and that the source exported at the map's commit already.
-    `by_file`: at another commit, one file's text can prove that."""
+    `held`: its files_read. `by_file`: at another commit, one file's text can prove that."""
     recorded = {(name, file) for name, file, _ in _map_entries(provenance)}
     unrecorded = [e for e in exports if (e["name"], e["file"]) not in recorded]
     if not unrecorded or pinned.commit is None:
         return
-    whole = pinned.is_read()
-    then = _declared_then(pinned, sorted({e["file"] for e in unrecorded})) if by_file and not whole else set()
+    then = _declared_then(pinned, sorted({e["file"] for e in unrecorded})) if by_file and not held else set()
     for export in unrecorded:
         # a file git does not hold at that commit, as a generated one, proves nothing
-        if (export["name"], export["file"]) in then or whole and pinned.text(export["file"]) is not None:
+        if (export["name"], export["file"]) in then or export["file"] in held:
             export["exported_at_commit"] = True
 
 
@@ -1187,13 +1195,15 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
                             f"{'it' if len(unchecked) == 1 else 'them'} removed: "
                             + ", ".join(f"{u['name']} ({u['file']})" for u in unchecked))
     surface_state = _mark_public(ordered, runner, scope_type)
+    held = pinned.files_read() if provenance is not None else set()
     if provenance is not None:
-        _mark_exported_then(ordered, provenance, pinned, by_file=ran and not _public_api(scope_type))
+        _mark_exported_then(ordered, provenance, pinned, held, by_file=ran and not _public_api(scope_type))
     warnings += _runner_warnings(runner)
     return {
         "extraction_date": _run_date(date),
         "confidence_tier": tier,
         "source_root": root_text if root_text is not None else str(source_root),
+        "files_at_map_commit": [f["file"] for f in files if f["file"] in held],
         "bounded_scan": provenance is not None,
         "bounded_scan_source": "provenance-map" if provenance is not None else "source-tree-fallback",
         "runner_status": runner_status,

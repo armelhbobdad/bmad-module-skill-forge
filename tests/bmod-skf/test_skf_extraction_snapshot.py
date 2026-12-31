@@ -2073,7 +2073,7 @@ def test_every_export_is_marked_when_the_source_read_is_the_maps_commit(tmp_path
     monkeypatch.setattr(mod, "_declared_then", lambda *a: pytest.fail("no other source to read"))
     sha = _committed(tmp_path / CLONE, ONE)
     snap, marked = _names_build(tmp_path / CLONE, sha[:8].upper() if short else sha, scope=scope)
-    assert marked == [("old", "a.ts")]
+    assert marked == [("old", "a.ts")] and snap["files_at_map_commit"] == ["a.ts"]
     assert [e["exported_at_commit"] for e in snap["exports"] if "exported_at_commit" in e] == [True]
 
 
@@ -2101,23 +2101,64 @@ def test_the_commit_of_the_tree_read_counts_not_the_clones(tmp_path, monkeypatch
     snap = mod.build(tree, "Forge", "t", provenance, {"status": "ok", "exports": [_export("old", "a.ts", 2)]}, [], [],
                      recorded_root=clone)
     assert [(e["name"], e["file"]) for e in snap["exports"] if e.get("exported_at_commit")] == marked
+    assert snap["files_at_map_commit"] == [file for _, file in marked]
 
 
-def test_an_untracked_file_beside_the_source_is_no_change_of_it(tmp_path):
+def test_an_untracked_file_beside_the_source_is_no_change_of_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(mod, "_declared_then", lambda *a: pytest.fail("the source read is the map's commit"))
     clone = tmp_path / CLONE
     sha = _committed(clone, ONE)
     _write(clone / "notes.txt", "mine")
     assert _names_build(clone, sha)[1] == [("old", "a.ts")]
 
 
-def test_a_map_that_holds_every_export_asks_git_nothing_more(tmp_path, monkeypatch):
-    monkeypatch.setattr(mod._Pinned, "is_read", lambda self: pytest.fail("nothing to settle"))
+def test_a_map_that_holds_every_export_starts_no_second_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(mod, "_declared_then", lambda *a: pytest.fail("nothing to settle"))
     clone = tmp_path / CLONE
     sha = _committed(clone, ONE)
+    _committed(clone, {"b.ts": "export const b = 1;\n"})
     provenance = {"source_repo": SOURCE_REPO, "source_commit": sha,
                   "entries": [{"export_name": "old", "source_file": "a.ts"}]}
     snap = mod.build(clone, "Forge", "t", provenance, {"status": "ok", "exports": [_export("old", "a.ts", 2)]}, [], [])
-    assert "exported_at_commit" not in snap["exports"][0]
+    assert "exported_at_commit" not in snap["exports"][0] and snap["files_at_map_commit"] == []
+
+
+def _git(root: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, timeout=60)
+
+
+@pytest.mark.parametrize("flag", ["--assume-unchanged", "--skip-worktree"])
+def test_a_file_git_was_told_not_to_look_at_proves_nothing(tmp_path, flag):
+    """`git status` is silent on an edit of such a file, which may have dropped an export."""
+    clone = tmp_path / CLONE
+    sha = _committed(clone, {**ONE, "b.ts": ONE["a.ts"]})
+    _git(clone, "update-index", flag, "a.ts")
+    _write(clone / "a.ts", "export const other = 1;\n")
+    assert subprocess.run(["git", "-C", str(clone), "status", "--porcelain"], capture_output=True, check=True,
+                          timeout=60).stdout == b""
+    snap, marked = _names_build(clone, sha, ("a.ts", "b.ts"))
+    assert snap["files_at_map_commit"] == ["b.ts"] and marked == [("old", "b.ts")]
+
+
+def test_a_file_of_a_submodule_proves_nothing(tmp_path):
+    """The commit holds the submodule's commit, not its files, and a repository can hide what changed in it."""
+    clone = tmp_path / CLONE
+    _committed(clone / "sub", {"s.ts": ONE["a.ts"]})
+    sha = _committed(clone, {**ONE, ".gitmodules": '[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n\tignore = all\n'})
+    _write(clone / "sub" / "s.ts", "export const other = 1;\n")
+    snap, marked = _names_build(clone, sha, ("a.ts", "sub/s.ts"))
+    assert snap["files_at_map_commit"] == ["a.ts"] and marked == [("old", "a.ts")]
+
+
+def test_only_the_files_in_scope_are_listed_from_the_folder_read(tmp_path):
+    """The source read can be a folder of its repository, and the map names files from there."""
+    top = tmp_path / CLONE
+    sha = _committed(top, {"pkg/a.ts": ONE["a.ts"], "pkg/other.ts": "export const o = 1;\n", "a.ts": "export const x = 1;\n"})
+    provenance = {"source_repo": SOURCE_REPO, "source_commit": sha, "entries": [
+        {"export_name": "kept", "source_file": file} for file in ("a.ts", "gone.ts")]}
+    snap = mod.build(top / "pkg", "Forge", "t", provenance, {"status": "ok", "exports": [_export("kept", "a.ts", 1)]},
+                     [], [], recorded_root=top)
+    assert snap["files_at_map_commit"] == ["a.ts"]
 
 
 def test_the_check_of_the_maps_commit_starts_no_file_monitor(tmp_path):
@@ -2145,7 +2186,7 @@ def test_a_name_read_by_eye_is_marked_at_the_maps_commit(tmp_path):
 
 
 @pytest.mark.parametrize("change", ["edited", "staged", "newer commit", "file not in the commit", "local folder",
-                                    "no commit in the map", "commit not in the clone"])
+                                    "no commit in the map", "commit not in the clone", "a stack's commits"])
 def test_without_the_maps_commit_no_runner_means_no_mark(tmp_path, change, monkeypatch):
     """Whatever else the source read is, one file at a time decides, and here no run proves any."""
     asked = []
@@ -2166,13 +2207,17 @@ def test_without_the_maps_commit_no_runner_means_no_mark(tmp_path, change, monke
         commit = ""
     elif change == "commit not in the clone":
         commit = ("0" if sha[0] != "0" else "1") + sha[1:]
+    elif change == "a stack's commits":
+        commit = {SOURCE_REPO: sha}
     if change == "local folder":
         provenance = {"source_root": str(clone), "source_commit": sha, "entries": [{"export_name": "kept", "source_file": "a.ts"}]}
         runner = {"status": "ok", "exports": [_export("old", "a.ts", 2)]}
         snap = mod.build(clone, "Forge", "t", provenance, runner, [], [])
         assert "exported_at_commit" not in snap["exports"][0]
     else:
-        assert _names_build(clone, commit, files)[1] == []
+        snap, marked = _names_build(clone, commit, files)
+        assert marked == []
+    assert snap["files_at_map_commit"] == []  # so step 3 grades what it finds, as before
     asks = change in ("edited", "staged", "newer commit", "commit not in the clone")
     assert asked == ([list(files)] if asks else [])
 
@@ -2361,7 +2406,8 @@ def forms(tmp_path_factory):
     def diff(scope: str | None) -> dict:
         if scope not in found:
             snap = mod.build(clone, "Forge", "t", provenance, runner, [], [], scope_type=scope)
-            found[scope] = diff_mod.diff_inventories(provenance["entries"], snap["exports"])
+            found[scope] = diff_mod.diff_inventories(provenance["entries"], snap["exports"],
+                                                     at_commit=diff_mod.at_commit_from_data(snap))
         return found[scope]
     return diff
 
@@ -2529,3 +2575,118 @@ def test_a_second_name_on_a_line_too_long_to_hold_is_compared_with_the_whole_lin
     assert [(row["name"], row["field"]) for row in diff["changed"]] == changed
     assert (diff["added"], diff["removed"], diff["summary"]["folded_variants"]) == ([], [], 1)
     assert diff["summary"]["signature_unverified"] == 199  # each export's own entry, as beside any snapshot
+
+
+# --------------------------------------------------------------------------
+# a source read at the map's own commit shows no drift
+# --------------------------------------------------------------------------
+
+# What made an audit of unchanged source report drift. Each: the files, the map's entry (name, type, file, line) and
+# the rows its reading gives.
+CAUSES = {
+    "a constant left to a reader": ({"a.py": "LIMIT = 5\n"}, ("LIMIT", "constant", "a.py", 1), [("removed", None)]),
+    "a name of a compiled module": ({"pkg/__init__.py": "from .core import Pool\n"},
+                                    ("Pool", "class", "pkg/__init__.py", 1), [("removed", None)]),
+    "a package": ({"pkg/kafka/__init__.py": PY}, ("pkg.kafka", "package", "pkg/kafka/__init__.py", 1),
+                  [("removed", None)]),
+    "a name with its module path": ({"ops/text.py": "class Splitter:\n    pass\n"},
+                                    ("ops.text.Splitter", "class", "ops/text.py", 1), [("removed", None)]),
+    "an entry that is no name": ({"pkg/__init__.py": PY}, ("acme (package)", "module", "pkg/__init__.py", 1),
+                                 [("removed", None)]),
+    "a wrong kind": ({"r.ts": "export interface Renderer {}\n"}, ("Renderer", "type", "r.ts", 1), [("changed", "type")]),
+    "a kind the runner has no word for": (
+        {"d.py": "from dataclasses import dataclass\n\n\n@dataclass\nclass Row:\n    x: int\n"},
+        ("Row", "dataclass", "d.py", 5), [("changed", "type")]),
+    "a name below the top level": (
+        {"t.py": "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from .x import Late\nelse:\n    Late = 1\n"},
+        ("Late", "constant", "t.py", 6), [("removed", None)]),
+    "the line of the declaration": ({"b.ts": "const Button = 1;\n\nexport { Button };\n"}, ("Button", "const", "b.ts", 1),
+                                    [("changed", "line")]),
+    "a line past the end": ({"l.py": "def run() -> None:\n    pass\n"}, ("run", "function", "l.py", 90),
+                            [("changed", "line")]),
+    "another file": ({"old.ts": "export const x = 1;\n", "new.ts": "export const Card = 1;\nexport const y = 1;\n"},
+                     ("Card", "const", "old.ts", 1), [("moved", None)]),
+}
+
+
+@pytest.fixture(scope="module")
+def causes(tmp_path_factory):
+    """The diff of the map of all CAUSES against the source at its own commit, then with one change elsewhere."""
+    base = tmp_path_factory.mktemp("causes")
+    clone = base / CLONE
+    at = {cause: f"c{i}" for i, cause in enumerate(CAUSES)}
+    sha = _committed(clone, {**{f"{at[cause]}/{file}": text for cause, (files, *_) in CAUSES.items()
+                                for file, text in files.items()}, ".gitignore": "gen.py\n", "z.py": PY})
+    _write(clone / "gen.py", "def other() -> None:\n    pass\n")  # generated, and the skill was built from another one
+    entries = [{"export_name": name, "export_type": kind, "source_file": f"{at[cause]}/{file}", "source_line": line}
+               for cause, (_, (name, kind, file, line), _) in CAUSES.items()]
+    entries += [{"export_name": name, "export_type": kind, "source_file": file, "source_line": line}
+                for name, kind, file, line in (("made", "function", "gen.py", 1),
+                                               ("y", "const", f"{at['another file']}/new.ts", 2))]
+    files = sorted({f"{at[cause]}/{file}" for cause, (held, *_) in CAUSES.items() for file in held} | {"gen.py"})
+    scan, extraction, seen = _write(base / "scan.json", files), base / "extraction.json", {}
+    for change in (None, "newer commit", "uncommitted change"):  # each on top of the one before
+        if change == "newer commit":
+            _committed(clone, {"z.py": PY + PY_FRESH})
+        elif change == "uncommitted change":
+            sha = _committed(clone, {"w.py": PY})
+            _write(clone / "w.py", PY + PY_FRESH)
+        provenance = _write(base / "forge" / "provenance-map.json", {
+            "source_repo": SOURCE_REPO, "source_commit": sha, "entries": entries})
+        done = subprocess.run([sys.executable, str(RUNNER), "--mode", "full", "--source-root", str(clone),
+                               "--files-from", str(scan), "--head-cap", "0", "-o", str(extraction)],
+                              capture_output=True, text=True, encoding="utf-8", timeout=300, check=False)
+        assert done.returncode == 0, done.stderr
+        snapshot = base / f"snapshot-{len(seen)}.json"
+        code, line = _run("build", "--source-root", str(clone), "--tier", "Forge", "--date", "t", "--provenance-map",
+                          str(provenance), "--extraction", str(extraction), "-o", str(snapshot))
+        assert code == 0, line
+        diff = subprocess.run([sys.executable, str(DIFF), str(provenance), str(snapshot)], capture_output=True,
+                              text=True, encoding="utf-8", timeout=120, check=False)
+        seen[change] = diff.returncode, json.loads(diff.stdout), json.loads(snapshot.read_text(encoding="utf-8"))
+    return seen, at, entries
+
+
+def _rows_of(rows: list[dict], folder: str) -> list[tuple]:
+    return [(row["read_as"], row.get("field")) for row in rows
+            if (row.get("file") or row.get("previous_file")).startswith(f"{folder}/")]
+
+
+@pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
+@pytest.mark.parametrize("cause", CAUSES)
+def test_unchanged_source_shows_no_drift_but_what_was_read_differently(causes, cause):
+    """At the map's own commit each cause gives its rows in read_differently[] alone; one commit later, elsewhere, the
+    same rows are drift again, as before: this commit could have made them."""
+    (seen, at, _), (_, (name, *_), rows) = causes, CAUSES[cause]
+    _, own, _ = seen[None]
+    assert _rows_of(own["read_differently"], at[cause]) == rows
+    assert name in [row["name"] for row in own["read_differently"]]
+    _, newer, _ = seen["newer commit"]
+    assert newer["read_differently"] == []
+    assert _rows_of([{"read_as": kind, **row} for kind in ("removed", "changed", "moved") for row in newer[kind]],
+                    at[cause]) == rows
+
+
+@pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
+def test_a_file_the_commit_does_not_hold_can_still_drop_an_export(causes):
+    """A generated file git ignores can change with the commit unread by anyone: its rows stay drift."""
+    code, own, snap = causes[0][None]
+    assert "gen.py" not in snap["files_at_map_commit"] and len(snap["files_at_map_commit"]) == len(snap["files"]) - 1
+    assert (code, own["changed"], own["moved"]) == (1, [], [])
+    assert [(row["name"], row["file"]) for row in own["removed"]] == [("made", "gen.py")]
+
+
+@pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
+@pytest.mark.parametrize("change", ["newer commit", "uncommitted change"])
+def test_any_other_source_is_diffed_as_it_always_was(causes, change):
+    """Word for word: the lists a snapshot that says nothing of the commit gives, and no row apart."""
+    seen, _, entries = causes
+    code, result, snap = seen[change]
+    assert code == 1 and snap["files_at_map_commit"] == [] == result["read_differently"]
+    before = diff_mod.diff_inventories(
+        entries, snap["exports"], variants=diff_mod.variants_from_data(snap), same=diff_mod.same_from_data(snap),
+        unsourced=diff_mod.unsourced_from_data(snap))
+    assert set(result) - set(before) == {"not_recorded", "read_differently"} == set(result["summary"]) - set(
+        before["summary"])
+    for name in ("removed", "changed", "moved", "ambiguous_names", "no_source_file", "unchanged_count"):
+        assert result[name] == before[name], name

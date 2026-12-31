@@ -138,7 +138,8 @@ def _diff(tmp_path: Path, entries: list, exports: list, *extra: str, snapshot: d
           **provenance) -> dict:
     """What skf-structural-diff.py saves, as step 3 §1 runs it."""
     baseline = _write_json(tmp_path / "provenance-map.json", {"entries": entries, **provenance})
-    current = _write_json(tmp_path / "extraction-snapshot.json", {"exports": exports, **(snapshot or {})})
+    current = _write_json(tmp_path / "extraction-snapshot.json", {
+        "exports": exports, "files_at_map_commit": [], **(snapshot or {})})
     out = tmp_path / "structural-diff.json"
     proc = subprocess.run([sys.executable, str(DIFF), str(baseline), str(current), "-o", str(out), *extra],
                           capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
@@ -380,6 +381,56 @@ def test_one_export_the_skill_never_recorded_reads_in_the_singular(tmp_path):
     assert "| **Total Drift Items** | 0 |" in out
     assert "**Not recorded by the skill:**" not in render.render_structural(
         _diff(tmp_path, [_entry("keep", "pkg/a.py", 1)], exports[:1]))
+
+
+OWN = "The source is the commit the skill was built from, so this is no drift: "
+LOOK = ("Either the map's entry is wrong or this audit read the source in another way. Test Skill checks the recorded file "
+        "and line of such an entry in Python, TypeScript and JavaScript. ")
+
+
+def test_a_map_read_differently_at_its_own_commit_is_a_note_not_drift(tmp_path):
+    """No row in a drift table and no Total Drift Items: one note that says what each of the first ten differs in."""
+    entries = [_entry("keep", "pkg/a.py", 1), _entry("gone", "pkg/a.py", 3), _entry("Row", "pkg/a.py", 5, export_type="dataclass"),
+               _entry("went", "pkg/a.py", 9), _entry("run", "pkg/b.py", 2, params=["x: int"], return_type="int")]
+    exports = [_export("keep", "pkg/a.py", 1), _export("Row", "pkg/a.py", 4, type="class"),
+               _export("went", "pkg/b.py", 7), _export("run", "pkg/b.py", 2, params=["x: str"], return_type="str")]
+    diff = _diff(tmp_path, entries, exports, snapshot={"files_at_map_commit": ["pkg/a.py", "pkg/b.py"]})
+    out = render.render_structural(diff)
+    assert all(f"### {kind} Exports (0)" in out for kind in ("Added", "Removed", "Moved", "Changed"))
+    assert "| **Total Drift Items** | 0 |" in out
+    assert ("**Read differently from the map:** 4 exports of the provenance map do not read as the map says "
+            f"(`read_differently[]` in the saved diff). {OWN}they are not reported as removed, moved or changed and are "
+            f"excluded from Total Drift Items. {LOOK}`gone` (`pkg/a.py:3`): not found; `Row` (`pkg/a.py`): type "
+            "`dataclass` in the map, `class` in the source, line `5` in the map, `4` in the source; `run` (`pkg/b.py`): "
+            "other parameters, another return type; `went` (`pkg/a.py:9`): found in `pkg/b.py:7`.") in _section(
+                out, "### Summary")
+
+
+def test_one_entry_read_differently_reads_in_the_singular(tmp_path):
+    entries = [_entry("keep", "pkg/a.py", 1), _entry("gone", "pkg/a.py", 3)]
+    diff = _diff(tmp_path, entries, [_export("keep", "pkg/a.py", 1)], snapshot={"files_at_map_commit": ["pkg/a.py"]})
+    out = render.render_structural(diff)
+    assert ("**Read differently from the map:** 1 export of the provenance map does not read as the map says "
+            f"(`read_differently[]` in the saved diff). {OWN}it is not reported as removed, moved or changed and is "
+            f"excluded from Total Drift Items. {LOOK}`gone` (`pkg/a.py:3`): not found.") in out
+    assert "**Read differently from the map:**" not in render.render_structural(
+        _diff(tmp_path, entries, [_export("keep", "pkg/a.py", 1)]))
+
+
+def test_the_note_names_ten_exports_whatever_rows_they_have(tmp_path):
+    entries = [_entry(f"e{i:02}", "pkg/a.py", i + 1, export_type="dataclass") for i in range(12)]
+    exports = [_export(f"e{i:02}", "pkg/a.py", i + 50, type="class") for i in range(12)]
+    diff = _diff(tmp_path, entries, exports, snapshot={"files_at_map_commit": ["pkg/a.py"]})
+    assert (len(diff["read_differently"]), diff["summary"]["read_differently"]) == (24, 12)
+    out = render.render_structural(diff)
+    assert "`e09` (`pkg/a.py`)" in out and "`e10`" not in out and out.count("; and 2 more.") == 1
+
+
+def test_a_stacks_note_names_the_library(tmp_path):
+    entries = [_entry("gone", "a.py", 3, source_library=lib) for lib in ("lib-a", "lib-b")]
+    diff = _diff(tmp_path, entries, [], "--group-by", "source_library", snapshot={"files_at_map_commit": ["a.py"]})
+    assert ("2 exports" in (out := render.render_structural(diff))
+            and "lib-a: `gone` (`a.py:3`): not found; lib-b: `gone` (`a.py:3`): not found." in out)
 
 
 def test_a_map_entry_with_no_source_file_is_named_as_the_maps_fault(tmp_path):

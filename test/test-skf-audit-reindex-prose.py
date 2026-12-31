@@ -705,7 +705,25 @@ def test_the_diff_step_looks_for_the_entries_that_name_no_file_and_records_them(
     tables = _slice(text, "When `summary.no_source_file` is above 0", "When §4b skipped its check")
     assert "write `map_entries_without_source_file: {their names, comma-separated}` to `{run_dir}/warning.txt` with a " \
         "file write" in tables
-    assert '--warning "$(cat "{run_dir}/warning.txt")"' in tables and '--warning "map_entries' not in text
+    assert '--warning "$(cat "{run_dir}/warning.txt")"' in tables and '--warning "map_entries_without' not in text
+
+
+def test_a_clean_audit_says_how_many_entries_it_could_not_confirm() -> None:
+    """At the skill's own commit no row is drift, so the score can be CLEAN with entries the audit read otherwise: the
+    step warns with their count, the report's CLEAN sentence points at the note, and the docs and schema say it."""
+    step = _flow(_slice(_read(STRUCTURAL_DIFF), "When `summary.read_differently` is above 0", "When `summary.no_source_file`"))
+    assert "The score leaves them out, so display the note and record their count for the envelope" in step
+    assert ('run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "map_entries_not_confirmed: '
+            '{summary.read_differently}"`') in step
+    report = _read(AUDIT / "references" / "report.md")
+    assert ("(`{audit_commit_short}`){, but for the exports the **Read differently from the map** note of the Structural "
+            "Drift section names, when it has that note}{;") in report
+    schema = json.loads((SRC / "bmod-skf" / "scripts" / "schemas" / "skf-audit-result-envelope.v1.json")
+                        .read_text(encoding="utf-8"))["properties"]["warnings"]["description"]
+    assert "map_entries_not_confirmed (with their count) when the source read is the commit the skill was built" in schema
+    docs = (SRC.parent / "docs" / "workflows.md").read_text(encoding="utf-8")
+    assert "is then listed in a **Read differently from the map** note, not graded, and the run warns" in docs
+    assert "With `map_entries_not_confirmed`, the source did not change, but the audit could not confirm" in docs
 
 
 def test_the_comparison_line_binds_both_dates(tmp_path: Path) -> None:

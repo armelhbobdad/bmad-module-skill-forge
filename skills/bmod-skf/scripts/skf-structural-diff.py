@@ -126,6 +126,18 @@ Exports the baseline does not record:
   off the public surface goes to not_public[]. An entry with no mark is
   added as before. not_recorded[] never counts toward the exit code.
 
+A current inventory read at the baseline's own commit:
+  Such a snapshot lists `files_at_map_commit`: the files it read that are
+  what the map's commit holds. Nothing in them can have been removed,
+  changed or moved, so a difference there is one between two readings: its
+  row stands in read_differently[], not in removed[], changed[] or moved[],
+  and never counts toward the exit code. A move needs both its files on the
+  list, and an entry that names no file is held by the commit as a whole.
+  A name in ambiguous_names[] is no move to pair then, so its marked entry
+  goes to not_recorded[] too.
+  An inventory without the field (any but an audit's snapshot) is compared
+  as before: no mark counts, and the result has neither of the two lists.
+
 File scope (--files FILE):
   For a caller that re-extracted only the files that changed (update-skill's
   Category B), --files limits the diff to the exports of the files FILE
@@ -250,7 +262,8 @@ Output:
     summary:            { added, removed, changed, moved, unchanged,
                           label_changes, ambiguous_names,
                           signature_unverified, not_public,
-                          not_recorded, no_source_file, folded_variants }
+                          not_recorded, read_differently, no_source_file,
+                          folded_variants }
     added:              list of entries present in current but not baseline
     removed:            list of entries present in baseline but not current
     changed:            list of { name, field, baseline_value, current_value,
@@ -282,6 +295,10 @@ Output:
                         that pair with no baseline entry and whose name is
                         not ambiguous (see Exports the baseline does not
                         record). Not drift, never in the exit code
+    read_differently:   list of the removed, changed and moved rows of files
+                        that are what the baseline's commit holds, each with
+                        read_as, the name of its list; the summary counts
+                        their exports. Not drift, never in the exit code
     no_source_file:     list of baseline entries that name no file, pair
                         with no current entry and are proven not dropped
                         (see Matching), each with held_at_commit: the map
@@ -706,6 +723,17 @@ def same_from_data(data: object) -> set[tuple]:
             if isinstance(item, dict) and isinstance(item.get("name"), str) and _file_key(item.get("file"))}
 
 
+def at_commit_from_data(data: object) -> set[str] | None:
+    """The file keys of an extraction snapshot's `files_at_map_commit`; None
+    for an inventory that has none, whose diff is as it always was.
+
+    >>> at_commit_from_data({"exports": [], "files_at_map_commit": ["./a.ts"]})
+    {'a.ts'}
+    """
+    listed = data.get("files_at_map_commit") if isinstance(data, dict) else None
+    return {key for key in map(_file_key, listed) if key} if isinstance(listed, list) else None
+
+
 # --------------------------------------------------------------------------
 # Re-export map
 # --------------------------------------------------------------------------
@@ -1031,7 +1059,9 @@ def _unverified_signature(base_rec: dict, curr_rec: dict) -> dict | None:
 
 
 LISTS = ["added", "removed", "changed", "moved", "ambiguous_names", "label_changes", "signature_unverified",
-         "not_public", "not_recorded", "no_source_file", "folded_variants"]
+         "not_public", "not_recorded", "read_differently", "no_source_file", "folded_variants"]
+# The two that only an inventory with files_at_map_commit gets.
+COMMIT_LISTS = ("not_recorded", "read_differently")
 
 
 def _key_order(key: tuple) -> tuple:
@@ -1052,9 +1082,11 @@ def _diff_records(
     variants: dict[tuple, str] | None = None,
     same: set[tuple] | frozenset = frozenset(),
     unsourced: tuple[dict[str, bool], dict[str, list[str]], dict[str, dict]] | None = None,
+    at_commit: set[str] | None = None,
 ) -> dict:
     """Diff two (name, file)-keyed record sets: the LISTS, plus the counts
-    unchanged_count and changed_exports (exports with a changed field).
+    unchanged_count, changed_exports (exports with a changed field) and
+    read_exports (those of read_differently[]).
 
     unchanged_names counts the names of exports left out of both sets as
     unchanged (--files): each counts on both sides when a move needs a name
@@ -1063,11 +1095,16 @@ def _diff_records(
     files_recorded says the baseline records its exports' files, so a
     leftover baseline entry that names none goes to no_source_file[] when
     unsourced, unsourced_from_data's, proves it. variants is
-    variants_from_data's, same same_from_data's, and legacy says both sides'
-    signatures take the older shape.
+    variants_from_data's, same same_from_data's, at_commit
+    at_commit_from_data's, and legacy says both sides' signatures take the
+    older shape.
     """
     if transform_counts is None:
         transform_counts = collections.Counter()
+
+    def unchanged_files(*files: str | None) -> bool:
+        return bool(at_commit) and all(file is None or file in at_commit for file in files)
+
     # A variant is compared as its base only where the current inventory holds that base.
     baseline, seconds, folded_variants = _fold_variants(
         baseline, {key: base for key, base in (variants or {}).items() if (base, key[1]) in current})
@@ -1125,8 +1162,8 @@ def _diff_records(
     # snapshot and provenance-map shapes. After the pairing, a leftover
     # current entry marked off the public surface, or exported at the map's
     # commit already, is no addition, unless its name is ambiguous: a
-    # reviewer may pair it as a move.
-    ambiguous = {item["name"] for item in ambiguous_names}
+    # reviewer may pair it as a move, which that commit itself cannot show.
+    ambiguous = set() if at_commit else {item["name"] for item in ambiguous_names}
     added: list[dict] = []
     not_public: list[dict] = []
     not_recorded: list[dict] = []
@@ -1136,12 +1173,20 @@ def _diff_records(
         rec = {field: value for field, value in current[key].items() if field not in ("declared", "exported_at_commit")}
         if rec.get("public") is False and rec["name"] not in ambiguous:
             not_public.append(rec)
-        elif current[key].get("exported_at_commit") and rec["name"] not in ambiguous:
+        elif at_commit is not None and current[key].get("exported_at_commit") and rec["name"] not in ambiguous:
             not_recorded.append(rec)
         else:
             added.append(rec)
-    removed = [{field: value for field, value in baseline[k].items() if field != "unread"}
-               for k in removed_keys if k not in paired_base]
+    removed: list[dict] = []
+    read_differently: list[dict] = []
+    for key in removed_keys:
+        if key not in paired_base:
+            rec = {field: value for field, value in baseline[key].items() if field != "unread"}
+            if unchanged_files(key[1]):
+                read_differently.append({"read_as": "removed", **rec})
+            else:
+                removed.append(rec)
+    read_exports = len(read_differently)
 
     changed: list[dict] = []
     moved: list[dict] = []
@@ -1157,8 +1202,10 @@ def _diff_records(
         # File moves are tracked separately from field changes, and a moved
         # export's line is not compared: the move changes it.
         is_move = base_key[1] is not None and curr_key[1] is not None and base_key[1] != curr_key[1]
+        no_drift = unchanged_files(base_key[1], curr_key[1])
+        moves: list[dict] = []
         if is_move:
-            moved.append({
+            moves.append({
                 "name": curr_rec["name"],
                 "previous_file": base_rec["file"],
                 "current_file": curr_rec["file"],
@@ -1175,6 +1222,7 @@ def _diff_records(
             declared = _with_declared_parts(curr_rec, legacy, transform_counts)
             compared += [(record, declared) for record in second]
         rows: list[tuple] = []
+        changes: list[dict] = []
         for field in DIFF_FIELDS:
             if is_move and field == "line":
                 continue
@@ -1194,7 +1242,7 @@ def _diff_records(
                 if (field, base_val) in rows:  # two entries of one export that differ from it alike
                     continue
                 rows.append((field, base_val))
-                changed.append({
+                changes.append({
                     "name": curr_rec["name"],
                     "field": field,
                     "baseline_value": base_val,
@@ -1204,10 +1252,17 @@ def _diff_records(
                     "confidence": curr_rec["confidence"],
                 })
 
-        if rows:
-            changed_exports += 1
+        if no_drift and (moves or changes):
+            read_exports += 1
+            read_differently += [{"read_as": "moved", **row} for row in moves]
+            read_differently += [{"read_as": "changed", **row} for row in changes]
         else:
-            unchanged_count += 1
+            moved += moves
+            changed += changes
+            if rows:
+                changed_exports += 1
+            else:
+                unchanged_count += 1
 
         # Provenance labels are informational: reported, never counted as drift.
         label_change = _label_change(base_rec, curr_rec)
@@ -1230,15 +1285,17 @@ def _diff_records(
         "signature_unverified": signature_unverified,
         "not_public": not_public,
         "not_recorded": not_recorded,
+        "read_differently": read_differently,
         "no_source_file": no_source_file,
         "folded_variants": folded_variants,
         "unchanged_count": unchanged_count,
         "changed_exports": changed_exports,
+        "read_exports": read_exports,
     }
 
 
-def _summary(part: dict) -> dict:
-    return {
+def _summary(part: dict, lists: list[str]) -> dict:
+    counts = {
         "added": len(part["added"]),
         "removed": len(part["removed"]),
         "changed": part["changed_exports"],
@@ -1249,9 +1306,11 @@ def _summary(part: dict) -> dict:
         "signature_unverified": len(part["signature_unverified"]),
         "not_public": len(part["not_public"]),
         "not_recorded": len(part["not_recorded"]),
+        "read_differently": part["read_exports"],
         "no_source_file": len(part["no_source_file"]),
         "folded_variants": len(part["folded_variants"]),
     }
+    return {name: count for name, count in counts.items() if name in lists or name not in COMMIT_LISTS}
 
 
 def _group_of(entry: object, group_by: str) -> str | None:
@@ -1278,20 +1337,22 @@ def diff_inventories(
     variants: dict[tuple, str] | None = None,
     same: set[tuple] | frozenset = frozenset(),
     unsourced: tuple[dict[str, bool], dict[str, list[str]], dict[str, dict]] | None = None,
+    at_commit: set[str] | None = None,
 ) -> dict:
     """Compute the structural diff between two export inventories.
 
     Returns a dict with keys: summary, added, removed, changed, moved,
     ambiguous_names, label_changes, signature_unverified, not_public,
-    not_recorded, no_source_file, folded_variants, unchanged_count,
-    applied_transforms;
+    not_recorded and read_differently (unless at_commit is None), no_source_file,
+    folded_variants, unchanged_count, applied_transforms;
     with group_by, group_by and groups; and with files, file_scope (see the
     module docstring). files limits the diff to the exports of those files,
     and every other export is taken as unchanged. signature_format is the
     baseline map's (the CLI reads it from the baseline's header): below
     SIGNATURE_FORMAT, or None, both sides' signatures take the older shape
     (see the module docstring). variants is variants_from_data of the current
-    inventory, same its same_from_data and unsourced its unsourced_from_data.
+    inventory, same its same_from_data, unsourced its unsourced_from_data and
+    at_commit its at_commit_from_data.
 
     Raises ValueError when group_by is set and one side has entries but
     none with a group_by value while the other side has some; the message
@@ -1321,8 +1382,9 @@ def diff_inventories(
         curr_groups[_group_of(entry, group_by) if group_by else None].append(entry)
     values = sorted(set(base_groups) | set(curr_groups), key=lambda v: (v is None, v or ""))
 
+    lists = [name for name in LISTS if at_commit is not None or name not in COMMIT_LISTS]
     total: dict = {name: [] for name in LISTS}
-    total.update(unchanged_count=0, changed_exports=0)
+    total.update(unchanged_count=0, changed_exports=0, read_exports=0)
     groups: list[dict] = []
     left_out = {"baseline": 0, "current": 0}
     for value in values or [None]:
@@ -1353,15 +1415,16 @@ def diff_inventories(
             variants,
             same,
             unsourced,
+            at_commit,
         )
         if group_by:
             for name in LISTS:
                 part[name] = [{group_by: value, **item} for item in part[name]]
-            groups.append({group_by: value, "summary": _summary(part)})
+            groups.append({group_by: value, "summary": _summary(part, lists)})
         for name in LISTS:
             total[name].extend(part[name])
-        total["unchanged_count"] += part["unchanged_count"]
-        total["changed_exports"] += part["changed_exports"]
+        for count in ("unchanged_count", "changed_exports", "read_exports"):
+            total[count] += part[count]
 
     applied_transforms = [
         {"transform": name, "count": transform_counts[name]}
@@ -1369,8 +1432,8 @@ def diff_inventories(
         if transform_counts[name] > 0
     ]
 
-    result = {"summary": _summary(total)}
-    result.update((name, total[name]) for name in LISTS)
+    result = {"summary": _summary(total, lists)}
+    result.update((name, total[name]) for name in lists)
     result["unchanged_count"] = total["unchanged_count"]
     result["applied_transforms"] = applied_transforms
     if group_by:
@@ -1512,6 +1575,7 @@ def main(argv: list[str] | None = None) -> int:
             variants=variants_from_data(current_data),
             same=same_from_data(current_data),
             unsourced=unsourced_from_data(current_data),
+            at_commit=at_commit_from_data(current_data),
         )
     except ValueError as exc:
         return _fail(str(exc))
