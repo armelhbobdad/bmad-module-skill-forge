@@ -1538,7 +1538,8 @@ def _evidence_report(run_dir: Path, tmp_path: Path, mode: str, entries: list[dic
         source.write_bytes(LIBA_API)
         _stamp({"{forge_version}": str(forge_version), "{project_root}": str(tmp_path)})
     call = _mode_calls(_sections(_body(_read(GENERATE)))["8b"], "evidence-report")[mode]
-    out = _run_call(call, dict(values, **{"{forge_version}": str(forge_version)}))
+    out = _run_call(call, dict(values, **{"{forge_version}": str(forge_version), "{project_root}": str(tmp_path),
+                                          "{project-root}": str(tmp_path)}))
     return out, (forge_version / "evidence-report.md").read_text(encoding="utf-8")
 
 

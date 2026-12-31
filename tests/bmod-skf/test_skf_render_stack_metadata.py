@@ -3305,7 +3305,9 @@ def test_a_folder_behind_a_link_is_shortened_by_both_of_its_paths(tmp_path, monk
     monkeypatch.chdir(link)
     for project in (str(link), "."):
         text = f"{link / 'a'} {os.path.realpath(real / 'b')}"
-        assert mod._without_folders(text, project) == (f".{os.sep}a .{os.sep}b" if project != "." else f"{link / 'a'} .{os.sep}b")
+        # Windows keeps the link in the current folder's path; elsewhere `.` is the folder the link leads to.
+        known = project != "." or os.getcwd() == str(link)
+        assert mod._without_folders(text, project) == (f".{os.sep}a .{os.sep}b" if known else f"{link / 'a'} .{os.sep}b")
 
 
 def test_the_sink_reader_counts_what_the_emitter_counts(tmp_path):
