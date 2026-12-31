@@ -290,6 +290,12 @@ import yaml
 # Shipped scripts are consumer files, not a place for interpreter caches.
 sys.dont_write_bytecode = True
 
+# What a message says of an address or of broken YAML, with no login in it.
+_spec = importlib.util.spec_from_file_location(
+    "campaign_messages", Path(__file__).resolve().with_name("campaign-messages.py"))
+messages = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(messages)
+
 HERE = Path(__file__).resolve().parent
 VALIDATE_SCRIPT = HERE / "campaign-validate-state.py"
 DEPS_SCRIPT = HERE / "campaign-deps.py"
@@ -577,7 +583,7 @@ def _brief_template(source: str) -> tuple[str, dict]:
     """The template's leading comment block and its mapping (empty for an empty template)."""
     text = read_text(source, "Brief template")
     try:
-        mapping = yaml.safe_load(text)
+        mapping = messages.load_yaml(text)
     except yaml.YAMLError as exc:
         raise StateError(EXIT_INPUT, "brief-template-invalid", f"Brief template is not YAML: {exc}") from exc
     if mapping is None:
@@ -738,7 +744,7 @@ def _brief_with_pin(source: str, names: list[str], pin: str | None) -> bytes:
     """campaign-brief.yaml with each named target's pin set to `pin`, its leading comment block kept."""
     text = read_text(source, "Brief")
     try:
-        brief = yaml.safe_load(text)
+        brief = messages.load_yaml(text)
     except yaml.YAMLError as exc:
         raise StateError(EXIT_INPUT, "input-unreadable", f"Brief is not YAML: {exc}") from exc
     targets = brief.get("targets") if isinstance(brief, dict) else None
@@ -1564,10 +1570,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         result = OPERATIONS[args.op](args)
     except StateError as exc:
-        sys.stderr.write(json.dumps({"error": str(exc), "code": exc.code, "errors": exc.errors}) + "\n")
+        sys.stderr.write(json.dumps({"error": messages.quoted(str(exc)), "code": exc.code, "errors": exc.errors}) + "\n")
         return exc.exit_code
     except OSError as exc:
-        sys.stderr.write(json.dumps({"error": f"Write failed: {exc}", "code": "write-failed", "errors": []}) + "\n")
+        sys.stderr.write(json.dumps({"error": messages.quoted(f"Write failed: {exc}"), "code": "write-failed", "errors": []}) + "\n")
         return EXIT_INPUT
     sys.stdout.write(json.dumps(result, separators=(",", ":")) + "\n")
     return 0

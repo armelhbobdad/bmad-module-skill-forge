@@ -256,10 +256,10 @@ After §6 re-keys the manifest from `{old_name}` to `{new_name}`, every IDE's co
 **7a. Resolve the context files.** Map the `ides` list of SKF's config (On Activation's `ides`) through the IDE mapping export-skill writes the section with:
 
 ```bash
-uv run {rebuildManagedSectionsHelper} resolve-targets --ides='{ides}'
+uv run {rebuildManagedSectionsHelper} resolve-targets --ides='{ides}' --project-root "{project-root}"
 ```
 
-`{ides}` is the comma-joined list. Store `targets` as `target_context_files` (one `{context_file, skill_root, ides}` entry per file; an IDE the mapping does not list, and an empty list, resolve to AGENTS.md with `.agents/skills/`), and show each `warnings[]` and `notes[]` line. When the helper exits non-zero, rebuild nothing: leave `context_files_updated` empty, set `context_files_failed` to the one entry `all context files: resolve-targets failed: {error}` (the helper's stderr when stdout holds no JSON), and go to §7c.
+`{ides}` is the comma-joined list. Store `targets` as `target_context_files` (one `{context_file, skill_root, ides}` entry per file, so one for a `CLAUDE.md` that is a link to `AGENTS.md`; an IDE the mapping does not list, and an empty list, resolve to AGENTS.md with `.agents/skills/`), and show each `warnings[]` and `notes[]` line. When the helper exits non-zero, rebuild nothing: leave `context_files_updated` empty, set `context_files_failed` to the one entry `all context files: resolve-targets failed: {error}` (the helper's stderr when stdout holds no JSON), and go to §7c.
 
 A target's file is `{context_path}`, its `{context_file}` in `{project-root}`, its skill root `{target_skill_root}` is that entry's own `skill_root`, and `{target_paths}` is the `{context_path}` of every target, each quoted, space-separated, in the order of `target_context_files`.
 

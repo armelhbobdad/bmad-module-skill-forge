@@ -62,15 +62,15 @@ Store the resolved selection as `skill_batch`: a list of one or more skill names
 
 **Context File Resolution:**
 
-Map the `ides` list of SKF's config (On Activation's `ides`) to the context files through the helper, which holds the IDE mapping of `shared/data/ide-context-files.json` and its rules: one target per context file with the first configured IDE's skill root, AGENTS.md with `.agents/skills/` for an IDE the mapping does not list (with a warning) and for an empty list (with a note):
+Map the `ides` list of SKF's config (On Activation's `ides`) to the context files through the helper, which holds the IDE mapping of `shared/data/ide-context-files.json` and its rules: one target per context file with the first configured IDE's skill root, one for two names of one file (a `CLAUDE.md` that is a link to `AGENTS.md`), AGENTS.md with `.agents/skills/` for an IDE the mapping does not list (with a warning) and for an empty list (with a note):
 
 ```bash
-uv run {rebuildManagedSectionsHelper} resolve-targets --ides='{ides}'
+uv run {rebuildManagedSectionsHelper} resolve-targets --ides='{ides}' --project-root "{project-root}"
 ```
 
-`{ides}` is the comma-joined `ides` list. Store `targets` as `target_context_files` (each entry `{context_file, skill_root, ides}`), bind `{other_context_files}` ← `other_context_files` (the known context files no configured IDE maps to, which step 3 §3b checks for a stale section), and display each `warnings[]` and `notes[]` line (a `warnings[]` line under code `unknown_ide`).
+`{ides}` is the comma-joined `ides` list. Store `targets` as `target_context_files` (each entry `{context_file, skill_root, ides}`), bind `{other_context_files}` ← `other_context_files` (the known context files no configured IDE maps to, which step 3 §3b checks for a stale section), and display each `warnings[]` and `notes[]` line (a `warnings[]` line under code `unknown_ide`, but the one about two names of one file under code `shared_context_file`).
 
-If `--context-file` was passed (CLAUDE.md, .cursorrules or AGENTS.md), run the call again with `--context-file='{context-file}'` added and store its `targets` as `target_context_files` instead: that file alone, with the skill root of the first configured IDE that maps to it, else the one the mapping gives that file. Drop that file from `{other_context_files}`, and display the call's `notes[]` (it names the configured IDEs this run leaves out).
+If `--context-file` was passed (CLAUDE.md, .cursorrules or AGENTS.md), run the call again with `--context-file='{context-file}'` added and store its `targets` as `target_context_files` instead: that file alone, with the skill root of the first configured IDE that maps to it or to another name of it, else the one the mapping gives that file. Keep in `{other_context_files}` only the files this call's `other_context_files` lists too, so no name of that file stays in it, and display the call's `notes[]` (it names the configured IDEs this run leaves out) and each `warnings[]` line the first call did not give.
 
 A non-zero exit (an unknown `--context-file` value, or an IDE mapping the helper cannot read) is a HALT (exit code 3, `halt_reason: "resolution-failure"`, phase `load-skill §1`) with the helper's `error`.
 
