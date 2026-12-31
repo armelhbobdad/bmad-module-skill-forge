@@ -6199,7 +6199,7 @@ INHERITED = {
     "ts-default-call-named-as": (_ts_app("import Base from './base';", base=(
         "class Canv {\n  update() {}\n}\nexport default Canvas({});\n")), *[_unread("Base")] * 2),
     "ts-default-no-name-beside-others": (_ts_app("import Base from './base';", base=(
-        "export class Helper { // the default helper\n  ghost() {}\n}\nexport class Opts { default: string; ghost: string }\n"
+        "export class Helper { // the default helper\n  ghost() {}\n}\nexport class extendsOpts { default: string; ghost: string }\n"
         "export default class {\n  update() {}\n}\n")), "src/base.ts:6", None),
     "py-no-base": (_py_app("from .base import Base", "object"), None, None),
     "py-other-class": (_py_app("from .base import Other", "Other", base=_PY_BASE + "\n\nclass Other:\n    pass\n"), None, None),
@@ -6258,6 +6258,10 @@ INHERITED = {
                           *[_unread("Base")] * 2),
     "ts-default-with-no-name": (_ts_app("import Base from './base';", base="export default class {\n  update() {}\n}\n"),
                                 _TS_AT, None),
+    "ts-default-with-no-name-generic": (_ts_app("import Base from './base';", base="export default class<T> {\n  update() {}\n}\n"),
+                                        "src/base.ts:2", None),
+    "ts-default-with-no-name-over-lines": (_ts_app("import Base from './base';", base="export default class\n{\n  update() {}\n}\n"),
+                                           "src/base.ts:3", None),
     "ts-default-with-no-name-extends": (_ts_app("import Root from './mid';", "extends Root", mid=(
         "import { Base } from './base';\nexport default abstract class extends Base {\n}\n")), _TS_AT, None),
     "ts-default-with-no-name-unread": (_ts_app("import Base from './base';", base=(

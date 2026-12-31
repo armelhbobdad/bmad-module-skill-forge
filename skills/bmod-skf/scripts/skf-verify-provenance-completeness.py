@@ -3767,7 +3767,7 @@ def _py_known(owner: str, member: str) -> str:
 _JS_DEFAULT_NAME_RE = re.compile(
     r"export\s+default\s+(?:(?:abstract\s+)?(?:(?P<kind>class)(?![\w$])|interface(?=\s))\s*"
     r"(?:(?!(?:extends|implements)(?![\w$]))(?P<name>[\w$]+))?|"
-    r"(?P<value>[\w$]+)(?:\s*;?\s*$|\s+(?:as|satisfies)(?![\w$])))")
+    r"(?P<value>[\w$]+)(?:\s*;?\s*$|\s+(?:as|satisfies)))")
 
 
 class _OnSelf(NamedTuple):
