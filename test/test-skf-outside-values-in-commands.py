@@ -409,7 +409,7 @@ FOLDERS = frozenset({
     "<source folder>", "<source root>", "<staging-skill-dir>", "<summary_path>", "<that file>", "<the JSON>",
     "<the brief>", "<the path's scan root>", "<the runner's JSON>", "<tree>", "{analysis_doc}", "{applyResult}",
     "{architecture_doc_path}", "{architecture_doc}", "{auditDataFolder}", "{backupFile}", "{batchFile}",
-    "{batchMapFile}", "{batchOutputPath}", "{batchResultsFile}", "{batch_dir}", "{briefFile}", "{brief_file}",
+    "{baseline_record}", "{batchMapFile}", "{batchOutputPath}", "{batchResultsFile}", "{batch_dir}", "{briefFile}", "{brief_file}",
     "{brief_path}", "{bundleFile}", "{campaignWorkspacePath}", "{cccGitHygieneHelper}", "{ccc_root}",
     "{checkWorkspaceDriftHelper}", "{claimsLedgerFile}", "{co_imports_json}", "{component_scan}", "{components_json}",
     "{composeEntriesFile}", "{content_file}", "{context_file_1}", "{context_file_2}", "{context_file}",
@@ -783,7 +783,7 @@ def test_each_command_hands_on_a_quoted_value_as_it_is(tmp_path, shell):
 WARNING_PARTS = frozenset({
     "{name}", "{skill-name}", "{skill_name}", "{old_name}", "{path}", "{forge_data_folder}", "{source_tree}",
     "{count}", "{fetch_failed}", "{skipped_null_hash}", "<empty, blank, or N characters long>", "<code>",
-    "<the problem codes>", "{manifest_kind}",
+    "<the problem codes>", "{manifest_kind}", "{head_short_sha}",
 })
 # The marks for a whole warning, each once in the file whose text, just above, gives the warning in the step's own words, and
 # in the convention every step follows.
@@ -870,6 +870,7 @@ FILE_OPTIONS = {
 # user keeps.
 OTHER_FORMS = {
     ("skf-brief-skill/references/gather-intent.md", "githubProbeHelper", "repo"): "--repo='{url}'",
+    ("skf-audit-skill/references/init.md", "sourceTreeHelper", "resolve"): "--metadata",
     ("skf-audit-skill/references/upstream-checkout.md", "sourceTreeHelper", "resolve"): "--metadata",
     ("skf-update-skill/references/merge-write.md", "skillInventoryHelper", "version next-patch"): "'{new_version}'",
     ("skf-drop-skill/references/execute.md", "updateActiveSymlinkHelper", "update"): "--version='{keep_version}'",
