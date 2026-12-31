@@ -5759,12 +5759,13 @@ class TestAPackageThatImportsItselfByName:
         assert {n: f for n, (f, _, _) in _public(out).items()} == {
             "Blob": "goo/cloud/store/blob.py", "Query": "goo/cloud/query/job.py"}
 
-    def test_a_library_named_like_the_last_folder_is_not_the_package(self, tmp_path, capsys) -> None:
+    @pytest.mark.parametrize("own", ["helper", "*"])
+    def test_a_library_named_like_the_last_folder_is_not_the_package(self, tmp_path, capsys, own) -> None:
         """llama_index/llms/openai imports itself by its full name, and `openai`, whose names it passes on: they have no
         file here. As a package's own, `Client` was the plugin's module and `Raw` the plugin's class `Model`."""
         out = _full(capsys, _tree(tmp_path, {
             "lib/llms/openai/__init__.py": "from lib.llms.openai.base import Client, Model, Raw\n",
-            "lib/llms/openai/base.py": "from lib.llms.openai.utils import helper\nfrom openai import Client\n"
+            "lib/llms/openai/base.py": f"from lib.llms.openai.utils import {own}\nfrom openai import Client\n"
                                        "from openai import Model as Raw\n\n\nclass Model:\n    pass\n",
             "lib/llms/openai/utils.py": "def helper():\n    pass\n"}))[1]
         assert {n: f for n, (f, _, _) in _public(out).items()} == {
@@ -5772,7 +5773,7 @@ class TestAPackageThatImportsItselfByName:
 
     @pytest.mark.parametrize("above, names", [
         # Both names are right, and the condition cannot tell: the module loses what the shorter one gives.
-        ("lib", ["B", "C"]),
+        ("lib", ["B", "C"]), ("srclib", ["B", "C"]),
         # A checkout's `src` is no library's name, so nothing is taken from its shorter names.
         ("src", ["A", "B", "C"]),
     ])
@@ -5785,12 +5786,17 @@ class TestAPackageThatImportsItselfByName:
         assert sorted(_public(out)) == names
         assert _public(out)["C"][0] == f"{above}/acme/d.py"
 
-    def test_a_longer_name_that_is_no_file_here_is_no_sign(self, tmp_path, capsys) -> None:
-        """`lib.acme.gone` names no module of the package, so `acme.a` stays its own."""
+    @pytest.mark.parametrize("other, names", [("lib.acme.gone", ["A"]), (".lib.acme.b", ["A", "B"])],
+                             ids=["names-no-module", "relative"])
+    def test_an_import_that_is_no_longer_name_of_the_package_is_no_sign(self, tmp_path, capsys, other, names) -> None:
+        """So `acme.a` stays its own: `lib.acme.gone` is no file here, and the relative one names a subpackage."""
         out = _full(capsys, _tree(tmp_path, {
-            "lib/acme/__init__.py": "from lib.acme.gone import G\nfrom acme.a import A\n",
-            "lib/acme/a.py": "class A:\n    pass\n"}))[1]
-        assert {n: f for n, (f, _, _) in _public(out).items()} == {"A": "lib/acme/a.py"}
+            "lib/acme/__init__.py": f"from {other} import B\nfrom acme.a import A\n",
+            "lib/acme/a.py": "class A:\n    pass\n", "lib/acme/b.py": "class Other:\n    pass\n",
+            "lib/acme/lib/__init__.py": "", "lib/acme/lib/acme/__init__.py": "",
+            "lib/acme/lib/acme/b.py": "class B:\n    pass\n"}))[1]
+        assert sorted(_public(out)) == names
+        assert _public(out)["A"] == ("lib/acme/a.py", 1, "re-export")
 
     def test_of_two_files_a_name_can_mean_the_one_of_the_shorter_run_is_taken(self, tmp_path, capsys) -> None:
         """14.6.4 took this one, the only one it saw."""
@@ -5802,7 +5808,7 @@ class TestAPackageThatImportsItselfByName:
     def test_the_longer_run_is_taken_when_the_shorter_one_names_no_file(self, tmp_path, capsys) -> None:
         out = _full(capsys, _tree(tmp_path, {
             "cloud/cloud/__init__.py": "from cloud.cloud.x import X\n", "cloud/cloud/x.py": "class X:\n    pass\n"}))[1]
-        assert _public(out)["X"][0] == "cloud/cloud/x.py"
+        assert _public(out) == {"X": ("cloud/cloud/x.py", 1, "re-export")}
 
     def test_a_subpackage_named_like_its_package_is_no_longer_name_for_it(self, tmp_path, capsys) -> None:
         """`acme.acme.x` is a module of the package's own `acme`, found from the folder `acme.y` is found from."""
@@ -5816,21 +5822,30 @@ class TestAPackageThatImportsItselfByName:
         out = _full(capsys, _tree(tmp_path, {
             "packages/a/src/acme/__init__.py": "from src.acme.b import B\n",
             "packages/a/src/acme/b.py": "class B:\n    pass\n"}))[1]
-        assert _public(out)["B"][0] == "packages/a/src/acme/b.py"
+        assert _public(out) == {"B": ("packages/a/src/acme/b.py", 1, "re-export")}
 
-    @pytest.mark.parametrize("folder, name", [("acme", "acme"), ("ruam/yaml", "ruam.yaml"), ("src/ruam/yaml", "ruam.yaml")])
+    @pytest.mark.parametrize("folder, name", [("acme", "acme"), ("ruam/yaml", "ruam.yaml"), ("src/ruam/yaml", "ruam.yaml"),
+                                              ("cloud/cloud", "cloud.cloud")])
     def test_quick_mode_follows_the_star_import(self, tmp_path, capsys, folder, name) -> None:
         """One star import deep, in a namespace package as in a plain one: main.py's own star gives nothing here."""
-        files = _namespace_package(folder, name)
-        root, listing = _tree(tmp_path / "r", files), tmp_path / "tree.txt"
-        listing.write_text("".join(f"{f}\n" for f in files), encoding="utf-8")
-        code = mod.main(["--language", "python", "--source-root", str(root), "--tree-file", str(listing),
-                         "--entry-file", f"{folder}/__init__.py", "--follow"])
-        out = json.loads(capsys.readouterr().out)
+        code, out = self._follow(tmp_path, capsys, folder, _namespace_package(folder, name))
         assert (code, out["warnings"]) == (0, ["no manifest content provided; metadata will be empty"])
         assert {e["name"]: e.get("defined_in") for e in out["exports"]} == {
             "load": f"{folder}/main.py", "N": f"{folder}/nodes.py", "Deep": f"{folder}/deep/impl.py",
             "Rel": f"{folder}/rel.py"}
+
+    def test_quick_mode_takes_the_shorter_run_of_two_as_well(self, tmp_path, capsys) -> None:
+        out = self._follow(tmp_path, capsys, "cloud/cloud", {
+            "cloud/cloud/__init__.py": "from cloud.cloud.x import *\n", "cloud/cloud/x.py": "class Long:\n    pass\n",
+            "cloud/cloud/cloud/__init__.py": "", "cloud/cloud/cloud/x.py": "class Short:\n    pass\n"})[1]
+        assert [e["name"] for e in out["exports"]] == ["Short"]
+
+    def _follow(self, tmp_path: Path, capsys, folder: str, files: dict[str, str]) -> tuple[int, dict]:
+        root, listing = _tree(tmp_path / "r", files), tmp_path / "tree.txt"
+        listing.write_text("".join(f"{f}\n" for f in files), encoding="utf-8")
+        code = mod.main(["--language", "python", "--source-root", str(root), "--tree-file", str(listing),
+                         "--entry-file", f"{folder}/__init__.py", "--follow"])
+        return code, json.loads(capsys.readouterr().out)
 
 
 @needs_ast_grep
