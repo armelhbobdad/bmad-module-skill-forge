@@ -494,7 +494,7 @@ KEY_PIECE = re.compile(r"(?<![0-9A-Za-z])(?:" + _PREFIXES
 KNOWN_PREFIX = re.compile(_PREFIXES)
 # The next word after a line end, behind the backslash of a shell line or the sign a comment's lines start with.
 NEXT_LINE = re.compile(r"(?P<joined>\\)?[ \t]*+(?:\r\n|\r|\n)[ \t]*+(?:(?:[*#>]|//)[ \t]++)?(?P<tok>\S++)")
-VALUE_WORD = re.compile(r"[0-9A-Za-z_+/=.~-]{12,}")
+PARAMETER = re.compile(r"""=\\{0,3}["']?([0-9A-Za-z][^\s"'\\,;]*)""")  # one value of a list, as in response="value"
 MAX_VALUES = 100  # on one line, that a line shown is searched for again
 _REFERENCE = re.compile(r"\$\w+|\$\(.*|\$?\{{1,2}[^{}]*\}{0,2}|<[^<>]*>?|\*+|\.+|%\w+%?|\[redacted\]?")
 # The names a documentation address has (RFC 2606): nothing there is real.
@@ -672,8 +672,7 @@ def _header_values(text: str) -> list[tuple[int, int, bool]]:
         end = closing.end() - len(quote) if closing else len(text)
         scheme = AUTH_SCHEME.match(text, start, end)
         word = (scheme.group("word") or "") if scheme else ""
-        if scheme and len(word) <= 24 and not _mixed_letters(word) and (closing or not AUTH_NO_VALUE.match(
-                text, scheme.end())):
+        if scheme and len(word) <= 24 and not _mixed_letters(word) and not AUTH_NO_VALUE.match(text, scheme.end()):
             start = scheme.end()
         if not closing:
             words = AUTH_WORDS.match(text, start)
@@ -773,7 +772,7 @@ def redact(text: str, before: str = "") -> str:
     spans = [(max(start - offset, 0), end - offset)
              for start, end in _hidden_spans(f"{before}\n{text}" if before else text) if end > offset]
     values = {text[start:end].strip(" \t.,;:") for start, end in spans} - {""}
-    values |= {word for value in values for word in VALUE_WORD.findall(value)}
+    values |= {one for value in values for one in PARAMETER.findall(value)}
     if len(values) > MAX_VALUES:
         return f"[withheld: it holds more than {MAX_VALUES} values that look like secrets]"
     for value in values:  # one of a few signs is hidden as a word of its own only: "a" stands in every other word
@@ -1399,17 +1398,15 @@ class Scan:
         is_markdown = suffix in MARKDOWN_EXT
         is_script = suffix in SCRIPT_EXT or (bool(lines) and lines[0].startswith("#!"))
         fenced = _fences(lines) if is_markdown else [False] * len(lines)
-        key_lines, before = range(0), ""
+        key_lines = range(0)
         for index, line in enumerate(lines):
             if index % DEADLINE_EVERY_LINES == 0:
                 self.check_time()
             line_no = index + 1
             in_code = is_script or fenced[index]
             if index in key_lines:
-                before = ""
                 continue  # key material: no rule reads it and no excerpt shows it
-            shown = functools.partial(excerpt, line, before=before)
-            before = line
+            shown = functools.partial(excerpt, line, before=lines[index - 1] if index else "")
             hit = check_unicode(line, in_code, is_script, index == 0)
             if hit:
                 self.add("unicode.invisible", hit[0], rel, line_no, lambda: shown(hit[2]), hit[1], in_code)
