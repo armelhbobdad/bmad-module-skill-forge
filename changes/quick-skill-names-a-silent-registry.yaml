@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-quick-skill
+summary: |
+  When npm, PyPI or crates.io does not answer in time and another registry knows the package name, Quick Skill now names the silent registry in a new `registry_not_read` warning. When two others know the name, its question names it, or in a headless run the `also_found_in` warning. Before, it built the other registry's project without a word, though the silent registry may hold the one you meant. It still builds the same project: if it is the wrong one, run again, or give the project's GitHub URL.
