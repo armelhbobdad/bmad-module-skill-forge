@@ -1538,7 +1538,8 @@ def _evidence_report(run_dir: Path, tmp_path: Path, mode: str, entries: list[dic
         source.write_bytes(LIBA_API)
         _stamp({"{forge_version}": str(forge_version), "{project_root}": str(tmp_path)})
     call = _mode_calls(_sections(_body(_read(GENERATE)))["8b"], "evidence-report")[mode]
-    out = _run_call(call, dict(values, **{"{forge_version}": str(forge_version)}))
+    out = _run_call(call, dict(values, **{"{forge_version}": str(forge_version), "{project_root}": str(tmp_path),
+                                          "{project-root}": str(tmp_path)}))
     return out, (forge_version / "evidence-report.md").read_text(encoding="utf-8")
 
 
@@ -1553,6 +1554,8 @@ def test_the_evidence_report_bins_the_final_map(run_dir, tmp_path):
         assert '--target "{forge_version}/evidence-report.md"' in call, call
         assert '--provenance "{forge_version}/provenance-map.skf-tmp"' in call, call
         assert ('--pairs "{pairsFile}"' in call) == (mode == "code"), call
+        # as §7's provenance call names it, so a path of a warning is written from there
+        assert f'--project-root "{"{project_root}" if mode == "code" else "{project-root}"}"' in call, call
     # A compose-mode map: each entry carries its constituent's tier.
     entries = [
         {"export_name": name, "source_library": library, "extraction_method": "compose-from-skill",

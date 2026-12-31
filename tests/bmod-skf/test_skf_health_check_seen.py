@@ -2963,6 +2963,33 @@ class TestCheckDraft:
     def test_another_folder_in_quoted_output_is_no_match(self, tmp_path, posix, text):
         assert posix.check_draft(_draft(tmp_path, rest=f"\n- {text}\n"), "/srv/ren\u00e9") == {"clean": True}
 
+    @pytest.mark.parametrize("home, text", [
+        ("/home/john_doe", "/home/john\\_doe/x.md"), ("/home/john_doe", "see /home/john\\_doe."),
+        ("/home/john-doe", "/home/john\\-doe"), ("/home/john.doe", "/home/john\\.doe/x"),
+        ("/home/_john_", "/home/\\_john\\_/x"), ("/home/john_doe", "\\home\\john\\_doe\\x"),
+        ("/home/John Doe", "/home/John\\ Doe/x"), ("/home/J (Doe)", "/home/J\\ \\(Doe\\)/x"),
+        ("/home/it's", "/home/it\\'s/x"), ("/home/a+b", "/home/a\\+b/x"), ("/home/a@b,c&d", "/home/a\\@b\\,c\\&d"), ("/home/john_doe", json.dumps("/home/john\\_doe/x")),
+        ("/home/john_doe", _nested("/home/john\\_doe/x", 2)), ("/home/ren\u00e9_d", json.dumps("/home/ren\u00e9\\_d")),
+        ("/home/john_doe", "\\/home\\/john\\_doe"), ("/home/my_name", "file:///home/my\\_name/a%20b"),
+        ("/home/a b_c", "file:///home/a%20b\\_c/x"), ("/home/john_doe", "\\~/x.md"), ("/home/john_doe", "\\$HOME/x.md")],
+        ids=["markdown", "sentence-end", "hyphen", "period", "both-ends", "windows-separators", "shell-blank",
+             "shell-brackets", "shell-quote", "plus", "other-signs", "json", "json-in-json", "json-accent", "escaped-slashes", "address",
+             "address-with-codes", "tilde", "variable"])
+    def test_a_folder_with_a_backslash_before_a_sign_is_found(self, tmp_path, posix, monkeypatch, home, text):
+        """Markdown writes john\\_doe for john_doe, and a shell John\\ Doe."""
+        monkeypatch.setattr(posix.Path, "home", staticmethod(lambda: home))
+        with pytest.raises(posix.UsageError, match="line .* holds the home folder"):
+            posix.check_draft(_draft(tmp_path, rest=f"\n- {text}\n"), "/work/project")
+        with pytest.raises(posix.UsageError, match="the title holds the home folder"):
+            posix.check_draft(_draft(tmp_path), "/work/project", text)
+
+    @pytest.mark.parametrize("text", ["/home/john\\_does/x", "/home/john\\_doe\\_2", "/home/john\\_doe.bak", "/srv/home/john\\_doe",
+                                      "john\\_doe", "/home/john\\doe/x", "/home/john\\/_doe", "\\$HOME/.skf/x", "\\~/.skf/x",
+                                      "a YAML null (\\~)", "https://example.com/home/john\\_doe"])
+    def test_another_folder_with_a_backslash_before_a_sign_is_no_match(self, tmp_path, posix, monkeypatch, text):
+        monkeypatch.setattr(posix.Path, "home", staticmethod(lambda: "/home/john_doe"))
+        assert posix.check_draft(_draft(tmp_path, rest=f"\n- {text}\n"), "/work/project") == {"clean": True}
+
     @pytest.mark.parametrize("project, text", [
         ("/srv/my work/proj", "file:///srv/my%20work/proj/x.md"), ("/srv/ren\u00e9", "file:///srv/ren%C3%A9/x.md"),
         ("/srv/my work/proj", "vscode://file/srv/my%20work/proj/x.md:3"), ("/srv/proj", "vscode://file/srv/proj"),
@@ -3034,7 +3061,7 @@ class TestCheckDraft:
         assert any(map(pattern.search, posix._readings("`~/.skf/e\u0301t\\u00e9/x`")))
 
     @pytest.mark.parametrize("piece", ["\\", "\\u", "\\u00e9", "\\\\u00e9", "\x1b", "\x1b[", "\x1b[1", "[1;", "\\x1b[31m",
-                                       "/srv/\\u00e9t", "a\u0301\u0316", "\\/srv"], ids=ascii)
+                                       "/srv/\\u00e9t", "a\u0301\u0316", "\\/srv", "\\_", "\\\\ "], ids=ascii)
     def test_a_long_line_of_escapes_is_read_in_linear_time(self, cpu_growth, posix, piece):
         pattern = posix._folder_re("/srv/\u00e9t\u00e9", home="/home/someone")
 
@@ -3132,6 +3159,20 @@ class TestCheckDraft:
         body = _draft(tmp_path, rest=f"\n- `{text}`\n")
         with pytest.raises(windows.UsageError, match="holds the home folder"):
             windows.check_draft(body, "/d/work/proj")
+
+    @pytest.mark.parametrize("home, text", [
+        ("C:\\Users\\john_doe", "C:\\Users\\john\\_doe\\x.md"), ("C:\\Users\\john_doe", "c:/users/John\\_Doe/x.md"),
+        ("C:\\Users\\john_doe", "C:\\\\Users\\\\john\\_doe"), ("C:\\Users\\john_doe", "/c/Users/john\\_doe"),
+        ("C:\\Users\\_john", "C:\\Users\\_john\\x"), ("C:\\Users\\_john", "C:\\\\Users\\\\\\_john"),
+        ("C:\\Users\\John Doe", "/c/Users/John\\ Doe/x"), ("C:\\Users\\John Doe", "C:\\Users\\John\\ Doe"),
+        ("C:\\Users\\_ren\u00e9", "C:\\Users\\_ren\\xe9\\x"), ("\\\\srv\\john_doe", "\\\\srv\\john\\_doe\\x")],
+        ids=["backslashes", "slashes-another-case", "doubled", "git-bash", "a-separator-before-a-sign", "all-escaped",
+             "shell-blank", "blank-with-backslashes", "a-separator-before-a-sign-and-a-code",
+             "share"])
+    def test_a_windows_home_with_a_backslash_before_a_sign_is_found(self, tmp_path, windows, monkeypatch, home, text):
+        monkeypatch.setattr(windows.Path, "home", staticmethod(lambda: home))
+        with pytest.raises(windows.UsageError, match="holds the home folder"):
+            windows.check_draft(_draft(tmp_path, rest=f"\n- {text}\n"), "/d/work/proj")
 
     @pytest.mark.parametrize("quoted", QUOTED.values(), ids=QUOTED)
     @pytest.mark.parametrize("project", WINDOWS_ACCENTS.values(), ids=WINDOWS_ACCENTS)

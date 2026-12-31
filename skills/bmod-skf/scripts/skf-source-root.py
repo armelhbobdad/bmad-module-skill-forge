@@ -90,11 +90,16 @@ Subcommand:
         {
           "status": "ok",
           "source_root": "<absolute path with /, or the URL>" | null,
-          "recorded": "<metadata.json's source_root as written>" | null
+          "recorded": "<metadata.json's source_root as written>" | null,
+          "short": "<source_root in the form recorded now>" | null
         }
 
-      `source_root` is null when metadata.json records none (null, empty,
-      absent, or no string: a docs-only skill and a stack skill).
+      Each is null when metadata.json records no source_root (null, empty,
+      absent, or no string: a docs-only skill and a stack skill). `short` is
+      also null for a path the system cannot look up.
+      `short` is what a file the user commits may hold, a test report say:
+      an older metadata.json records an absolute path, so `recorded` can
+      name the home folder.
       --project-root is what a relative path is joined to (default: the
       current folder, the project root every step runs its commands from).
       metadata.json is only read.
@@ -587,8 +592,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if not isinstance(recorded, str) or not recorded.strip():
         recorded = None
-    print(json.dumps({"status": "ok", "source_root": resolve(recorded, args.project_root or os.getcwd()),
-                      "recorded": recorded}, ensure_ascii=False))
+    project_root = args.project_root or os.getcwd()
+    try:
+        short = record(recorded, project_root)
+    except (OSError, ValueError):  # a path the system cannot look up, such as one with a NUL character
+        short = None
+    print(json.dumps({"status": "ok", "source_root": resolve(recorded, project_root), "recorded": recorded,
+                      "short": short}, ensure_ascii=False))
     return 0
 
 
