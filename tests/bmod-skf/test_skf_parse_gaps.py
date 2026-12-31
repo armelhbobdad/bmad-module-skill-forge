@@ -940,7 +940,7 @@ def test_translate_leaves_a_stale_name_unrouted_with_its_reason():
             "that classifies it") in item["reason"]
     # a class member the check found in a base, or whose base it could not read: the gap itself says what to look for
     assert ("for a class member (`App.update`) that person follows the gap's own remediation instead and keeps the "
-            "documentation when the class, or one it inherits from, has the member") in item["reason"]
+            "documentation when the class, or one it inherits from, has the member, with no new Test Skill run") in item["reason"]
     assert f"test-report: not routed: GAP-001 (stale-documentation): {item['reason']}" in summary["warnings"]
 
 

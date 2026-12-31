@@ -2017,8 +2017,8 @@ def _stale_gaps(cov: dict, surface: dict | None, stale: object, scored: set[str]
                     stars = _star_files(surface)
                 if texts is None:
                     texts = citations.skill_markdown_lines(Path(skill_dir)) if stars else []
-                cited = citations._skill_cited_files(Path(skill_dir), name, texts) if stars else set()
-                through = [s for f in sorted(cited) for s in stars.get(f, [])]
+                passing = citations._skill_cited_files(Path(skill_dir), name, texts) if stars else set()
+                through = [s for f in sorted(passing) for s in stars.get(f, [])]
             if through or mapped:
                 # the stars a map entry cites that no skill citation gives are named too: they, not a citation,
                 # are what lifts a fabricated name (#1070)
@@ -2031,14 +2031,17 @@ def _stale_gaps(cov: dict, surface: dict | None, stale: object, scored: set[str]
             # no reason to remove it: the source declares it, in a base of its class too, or no script could tell
             declared = item.get("defined_at")
             on_self = "." in name and item.get("reason") == "unchecked"
+            by_python, owner = item.get("python_class") is True, name.rpartition(".")[0]
             still = (f"{'a method sets it on `self`' if on_self else 'the source still declares it'} at `{declared}`"
                      if isinstance(declared, str) else
+                     f"a class of Python itself that `{owner}` inherits from declares it" if by_python else
                      f"the source may still declare it{f' (`{cited}`)' if isinstance(cited, str) and cited else ''}")
+            stays = by_python or isinstance(declared, str)
             records.append(_gap(
                 "Medium", "stale-documentation", f"Stale documentation: {name}", doc or "SKILL.md",
-                f"Check `{name}` against the source and correct its documentation at {doc or 'SKILL.md'} only where "
-                f"it differs: {still}, so do not remove it for this gap alone"
-                f"{'' if isinstance(declared, str) else '; remove it only when the source lacks it'}.",
+                f"Check `{name}` against {'the Python documentation' if by_python else 'the source'} and correct its "
+                f"documentation at {doc or 'SKILL.md'} only where it differs: {still}, so do not remove it for this "
+                f"gap alone{'' if stays else '; remove it only when the source lacks it'}.",
                 issue=f"{_documents(doc, name)}, which the enumerated source API surface lacks, though {still}",
                 export=name))
             continue

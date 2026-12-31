@@ -756,6 +756,7 @@ class TestRender:
     def test_every_category_has_one_cell_safe_action(self):
         # a pipe ends the table cell, and `; ` parts one category's entry from the next
         assert set(mod.ACTIONS) == set(mod.CATEGORIES)
+        assert "(a class member: when no class its class inherits from has it either)" in mod.ACTIONS["stale-documentation"]
         for category, action in mod.ACTIONS.items():
             assert action and action == action.strip(), category
             assert not {"|", ";", "\n", chr(0x2014)} & set(action), category
@@ -1122,9 +1123,13 @@ class TestCoverageAdapter:
         ("Serve", {"reason": "unchecked", "source": "serve.go:4", "defined_at": "pkg/app.py:6"},
          "the source still declares it at `pkg/app.py:6`"),
     ], ids=["base-unread", "in-a-base", "another-class", "a-go-file", "no-file", "on-self", "declared-elsewhere"])
-    def test_a_name_the_source_declares_or_may_declare_is_never_told_to_go(self, name: str, item: dict, still: str):
+    @pytest.mark.parametrize("package", [False, True], ids=["no-skill-dir", "skill-dir"])
+    def test_a_name_the_source_declares_or_may_declare_is_never_told_to_go(
+            self, tmp_path: Path, name: str, item: dict, still: str, package: bool):
         stale = [{"name": name, "fabricated": False, "defined_at": None, "declared_in": None, "entries": []} | item]
-        [record] = mod.from_coverage({"branch": "enumerated", "missing": [], "stale": [name]}, stale=stale)
+        (tmp_path / "SKILL.md").write_text("# demo\n", encoding="utf-8")
+        [record] = mod.from_coverage({"branch": "enumerated", "missing": [], "stale": [name]}, stale=stale,
+                                     **({"skill_dir": str(tmp_path), "surface": {"exports": []}} if package else {}))
         assert brief([record]) == [("Medium", "stale-documentation", f"Stale documentation: {name}", "SKILL.md", name)]
         assert record["issue"] == (
             f"the skill documents `{name}`, which the enumerated source API surface lacks, though {still}")
@@ -1132,6 +1137,20 @@ class TestCoverageAdapter:
             f"Check `{name}` against the source and correct its documentation at SKILL.md only where it differs: "
             f"{still}, so do not remove it for this gap alone"
             f"{'' if item.get('defined_at') else '; remove it only when the source lacks it'}.")
+
+    def test_a_member_of_pythons_own_class_stays(self):
+        """`MyError.args`: no source of the skill holds it, so the source is no reason to remove it."""
+        item = {"name": "MyError.args", "fabricated": False, "reason": "defined", "source": "pkg/app.py:4", "defined_at": None,
+                "declared_in": None, "entries": [], "python_class": True}
+        [record] = mod.from_coverage({"branch": "enumerated", "missing": [], "stale": ["MyError.args"]}, stale=[item])
+        assert brief([record]) == [("Medium", "stale-documentation", "Stale documentation: MyError.args", "SKILL.md",
+                                    "MyError.args")]
+        still = "a class of Python itself that `MyError` inherits from declares it"
+        assert record["issue"] == ("the skill documents `MyError.args`, which the enumerated source API surface lacks, "
+                                   f"though {still}")
+        assert record["remediation"] == (
+            "Check `MyError.args` against the Python documentation and correct its documentation at SKILL.md only where it "
+            f"differs: {still}, so do not remove it for this gap alone.")
 
     @pytest.mark.parametrize("name, unread, named", [
         ("App.update", [("Widget", "acme-ui")], "`Widget` of `acme-ui`"),

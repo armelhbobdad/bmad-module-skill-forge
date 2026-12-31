@@ -6011,8 +6011,9 @@ _TS_AT = "src/base.ts:2"
 
 
 def _py_app(imports: str, bases: str = "Base", **files: str) -> dict[str, str]:
-    """pkg/app.py with `class App(<bases>)`, beside pkg/base.py and the other modules `files` give."""
-    return {"pkg/__init__.py": "", "pkg/base.py": _PY_BASE, "pkg/app.py": f"{imports}\n\n\nclass App({bases}):\n    x = 1\n",
+    """pkg/app.py with `class App(<bases>)`, beside the modules `files` give and, without a Base.py, pkg/base.py."""
+    return {"pkg/__init__.py": "", **({} if "Base" in files else {"pkg/base.py": _PY_BASE}),
+            "pkg/app.py": f"{imports}\n\n\nclass App({bases}):\n    x = 1\n",
             **{f"pkg/{name}.py": text for name, text in files.items()}}
 
 
@@ -6032,6 +6033,8 @@ PYTHON_BASES = {
     "enum-and-a-builtin": ("from enum import Enum", "str, Enum", "value upper", "ghost", "", None),
     "enum-module": ("import enum as e", "e.IntFlag", "value bit_length", "ghost", "_ghost", _unread("IntFlag", "enum")),
     "enum-metaclass": ("from enum import EnumMeta", "EnumMeta", "__members__ mro", "ghost", "_ghost", _unread("EnumMeta", "enum")),
+    "a-class-of-an-unread-one": ("from django.db import models", "models.Model.__class__", "", "", "add_to_class ghost",
+                                 _unread("__class__", "django.db.models.Model")),
     "enum-no-enum": ("from enum import property", "property", "", "", "fget ghost", _unread("property", "enum")),
     "named-tuple": ("from typing import NamedTuple", "NamedTuple", "_asdict _field_defaults _fields _make _replace count",
                     "ghost", "_ghost", _unread("NamedTuple", "typing")),
@@ -6082,6 +6085,12 @@ SHARED_LINES = {
                                   {"a": 1, "b": 2, "c": 2, "ghost": None, "x": None}),
     "type-parameters": ("export class Base<T extends { ghost: 1 }> extends Own<{ no: 1 }> { id = 1 }\nclass Own<T> { up() {} }\n",
                         {"id": 1, "up": 2, "ghost": None, "no": None}),
+    "a-lone-brace-in-a-regular-expression": (
+        "export class Base {\n  static V = /\\$\\{([^}]+)\\}/g;\n  constructor(public name: string, readonly id = 1) {}\n"
+        "  esc(s) { return s.replace(/}/g, ''); }\n  run() {} stop() {}\n}\nexport class Own { ghost() {} }\n",
+        {"V": 2, "name": 3, "id": 3, "esc": 4, "run": 5, "stop": 5, "ghost": None}),
+    "constructor-beside-others": ("export class Base { constructor(public id: string) { ghost(); } meth() {} }\n",
+                                  {"constructor": 1, "id": 1, "meth": 1, "ghost": None}),
     "a-text-over-lines": ("export class Base {\n  a = `\n  {{ ghost; }} stop }\n  `; b = 1\n  c = 2; d = '; ghost;'\n}\n",
                           {"a": 2, "c": 5, "d": 5, "ghost": None, "stop": None}),
     "constructor": ("export class Base {\n  constructor(@Log public name: string, private readonly id = 1, public bare, plain: ghost) {}\n"
@@ -6167,6 +6176,31 @@ INHERITED = {
     "py-circle": (_py_app("from .ring import Base", ring="from .app import Base\n"), *[_unread("Base")] * 2),
     "py-named-as-its-import": ({"app.py": "from app import Base\n\n\nclass App(Base):\n    pass\n"},
                                *[_unread("Base", "app")] * 2),
+    # a file that imports its own class has answered for it
+    "py-imports-its-own": (_py_app("from .base import Base", base=(
+        _PY_BASE + "\n\nif __name__ == '__main__':\n    from .base import Base as Base\n")), _PY_AT, None),
+    "py-imports-its-own-from-the-package": (_py_app("from .base import Base", base=(
+        _PY_BASE + "\n\nif __name__ == '__main__':\n    from pkg.base import Base\n")), _PY_AT, None),
+    "py-imports-its-own-as": (_py_app("from .base import Own", "Own", base=(
+        _PY_BASE + "\n\nfrom .base import Base as Old\n\n\nclass Own(Old): ...\n")), _PY_AT, None),
+    "py-package-imports-its-own": (_py_app("from pkg import Base", __init__=_PY_BASE + "\n\nfrom . import Base\n"),
+                                   "pkg/__init__.py:2", None),
+    "ts-imports-its-own-as": (_ts_app("import { Own } from './base';", "extends Own", base=(
+        _TS_BASE + "import { Base as Old } from './base';\nexport class Own extends Old {\n}\n")), _TS_AT, None),
+    "ts-imports-itself": (_ts_app("import { Own } from './base';", "extends Own", base=(
+        _TS_BASE + "import * as self from './base';\nexport class Own extends self.Base {\n}\n")), _TS_AT, None),
+    "py-stars-in-order": (_py_app("from pkg import Base", __init__="".join(f"from .m{i} import *\n" for i in range(8)), **{
+        f"m{i}": f"from x{i} import P\n\n\nclass Base(P): ...\n" for i in range(8)}),
+                          *[sum((_unread("P", f"x{i}") for i in range(8)), [])] * 2),
+    "ts-default-as": (_ts_app("import Base from './base';", base=(
+        "class Foo {\n  update() {}\n}\nexport default Foo as any;\n")), "src/base.ts:2", None),
+    "ts-default-satisfies": (_ts_app("import Base from './base';", base=(
+        "class Foo {\n  update() {}\n}\nexport default Foo satisfies Maker<Foo>;\n")), "src/base.ts:2", None),
+    "ts-default-call-named-as": (_ts_app("import Base from './base';", base=(
+        "class Canv {\n  update() {}\n}\nexport default Canvas({});\n")), *[_unread("Base")] * 2),
+    "ts-default-no-name-beside-others": (_ts_app("import Base from './base';", base=(
+        "export class Helper { // the default helper\n  ghost() {}\n}\nexport class Opts { default: string; ghost: string }\n"
+        "export default class {\n  update() {}\n}\n")), "src/base.ts:6", None),
     "py-no-base": (_py_app("from .base import Base", "object"), None, None),
     "py-other-class": (_py_app("from .base import Other", "Other", base=_PY_BASE + "\n\nclass Other:\n    pass\n"), None, None),
     "py-from-the-package": (_py_app("from . import Base", __init__=_PY_BASE), "pkg/__init__.py:2", None),
@@ -6328,6 +6362,8 @@ class TestAnInheritedMember:
     @staticmethod
     def _app(tmp_path: Path, files: dict[str, str]) -> tuple[Path, str, int]:
         """The source tree, and the file and line of `App`."""
+        # Windows and macOS keep one file for two names that differ only in case
+        assert len({rel.lower() for rel in files}) == len(files), sorted(files)
         for rel, text in files.items():
             _write_text(tmp_path / "src", rel, text)
         rel, text = next((r, t) for r, t in files.items() if re.search(r"\bapp\.\w+$", r) and " App" in t)
@@ -6350,6 +6386,7 @@ class TestAnInheritedMember:
             assert key in ((True, "not-defined", False, False), (False, "unchecked", False, True),
                            (False, "defined", True, False), (False, "defined", False, False)), item
             assert item["declared_in"] is None and "renames" not in item, item
+            assert item.get("python_class", False) is (key == (False, "defined", False, False)), item
             found[item["name"]] = item["defined_at"] or item.get("unread_classes") or (
                 None if item["fabricated"] else _PYTHON)
         return found
@@ -6394,6 +6431,16 @@ class TestAnInheritedMember:
         result = mod.verify({"exports": []}, prov, src)
         assert {(s["export_name"], s["source_line"]) for s in result["stale"]} == {("App.name", 3), ("App.b", 1), ("App.ghost", 2)}
         assert result["summary"]["line_check_skipped"] == 0
+
+    def test_an_enum_of_the_cited_file_is_read(self, tmp_path: Path) -> None:
+        src, rel, _ = self._app(tmp_path, {"src/app.ts": (
+            "export enum Color {\n  Red = 'red',\n  Blue = 'blue',\n}\nexport const enum Flag { On, Off = 2 }\nexport class App {}\n")})
+        names = ("Color.Red", "Color.Blue", "Flag.Off", "Color.ghost", "Flag.ghost")
+        assert self._classified(self._entries(rel, 1, *names), src) == dict(zip(names, (
+            "src/app.ts:2", "src/app.ts:3", "src/app.ts:5", None, None)))
+        prov = {"entries": [e for name, at in (("Color.Red", 2), ("Flag.Off", 5), ("Color.ghost", 1))
+                            for e in self._entries(rel, at, name)["entries"]]}
+        assert [s["export_name"] for s in mod.verify({"exports": []}, prov, src)["stale"]] == ["Color.ghost"]
 
     def test_a_name_a_file_that_is_read_has_for_something_else_is_no_class(self, tmp_path: Path) -> None:
         # what the file declares under the name shows it is no class, a name the file lacks shows nothing
@@ -6499,6 +6546,22 @@ class TestAnInheritedMember:
             "App.update": update, "App.ghost": update if isinstance(update, list) else None}
 
     @pytest.mark.skipif(os.name == "nt", reason="needs POSIX symlinks")
+    def test_a_manifest_linked_to_itself_hides_no_other(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        src, rel, line = self._app(tmp_path, _ts_app(_TS_ACME) | _package(folder="packages/zeta", index=_TS_BASE))
+        loop, real = src / "packages" / "alpha" / "package.json", Path.resolve
+        loop.parent.mkdir()
+        loop.symlink_to(loop)
+
+        def resolve(path: Path, *args: bool) -> Path:  # as Python 3.11 and 3.12 do
+            if path.name == "package.json" and path.parent.name == "alpha":
+                raise RuntimeError("Symlink loop")
+            return real(path, *args)
+
+        monkeypatch.setattr(Path, "resolve", resolve)
+        assert self._classified(self._entries(rel, line, "App.ghost", "App.update"), src) == {
+            "App.ghost": None, "App.update": "packages/zeta/index.ts:2"}
+
+    @pytest.mark.skipif(os.name == "nt", reason="needs POSIX symlinks")
     def test_a_linked_package_is_read_only_inside_the_source_tree(self, tmp_path: Path) -> None:
         store = "node_modules/.pnpm/acme@1.0.0/node_modules/acme"
         src, rel, line = self._app(tmp_path, _ts_app(_TS_ACME) | _package("{}", store, index=_TS_BASE))
@@ -6546,7 +6609,7 @@ class TestAnInheritedMember:
     def test_a_class_the_file_imports_is_the_one_not_read(self, tmp_path: Path) -> None:
         src, _, _ = self._app(tmp_path, _py_app("from requests import Session", ring="from .ring import Ring\n") | _ts_app(
             "import { Client as Http } from 'acme';\nimport Old = require('old');"))
-        assert self._classified(self._entries("pkg/ring.py", 1, "Ring.get"), src) == {"Ring.get": _unread("Ring", ".ring")}
+        assert self._classified(self._entries("pkg/ring.py", 1, "Ring.get"), src) == {"Ring.get": _unread("Ring")}
         assert self._classified(self._entries("pkg/app.py", 1, "Session.get"), src) == {
             "Session.get": _unread("Session", "requests")}
         assert self._classified(self._entries("src/app.ts", 1, "Http.get", "Old.get"), src) == {

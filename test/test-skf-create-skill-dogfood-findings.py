@@ -160,7 +160,7 @@ def test_only_a_local_folder_or_another_host_skips_doc_detection():
 
 
 LINES_NOT_CHECKED = ("source lines not checked for {N} entries: no definition-line rule for their file or export type, "
-                     "or a base class out of reach")
+                     "a base class out of reach, or an attribute only set on self")
 
 
 @pytest.mark.parametrize("step, says", [

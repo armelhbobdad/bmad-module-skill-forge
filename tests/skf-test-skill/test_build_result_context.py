@@ -482,8 +482,20 @@ def test_the_severity_table_says_which_missing_member_is_not_fabricated():
     rules = (TS / "references" / "scoring-rules.md").read_text(encoding="utf-8")
     [row] = [line for line in rules.splitlines() if line.startswith("| Critical") and "`fabricated-signature`" in line]
     for said in ("A Python or TypeScript/JavaScript class member is not fabricated when a class the cited class inherits from "
-                 "declares it", "`unread_classes`", "One no class declares, with every base read, stays fabricated"):
+                 "declares it", "`unread_classes`", "One no class declares, with every base read, stays fabricated",
+                 "Some real members do too, such as an attribute a JavaScript method only sets on `this`",
+                 "a member of a value (`client.get` where `client = Client()`)", "check the source before you remove one",
+                 "but for a class member whose class or base was not read, which keeps the Medium gap that names that class"):
         assert said in row, said
+
+
+def test_the_class_member_warning_is_a_medium_gap_that_moves_no_score():
+    """The schema and the contract say what the gaps the warning counts are."""
+    for doc in (TS / "references" / "invocation-contract.md", SCHEMA):
+        text = re.sub(r"\s+", " ", doc.read_text(encoding="utf-8"))
+        at = text.index("class-members-unchecked")
+        assert "each a Medium gap that names each such class" in text[at:at + 700], doc.name
+        assert "moves no score or verdict" in text[at:at + 700], doc.name
 
 
 def test_the_resolver_warning_has_a_producer():
