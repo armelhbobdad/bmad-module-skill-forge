@@ -390,8 +390,9 @@ LOOK = ("Either the map's entry is wrong or this audit read the source in anothe
 
 def test_a_map_read_differently_at_its_own_commit_is_a_note_not_drift(tmp_path):
     """No row in a drift table and no Total Drift Items: one note that says what each of the first ten differs in."""
-    entries = [_entry("keep", "pkg/a.py", 1), _entry("gone", "pkg/a.py", 3), _entry("Row", "pkg/a.py", 5, export_type="dataclass"),
-               _entry("went", "pkg/a.py", 9), _entry("run", "pkg/b.py", 2, params=["x: int"], return_type="int")]
+    entries = [_entry("keep", "pkg/a.py", 1), _entry("gone", "pkg/a.py", 3), _entry("went", "pkg/a.py", 9),
+               _entry("Row", "pkg/a.py", 5, export_type="dataclass"),
+               _entry("run", "pkg/b.py", 2, params=["x: int"], return_type="int")]
     exports = [_export("keep", "pkg/a.py", 1), _export("Row", "pkg/a.py", 4, type="class"),
                _export("went", "pkg/b.py", 7), _export("run", "pkg/b.py", 2, params=["x: str"], return_type="str")]
     diff = _diff(tmp_path, entries, exports, snapshot={"files_at_map_commit": ["pkg/a.py", "pkg/b.py"]})
@@ -399,10 +400,11 @@ def test_a_map_read_differently_at_its_own_commit_is_a_note_not_drift(tmp_path):
     assert all(f"### {kind} Exports (0)" in out for kind in ("Added", "Removed", "Moved", "Changed"))
     assert "| **Total Drift Items** | 0 |" in out
     assert ("**Read differently from the map:** 4 exports of the provenance map do not read as the map says "
-            f"(`read_differently[]` in the saved diff). {OWN}they are not reported as removed, moved or changed and are "
-            f"excluded from Total Drift Items. {LOOK}`gone` (`pkg/a.py:3`): not found; `Row` (`pkg/a.py`): type "
-            "`dataclass` in the map, `class` in the source, line `5` in the map, `4` in the source; `run` (`pkg/b.py`): "
-            "other parameters, another return type; `went` (`pkg/a.py:9`): found in `pkg/b.py:7`.") in _section(
+            f"(`read_differently[]` in the saved diff). {OWN}they are not reported as removed, moved or changed and "
+            f"are excluded from Total Drift Items. {LOOK}`gone` (`pkg/a.py:3`): not found; `Row` (`pkg/a.py`): type "
+            "`dataclass` in the map, `class` in the source, line `5` in the map, `4` in the source; `run` "
+            "(`pkg/b.py`): other parameters, another return type; `went` (`pkg/a.py:9`): found in `pkg/b.py:7`."
+            ) in _section(
                 out, "### Summary")
 
 
