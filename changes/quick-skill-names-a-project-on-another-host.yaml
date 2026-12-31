@@ -1,4 +1,5 @@
 type: fixed
 scope: skf-quick-skill
+prs: [1525]
 summary: |
   When one registry gives a package's GitHub repository and another names a repository that is not on GitHub, such as one on gitlab.com, Quick Skill now shows that address in its question and names it in a headless run's `also_found_in` warning. Before, both said only that the other registry gives no GitHub repository. A headless run still builds the GitHub project.

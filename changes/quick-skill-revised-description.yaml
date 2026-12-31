@@ -1,4 +1,5 @@
 type: fixed
 scope: skf-quick-skill
+prs: [1525]
 summary: |
   When you ask Quick Skill in your own words to change the description in the review, `metadata.json` now gets the new one too, as it does with [E]. Before, it kept the old one, and the validation step could write that back into SKILL.md. To correct a skill made before, run Quick Skill on it again and give your description again, in the review or with `--description`.
