@@ -6168,13 +6168,14 @@ class TestAScanIsReadAsItIsPrinted:
                 os.kill(int((tmp_path / "root" / "pid").read_text()), 0)
 
     @pytest.mark.skipif(os.name == "nt", reason="subprocess.run waits for the pipe there too")
-    def test_a_process_that_holds_the_pipe_open_is_not_waited_for(self, tmp_path) -> None:
-        """The call leaves a process behind that has its stdout: the kill ends the call, and neither the scan nor the
-        extractor's own end waits for the other process."""
+    @pytest.mark.parametrize("then", ["time.sleep(600)\n", ""], ids=["goes-on", "has-ended"])
+    def test_a_process_that_holds_the_pipe_open_is_not_waited_for(self, then, tmp_path) -> None:
+        """The call leaves a process behind that has its stdout: its time limit ends the call, also when ast-grep itself
+        has ended, and neither the scan nor the extractor's own end waits for the other process."""
         left = ("import os, time\nfor _ in range(600):\n    if os.path.exists('stop'):\n        break\n"
                 "    time.sleep(0.1)\nopen('ended', 'w').close()\n")
         root = _tree(tmp_path / "root", {"scan": f"import subprocess, sys, time\n"
-                                                 f"subprocess.Popen([sys.executable, '-c', {left!r}])\ntime.sleep(600)\n"})
+                                                 f"subprocess.Popen([sys.executable, '-c', {left!r}])\n" + then})
         code = ("import importlib.util, json, pathlib, sys\n"
                 f"spec = importlib.util.spec_from_file_location('extractor', {str(SCRIPT)!r})\n"
                 "mod = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(mod)\nmod.SCAN_TIMEOUT_SEC = 2\n"
