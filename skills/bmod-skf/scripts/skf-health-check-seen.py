@@ -376,10 +376,12 @@ and a project folder below it, also match as ~/, $HOME, ${HOME} or
 Each line is read as it is written, and again as quoted output reads: with
 terminal colour codes taken out and the escapes of JSON undone (\\u00e9, \\\\,
 \\/, \\xe9), also in JSON quoted inside JSON. One reading that names a folder is
-enough. A folder also matches right after a written \\n or \\t, and an accented
-letter in one piece or as a letter and its mark; after file:/// or in an
-editor's link (vscode://file/); and, anywhere but in the path of a web page,
-with the codes of an address undone (%20, %3A).
+enough. Each reading is also read without the backslash that Markdown writes
+before a sign (john\\_doe) and a shell before a blank (John\\ Doe). A folder
+also matches right after a written \\n or \\t, and an accented letter in one
+piece or as a letter and its mark; after file:/// or in an editor's link
+(vscode://file/); and, anywhere but in the path of a web page, with the codes
+of an address undone (%20, %3A).
 On Windows Git Bash writes a folder on a drive its own way (D:\\work\\proj is
 /d/work/proj), so there each folder matches in both forms, whichever one
 --project-dir is in, with its separators mixed or doubled too, as JSON writes
@@ -1680,6 +1682,9 @@ _URL_CODE_RE = re.compile(_URL_CODES)
 # undone, the %5D of https://example.com/%5Bid%5D/app/x would let /app start a path.
 _WEB_PAGE_OR_CODES_RE = re.compile(
     r"""(https?:[\\/]+(?:(?!\w{1,20}:[\\/]{2}|\]\(|\\[nrt]|[,;][\\/])[^\s?#"'<>`|])*)|""" + _URL_CODES, re.IGNORECASE)
+# The backslash Markdown writes before a sign (john\_doe) and a shell before a blank (John\ Doe): never before a letter,
+# a digit or a separator, where it separates the names of a Windows path.
+_BEFORE_A_SIGN_RE = re.compile(r"\\([^\w\\/]|_)")
 # How many times JSON quoted inside JSON is undone.
 _JSON_DEPTH = 4
 
@@ -1710,7 +1715,8 @@ def _readings(line: str) -> list[str]:
 
     A colour code is taken out, for one inside a path, and in a second pass left as a blank, for one between a word and
     a path. Letter codes are also undone alone: where a console cannot show a letter, Python prints D:\\work\\ren\u00e9
-    as D:\\work\\ren\\xe9, whose separators are no escapes."""
+    as D:\\work\\ren\\xe9, whose separators are no escapes. Each reading is also read without the backslash of
+    _BEFORE_A_SIGN_RE, beside the reading that keeps it: D:\\work\\_new holds a separator there."""
     readings = []
     for gap in ("", " "):
         text = _COLOUR_RE.sub(gap, line)
@@ -1720,6 +1726,7 @@ def _readings(line: str) -> list[str]:
             if undone == text:
                 break
             text = undone
+    readings += [_BEFORE_A_SIGN_RE.sub(r"\1", reading) for reading in readings]
     readings += [_codes_undone(reading) for reading in readings if _URL_CODE_RE.search(reading)]
     return list(dict.fromkeys([line, *(unicodedata.normalize("NFC", reading) for reading in readings)]))
 
