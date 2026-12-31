@@ -130,7 +130,7 @@ def test_a_file_git_rewrites_at_checkout_is_left_out(tmp_path, repo, attribute, 
     [note], _ = _note(tmp_path, repo, head, files)
     assert "1 of the 2 source files" in note and "as they were read: src/plain.txt. A line" in note
     # A file that no commit holds was never rewritten, whatever attribute its name has.
-    odd.rename(repo / "src" / "a.py")
+    odd.replace(repo / "src" / "a.py")
     (repo / ".gitattributes").write_bytes(f"new.py {attribute}\n".encode())
     (repo / "src" / "new.py").write_bytes(CORE)
     [note], _ = _note(tmp_path, repo, head, ["src/new.py"])
