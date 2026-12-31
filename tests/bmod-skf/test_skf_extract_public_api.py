@@ -5799,6 +5799,25 @@ class TestAPackageThatImportsItselfByName:
             "cloud/cloud/cloud/__init__.py": "", "cloud/cloud/cloud/x.py": "class X:\n    short = 1\n"}))[1]
         assert _public(out)["X"][0] == "cloud/cloud/cloud/x.py"
 
+    def test_the_longer_run_is_taken_when_the_shorter_one_names_no_file(self, tmp_path, capsys) -> None:
+        out = _full(capsys, _tree(tmp_path, {
+            "cloud/cloud/__init__.py": "from cloud.cloud.x import X\n", "cloud/cloud/x.py": "class X:\n    pass\n"}))[1]
+        assert _public(out)["X"][0] == "cloud/cloud/x.py"
+
+    def test_a_subpackage_named_like_its_package_is_no_longer_name_for_it(self, tmp_path, capsys) -> None:
+        """`acme.acme.x` is a module of the package's own `acme`, found from the folder `acme.y` is found from."""
+        out = _full(capsys, _tree(tmp_path, {
+            "acme/acme/__init__.py": "from acme.acme.x import X\nfrom acme.y import Y\n",
+            "acme/acme/y.py": "class Y:\n    pass\n", "acme/acme/acme/__init__.py": "",
+            "acme/acme/acme/x.py": "class X:\n    pass\n"}))[1]
+        assert {n: f for n, (f, _, _) in _public(out).items()} == {"X": "acme/acme/acme/x.py", "Y": "acme/acme/y.py"}
+
+    def test_a_package_in_a_src_folder_down_the_tree_names_itself_from_src(self, tmp_path, capsys) -> None:
+        out = _full(capsys, _tree(tmp_path, {
+            "packages/a/src/acme/__init__.py": "from src.acme.b import B\n",
+            "packages/a/src/acme/b.py": "class B:\n    pass\n"}))[1]
+        assert _public(out)["B"][0] == "packages/a/src/acme/b.py"
+
     @pytest.mark.parametrize("folder, name", [("acme", "acme"), ("ruam/yaml", "ruam.yaml"), ("src/ruam/yaml", "ruam.yaml")])
     def test_quick_mode_follows_the_star_import(self, tmp_path, capsys, folder, name) -> None:
         """One star import deep, in a namespace package as in a plain one: main.py's own star gives nothing here."""

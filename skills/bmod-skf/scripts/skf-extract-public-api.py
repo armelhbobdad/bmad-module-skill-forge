@@ -5525,6 +5525,13 @@ def _py_own_roots(pkg_dir: str, module: str | None) -> list[str]:
             if f"{module or ''}.".startswith(".".join(folders[i:]) + ".")]
 
 
+def _py_file_from(base: str, module: str | None, tree: set[str]) -> str | None:
+    """The file of the dotted `module` below the folder `base`: the package there for no module."""
+    path = "/".join(p for p in (base, *(module.split(".") if module else [])) if p)
+    candidates = ([f"{path}.py"] if module else []) + [f"{path}/__init__.py" if path else "__init__.py"]
+    return next((c for c in candidates if c in tree), None)
+
+
 def _py_module_file(pkg_dir: str, level: int, module: str | None, tree: set[str]) -> str | None:
     """The file of the module `from <level dots><module> import` names, from
     a module of the package in `pkg_dir`: relative imports, or an absolute
@@ -5538,11 +5545,7 @@ def _py_module_file(pkg_dir: str, level: int, module: str | None, tree: set[str]
         bases = [base]
     else:
         bases = _py_own_roots(pkg_dir, module)
-    candidates = []
-    for base in bases:
-        path = "/".join(p for p in (base, *(module.split(".") if module else [])) if p)
-        candidates += ([f"{path}.py"] if module else []) + [f"{path}/__init__.py" if path else "__init__.py"]
-    return next((c for c in candidates if c in tree), None)
+    return next((found for base in bases if (found := _py_file_from(base, module, tree))), None)
 
 
 def _py_submodule(folder: str, name: str, tree: set[str]) -> str | None:
@@ -5577,7 +5580,7 @@ def _py_surface(root: Path, entries: list[dict], tree_set: set[str], surface: _S
     namespace, which makes reachable the names it exports, traced the same
     way, and those of the submodules among them."""
     parsed: dict[str, tuple] = {}
-    own_root: dict[tuple[str, str], str] = {}  # (module, top): the folder its longest own import starts from
+    longest: dict[tuple[str, str], str] = {}  # (module, top): the folder its longest own import starts from
 
     def bindings(rel: str) -> tuple[list[str] | None, dict[str, dict], list[dict]]:
         if rel not in parsed:
@@ -5590,6 +5593,10 @@ def _py_surface(root: Path, entries: list[dict], tree_set: set[str], surface: _S
                 parsed[rel] = _py_text_bindings(text)
         return parsed[rel]
 
+    def own_base(top: str, module: str | None) -> str | None:
+        """The folder the absolute `module` starts from as one of the package in `top`, None when it is none of its."""
+        return next((b for b in _py_own_roots(top, module) if _py_file_from(b, module, tree_set)), None)
+
     def module_file(rel: str, level: int, module: str | None, top: str) -> str | None:
         """The module `from <level dots><module> import` names in module
         `rel`: relative to its package, or absolute within the package in
@@ -5600,13 +5607,15 @@ def _py_surface(root: Path, entries: list[dict], tree_set: set[str], surface: _S
         longer one starts with `src`, which no library is called."""
         if level:
             return _py_module_file(posixpath.dirname(rel), level, module, tree_set)
-        found = _py_module_file(top, 0, module, tree_set)
-        if found and (rel, top) not in own_root:
+        base = own_base(top, module)
+        if base is None:
+            return None
+        if (rel, top) not in longest:
             _, bound, stars = bindings(rel)
-            names = [b["module"] for b in (*bound.values(), *stars) if b.get("module") and not b["level"]]
-            own_root[(rel, top)] = min((_py_own_roots(top, n)[-1] for n in names if not n.startswith("src.")
-                                        and _py_module_file(top, 0, n, tree_set)), key=len, default=top)
-        return found if found and len(_py_own_roots(top, module)[-1]) <= len(own_root[(rel, top)]) else None
+            names = {b["module"] for b in (*bound.values(), *stars) if b.get("module") and not b["level"]}
+            bases = [own_base(top, name) for name in names if not name.startswith("src.")]
+            longest[(rel, top)] = min((b for b in bases if b is not None), key=len, default=top)
+        return _py_file_from(base, module, tree_set) if len(base) <= len(longest[(rel, top)]) else None
 
     def packaged(rel: str, binding: dict, top: str) -> bool:
         """A binding module `rel` defines, or imports from the package in
