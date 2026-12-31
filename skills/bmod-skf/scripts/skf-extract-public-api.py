@@ -2828,6 +2828,25 @@ def _stream(cmd: list[str], cwd: Path, stderr: IO[bytes], limit: float, read: Ca
         raise
 
 
+def _quiet(rule: object) -> object:
+    """`rule` with each `inside` that binds nothing asked as "not (not
+    inside)". ast-grep prints the whole text of the node an `inside` found,
+    twice, with every match, and nothing of a negated one. A recipe that
+    says "at the top of the file" so repeated the file for each export:
+    2.5 GB in one call on @babel/types 7.29.0, and 44 MB this way. An
+    `inside` that holds a variable, or a utility rule that may, stays."""
+    if isinstance(rule, list):
+        return [_quiet(item) for item in rule]
+    if not isinstance(rule, dict):
+        return rule
+    plain = "inside" in rule and not re.search(r'\$|"matches":', json.dumps(rule["inside"]))
+    rest = {key: value if key == "not" else _quiet(value)
+            for key, value in rule.items() if not (plain and key == "inside")}
+    if plain:
+        rest["all"] = [*rest.get("all", []), {"not": {"not": {"inside": rule["inside"]}}}]
+    return rest
+
+
 def _scan(exe: str, root: Path, folder: Path, rules: list[dict], files: list[str],
           errors: list[dict], clock: _Clock | None = None) -> list[dict]:
     """ast-grep's matches of `rules` in `files` (relative to `root`), in
@@ -2847,8 +2866,8 @@ def _scan(exe: str, root: Path, folder: Path, rules: list[dict], files: list[str
     if not rules or not files:
         return []
     rule_file = folder / "rules.yml"
-    rule_file.write_text("\n---\n".join(json.dumps(r, ensure_ascii=False) for r in rules) + "\n",
-                         encoding="utf-8")
+    rule_file.write_text("\n---\n".join(json.dumps({**r, "rule": _quiet(r["rule"])}, ensure_ascii=False)
+                                       for r in rules) + "\n", encoding="utf-8")
     config = folder / "sgconfig.yml"
     config.write_text(SGCONFIG, encoding="utf-8")
     found = []

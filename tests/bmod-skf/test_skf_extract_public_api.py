@@ -6101,7 +6101,7 @@ class TestAScanIsReadAsItIsPrinted:
         root = _tree(tmp_path / "root", {"scan": head + script})
         (tmp_path / "folder").mkdir()
         errors: list[dict] = []
-        found = mod._scan(sys.executable, root, tmp_path / "folder", [{"id": "rule"}], ["a.py", "b.py"], errors, clock)
+        found = mod._scan(sys.executable, root, tmp_path / "folder", [{"id": "rule", "rule": {}}], ["a.py", "b.py"], errors, clock)
         assert all(e["unread"] == ["a.py", "b.py"] and e["files"] == 2 for e in errors)
         return [m["name"] for m in found], [(e["reason"], e["detail"]) for e in errors]
 
@@ -6127,7 +6127,7 @@ class TestAScanIsReadAsItIsPrinted:
         monkeypatch.setattr(mod, "ARGV_BUDGET", 5)  # one file per call
         root = _tree(tmp_path / "root", {"scan": "import sys\nsys.exit(sys.argv[-1])\n"})
         errors: list[dict] = []
-        assert mod._scan(sys.executable, root, tmp_path, [{"id": "rule"}], ["a.py", "b.py"], errors) == []
+        assert mod._scan(sys.executable, root, tmp_path, [{"id": "rule", "rule": {}}], ["a.py", "b.py"], errors) == []
         assert [(e["detail"], e["unread"]) for e in errors] == [
             ("exit 1: a.py", ["a.py"]), ("exit 1: b.py", ["b.py"])]
 
@@ -6179,7 +6179,7 @@ class TestAScanIsReadAsItIsPrinted:
                 f"spec = importlib.util.spec_from_file_location('extractor', {str(SCRIPT)!r})\n"
                 "mod = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(mod)\nmod.SCAN_TIMEOUT_SEC = 2\n"
                 f"errors, here = [], pathlib.Path({str(tmp_path)!r})\n"
-                "mod._scan(sys.executable, here / 'root', here, [{'id': 'rule'}], ['a.py'], errors)\n"
+                "mod._scan(sys.executable, here / 'root', here, [{'id': 'rule', 'rule': {}}], ['a.py'], errors)\n"
                 "print(json.dumps(errors))\n")
         try:
             done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, check=False)
@@ -6316,6 +6316,102 @@ class TestALineTooLongToHoldWhole:
             diff = json.loads(run("skf-structural-diff.py", older, current))
             assert [(c["name"], c["field"]) for c in diff["changed"]] == [("wide", field) for field in seen]
             assert (diff["added"], diff["removed"], diff["moved"]) == ([], [], [])
+
+
+PROGRAM = {"kind": "program"}
+SOURCE = {"has": {"field": "source", "pattern": "$SOURCE"}}
+
+
+def _twice_not(inside: dict) -> dict:
+    return {"not": {"not": {"inside": inside}}}
+
+
+class TestAMatchDoesNotCarryItsFile:
+    """ast-grep prints the text of the node an `inside` found with every match, so a rule that asks for the top of the
+    file repeated the whole file for each export."""
+
+    @pytest.mark.parametrize("rule", [
+        {"kind": "k", "inside": {"kind": "statement", **SOURCE}},
+        {"kind": "k", "inside": {"any": [PROGRAM, {"all": [{"kind": "x"}, SOURCE]}]}},
+        {"kind": "k", "inside": {"kind": "x", "stopBy": {"inside": SOURCE}}},
+        {"kind": "k", "inside": {"kind": "x", "pattern": "$$$ITEMS"}},
+        {"kind": "k", "inside": {"matches": "clause"}},
+        {"kind": "k", "inside": {"any": [PROGRAM, {"not": {"matches": "clause"}}]}},
+        {"kind": "k", "not": {"inside": PROGRAM}},
+        {"kind": "k", "not": {"any": [{"kind": "x", "inside": PROGRAM}]}},
+        {"kind": "k", "has": {"field": "name", "pattern": "$NAME"}},
+    ], ids=["binds", "binds-in-any-and-all", "binds-in-stopBy", "binds-many", "utility", "utility-in-a-not",
+            "a-not", "in-a-not", "no-inside"])
+    def test_a_condition_that_is_read_or_prints_nothing_stays(self, rule) -> None:
+        before = json.dumps(rule)
+        assert mod._quiet(rule) == rule
+        assert json.dumps(rule) == before
+
+    @pytest.mark.parametrize(("rule", "asked"), [
+        ({"kind": "k", "inside": PROGRAM}, {"kind": "k", "all": [_twice_not(PROGRAM)]}),
+        ({"kind": "k", "inside": PROGRAM, "not": {"kind": "x"}, "all": [{"regex": "a"}]},
+         {"kind": "k", "not": {"kind": "x"}, "all": [{"regex": "a"}, _twice_not(PROGRAM)]}),
+        ({"any": [{"kind": "k", "inside": PROGRAM}, {"kind": "x"}]},
+         {"any": [{"kind": "k", "all": [_twice_not(PROGRAM)]}, {"kind": "x"}]}),
+        ({"kind": "k", "all": [{"regex": "a"}, {"inside": PROGRAM}]},
+         {"kind": "k", "all": [{"regex": "a"}, {"all": [_twice_not(PROGRAM)]}]}),
+        ({"kind": "k", "inside": {"kind": "statement", "inside": PROGRAM, **SOURCE}},
+         {"kind": "k", "inside": {"kind": "statement", **SOURCE, "all": [_twice_not(PROGRAM)]}}),
+        ({"kind": "k", "inside": {"kind": "list", "inside": PROGRAM}},
+         {"kind": "k", "all": [_twice_not({"kind": "list", "inside": PROGRAM})]}),
+    ], ids=["top", "beside-a-not-and-an-all", "in-any", "in-all", "in-one-that-binds", "whole-chain"])
+    def test_a_plain_condition_is_asked_as_not_outside(self, rule, asked) -> None:
+        before = json.dumps(rule)
+        assert mod._quiet(rule) == asked
+        assert json.dumps(rule) == before
+
+    @needs_ast_grep
+    @pytest.mark.parametrize(("name", "filler", "export"), [
+        ("a.py", "# {}\n", "def fn{}():\n    pass\n"), ("a.ts", "// {}\n", "export function fn{}(): void {{}}\n"),
+        ("b.ts", "// {}\n", "export const fn{} = 1;\n"), ("c.ts", "// {}\n", "export type fn{} = string;\n")])
+    def test_what_ast_grep_prints_grows_with_the_exports_and_not_with_the_file_too(
+            self, name, filler, export, tmp_path, capsys, monkeypatch) -> None:
+        printed, read = [], mod._read_matches
+        monkeypatch.setattr(mod, "_read_matches", lambda stream, found: read(
+            (printed.append(len(row)) or row for row in stream), found))
+        text = filler.format("x" * 60) * 2000 + "".join(export.format(i) for i in range(50))
+        code, out = _full(capsys, _tree(tmp_path / "src", {name: text}))
+        assert (code, len(out["exports"])) == (0, 50)
+        assert printed and max(printed) < 5000 < len(text)
+
+    @needs_ast_grep
+    def test_a_recipe_file_of_ones_own_gives_the_matches_it_gave(self, tmp_path, capsys, monkeypatch) -> None:
+        """What `--recipes` names is asked the same way: a condition that binds, a utility rule and a plain one."""
+        top = {"kind": "statement_block", "stopBy": "end"}
+        meta = {"languages": ["typescript"], "sets": ["standard"], "export_type": "function"}
+        function = {"kind": "function_declaration", "has": {"field": "name", "pattern": "$NAME"}}
+        recipes = [
+            {"id": "plain", "language": "typescript", "metadata": meta, "rule": {**function, "inside": top}},
+            {"id": "utility", "language": "typescript", "metadata": meta, "utils": {"block": {"kind": "program"}},
+             "rule": {**function, "inside": {"matches": "block"}}},
+            {"id": "binds", "language": "typescript", "metadata": meta, "rule": {
+                "kind": "identifier", "pattern": "$NAME",
+                "inside": {"kind": "import_specifier", "inside": {"kind": "import_statement", "stopBy": "end", "has": {
+                    "field": "source", "has": {"kind": "string_fragment", "pattern": "$SOURCE"}}}}}}]
+        own = tmp_path / "own.yaml"
+        own.write_text(json.dumps({"recipes": recipes}), encoding="utf-8")
+        root = _tree(tmp_path / "src", {"a.ts": "import { one } from './b';\nfunction two() {}\n"
+                                                "if (one) {\n  function three() {}\n}\n"})
+        seen, answers, read = [], [], mod._read_matches
+
+        def kept(stream, found) -> bool:
+            is_json = read(stream, found)
+            seen.extend((m["rule"], m["name"], m["source"]) for m in found)
+            return is_json
+
+        monkeypatch.setattr(mod, "_read_matches", kept)
+        for quiet in (mod._quiet, lambda rule: rule):
+            monkeypatch.setattr(mod, "_quiet", quiet)
+            answers.append((*_full(capsys, root, "--recipes", str(own)), sorted(seen, key=str)))
+            seen.clear()
+        assert answers[0] == answers[1] and answers[0][0] == 0
+        assert [m for m in answers[0][2] if m[0] in ("plain", "utility", "binds")] == [
+            ("binds", "one", "./b"), ("plain", "three", None), ("utility", "two", None)]
 
 
 class TestFullCli:
