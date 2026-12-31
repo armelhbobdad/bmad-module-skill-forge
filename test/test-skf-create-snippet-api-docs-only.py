@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The first `|api:` line of a docs-only skill.
+"""The first `|api:` line of a docs-only skill and of a reference app.
 
 - #1268: Create Skill's compile.md §3 took the `|api:` names from the top 10
   exports of the extraction inventory. A docs-only inventory holds no export
@@ -14,6 +14,11 @@
   function kind, never takes a `t3_items` name the table does not give, and
   omits the line when the table gives no name. A source brief's line is
   unchanged.
+- A reference app teaches the surfaces of its `## Pattern Surface` table, and
+  its inventory's top exports are the app's internal functions: a CLI's skill
+  named `NewCmdApi()` where it teaches `gh api`. §3 now takes the first 10
+  surfaces of that table, a command by its words before the first argument or
+  option, and Export Skill reads a row the same way.
 """
 
 from __future__ import annotations
@@ -31,13 +36,15 @@ SNIPPET = SRC / "bmod-skf" / "scripts" / "shared" / "references" / "snippet-cont
 
 CODE = "- **api**: Top 10 exports from extraction inventory, append `()` to function names. "
 DOCS_ONLY = ("For a `docs-only` brief (`source_type: \"docs-only\"`), take instead the first 10 names of the rows of the "
-             "`## Key API Summary` table §2 assembled, in row order, each once: read a row's name ")
+             "`## Key API Summary` table §2 assembled, and for a reference app (`scope.type: \"reference-app\"`) the first 10 surfaces of "
+             "the rows of its `## Pattern Surface` table, in row order, each once: read a row's name ")
 READING = ("without backticks, `()`, a module qualifier (`cognee.add` is `add`) or generic parameters "
-           "(`Meta<T = Args>` is `Meta`), and split a cell that names several on `/`")
+           "(`Meta<T = Args>` is `Meta`), a command by its words before the first argument or option "
+           "(`qmd get FILE [-l N]` is `qmd get`), and split a cell that names several on `/`")
 KIND = ("Such a name takes `()` when its `export_type` in the provenance map §1c staged is a function, and is written "
         "bare for any other kind or when the map gives no kind for it.")
-NEVER = ("Never take a `t3_items` name the table does not give (an item id such as `page#concept-0`), and omit the "
-         "line when the table gives no name.")
+NEVER = ("Never take a name the table does not give (a `t3_items` id such as `page#concept-0`, or an internal function of "
+         "the app), and omit the line when the table gives no name.")
 
 
 def _section(text: str, start: str, end: str | None) -> str:
@@ -61,9 +68,12 @@ def _api_line() -> str:
     return _line(snippet, "- **api**:")
 
 
-def test_a_docs_only_brief_takes_the_key_api_summary_rows():
+def test_a_docs_only_brief_and_a_reference_app_take_their_tables_rows():
     """#1268: the code-skill clause stays word for word; a docs-only brief takes the table's row names, each once,
-    with `()` only for a function kind the provenance map gives, and never a `t3_items` name the table does not."""
+    with `()` only for a function kind the provenance map gives, and never a `t3_items` name the table does not.
+    A reference app does the same with the table its assembly writes."""
+    assembly = COMPILE.with_name("assembly-reference-app.md").read_text(encoding="utf-8")
+    assert "\n## Pattern Surface\n\n| # | File | Surface | Purpose |\n" in assembly
     assert _api_line() == CODE + DOCS_ONLY + READING + ". " + KIND + " " + NEVER
 
 

@@ -213,6 +213,7 @@ uv run {verifyProvenanceCompletenessHelper} verify \
     --provenance "<staging-skill-dir>/provenance-map.json" \
     --source-root "{source_root}" \
     --skill-dir "<staging-skill-dir>" \
+    --check-commit \
     --check-node-kinds \
     -o "{verify_json}"
 ```
@@ -239,7 +240,11 @@ If that second run leaves no JSON at `{verify_json}`, record the fixes already a
 - Every other `left_as_warn[]` item needs a person to decide, so list each as a WARN: several definition lines (`several-definition-lines`), a `file-missing`, `line-out-of-bounds` or `line-invalid` item or one with `move_by_hand` (`needs-decision`), a citation of a line another entry also records, which may cite that export (`shared-line`), a citation or entry `fix` could not find (`citation-not-found`, `entry-not-found`), and a citation inside a `[MANUAL]` block (`inside-manual-block`).
 - The helper's `missing` and `orphaned` exports are not line, citation or node-kind findings: add each to the evidence report's Remaining Warnings.
 
-Record the result on the evidence report's `Provenance lines` line (§8): `pass` when the first run found nothing, `findings` when it found something and this section fixed nothing, or what it fixed (`fix`'s `summary.source_lines_moved` and `summary.citation_prefixes_fixed`, and the node kinds item 2 set); then the unverified exports, a WARN for each `left_as_warn[]` item and each other line, citation or node-kind finding the second run still reports, `source lines not checked: no local source tree` when `stale_check` is `skipped-no-source-root`, `source lines not checked for {N} entries: no definition-line rule for their file or export type` when `summary.line_check_skipped` ({N}) is above 0 (entries in a file that is not Python, TypeScript or JavaScript, which the line rules do not read, or that cannot be read, and entries whose `export_type` is `module` or `package`, which have no definition line), `node kinds not checked: no ast-grep CLI` or `node kinds not checked: unrecognized ast-grep` when `node_kind_check` is `skipped-no-ast-grep` or `skipped-unrecognized-ast-grep`, each `node_kinds_unchecked[]` entry with its `reason`, and `summary.node_kind_check_skipped` when it is above 0. This section never halts.
+Record the result on the evidence report's `Provenance lines` line (§8): `pass` when the first run found nothing, `findings` when it found something and this section fixed nothing, or what it fixed (`fix`'s `summary.source_lines_moved` and `summary.citation_prefixes_fixed`, and the node kinds item 2 set); then the unverified exports, a WARN for each `left_as_warn[]` item and each other line, citation or node-kind finding the second run still reports, `source lines not checked: no local source tree` when `stale_check` is `skipped-no-source-root`, `source lines not checked for {N} entries: no definition-line rule for their file or export type` when `summary.line_check_skipped` ({N}) is above 0 (entries in a file that is not Python, TypeScript or JavaScript, which the line rules do not read, or that cannot be read, and entries whose `export_type` is `module` or `package`, which have no definition line), `node kinds not checked: no ast-grep CLI` or `node kinds not checked: unrecognized ast-grep` when `node_kind_check` is `skipped-no-ast-grep` or `skipped-unrecognized-ast-grep`, each `node_kinds_unchecked[]` entry with its `reason`, and `summary.node_kind_check_skipped` when it is above 0.
+
+**The recorded commit.** A local folder is read as it stands, while `source_commit` is the commit its repository is on. When the source files the skill was made from are not in that commit as they were read, the last run's `warnings` hold one line that starts with `source-not-committed:`. Display it, add it to the evidence report's Remaining Warnings and, from `{project-root}`, record it once with `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warnings-file "{verify_json}"`. It is a note only: it changes neither the `Provenance lines` result nor anything else.
+
+This section never halts.
 
 ### 8. Update Evidence Report
 
