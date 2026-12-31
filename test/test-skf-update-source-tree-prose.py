@@ -592,14 +592,15 @@ def test_detect_changes_uses_git_file_list():
     assert "§2.1's helpers walk `{source_root}` themselves: build no file inventory here." in one
     assert "record path, file size, last modified timestamp" not in text
     category_a = _slice(text, "**Category A: file-level changes.**", "**Category B")
-    assert ("In a tree it takes the changed files from git's list at `{source_changed_files}`, never from file "
-            "times or sizes, which a checkout rewrites") in category_a
+    assert ("In a tree it takes the changed files from git's list at `{source_changed_files}`. In a local folder it asks "
+            "git too, and leaves out a changed file that holds no code when nothing depends on it.") in category_a
     assert "Add each of its `warnings[]` to `warnings[]`" in category_a  # file-diff-unavailable among them
     assert "Files in both but with different timestamps/sizes → MODIFIED" not in text
     call = _fence(category_a, "uv run {classifyChangedFilesHelper} classify")
     for token in ('--tree-status "{source_tree_status}"', '--diff-status "{source_diff_status}"',
                   '--changed-files "{source_changed_files}"', '[--provenance-map "{provenance_map_path}"]',
-                  '[--brief "{brief_path}"]', '--lists-dir "{run_dir}"',
+                  '[--brief "{brief_path}"]', '--lists-dir "{run_dir}"', '    --skill-package "{skill_package}"',
+                  '    --forge-data-folder "{forge_data_folder}"',
                   '> "{run_dir}/category-a.json"'):
         assert token in call, token
     # it reads the brief §1c may just have amended, and a skill without one has none to pass
@@ -682,7 +683,7 @@ def test_category_a_takes_every_file_change_from_git_in_a_tree(tmp_path):
     argv = _call_args(call, "classifyChangedFilesHelper", {
         "source_root": str(src), "provenance_map_path": str(provenance), "forge_data_folder": str(forge),
         "skill_name": "lib", "language": "python", "source_tree_status": "ready", "source_diff_status": "ok",
-        "source_changed_files": str(changed), "run_dir": str(run_dir),
+        "source_changed_files": str(changed), "run_dir": str(run_dir), "skill_package": str(tmp_path / "package"),
         "brief_path": str(forge / "lib" / "skill-brief.yaml")})
     (run_dir / "promoted-docs.txt").write_bytes(b"docs/AGENTS.md\n")  # the step writes it, one path per line
     code, out = _run_script(CLASSIFY_HELPER, argv)
@@ -4222,7 +4223,9 @@ def test_docs_and_knowledge():
     example4 = _slice(_read(SRC / "bmod-skf" / "scripts" / "knowledge" / "provenance-tracking.md"),
                       "### Example 4: Provenance Preservation During Updates", "### File-Level Provenance")
     assert "Record the commit the update read" in example4
-    assert "`source_commit` always names the commit the citations were read from" in example4
+    assert ("`source_commit` names the commit the citations were read from. For a skill built from a local folder, an "
+            "update that finds no change moves it to the folder's current commit when git shows that every file the map "
+            "names is the same at both commits") in example4
     tier = _read(SRC / "bmod-skf" / "scripts" / "shared" / "references" / "tier-degradation-rules.md")
     assert "never from the workspace clone as it stands" in tier
     assert "`init:source-tree`" in _slice(tier, "- **update-skill:**", "\n")
@@ -5993,8 +5996,7 @@ def test_a_read_only_run_that_finds_no_change_stays_read_only():
         assert token in guard, token
     assert one.index("**Result files, line and hook.**") < one.index("**A read-only run stays read-only here.**")
     four = _slice(_read(DETECT), "### 4. Check for No-Change Shortcut", "### 5.")
-    assert ("A `--detect-only` or `--dry-run` run takes this route too and stays read-only there: report.md §1 "
-            "prints its line with no result file and never runs `{onCompleteCommand}`") in four
+    assert "A read-only run takes this route too: report.md §1 keeps it read-only." in four
     # an interactive read-only run prints no line, so its report lists the warnings the run recorded
     for section, end in (("### 1. Handle No-Change Shortcut", "### 1a."), ("### 1a.", "### 1b."),
                          ("### 1b.", "### 2.")):

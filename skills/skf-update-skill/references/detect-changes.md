@@ -114,11 +114,13 @@ uv run {classifyChangedFilesHelper} classify \
     --diff-status "{source_diff_status}" \
     --changed-files "{source_changed_files}" \
     [--exclude-file "{run_dir}/promoted-docs.txt"] \
+    --skill-package "{skill_package}" \
+    --forge-data-folder "{forge_data_folder}" \
     --lists-dir "{run_dir}" \
     > "{run_dir}/category-a.json"
 ```
 
-Pass `--provenance-map` whenever load-baseline.md §4 found one; `--brief` (as reconcile-scope.md §1c left it) when that file exists (a skill built without a brief has none); `--language` when metadata.json records one; `--exclude-file` when `promoted_docs_new[]` holds a path (write each to `{run_dir}/promoted-docs.txt`, one per line, with a file write, never `echo` or a heredoc); and the three load-baseline.md §6b values as bound (an empty or `null` value counts as not given). In a tree it takes the changed files from git's list at `{source_changed_files}`, never from file times or sizes, which a checkout rewrites. Add each of its `warnings[]` to `warnings[]`. It writes `{run_dir}/modified-files.json` (the files Category B diffs) and `{run_dir}/extract-files.json` (the modified and added files and each moved file's new path, which Category B and step 3 read): never retype or re-derive a list. On exit 1 (an input it cannot read, named on stderr), no JSON, or the helper is missing: HALT with status `blocked` (halt procedure: `phase: "detect-changes:category-a"`, the helper's message as `reason`).
+Pass `--provenance-map` whenever load-baseline.md §4 found one; `--brief` (as reconcile-scope.md §1c left it) when that file exists (a skill built without a brief has none); `--language` when metadata.json records one; `--exclude-file` when `promoted_docs_new[]` holds a path (write each to `{run_dir}/promoted-docs.txt`, one per line, with a file write, never `echo` or a heredoc); and the three load-baseline.md §6b values as bound (an empty or `null` value counts as not given). In a tree it takes the changed files from git's list at `{source_changed_files}`. In a local folder it asks git too, and leaves out a changed file that holds no code when nothing depends on it. Add each of its `warnings[]` to `warnings[]`. It writes `{run_dir}/modified-files.json` (the files Category B diffs) and `{run_dir}/extract-files.json` (the modified and added files and each moved file's new path, which Category B and step 3 read): never retype or re-derive a list. On exit 1 (an input it cannot read, named on stderr), no JSON, or the helper is missing: HALT with status `blocked` (halt procedure: `phase: "detect-changes:category-a"`, the helper's message as `reason`).
 
 **Category B: export-level changes.** Skip it when `{run_dir}/extract-files.json` lists no file.
 
@@ -301,7 +303,7 @@ The skill `{skill_name}` is current: no update needed.
 
 For a docs-only skill, say "{docs_unchanged} of {docs_tracked} tracked documents match their recorded hashes." in place of "Source code matches provenance map exactly.", or, when `docs_not_checked` is above 0, "{docs_unchanged} of {docs_tracked} tracked documents match their recorded hashes; {docs_not_checked} could not be checked (see Warnings).", each count from `counts` in `{run_dir}/change-manifest.json`.
 
-→ Skip steps 3-5, immediately load {noChangeReportFile} with "no changes" status. A `--detect-only` or `--dry-run` run takes this route too and stays read-only there: report.md §1 prints its line with no result file and never runs `{onCompleteCommand}`.
+→ Skip steps 3-5, immediately load {noChangeReportFile} with "no changes" status. A read-only run takes this route too: report.md §1 keeps it read-only.
 
 ### 5. Display Change Summary and Route
 
