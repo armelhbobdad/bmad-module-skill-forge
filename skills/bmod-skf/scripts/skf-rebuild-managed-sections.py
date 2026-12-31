@@ -30,8 +30,9 @@ Actions:
                 --import-agents-md refuses it, and what to do. For a link that
                 leads out of the project, `outside_project` (and `error`, if
                 there is one) holds the error replace, insert and clear refuse
-                it with. For a link into a folder that takes no new file, or
-                one that names a folder, `cannot_write` holds the error
+                it with. For a link into a folder that takes no new file, one
+                that names a folder and one the system cannot follow,
+                `cannot_write` holds the error
   diff --content-file FILE
                 Compare the section between the markers (empty for create
                 and append) with the body FILE holds: `case` as check gives
@@ -81,9 +82,10 @@ over a chain of links too, and keep that file's mode; insert creates the file
 a dangling link names, with its folder. The project is the folder that holds
 the context file. A link that leads out of it (to ~/.claude/CLAUDE.md, say) is
 refused (exit 1) and nothing is written: other projects may read that file.
-So is one whose text ends in a separator, which names a folder. The link is
-followed once: when it leads elsewhere by the time of the write, nothing is
-written.
+So is one that names a folder (`docs/`, `docs/.`), and one the system cannot
+follow though the file it resolves to is there (`gone/../AGENTS.md`). The link
+is followed once: when it leads elsewhere by the time of the write, nothing is
+written. After it, the context file has to open as the file written.
 
 Action-first actions (the action name comes first):
   orphan-detect <context-file>... --exported-skills a,b
@@ -456,23 +458,29 @@ def outside_project(file_path):
 
 
 def _names_a_folder(link):
-    """The text of the first link on the way from `link` that ends in a separator, as only a folder's name does."""
+    """The text of the first link on the way from `link` whose last part is empty, `.` or `..`, as only a folder's is."""
     for _ in range(40):  # links that lead to each other end nowhere
         if not os.path.islink(link):
             return None
         text = os.readlink(link)
-        if text.endswith(("/", os.sep)):
+        if os.path.basename(text) in ("", ".", ".."):
             return text
         link = os.path.join(os.path.dirname(link), text)
     return None
 
 
-def _folder_link_error(file_path):
-    """The error for a context file that is a link to a folder by its name, there or not, else None."""
-    text = _names_a_folder(file_path)
-    return text and (
-        f"{file_path} is a link to {text}, which names a folder. Point the link at a file, or put a file in its place, "
-        "then re-run. The file was not changed."
+def _link_error(file_path):
+    """The error for a link that names a folder, there or not, or that the system cannot follow. None for any other."""
+    text, real = _names_a_folder(file_path), os.path.realpath(file_path)
+    if text:
+        why = f"{text}, which names a folder"
+    elif not os.path.exists(file_path) and os.path.exists(real):
+        why = f"{os.readlink(file_path)}, which cannot be followed, though {real} is there"
+    else:
+        return None
+    return (
+        f"{file_path} is a link to {why}. Point the link at a file, or put a file in its place, then re-run. The file was "
+        "not changed."
     )
 
 
@@ -480,18 +488,18 @@ def _file_to_write(file_path):
     """(the file a write of `file_path` goes to, None), or (None, the error) for a link SKF writes nothing through."""
     if not os.path.islink(file_path):
         return file_path, None
-    error = outside_project(file_path) or _folder_link_error(file_path)
+    error = outside_project(file_path) or _link_error(file_path)
     return (None, error) if error else (os.path.realpath(file_path), None)
 
 
 def _cannot_write(file_path):
-    """Why the file a link leads to cannot be written: the link names a folder, or its folder takes no new file.
+    """Why the file a link leads to cannot be written: _link_error, or its folder takes no new file.
 
     None when it can be, or for no link.
     """
     if not os.path.islink(file_path):
         return None
-    error = _folder_link_error(file_path)
+    error = _link_error(file_path)
     if error:
         return error
     real = os.path.realpath(file_path)
@@ -596,6 +604,13 @@ def _write_and_verify(target, updated, *, expect_section, context_file=None):
             "post-write verification failed: managed section "
             + ("missing after write" if expect_section else "still present after clear")
         )
+    if context_file is not None:
+        try:
+            opens = os.path.samefile(context_file, target)
+        except OSError:
+            opens = False
+        if not opens:
+            return f"post-write verification failed: {context_file} does not open as {target}, which was written"
     return None
 
 

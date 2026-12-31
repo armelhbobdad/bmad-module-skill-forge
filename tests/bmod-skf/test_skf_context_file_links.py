@@ -198,6 +198,54 @@ def test_a_link_that_names_a_folder_is_refused_and_leaves_no_file(tmp_path, chai
     assert _files(tmp_path) == before and (tmp_path / "docs").is_dir() == there
 
 
+@pytest.mark.parametrize("to", ["docs/.", "docs/..", ".", ".."])
+def test_a_link_whose_last_part_is_a_dot_names_a_folder(tmp_path, to):
+    """A write to `docs/.` made a file `docs`, and CLAUDE.md still did not open."""
+    project = tmp_path / "project"
+    project.mkdir()
+    claude = _folder_link(project / "CLAUDE.md", to.replace("/", os.sep))
+    result = mod.cmd_insert(str(claude), BODY)
+    assert result["status"] == "error" and _files(tmp_path) == ([] if claude.is_dir() else ["project/CLAUDE.md"])
+    if to == "docs/.":  # the others are the project folder or the one above it, which no file of the project is
+        assert "which names a folder. Point the link at a file" in result["error"]
+        assert mod.cmd_check(str(claude))["cannot_write"] == result["error"]
+
+
+def test_a_chain_is_read_from_the_folder_of_each_link(tmp_path):
+    """CLAUDE.md, docs/a.md, docs/b.md: the third one names a folder, seen from docs."""
+    claude = _link(tmp_path / "CLAUDE.md", "docs/a.md")
+    _link(tmp_path / "docs" / "a.md", "b.md")
+    _folder_link(tmp_path / "docs" / "b.md", os.path.join("..", "x", ""))
+    result = mod.cmd_insert(str(claude), BODY)
+    assert result["status"] == "error" and "which names a folder" in result["error"]
+    assert mod.cmd_check(str(claude))["cannot_write"] == result["error"] and not (tmp_path / "x").exists()
+
+
+@write_actions
+def test_a_link_that_cannot_be_followed_is_refused_though_its_file_is_there(tmp_path, action):
+    """`gone/../AGENTS.md` resolves to AGENTS.md by its text alone: CLAUDE.md still does not open."""
+    text, write = WRITES[action]
+    agents = _put(tmp_path / "AGENTS.md", text)
+    claude = _folder_link(tmp_path / "CLAUDE.md", os.path.join("gone", "..", "AGENTS.md"))
+    if claude.exists():
+        pytest.skip("this system reads the text of a link first")
+    result = write(claude)
+    assert result["status"] == "error" and f"cannot be followed, though {os.path.realpath(agents)} is there." in result["error"]
+    assert mod.cmd_check(str(claude))["cannot_write"] == result["error"]
+    assert agents.read_bytes().decode("utf-8") == text and _files(tmp_path) == ["AGENTS.md", "CLAUDE.md"]
+
+
+def test_a_write_is_no_success_until_the_context_file_opens(tmp_path):
+    """Neither the link nor its file is there before the write, so only the check after it can tell."""
+    claude = _folder_link(tmp_path / "CLAUDE.md", os.path.join("gone", "..", "AGENTS.md"))
+    assert "cannot_write" not in mod.cmd_check(str(claude))
+    result = mod.cmd_insert(str(claude), BODY)
+    if claude.exists():
+        pytest.skip("this system reads the text of a link first")
+    real = os.path.realpath(tmp_path / "AGENTS.md")
+    assert result == {"status": "error", "error": f"post-write verification failed: {claude} does not open as {real}, which was written"}
+
+
 def test_a_link_through_a_folder_link_is_no_folder(tmp_path):
     (tmp_path / "real").mkdir()
     _folder_link(tmp_path / "docs", "real" + os.sep)
@@ -236,6 +284,24 @@ def test_check_names_a_link_into_a_folder_that_takes_no_file(tmp_path, to, there
     finally:
         for folder in reversed(locked):
             folder.chmod(0o755)
+
+
+@posix_modes
+@pytest.mark.parametrize("there", [False, True], ids=["dangling", "a-file"])
+def test_check_names_a_link_into_a_folder_nobody_can_enter(tmp_path, there):
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    if there:
+        _put(shared / "AGENTS.md", SECTION)
+    claude = _link(tmp_path / "CLAUDE.md", "shared/AGENTS.md")
+    shared.chmod(0o666)
+    try:
+        if os.access(shared, os.X_OK):
+            pytest.skip("this user can enter every folder")
+        checked = mod.cmd_check(str(claude))
+        assert f"SKF cannot write in the folder {os.path.realpath(shared)}." in checked["cannot_write"]
+    finally:
+        shared.chmod(0o755)
 
 
 # --- a link that changes under a write, and the temporary file ----------------------

@@ -34,7 +34,7 @@ Step 2 bound `{export_stage_dir}`, the run's folder outside the project that hol
 
 ### 3. Determine Target Files
 
-Step 1 resolved `target_context_files` through `resolve-targets`: one `{context_file, skill_root, ides}` entry per file. Process the targets in that order. A context file's path is `{context_path}`, its `{context_file}` in `{project-root}`, its skill root `{target_skill_root}` is that entry's own `skill_root`, and `{target_paths}` is the `{context_path}` of every target, each quoted, space-separated, in that order.
+Step 1 resolved `target_context_files` through `resolve-targets`: one `{context_file, skill_root, skill_roots, ides}` entry per file. Process the targets in that order. A context file's path is `{context_path}`, its `{context_file}` in `{project-root}`, its skill root `{target_skill_root}` is that entry's own `skill_root`, and `{target_paths}` is the `{context_path}` of every target, each quoted, space-separated, in that order.
 
 #### 3a. Check Where Each Target Leads
 
@@ -47,7 +47,7 @@ uv run {rebuildManagedSectionsHelper} "{context_path}" check
 HALT (exit code 4, `halt_reason: "context-rebuild-failed"`, phase `update-context §3a`) with the text of the key, which names the link and the fix, when a result has one of these, whatever its `case` and `error`, and in a dry run too:
 
 - **`outside_project`:** the target is a link to a file outside the project, such as `~/.claude/CLAUDE.md`. Other projects may read that file, so the helper refuses to write it, and its markers and its encoding are not this run's to repair.
-- **`cannot_write`:** the target is a link into a folder that SKF cannot write in, or a link that names a folder.
+- **`cannot_write`:** the target is a link into a folder that SKF cannot write in, a link that names a folder, or one the system cannot follow.
 
 Write nothing to any target. §5 reads every other result.
 
@@ -132,7 +132,7 @@ Bind `{case}` ← `case` for that target. The case picks the §9 write:
 | `malformed` | has a `<!-- SKF:BEGIN` marker that no `<!-- SKF:END -->` closes | none: HALT |
 
 - **`malformed`:** HALT (exit code 5, `halt_reason: "malformed-markers"`, phase `update-context §5`) with the helper's `error`, which names the line of the marker and the fix (restore the `<!-- SKF:END -->` line, or remove the stray `<!-- SKF:BEGIN`, then re-run). Write nothing to any target: the helper refuses such a file, because a write there would take the user's lines below the marker for part of the section.
-- **`create` beside an `AGENTS.md`:** `check` gives `hides_agents_md: true` for a new `CLAUDE.md` in a project that holds an `AGENTS.md` with more than an SKF managed section, and no `CLAUDE.local.md` or `.claude/CLAUDE.md`. Claude Code (2.1.277 and later) reads `AGENTS.md` only while a project has none of those files, so a new `CLAUDE.md` that held the section alone would stop Claude Code reading the project's `AGENTS.md`. Bind `{import_agents_md}` ← true for that target, and false for every other target: §9 then starts the new file with an `@AGENTS.md` import line, which Claude Code reads first, unless the user takes [S] at §8.
+- **`create` beside an `AGENTS.md`:** `check` gives `hides_agents_md: true` and no `import_refused` for a new `CLAUDE.md` in a project that holds an `AGENTS.md` with more than an SKF managed section, and no `CLAUDE.local.md` or `.claude/CLAUDE.md`. Claude Code (2.1.277 and later) reads `AGENTS.md` only while a project has none of those files, so a new `CLAUDE.md` that held the section alone would stop Claude Code reading the project's `AGENTS.md`. Bind `{import_agents_md}` ← true for that target, and false for every other target: §9 then starts the new file with an `@AGENTS.md` import line, which Claude Code reads first, unless the user takes [S] at §8.
 - **`import_refused`:** a result that has it is for a new `CLAUDE.md` that is a link into another folder, where the helper writes no `@AGENTS.md` line. Bind `{import_agents_md}` ← false for that target, and warn (code `claude_md_hides_agents_md`) with its text, which says what to do so that Claude Code reads both files.
 
 ### 6. Compare Each Section with Its New Body

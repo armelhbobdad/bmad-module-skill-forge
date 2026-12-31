@@ -545,10 +545,12 @@ def test_a_new_claude_md_beside_agents_md_imports_it():
     """
     update = _read(UPDATE)
     check = _section(update, "### 5. Check Each Target File", "### 6. ")
-    assert ("- **`create` beside an `AGENTS.md`:** `check` gives `hides_agents_md: true` for a new `CLAUDE.md` in a "
+    assert ("- **`create` beside an `AGENTS.md`:** `check` gives `hides_agents_md: true` and no `import_refused` for a new `CLAUDE.md` in a "
             "project that holds an `AGENTS.md` with more than an SKF managed section, and no `CLAUDE.local.md` or "
             "`.claude/CLAUDE.md`.") in check
     assert "Bind `{import_agents_md}` \u2190 true for that target, and false for every other target" in check
+    targets = _section(update, "### 3. Determine Target Files", "#### 3a. ")
+    assert "one `{context_file, skill_root, skill_roots, ides}` entry per file" in targets
     preview = _section(update, "### 7. Present Change Preview", "### 8. ")
     assert "an `@AGENTS.md` import line above the section (new file)" in preview
     menu = _section(update, "### 8. Present MENU OPTIONS", "### 9. ")
