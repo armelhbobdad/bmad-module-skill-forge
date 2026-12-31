@@ -522,7 +522,7 @@ GHE_COM = "ghe.com"
 # The host of a GitHub development instance, which gh normalises any *.github.localhost to.
 GITHUB_LOCALHOST = "github.localhost"
 # A repository as gh takes it: [HOST/]OWNER/REPO.
-REPO_RE = re.compile(r"(?:[A-Za-z0-9][A-Za-z0-9.-]*/)?[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+")
+REPO_RE = re.compile(r"(?:[A-Za-z0-9][A-Za-z0-9.-]*/)?[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9._-]+")
 
 # An ATX heading line: up to three spaces, one to six `#`, then its text.
 _HEADING_LINE_RE = re.compile(r" {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*")

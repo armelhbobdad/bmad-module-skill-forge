@@ -595,9 +595,11 @@ def test_a_value_that_is_no_repository_queues_every_finding_and_runs_no_gh_call(
     # The step no longer sorts the value by eye.
     assert "letters, digits and `-` in the owner" not in text
     module = helper()
-    for good in (DEFAULT_REPO, "ghe.example.com/my-org/my.repo_x"):
+    # An account a company manages has an underscore in its name.
+    for good in (DEFAULT_REPO, "ghe.example.com/my-org/my.repo_x", "jane_acme/lib", "ghe.example.com/jane_acme/lib"):
         assert module.REPO_RE.fullmatch(good), good
-    for bad in ("https://github.com/o/r", "o/r; rm -rf ~", "my org/r", "o/r/x/y", "o/$(id)"):
+    for bad in ("https://github.com/o/r", "o/r; rm -rf ~", "my org/r", "o/r/x/y", "o/$(id)", "_jane/r", "jane.acme/r",
+                "my_host/o/r", "o_/r/x/y"):
         assert not module.REPO_RE.fullmatch(bad), bad
     route = _flow(_section(text, "### 5. Route Each Finding by Severity"))
     assert "and one that §3 sent there keeps its reason: none of them is submitted." in route

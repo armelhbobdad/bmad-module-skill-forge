@@ -1,0 +1,4 @@
+type: fixed
+scope: core
+summary: |
+  A GitHub account whose name has an underscore, such as `jane_acme` (an account that a company manages), is now read as an owner in two more places. At Deep tier, Create Skill fetches the issues, pull requests, releases and changelog of its repositories; until now it showed a warning and went on without them. `health_check_repo` can name such a repository; until now the health check called it no repository and kept every finding in the local queue. If you have set `health_check_repo` to one, the health check now asks before it files a finding there, as for any other repository; with `health_check_autosubmit = true`, a headless run files its bug findings there. You have nothing else to do.
