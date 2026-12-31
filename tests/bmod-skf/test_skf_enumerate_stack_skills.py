@@ -32,7 +32,9 @@ Plus:
   - terms: each skill's name and source basenames as aliases, deduped in
     inventory order, with generic repository and folder names and a URL's
     host left out and a `-cli` name's stem added, the skills --only names,
-    written and printed, and the inputs that exit 1 writing nothing
+    written and printed, and the inputs that exit 1 writing nothing; with
+    --skill-docs, more plain words left out and two spellings of a name
+    that ends in one, and without it the same bytes as before
   - CLI subprocess invocation produces valid JSON
   - Empty skills root → empty inventory, exit 0
   - Bad skills root → exit 1
@@ -2115,7 +2117,7 @@ class TestScope:
 
     def test_docstring_lists_the_inventory_forms(self) -> None:
         assert "scope --inventory FILE --in-scope a,b" in mod.__doc__
-        assert "terms --inventory FILE [--only a,b] -o FILE" in mod.__doc__
+        assert "terms [--skill-docs] --inventory FILE [--only a,b] -o FILE" in mod.__doc__
 
 
 # --------------------------------------------------------------------------
@@ -2515,6 +2517,107 @@ class TestTerms:
         assert line.startswith("error: -o ") and str(out) in line, line
         assert sorted(p.name for p in tmp_path.iterdir()) == before, "no file and no temporary file is left"
         assert not out.is_file()
+
+    # The words only --skill-docs holds back.
+    SKILL_WORDS = ("ast-grep", "bytes", "components", "form", "http", "json", "primitives", "qmd", "query", "router",
+                   "skills", "store", "table", "text", "tools", "ui")
+
+    @pytest.mark.parametrize("word", SKILL_WORDS)
+    def test_a_word_skills_write_plainly_is_an_alias_of_a_document_only(self, word: str) -> None:
+        """A skill's docs write these words as plain words, so for them no such repository name stands for one
+        skill. The terms a document is read with keep it, so no verdict of a step that reads one moves."""
+        skills = [{"name": "acme", "source_repo_basename": word.upper(), "source_root_basename": word}]
+        assert mod.compute_terms(skills) == [{"name": "acme", "aliases": [word.upper()]}]
+        assert mod.compute_terms(skills, skill_docs=True) == [{"name": "acme", "aliases": []}]
+
+    def test_the_skill_docs_list_adds_to_the_generic_one(self) -> None:
+        assert mod.SKILL_DOC_WORDS - mod.GENERIC_ALIASES == set(self.SKILL_WORDS)
+        assert mod.GENERIC_ALIASES < mod.SKILL_DOC_WORDS
+        skills = [{"name": "nx-kit", "source_repo_basename": "nx", "source_root_basename": "core"}]
+        assert mod.compute_terms(skills, skill_docs=True) == [{"name": "nx-kit", "aliases": ["nx"]}]
+
+    def test_a_name_that_ends_in_such_a_word_is_found_in_full(self) -> None:
+        """`query` is held back, so "TanStack Query" and "shadcn/ui" are found by the name written out."""
+        skills = [
+            {"name": "tanstack-query", "source_repo_basename": "query", "source_root_basename": "query"},
+            {"name": "Shadcn-UI", "source_repo_basename": "ui"},
+            {"name": "acme-data-table", "source_repo_basename": "acme"},
+            {"name": "gh-cli", "source_repo_basename": "cli"},
+            {"name": "ast-grep-mcp", "source_repo_basename": "ast-grep-mcp"},
+            {"name": "query"},
+            {"name": "-ui"},
+            {"name": " -ui"},
+        ]
+        assert mod.compute_terms(skills, skill_docs=True) == [
+            {"name": "tanstack-query", "aliases": ["tanstack query", "tanstack/query"]},
+            {"name": "Shadcn-UI", "aliases": ["Shadcn UI", "Shadcn/UI"]},
+            {"name": "acme-data-table", "aliases": ["acme", "acme data table", "acme-data/table"]},
+            {"name": "gh-cli", "aliases": ["gh", "gh cli", "gh/cli"]},
+            {"name": "ast-grep-mcp", "aliases": []},
+            {"name": "query", "aliases": []},
+            {"name": "-ui", "aliases": []},
+            {"name": " -ui", "aliases": []},
+        ]
+
+    def test_the_two_spellings_follow_the_rules_of_an_alias(self) -> None:
+        """Neither another skill's name nor an alias the skill already has is added a second time."""
+        skills = [{"name": "acme-ui", "source_repo_basename": "Acme UI"}, {"name": "acme/ui"}]
+        assert mod.compute_terms(skills, skill_docs=True) == [
+            {"name": "acme-ui", "aliases": ["Acme UI"]}, {"name": "acme/ui", "aliases": []}]
+
+    def test_a_skill_named_like_a_held_back_word_keeps_its_name(self) -> None:
+        """The longer list holds back aliases only, as the shorter one does."""
+        skills = [{"name": "query", "source_repo_basename": "query"}, {"name": "qmd", "source_repo_basename": "qmd"},
+                  {"name": "tanstack-query", "source_repo_basename": "query"}]
+        assert mod.compute_terms(skills, skill_docs=True) == [
+            {"name": "query", "aliases": []}, {"name": "qmd", "aliases": []},
+            {"name": "tanstack-query", "aliases": ["tanstack query", "tanstack/query"]}]
+
+    def test_two_skills_of_one_repository_share_its_alias(self) -> None:
+        skills = [{"name": "babel-core", "source_repo_basename": "babel", "source_root_basename": "babel-core"},
+                  {"name": "babel-traverse", "source_repo_basename": "babel"}]
+        shared = [{"name": "babel-core", "aliases": ["babel", "babel core", "babel/core"]},
+                  {"name": "babel-traverse", "aliases": ["babel"]}]
+        assert mod.compute_terms(skills, skill_docs=True) == shared
+        assert mod.compute_terms(skills, ["babel-traverse"], skill_docs=True) == shared[1:]
+
+    @pytest.mark.parametrize("skills, only, expected", [
+        ([{"name": "tanstack-query", "source_repo_basename": "query", "source_root_basename": "query"},
+          {"name": "shadcn-ui", "source_repo_basename": "ui"}, {"name": "zod"}], None,
+         [("tanstack-query", ["query"]), ("shadcn-ui", ["ui"]), ("zod", [])]),
+        ([{"name": "qmd-cli", "source_repo_basename": "qmd"}, {"name": "ast-grep-cli"},
+          {"name": "gh-cli", "source_repo_basename": "cli"}], None,
+         [("qmd-cli", ["qmd"]), ("ast-grep-cli", ["ast-grep"]), ("gh-cli", ["gh"])]),
+        ([{"name": "json-tools", "source_repo_basename": "tools", "source_root_basename": "packages/json"},
+          {"name": "json", "source_repo_basename": "json"}, {"name": "Text-UI", "source_repo_basename": "Text"}],
+         "Text-UI,json-tools", [("json-tools", ["tools", "packages/json"]), ("Text-UI", ["Text"])]),
+        ([], None, []),
+    ], ids=["libraries", "cli-tools", "only", "empty"])
+    def test_cli_without_skill_docs_writes_the_same_bytes_as_before(
+        self, tmp_path: Path, skills: list, only: str | None, expected: list
+    ) -> None:
+        """The terms every step that reads a document takes: held to the byte, on more than one inventory."""
+        inventory = _save_inventory(tmp_path, skills)
+        out = tmp_path / "skill-terms.json"
+        result = _run_cli("terms", "--inventory", str(inventory), "-o", str(out),
+                          *(["--only", only] if only else []))
+        assert (result.returncode, result.stderr) == (0, "")
+        entries = []
+        for name, aliases in expected:
+            listed = "[\n" + ",\n".join(f'      "{alias}"' for alias in aliases) + "\n    ]" if aliases else "[]"
+            entries.append(f'  {{\n    "name": "{name}",\n    "aliases": {listed}\n  }}')
+        text = "[\n" + ",\n".join(entries) + "\n]\n" if entries else "[]\n"
+        assert out.read_bytes() == text.encode("utf-8")
+        assert result.stdout == text
+
+    def test_cli_skill_docs_writes_and_prints_its_terms(self, tmp_path: Path) -> None:
+        inventory = _save_inventory(tmp_path, [{"name": "shadcn-ui", "source_repo_basename": "ui"},
+                                               {"name": "qmd-cli", "source_repo_basename": "qmd"}])
+        out = tmp_path / "skill-terms.json"
+        result = _run_cli("terms", "--skill-docs", "--inventory", str(inventory), "--only", "shadcn-ui", "-o", str(out))
+        assert (result.returncode, result.stderr) == (0, "")
+        expected = [{"name": "shadcn-ui", "aliases": ["shadcn ui", "shadcn/ui"]}]
+        assert json.loads(out.read_bytes().decode("utf-8")) == expected == json.loads(result.stdout)
 
     def test_cli_needs_both_the_inventory_and_the_output(self) -> None:
         for argv in (["terms", "--inventory", "inv.json"], ["terms", "-o", "out.json"]):
