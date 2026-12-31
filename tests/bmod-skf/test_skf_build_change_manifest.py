@@ -2966,6 +2966,29 @@ class TestApplyFileRows:
             {"file": "assets/cfg.schema.json", "purpose": "Config schema", "source_file": "schemas/cfg.schema.json",
              "confidence": "T1-low"}]
 
+    def test_a_file_that_moved_and_kept_its_name_takes_the_new_path(self, tmp_path: Path) -> None:
+        """Its row keeps the purpose the author wrote. One an earlier update left at the old path is put right too; a
+        row or a map entry that names no source file stays as it stands."""
+        (tmp_path / "bin").mkdir()
+        (tmp_path / "bin" / "run.sh").write_bytes(b"#!/bin/sh\n# Run it.\n")
+        row = {"file": "scripts/run.sh", "purpose": "By hand", "source_file": "tools/run.sh", "confidence": "T1-low"}
+        bare = {k: v for k, v in row.items() if k != "source_file"}
+        moved = {"compare": {"comparisons": [{"source_file": "tools/run.sh", "classification": "DELETED_FILE"}]},
+                 "new_files": {"new_files": [{"source_file": "bin/run.sh", "kind": "script"}]}}
+
+        def scripts(source: str | None, held: dict, **inputs: dict) -> list:
+            old = _old_map()
+            old["file_entries"][0]["source_file"] = source
+            _doc, summary = mod.apply_update(update_type="incremental", provenance=old, skill_name="lib",
+                                             test_report_run_id=None, source_root=tmp_path,
+                                             metadata={"exports": [], "scripts": [held]}, **inputs, **BLOCK)
+            return summary["lists"]["scripts"]
+
+        assert scripts("tools/run.sh", row, **moved) == [{**row, "source_file": "bin/run.sh"}]
+        assert scripts("bin/run.sh", row) == [{**row, "source_file": "bin/run.sh"}]
+        assert scripts("bin/run.sh", bare) == [bare]
+        assert scripts(None, row) == [row]
+
     def test_a_row_with_no_file_to_read_takes_its_name(self) -> None:
         """A file entry metadata.json lists no row for, with no source tree to read it in: its file name."""
         _doc, summary = mod.apply_update(update_type="incremental", provenance=_old_map(), skill_name="lib",

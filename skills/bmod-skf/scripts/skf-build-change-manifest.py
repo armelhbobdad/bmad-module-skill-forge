@@ -580,8 +580,9 @@ Apply (update-skill write.md §3):
   file_entries[] row of the new map whose file_type is script or asset
   (a row with none takes the type its file_name's folder names), in the
   map's order: the --metadata-in scripts[] or assets[] row of its
-  source_file (else of its file_name) as it stands, else a new row {file:
-  its file_name, purpose, source_file, confidence (default T1-low)},
+  source_file as it stands, else the one of its file_name, at the
+  source_file the map holds (a file that moved and kept its name), else a
+  new row {file: its file_name, purpose, source_file, confidence (default T1-low)},
   whose purpose skf-detect-scripts-assets.py reads from the file under
   --source-root (its file name when no --source-root is given or the
   file is not there).
@@ -2875,6 +2876,8 @@ def file_rows_after(metadata: dict, pmap: _Map, source_root: Path | None) -> dic
         held = by_source.get(source) if source else None
         if held is None and isinstance(entry.get("file_name"), str):
             held = by_file.get(entry["file_name"])
+            if held and held.get("source_file") and source:
+                held = {**held, "source_file": source}  # the file moved and kept its name
         if held is None:
             held = {"file": entry.get("file_name") or f"{kind}s/{Path(source or '').name}",
                     "purpose": _purpose(source, kind, source_root) if source else "",
