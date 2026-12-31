@@ -1,4 +1,5 @@
 type: fixed
 scope: all workflows
+prs: [1524]
 summary: |
   The health check now also refuses an issue draft that names your home or project folder with a backslash before a sign or a blank, as Markdown writes `john\_doe` and a shell `John\ Doe`. An escaped `\~/` or `\$HOME` counts too. Only the plain spelling was refused, so such a draft could reach the public issue with your user name in it. **What moves:** a draft, a title or a comment that passed the check can now be refused. Ferris then rewrites the line and checks it again, as for a plain path.
