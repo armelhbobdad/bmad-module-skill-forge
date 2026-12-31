@@ -5461,6 +5461,12 @@ class TestTracing:
         assert out["entry_points"]["unresolved"] == [
             {"entry": "src/index.ts", "name": "*", "from": "external-pkg", "file": "src/components/index.ts"}]
 
+    def test_a_file_of_two_subpaths_is_an_entry_point_of_each_once(self, tmp_path, capsys) -> None:
+        exports = {".": {"import": "./index.js", "require": "./index.js"}, "./core": "./index.js"}
+        _, out = _full(capsys, _tree(tmp_path, {
+            "package.json": json.dumps({"name": "acme", "exports": exports}), "index.js": "export const a = 1;\n"}))
+        assert [(e["file"], e["subpath"]) for e in out["entry_points"]["files"]] == [("index.js", "."), ("index.js", "./core")]
+
     def test_pattern_subpaths(self, tmp_path, capsys) -> None:
         _, out = _full(capsys, _tree(tmp_path, JS_WILDCARDS))
         assert [(e["file"], e["subpath"], e["resolution"]) for e in out["entry_points"]["files"]] == [

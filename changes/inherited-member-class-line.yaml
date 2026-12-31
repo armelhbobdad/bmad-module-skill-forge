@@ -1,0 +1,6 @@
+type: fixed
+scope: skf-create-skill, skf-update-skill, skf-test-skill
+summary: |
+  The provenance check no longer lists a Python or TypeScript/JavaScript class member at each run because its recorded line is the line of the class. A member the class inherits from another file has no line of its own there, so the entry is now right when a base declares the member, and counts as not checked when a base cannot be read. The entry of an attribute that a method only sets on `self` counts as not checked too. If nothing else was found, Update Skill's `Provenance` line and Create Skill's `Provenance lines` go from a warning to a pass, and Test Skill reports no gap for that line. A TypeScript/JavaScript member that shares its line with another member, that is a constructor parameter, or that belongs to an enum is no longer listed at its own line either, whether or not its class inherits anything. A member that no class declares is listed as before.
+
+prs: [1523]
