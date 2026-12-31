@@ -393,9 +393,8 @@ def test_the_line_check_notes_the_entries_it_did_not_check():
     section = _flow(_slice(_read(COVERAGE), "### 4c. Provenance Line Check",
                            "### 5. Write the Coverage Analysis Section"))
     assert ("when that count is above 0, add the note `Provenance line check: source lines not checked for {N} of "
-            "{M} entries: no definition-line rule for their file or export type, or a base class "
-            "out of reach` to the Coverage Analysis section, "
-            "`{N}` that count and `{M}` its `summary.entries_checked`.") in section
+            "{M} entries: no definition-line rule for their file or export type, a base class out of reach, or an "
+            "attribute only set on self` to the Coverage Analysis section, `{N}` that count and `{M}` its `summary.entries_checked`.") in section
     assert "counts each in `summary.line_check_skipped`" in section
     assert ("or of a member recorded at the line of its class that the class does not declare, when a class it inherits from "
             "cannot be read, such as an installed package's, or a Python method only sets it on `self`, and counts") in section
