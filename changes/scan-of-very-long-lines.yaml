@@ -1,0 +1,4 @@
+type: fixed
+scope: skf-create-skill, skf-update-skill, skf-audit-skill, skf-test-skill, skf-create-stack-skill
+summary: |
+  Reading the exports of a package whose files are one very long line, as a bundler writes them, no longer runs out of memory. Skill Forge kept the whole line with every export it found on it, so a 47 KB file with 200 exports took 499 MB and some packages took more than 3 GB, and the run was killed or ended `incomplete`. It now reads what ast-grep finds one match at a time, and of a source line of more than 10,000 characters an export keeps the start and the part around its name, with a note of how long the line is. Every shorter line is kept as before, and an audit of a skill you already have reports no drift for the cut. **What moves:** a source whose scan was killed or ended `incomplete` can now be read to its end, and the names found in it count, so Export Coverage can fall for a skill of such a source. You have nothing to do.

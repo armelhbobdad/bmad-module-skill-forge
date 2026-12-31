@@ -420,7 +420,7 @@ def _runner_rules():
     """skf-extract-public-api.py, for the rules it writes and reads a
     declaration's signature by."""
     return _sibling("skf-extract-public-api.py", "_declaration_signature", "_file_language", "_read_text",
-                    "_split_top", "signature_parts")
+                    "_split_top", "cut_line", "signature_parts")
 
 
 def _source_root():
@@ -882,7 +882,8 @@ def _declaration(text: str | None, name: str, language: str) -> tuple[str, str] 
     if params is None or any(comment.count("(") != comment.count(")")  # which may close the list too early
                              for comment in re.findall(r"/\*.*?\*/", signature, re.S)):
         return None
-    squashed, returned = squash(signature), squash(returned or "")
+    squashed = squash(runner.cut_line(signature, opens.match(rows[found[0]]).end() - len(name)))
+    returned = squash(returned or "")
     function = re.match(r"(?:\w+\s+)*function\b", signature) is not None
     value = signature[opens.match(signature).end() if function else len(runner._split_top(signature, "=")[0]) + 1:]
     rest = re.sub(r"\A\s*(?:async\b\s*)?", "", value)

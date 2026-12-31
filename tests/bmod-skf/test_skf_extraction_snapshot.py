@@ -894,6 +894,17 @@ def test_an_unchanged_declaration_with_no_proof_keeps_its_row_and_warns_of_nothi
     assert _same(tmp_path, CARD, CARD, **case) == ([], ["component"])
 
 
+@pytest.mark.parametrize("change, listed", [("", True), (" + b", False)], ids=["the-same", "changed-past-the-cut"])
+def test_a_declaration_the_runner_cut_is_compared_as_it_cuts_it(tmp_path, change, listed):
+    """A line longer than the runner's record holds: a cut signature is no other declaration."""
+    line = "export const Card = (a: string) => a" + " + a" * 4000
+    now = line + change + ";\n"
+    signature = runner_mod.cut_line(now.strip(), now.index("Card"))
+    assert len(signature) < 2300
+    same, rows = _same(tmp_path, line + ";\n", now, signature=signature)
+    assert (same, rows) == (([{"name": "Card", "file": "src/Card.tsx"}], []) if listed else ([], ["component"]))
+
+
 def test_a_proven_second_name_is_listed_under_its_base(tmp_path):
     assert _same(tmp_path, CARD, CARD, held="Card_def") == ([{"name": "Card", "file": "src/Card.tsx"}], [])
 

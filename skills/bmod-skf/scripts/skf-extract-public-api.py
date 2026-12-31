@@ -505,11 +505,14 @@ a list item), `signature` the declaration that line opens on one line (the
 lines after it joined while a ( or [ it opens is still open, each without
 its line comment, and a trailing comma before the closing bracket dropped,
 so a parameter list a formatter split one per line reads as its one-line
-form; at most 40 lines; otherwise `signature_line`), `ast_node_type` the
+form; at most 40 lines; otherwise `signature_line`; a line of more than
+10,000 characters, as a bundler writes one, is cut in each of these fields
+to its first 1,000 and what stands around the name, and then ends in
+`[... a line of <n> characters, sha256 <16 digits>]`), `ast_node_type` the
 kind the recipe declares, and
 `export_type` its metadata.export_type (for a list, the declaration
 keyword before the name picks one). A function (export_type `function`)
-also gets `params`, each parameter read from `signature` as {name, type,
+also gets `params`, each parameter read from the uncut `signature` as {name, type,
 default, optional} (Python's through its own parser, with its
 parameter-kind markers where the def writes them, each a parameter of
 that name with no type or default and not optional: `/` after the
@@ -978,6 +981,8 @@ import argparse
 import ast
 import bisect
 import configparser
+import functools
+import hashlib
 import importlib.util
 import json
 import os
@@ -986,12 +991,13 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tomllib
 import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
-from typing import Callable, Iterator, NamedTuple
+from typing import IO, Callable, Iterator, NamedTuple
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
 sys.dont_write_bytecode = True
@@ -2230,6 +2236,13 @@ DEFAULT_TIMEOUT_SEC = 540
 # The most source lines one export's `signature` spans (a formatter splits a
 # long parameter list one parameter per line).
 SIGNATURE_MAX_LINES = 40
+# The characters of the longest source line an export holds whole: no line a
+# person writes is as long, a bundle's one line is, and each of its exports
+# would hold all of it. LINE_KEPT are kept of a longer one from its start, and
+# as many from LINE_LEAD before the export's name on.
+LINE_MAX = 10000
+LINE_KEPT = 1000
+LINE_LEAD = 100
 # Characters of file paths per ast-grep call: Windows caps a whole command
 # line at 32,767 characters.
 ARGV_BUDGET = 24000
@@ -2485,7 +2498,7 @@ def _bindings(matches: list[dict]) -> dict[tuple[str, str], dict]:
             key, order = (m["file"], m["name"]), (rank.index(form), m["line"])
             if key not in best or order < best[key][0]:
                 best[key] = (order, {"form": form, "type": BINDING_TYPES[form], "line": m["line"],
-                                     "signature_line": m["signature_line"]})
+                                     "signature_line": cut_line(m["signature_line"], m["at"])})
     return {key: binding for key, (_, binding) in best.items()}
 
 
@@ -2636,6 +2649,24 @@ def _position(node: object) -> int | None:
     return line + 1 if isinstance(line, int) and not isinstance(line, bool) else None
 
 
+@functools.lru_cache(maxsize=8)
+def _cut_mark(line: str) -> str:
+    return (f" [... a line of {len(line)} characters, "
+            f"sha256 {hashlib.sha256(line.encode('utf-8', 'surrogatepass')).hexdigest()[:16]}]")
+
+
+def cut_line(line: str, at: int) -> str:
+    """`line` as an export's record holds it: whole up to LINE_MAX characters,
+    else its start and what stands around `at`, the place of the export's
+    name, with a mark at the end that gives its length and a hash of it: two
+    cut lines are equal when the lines were."""
+    if len(line) <= LINE_MAX:
+        return line
+    near, stop = at - LINE_LEAD, at + LINE_KEPT
+    kept = line[:stop] if near <= LINE_KEPT else f"{line[:LINE_KEPT]} [...] {line[near:stop]}"
+    return kept + _cut_mark(line)
+
+
 _SIGNATURE_QUOTES = {"python": "'\"", "rust": '"'}  # a Rust `'a` is a lifetime
 
 
@@ -2697,13 +2728,20 @@ def _declaration_signature(rows: list[str], start: int, language: str) -> str:
     return out
 
 
+@functools.lru_cache(maxsize=8)
+def _line_signature(text: str, language: str) -> str:
+    """The declaration signature of the first row of `text`, read once for all the matches a line holds."""
+    return _declaration_signature(text.split("\n"), 0, language)
+
+
 def _parse_match(raw: object) -> dict | None:
     """One `--json=stream` match: its rule, language, file, `$NAME`'s line
     (the match's own first line when it binds no `$NAME`), `$NAME`,
     `$SOURCE`, the source line holding `$NAME` (from `lines`, the whole
     lines the match spans, so a list item gives its full line, less the
-    byte order mark of a file's first), the declaration signature that line
-    opens (_declaration_signature) and the match text."""
+    byte order mark of a file's first), where in it `$NAME` stands, the
+    declaration signature that line opens (_declaration_signature) and the
+    match text. The matches of one line share its text."""
     first = _position(raw)
     if first is None:
         return None
@@ -2716,6 +2754,7 @@ def _parse_match(raw: object) -> dict | None:
     text = str(raw.get("text") or "")
     rows = str(raw.get("lines") or text).removeprefix("\ufeff").split("\n")
     row = min(max(line - first, 0), len(rows) - 1)
+    column = ((name_var.get("range") or {}).get("start") or {}).get("column") if name is not None else None
     language = str(raw.get("language") or "").lower()
     return {
         "rule": str(raw.get("ruleId") or ""),
@@ -2725,16 +2764,75 @@ def _parse_match(raw: object) -> dict | None:
         "start_line": first,
         "name": name,
         "source": (str(source_var.get("text") or "") or None) if isinstance(source_var, dict) else None,
-        "signature_line": rows[row].strip(),
-        "signature": _declaration_signature(rows, row, language),
+        "signature_line": sys.intern(rows[row].strip()),
+        "at": max(0, column - (len(rows[row]) - len(rows[row].lstrip()))) if isinstance(column, int) else 0,
+        "signature": _line_signature("\n".join(rows[row:row + SIGNATURE_MAX_LINES]), language),
         "text": text,
     }
+
+
+def _read_matches(stream: IO[bytes], found: list[dict]) -> bool:
+    """Add the matches of ast-grep's `stream` to `found` as it prints them, up
+    to the first row that is not JSON; False when there is one. The rows after
+    it are read too, and dropped, so the call still ends and gives its exit
+    code. A row ends at a newline only: str.splitlines() would also cut a
+    match at a raw U+0085, U+2028 or U+2029 in the source it quotes."""
+    is_json = True
+    for raw in stream:
+        row = raw.decode("utf-8", errors="replace") if is_json else ""
+        if not row.strip():
+            continue
+        try:
+            match = _parse_match(json.loads(row))
+        except ValueError:
+            is_json = False
+            continue
+        if match is not None:
+            found.append(match)
+    return is_json
+
+
+def _stream(cmd: list[str], cwd: Path, stderr: IO[bytes], limit: float, read: Callable[[IO[bytes]], bool]) \
+        -> tuple[int, bool]:
+    """(the exit code of `cmd`, what `read` gave for its stdout, which it is
+    handed while the command runs). stderr goes to a file, so neither output
+    can fill a pipe that nobody empties. Ends as subprocess.run does: a command
+    with no answer in `limit` seconds is killed and TimeoutExpired raised, and
+    it is killed when anything else ends the wait. `read` has a thread of its
+    own, since a process the command started may hold the pipe open after the
+    kill: nobody waits for that one."""
+    given: list[bool] = []
+    raised: list[BaseException] = []
+
+    def reader() -> None:
+        try:
+            with proc.stdout:
+                given.append(read(proc.stdout))
+        except BaseException as exc:  # raised below, where the caller sees it
+            raised.append(exc)
+
+    end = time.monotonic() + limit
+    proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=stderr)
+    try:
+        thread = threading.Thread(target=reader, daemon=True)
+        thread.start()
+        thread.join(limit)
+        if thread.is_alive():
+            raise subprocess.TimeoutExpired(cmd, limit)
+        if raised:
+            raise raised[0]
+        return proc.wait(max(0.0, end - time.monotonic())), given[0]
+    except BaseException:
+        proc.kill()
+        proc.wait()
+        raise
 
 
 def _scan(exe: str, root: Path, folder: Path, rules: list[dict], files: list[str],
           errors: list[dict], clock: _Clock | None = None) -> list[dict]:
     """ast-grep's matches of `rules` in `files` (relative to `root`), in
-    batches. The rules go in a file as JSON documents (YAML reads JSON),
+    batches, each read as ast-grep prints it, since a match holds every line
+    it spans. The rules go in a file as JSON documents (YAML reads JSON),
     never on the command line. A call that cannot start, times out, exits
     non-zero (its rules carry no severity, so a scan that read every file
     exits 0, matches or not) or prints other than JSON lines adds to
@@ -2766,8 +2864,12 @@ def _scan(exe: str, root: Path, folder: Path, rules: list[dict], files: list[str
         limit = SCAN_TIMEOUT_SEC if left is None else min(SCAN_TIMEOUT_SEC, left)
         cmd = [exe, "scan", "--config", str(config), "-r", str(rule_file), "--json=stream", "--", *batch]
         failure = None
+        matches: list[dict] = []
         try:
-            res = subprocess.run(cmd, cwd=root, capture_output=True, timeout=limit, check=False)
+            with open(folder / "stderr.txt", "w+b") as said:
+                code, is_json = _stream(cmd, root, said, limit, functools.partial(_read_matches, found=matches))
+                said.seek(0)
+                stderr = said.read().decode("utf-8", errors="replace") if code != 0 else ""
         except subprocess.TimeoutExpired:
             if clock is not None and clock.left() <= 0:
                 failure = ("time-limit", f"the --timeout of {clock.seconds:g}s ran out while ast-grep read them")
@@ -2776,23 +2878,12 @@ def _scan(exe: str, root: Path, folder: Path, rules: list[dict], files: list[str
         except (OSError, ValueError) as exc:
             failure = ("ast-grep-error", f"{type(exc).__name__}: {exc}")
         else:
-            stdout = res.stdout.decode("utf-8", errors="replace")
-            if res.returncode != 0:
-                stderr = res.stderr.decode("utf-8", errors="replace")
+            found += matches
+            if code != 0:
                 detail = next((ln.strip() for ln in stderr.splitlines() if ln.strip()), "")
-                failure = ("ast-grep-error", f"exit {res.returncode}: {detail}")
-            # A line ends at a newline only: str.splitlines() would also cut a
-            # match at a raw U+0085, U+2028 or U+2029 in the source it quotes.
-            for raw in stdout.split("\n"):
-                if not raw.strip():
-                    continue
-                try:
-                    match = _parse_match(json.loads(raw))
-                except ValueError:
-                    failure = failure or ("ast-grep-error", "output is not JSON lines")
-                    break
-                if match is not None:
-                    found.append(match)
+                failure = ("ast-grep-error", f"exit {code}: {detail}")
+            elif not is_json:
+                failure = ("ast-grep-error", "output is not JSON lines")
         if failure is not None:
             errors.append({"reason": failure[0], "files": len(batch), "first_file": batch[0], "detail": failure[1],
                            "unread": list(batch)})
@@ -2866,8 +2957,8 @@ def _export_record(match: dict, form: dict) -> dict:
         "export_name": match["name"],
         "source_file": match["file"],
         "source_line": match["line"],
-        "signature_line": match["signature_line"],
-        "signature": match["signature"],
+        "signature_line": cut_line(match["signature_line"], match.get("at", 0)),
+        "signature": cut_line(match["signature"], match.get("at", 0)),
         "params": params,
         "return_type": return_type,
         **({"async": True} if is_async else {}),
