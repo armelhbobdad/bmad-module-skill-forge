@@ -725,7 +725,7 @@ def _function(language: str, form: str, words: list[str], rest: str, known: tupl
         head, listed, after, whole = rest[:at], rest[at:end + 1], rest[end + 1:], end < len(rest)
     line = f"{form} {rest}" + (":" if language == "python" else "")
     params, returns = known or _sibling("skf-extract-public-api.py").signature_parts(line, language, _NAMED)
-    if known and params is None:
+    if known and (params is None or at == len(rest)):  # the type parameters go on past what was kept
         return {**_shown("function", language, [], "", open_=True), "text": ""}  # it may be any other
     if params is None:  # the list or the return type goes on past what was read, or has a form that reader does not parse
         stop, opened = _first(after, ("=>",) if arrow else ("{",), language)

@@ -531,6 +531,14 @@ class TestALineTheExtractionHoldsAPartOf:
         result = _compare(tmp_path / "2", _ts(index=MINIFIED + "\n"), _ts(index=MINIFIED.replace("extends c", "extends d") + "\n"))
         assert (_names(result, "changed"), _names(result, "unread")) == (["T"], ["Tall", "f"])
 
+    def test_type_parameters_that_go_on_past_the_kept_part_settle_nothing(self, tmp_path) -> None:
+        listed = ", ".join(f"T{i} extends {{ a{i}: string }}" for i in range(90))
+        line = f"export function f<{listed}>(a: T0): void {{ }};{BODIES};"
+        for number, (now, unread) in enumerate(((line, []), (line.replace(", T", ",  T"), []),
+                                                (line.replace("a89: string", "a89: number"), ["f"]))):
+            result = _compare(tmp_path / str(number), _ts(index=line + "\n"), _ts(index=now + "\n"))
+            assert (_names(result, "changed"), _names(result, "unread")) == ([], unread)
+
     def test_a_name_the_file_declares_no_more_is_compared_with_nothing(self, tmp_path) -> None:
         now = MINIFIED.replace("function a(e){return e}", "import{a}from'./other.js'")
         result = _compare(tmp_path, _ts(index=MINIFIED + "\n"), _ts(index=now + "\n"))
