@@ -566,7 +566,7 @@ class Skill:
         self.forge_data, self.project_root = forge_data, project_root
         try:
             found = _read_json(package / "metadata.json", "metadata.json")
-        except ValueError:
+        except (ValueError, RecursionError):
             found = None
         self.metadata = found if isinstance(found, dict) else None
 

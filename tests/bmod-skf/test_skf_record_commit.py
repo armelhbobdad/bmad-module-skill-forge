@@ -616,12 +616,13 @@ class TestRemoteSkillsStay:
             assert (out["files_written"], out["source_commit"], out["warnings"]) == ([], None, [])
         assert [path.read_bytes() for path in (world.metadata, world.map)] == before
 
-    @pytest.mark.parametrize("metadata", [{"source_repo": URL, "source_ref": "main"}, None])
+    @pytest.mark.parametrize("metadata", [{"source_repo": URL, "source_ref": "main"}, b"[]", b"{", b"[" * 200_000])
     def test_a_folder_that_is_not_its_clone_is_read_by_time_alone(self, tmp_path, metadata):
         """So is the folder of a skill whose metadata.json cannot be read, which never stops this run."""
-        world = World(tmp_path, **(metadata or {}))
-        if metadata is None:
-            world.metadata.write_bytes(b"[]")
+        unread = isinstance(metadata, bytes)
+        world = World(tmp_path, **({} if unread else metadata))
+        if unread:
+            world.metadata.write_bytes(metadata)
         world.change({"text.py": CODE + "\n"}, old=True)
         world.change({"README.md": "two\n"})
         out = world.classify()
