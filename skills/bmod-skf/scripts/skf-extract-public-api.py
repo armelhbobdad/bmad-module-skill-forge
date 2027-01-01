@@ -346,7 +346,8 @@ object, a Python star import from the package and a Rust `pub use x::*`.
 NodeNext `./x.js` naming x.ts, and _py_module_file); null without a
 listing, and for a package import, a spread, a Rust glob, a module the
 listing does not hold or an absolute star import of the package's own
-that a followed Python module holds, which --follow does not read. A statement whose module_file is already an entry
+that a followed Python module other than an __init__.py holds, which
+--follow does not read. A statement whose module_file is already an entry
 file is left out, with its warning: its names are read. --fetch-list
 writes each module_file still to read, one per line, so a caller fetches
 them, passes them as more --follow-file and runs again until the list is
@@ -1278,7 +1279,9 @@ def _note_unlisted(warnings: list[str] | None, unlisted: list[dict] | None, sour
     read: its warning (_unlisted, naming `shown`, else the statement in
     backticks) and, when `unlisted` collects them, its record. `module` says
     how extract() finds the module's file: ("js", specifier) or ("python",
-    level, module); None when it cannot (a package import, a Rust glob)."""
+    level, module, top), `top` the folder of the package for a star import
+    that is noted, not followed, else None; None when it cannot (a package
+    import, a Rust glob)."""
     message = _unlisted(source_file, line, shown or f"`{statement}`")
     _note(warnings, message)
     if unlisted is not None:
@@ -1784,8 +1787,11 @@ def scan_exports_python(content: str, source_file: str, warnings: list[str] | No
     with full mode's module reader: __all__ when the module has one, else
     its public definitions and the names it imports from its own
     package. `tops`, for a followed module: the folders of the packages it
-    was followed from, whose absolute star imports in it are noted, not
-    followed."""
+    was followed from. An absolute star import from one of them is noted,
+    not followed, unless the module is an __init__.py that can name its own
+    package so. Beside an import that names the package by more of its
+    folders it is another library's, as in full mode (`openai` beside
+    `llama_index.llms.openai.utils`)."""
     try:
         all_names, bound, stars = _py_bindings(content, whole=False)
     except SyntaxError as exc:
@@ -1815,9 +1821,16 @@ def scan_exports_python(content: str, source_file: str, warnings: list[str] | No
             found.append((binding["line"], name, binding.get("form", "def")))
         elif binding["kind"] == "import" and own(binding["module"], binding["level"]):
             found.append((binding["line"], name, "re-export"))
+
+    def depth(top: str, module: str) -> int:
+        """By how many of its folders at least `module` names a module of the package in `top`, 0 when it names none."""
+        return next((run.count(".") + 1 for _, run in _py_own_runs(top, module) if run != module), 0)
+
+    names = {b["module"] for b in (*bound.values(), *stars) if b.get("module") and not b["level"]}
+    least = {top: max([1, *(depth(top, name) for name in names if not name.startswith("src."))]) for top in tops}
     for star in stars:
         top = None if own(star["module"], star["level"]) else next(
-            (top for top in tops if any(run != star["module"] for _, run in _py_own_runs(top, star["module"]))), "")
+            (top for top in tops if depth(top, star["module"]) >= least[top]), "")
         if top != "":
             source = "." * star["level"] + (star["module"] or "")
             _note_unlisted(warnings, unlisted, source_file, star["line"], f"from {source} import *", source,
@@ -2154,7 +2167,8 @@ def _resolve_unlisted(unlisted: list[dict], tree: object, entry_paths: set[str],
     """The `unlisted` records, each with its `module_file`: the file in the
     listing (`tree`) that the statement's module names, by full mode's
     resolvers (resolve_js_module for `export * from` and `module.exports =
-    require(...)`, _py_module_file for a Python star import), else None. A
+    require(...)`, _py_module_file for a Python star import), else None, as
+    it is for a star import that is noted, not followed. A
     record whose module is already an entry file is dropped with its
     warning: its names are read. Without a listing every module_file is
     None, since only the entry files are known."""
@@ -5547,7 +5561,8 @@ def _py_file_from(base: str, module: str | None, tree: set[str]) -> str | None:
 def _py_own_base(pkg_dir: str, module: str | None, tree: set[str]) -> str | None:
     """The folder the absolute `module` starts from when it names a file of the package in `pkg_dir`, else None. More
     folders than the package's own count for a namespace package, one of them holding no __init__.py, and for a module
-    below the package: `foo.foo` in foo/foo is no import of the package itself, but of a module the tree lacks."""
+    below the package: `from foo.foo import x` in foo/foo can import from a compiled module the tree lacks as well as
+    from the package itself, so it names no file."""
     for base, run in _py_own_runs(pkg_dir, module):
         if "." in run:
             folders = [posixpath.join(base, *run.split(".")[:n + 1]) for n in range(run.count(".") + 1)]

@@ -5754,6 +5754,13 @@ class TestAPackageThatImportsItselfByName:
             "Deep": f"{folder}/deep/impl.py", "Rel": f"{folder}/rel.py"}
         assert (out["counts"]["exports_public_api"], out["counts"]["effective_denominator"]) == (5, 5)
 
+    def test_a_module_imported_from_the_package_itself_has_no_file(self, tmp_path, capsys) -> None:
+        """`from goo.pkg import mod` could import from a compiled module too."""
+        out = _full(capsys, _tree(tmp_path, {
+            "goo/pkg/__init__.py": "from goo.pkg import mod\nfrom goo.pkg.a import A\n\n__all__ = ['A', 'mod']\n",
+            "goo/pkg/mod.py": "class M:\n    pass\n", "goo/pkg/a.py": "class A:\n    pass\n"}))[1]
+        assert {n: f for n, (f, _, _) in _public(out).items()} == {"A": "goo/pkg/a.py", "mod": None}
+
     def test_a_sibling_under_the_namespace_stays_another_library(self, tmp_path, capsys) -> None:
         out = _full(capsys, _tree(tmp_path, {
             "goo/cloud/store/__init__.py": "from goo.cloud.store.blob import Blob\nfrom goo.cloud.query.job import Job\n",
@@ -5904,6 +5911,41 @@ class TestAPackageThatImportsItselfByName:
         assert self._unlisted(out) == [(*item, None) for item in named]
         assert out["warnings"][1:] == [f"{file} line {line}: `{text}` {_QUICK_UNREAD}" for file, line, text in named]
         assert out["reexport_files"] == [f"{folder}/{f}" for f in ("main.py", "read.py", "sub/__init__.py")]
+
+    @pytest.mark.parametrize("beside, named", [
+        ("from lib.llms.openai.utils import helper", False), ("from lib.llms.openai.utils import *", False),
+        # no sign that the package goes by a longer name
+        ("from .utils import helper", True), ("from lib.llms.openai import utils", True), ("from lib.llms import base", True),
+        ("from openai.more import helper", True), ("from .lib.llms.openai.utils import helper", True),
+    ])
+    def test_a_star_import_of_a_library_named_like_the_last_folder(self, tmp_path, capsys, beside, named) -> None:
+        """`openai.types` beside an import that names the package in full is the library's, as in full mode."""
+        top = "lib/llms/openai"
+        out = self._follow(tmp_path, capsys, top, {
+            f"{top}/__init__.py": "from .base import *\n", f"{top}/utils.py": "def helper():\n    pass\n",
+            f"{top}/base.py": f"{beside}\nfrom openai.types import *\n\n\nclass Model:\n    pass\n"})[1]
+        text = "from openai.types import *"
+        assert [r for r in self._unlisted(out) if r[2] == text] == ([(f"{top}/base.py", 2, text, None)] if named else [])
+
+    @pytest.mark.parametrize("folder, beside, own", [
+        ("src/acme", "src.acme.b", True),  # a checkout's `src` is no library's name
+        ("srclib/acme", "srclib.acme.b", False),
+        ("foo/foo", "foo.foo._native", True),  # the last folder alone names this one too
+        ("foo/foo", "foo.foo", True),
+    ])
+    def test_a_star_import_by_the_last_folder(self, tmp_path, capsys, folder, beside, own) -> None:
+        """The package's own, unless another import names the package by more folders only."""
+        text = f"from {folder.split('/')[-1]}.more import *"
+        out = self._follow(tmp_path, capsys, folder, {
+            f"{folder}/__init__.py": "from .m import *\n", f"{folder}/m.py": f"from {beside} import thing\n{text}\n",
+            f"{folder}/more.py": "", f"{folder}/b.py": ""})[1]
+        assert self._unlisted(out) == ([(f"{folder}/m.py", 2, text, None)] if own else [])
+
+    def test_a_star_import_by_the_full_name_is_named_beside_another(self, tmp_path, capsys) -> None:
+        out = self._follow(tmp_path, capsys, "goo/pkg", {
+            "goo/pkg/__init__.py": "from .m import *\n", "goo/pkg/b.py": "", "goo/pkg/more.py": "",
+            "goo/pkg/m.py": "from goo.pkg.b import thing\nfrom goo.pkg.more import *\n"})[1]
+        assert self._unlisted(out) == [("goo/pkg/m.py", 2, "from goo.pkg.more import *", None)]
 
     def test_a_star_import_in_a_module_of_a_subpackage(self, tmp_path, capsys) -> None:
         """Named from the package the module was followed from: `sub` alone is another library, and pkg.read is read."""
