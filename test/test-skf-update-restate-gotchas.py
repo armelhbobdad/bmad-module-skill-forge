@@ -494,7 +494,7 @@ def test_an_unchanged_source_goes_on_to_merge_while_a_joined_value_waits():
     assert _in_order(four, GATE_HEADING, RESOLVE_CLAUSE, PRIOR_CALL, GATE_HOLDS, GATE_JOINS,
                      GATE_WHOLE, GATE_PARTS, GATE_DROP, GATE_NOT_READ_ONLY, GATE_DISPLAY, GATE_ROUTE, GATE_EMPTY,
                      GATE_WARNING, GATE_SHORTCUT, '"**No changes detected.**', "Skip steps 3-5",
-                     "A `--detect-only` or `--dry-run` run takes this route too")
+                     "A read-only run takes this route too")
     assert PRIOR_CALL_RE.findall(four) == [PRIOR_CALL]
     for gone in GATE_GONE + GATE_ANNOTATION_GONE:
         assert gone not in four, gone

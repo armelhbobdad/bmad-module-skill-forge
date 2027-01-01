@@ -84,9 +84,9 @@ Output (JSON on stdout):
   `git checkout <branch>`, and a shallow clone lacks the tag. For a local
   folder, it adds that the checkout moves the whole repository the folder
   is in and that `git -C "<folder>" checkout -` returns that repository to
-  the branch or commit it was on, and that an update-skill run that writes
-  records the folder's current commit, while one that finds no change
-  keeps the pin. A local folder is one whose
+  the branch or commit it was on, and that an update-skill run records
+  the folder's current commit, one that finds no change included, unless
+  its report says why the pin stays. A local folder is one whose
   source_ref is `local`, or, for a skill made before SKF recorded
   source_ref, one with no ref that sits strictly below its repository's
   top level (a folder at the top level with no ref may be SKF's workspace
@@ -371,9 +371,9 @@ WORKFLOWS = tuple(HALT_MESSAGES)
 # A source_ref that records nothing: a skill made before SKF recorded
 # source_ref (v0.9.0) has none.
 UNSET_REFS = frozenset({"", "null", "none"})
-# For a local folder, another way out: an update that writes records the
-# commit the folder is on. One that finds no change (no file the skill tracks
-# changed) writes nothing and keeps the pin, so the hint says so. The checkout
+# For a local folder, another way out: an update records the commit the folder
+# is on. One that finds no change keeps the pin when git cannot show that the
+# skill's files are the same at both commits, so the hint says so. The checkout
 # moves the whole repository the folder is in, which for a folder of the
 # user's own project takes a skill committed after the pin off the disk, where
 # the workflow cannot find it, until the user goes back, so the hint says
@@ -391,9 +391,10 @@ RECORD_HINTS = {
         '  git -C {typed_root} checkout -\n'
         "\n"
         "Or run update-skill without `--from-test-report`, then re-run test-skill.\n"
-        "An update that writes records the folder's current commit; one that\n"
-        "finds no change keeps this pin, and then only `--allow-workspace-drift`\n"
-        "below or checking out the pin gets past this halt.\n"
+        "It records the folder's current commit, also when it finds no change;\n"
+        "when this pin has to stay, its report says why, and then only\n"
+        "`--allow-workspace-drift` below or checking out the pin gets past this\n"
+        "halt.\n"
     ),
     "test-skill": (
         "\nThat checkout moves the whole repository the folder is in: a skill\n"
@@ -402,10 +403,11 @@ RECORD_HINTS = {
         "\n"
         '  git -C {typed_root} checkout -\n'
         "\n"
-        "Or run update-skill, then re-run test-skill. An update that writes\n"
-        "records the folder's current commit; one that finds no change keeps\n"
-        "this pin, and then only `--allow-workspace-drift` below or checking out\n"
-        "the pin gets past this halt.\n"
+        "Or run update-skill, then re-run test-skill. The update records the\n"
+        "folder's current commit, also when it finds no change; when this pin\n"
+        "has to stay, its report says why, and then only\n"
+        "`--allow-workspace-drift` below or checking out the pin gets past this\n"
+        "halt.\n"
     ),
 }
 

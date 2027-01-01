@@ -317,7 +317,7 @@ def test_no_change_run_reports_the_unrecorded_version():
             "version but no document changed, so nothing was written)") in warnings
     # the no-change route writes no version: detect-changes.md §4 skips steps 3 to 5 in every mode
     four = _slice(_read(REFS / "detect-changes.md"), "### 4. Check for No-Change Shortcut", "### 5.")
-    assert "Skip steps 3-5" in four and "A `--detect-only` or `--dry-run` run takes this route too" in four
+    assert "Skip steps 3-5" in four and "A read-only run takes this route too" in four
 
 
 # --------------------------------------------------------------------------
