@@ -1331,6 +1331,76 @@ def test_another_name_of_the_one_commonjs_value_counts_once(tmp_path):
     assert "Another Name" not in mod.render(count("split"), surface)
 
 
+def test_an_es_default_counts_under_its_import_name(tmp_path):
+    """Either name, or both, is one export, and none of it is a CommonJS reading's: no file is searched for a name."""
+    surface = {"exports": [{"name": n, "kind": "function", "file": "index.ts", "line": 1} for n in ("default", "other")],
+               "sets": {"all": ["default", "other"]}, "extraction": {"otherNames": {"default": ["createFoo", "fooBar"]},
+                                                                     "sourceRoot": str(tmp_path)}}
+    inventory = tmp_path / "inventory.json"
+
+    def count(*names: str, source: str = "barrel", more: tuple[str, ...] = ()) -> dict:
+        _write(inventory, {"exports": [{"name": name, "kind": "function"} for name in names]})
+        proc = _run_cli(["--denominator-source", source, "--surface", _write(tmp_path / "surface.json", surface),
+                         "--inventory", str(inventory), *more])
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        return json.loads(proc.stdout)
+    keys = ("documented", "missing", "stale", "countedAs", "sourceSearch")
+    assert [count("createFoo", "other").get(k) for k in keys] == [2, [], [], {"createFoo": "default"}, None]
+    assert [count("fooBar", "default").get(k) for k in keys] == [1, ["other"], [], {"fooBar": "default"}, None]
+    assert [count("default", "other").get(k) for k in keys] == [2, [], [], None, None]
+    assert [count("makeIt", "other").get(k) for k in keys] == [1, ["default"], ["makeIt"], None, None]
+    text = mod.render(count("createFoo", "other"), surface).splitlines()
+    assert "- **Stale Documentation:** 0, documented extras included" in text
+    assert ("- **Counted Under Another Name:** `createFoo` as the module's `default`; its signature was not "
+            "compared") in text and "CommonJS" not in "\n".join(text)
+    assert "Another Name" not in mod.render(count("default", "other"), surface)
+    # the stored count's lookup counts each name the text writes, as before: two of this skill's three
+    skill = tmp_path / "skill"
+    skill.mkdir()
+    _write(skill / "SKILL.md", "`createFoo()` is the `default`.\n")
+    out = count("createFoo", "default", "other", source="scalar", more=(
+        "--denominator-value", "3", "--skill-dir", str(skill)))
+    assert (out["numeratorSource"], out["documented"], out["stale"]) == ("lookup", 2, [])
+
+
+@pytest.mark.parametrize("kind", ["command", "tool"])
+@pytest.mark.parametrize("name", ["fooBar", "createFoo"], ids=["the-package", "its-file"])
+def test_a_command_named_like_an_es_default_is_not_it(name, kind):
+    """json5: a command of the package's name was the library's default, and a skill of the command alone passed."""
+    def count(*entries: tuple[str, str], names: tuple[str, ...] = ("default", "other"), **more) -> list:
+        out = mod.reconcile({"denominatorSource": "barrel", "barrelSet": list(names), "allSet": list(names),
+                             "exports": [{"name": n, "kind": k} for n, k in entries],
+                             "otherNames": {"default": ["createFoo", "fooBar"]}, **more})
+        return [out.get(key) for key in ("exportCoverage", "missing", "stale", "countedAs")]
+    other, command, function = ("other", "function"), (name, kind), (name, "function")
+    assert count(command, names=("default",)) == [0.0, ["default"], [], None]
+    assert count(command, other) == count(other) == [50.0, ["default"], [], None]
+    # the default documented as a function too, in either order
+    assert count(command, function, other) == count(function, command, other) == [100.0, [], [], {name: "default"}]
+    assert count((name, "constant"), other)[0] == 100.0
+    # a command of an export's own name counts as that export, as before
+    assert count(("other", kind)) == [50.0, ["default"], [], None]
+    # a CommonJS surface, which gives `members`, counts it as before
+    assert count(command, other, members=[])[0] == 100.0
+
+
+def test_the_lookup_counts_each_name_of_an_es_default_the_text_writes(tmp_path):
+    """As before it had other names: a skill that documents both must not count one less against a stored count."""
+    surface = {"exports": [{"name": name, "kind": "function", "file": "index.js", "line": 1} for name in ("default", "on")],
+               "sets": {"all": ["default", "on"], "root": ["default", "on"]}, "guards": {"deflation": {"applicable": True}},
+               "denominator": {"branch": "scalar", "surfaceSet": "root", "setCounted": False, "clause": "specific-modules"},
+               "extraction": {"otherNames": {"default": ["createFoo"]}}}
+    skill = tmp_path / "skill"
+    skill.mkdir()
+    (skill / "SKILL.md").write_bytes(b"`createFoo()` is the `default`.\n")
+    proc = _run_cli(["--denominator-source", "scalar", "--denominator-value", "3", "--surface-set", "root", "--skill-dir",
+                     str(skill), "--surface", _write(tmp_path / "surface.json", surface), "--inventory", _write(
+                         tmp_path / "inventory.json", {"exports": [{"name": n, "kind": "function"} for n in ("createFoo", "default")]})])
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out = json.loads(proc.stdout)
+    assert (out["numeratorSource"], out["documented"], out["stale"]) == ("lookup", 2, [])
+
+
 @pytest.mark.parametrize("counted", [True, False], ids=["its-set", "looked-up"])
 def test_another_name_counts_on_the_scalar_branch_too(tmp_path, counted):
     """verdicts-2: split2, fillRange and fastDeepEqual ended at 0 of 1 under a `specific-modules` brief."""
