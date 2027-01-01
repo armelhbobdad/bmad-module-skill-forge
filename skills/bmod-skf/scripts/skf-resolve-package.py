@@ -151,10 +151,10 @@ resolve output (stdout JSON):
                      `registry_not_read: ...` when one only timed out;
                      else null (ok, ambiguous)
   halts_headless:    the registries that stop a headless run, in chain order:
-                     each that dropped the connection (HEADLESS_HALTS) and
-                     comes before the pick, or any such one without a pick.
-                     It may hold the name for another project, so nothing is
-                     built in its place. Empty when none does
+                     each that could not be read (outcome error or timeout)
+                     and comes before the pick, or any such one without a
+                     pick. It may hold the name for another project, so
+                     nothing is built in its place. Empty when none does
   name_found_in:     the registries that answered for the name with
                      anything other than a 404 or a timeout (outcome ok,
                      no-github-link or error), in chain order
@@ -356,9 +356,6 @@ from typing import NamedTuple, Optional, Union
 
 REGISTRY_TIMEOUT_SECONDS = 10.0
 SECOND_TRY_SECONDS = 1.0  # the pause before a registry that could not be read is asked once more
-# A headless run builds nothing when a registry that could not be read in one of these ways comes before the pick, or when
-# there is no pick: "dropped", "error" and "timeout" are the ways. See halts_headless.
-HEADLESS_HALTS = ("dropped",)
 # What a module path's host gets: the time for its whole answer, redirects included, and the most that is read of it.
 MODULE_ANSWER_SECONDS = 10.0
 MODULE_ANSWER_BYTES = 1_000_000
@@ -727,17 +724,13 @@ def _http_get_json(url: str, timeout: float) -> tuple[Optional[dict], str]:
       "ok"       valid JSON object returned
       "404"      HTTP 404 (package does not exist on this registry)
       "timeout"  socket / urlopen timed out
-      "dropped"  the connection broke before a whole answer came, or what came is no HTTP
       "error"    any other transport / parse error
-
-    Of two tries that give no answer the first one's outcome counts: a second that times out changes nothing.
     """
-    first = _ask_once(url, timeout)
-    if first[1] not in ("dropped", "error"):
-        return first
-    time.sleep(SECOND_TRY_SECONDS)
-    second = _ask_once(url, timeout)
-    return second if second[1] in ("ok", "404") else first
+    payload, outcome = _ask_once(url, timeout)
+    if outcome == "error":
+        time.sleep(SECOND_TRY_SECONDS)
+        payload, outcome = _ask_once(url, timeout)
+    return payload, outcome
 
 
 def _ask_once(url: str, timeout: float) -> tuple[Optional[dict], str]:
@@ -756,10 +749,8 @@ def _ask_once(url: str, timeout: float) -> tuple[Optional[dict], str]:
         return None, "error"
     except (TimeoutError, socket.timeout):
         return None, "timeout"
-    except ValueError:  # no JSON
+    except (OSError, ValueError, http.client.HTTPException):
         return None, "error"
-    except (OSError, http.client.HTTPException):
-        return None, "dropped"
 
 
 # Each try_* returns (found, outcome): (canonical_url, owner, repo, source_subdir) for `ok`, an OtherHost or None for
@@ -995,11 +986,8 @@ def resolve_package(package_name: str, timeout: float = REGISTRY_TIMEOUT_SECONDS
         elif result is not None:
             found[name] = result
     picked = next((n for n in registries_tried if n in found), None)
-    # The registries that come before the pick and could not be read: one of them may hold the name for another project.
     before = registries_tried if picked is None else registries_tried[:registries_tried.index(picked)]
-    unread = [n for n in before if outcomes[n] in ("dropped", "error", "timeout")]
-    halts_headless = [n for n in unread if outcomes[n] in HEADLESS_HALTS]
-    outcomes = {n: "error" if outcome == "dropped" else outcome for n, outcome in outcomes.items()}
+    halts_headless = [n for n in before if outcomes[n] in ("error", "timeout")]
     name_found_in = [n for n in registries_tried if outcomes[n] not in ("404", "timeout")]
     if picked is None:
         first = next(iter(elsewhere), None)
@@ -1021,7 +1009,7 @@ def resolve_package(package_name: str, timeout: float = REGISTRY_TIMEOUT_SECONDS
                          "repo_owner": other[1], "repo_name": other[2], "source_subdir": other[3],
                          "other_host": elsewhere[name]._asdict() if name in elsewhere else None})
     return {
-        "status": "ambiguous" if also or unread else "ok",
+        "status": "ambiguous" if also or halts_headless else "ok",
         "package_name": package_name,
         "resolved_url": url,
         "repo_owner": owner,

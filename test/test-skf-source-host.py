@@ -796,14 +796,13 @@ def test_quick_skill_searches_for_no_package_whose_entry_names_another_host():
     [branch] = [line for line in _read("skf-quick-skill/references/resolve-target.md").splitlines()
                 if line.startswith('- **On `status: "fallthrough"`**')]
     assert branch == (
-        '- **On `status: "fallthrough"`**: no registry gave a GitHub URL. In headless mode, when `halts_headless` names a registry, '
-        'run the headless stop below. When `registry_outcomes` holds a `timeout` or an `error`, '
+        '- **On `status: "fallthrough"`**: no registry gave a GitHub URL. When `registry_outcomes` holds a `timeout` or an `error`, '
         'say first: "{each such registry} could not be read, and may hold a package of this name. Try again later, or paste the '
-        'GitHub URL." In headless mode also record that line, with `registry_not_read: ` in front, as the `ok` branch records its '
-        'own. When `other_host` is set, the package\'s own entry on '
+        'GitHub URL." When `other_host` is set, the package\'s own entry on '
         "`other_host.registry` names its repository, and it is on another host: make no web search, and show §2's `other-host` "
         "redirect with `other_host.url` as `{url}` and `other_host.host` as `{host}`. Then, as in §2, wait for new input and go back "
-        "to §1b, or in headless mode run §2's GATE. Otherwise "
+        "to §1b, or in headless mode run §2's GATE. Otherwise, in headless mode, when `halts_headless` names a registry, run the "
+        "headless stop below. Otherwise "
         'search the web for `"{package_name} github repository"`, spending at most 15 seconds, and read the top results for a '
         "`github.com/<owner>/<repo>` URL. Take a URL only when that repository is the package's source: its name, or the package or "
         "module name its page shows, matches `{package_name}` (`serde-rs/serde` for `docs.rs/serde`, `google/guava` for "

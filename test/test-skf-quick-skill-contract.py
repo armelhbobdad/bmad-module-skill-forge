@@ -1522,7 +1522,7 @@ def test_a_found_url_and_a_dist_tag_go_through_the_parser():
 
 def test_an_ambiguous_name_offers_every_candidate_and_headless_keeps_the_pick():
     """The maintainer's resolver decision: interactive runs choose among every candidate,
-    headless runs keep the first registry's pick and record also_found_in, never halting."""
+    headless runs keep the first registry's pick and record also_found_in, when each registry before it was read."""
     registry = _step("### 3. Registry Resolution", "### 3a. ")
     gate = registry[registry.index("**Ambiguous-name gate**"):registry.index("**If all methods fail")]
     assert "Select: [C] Continue with 1 · [2] to [n] Use that candidate · [U] Use another GitHub URL · " \
@@ -1533,8 +1533,8 @@ def test_an_ambiguous_name_offers_every_candidate_and_headless_keeps_the_pick():
         [line] = [line for line in gate.splitlines() if line.startswith(f"- **IF {option}**")]
         assert needle in line, option
     [headless] = [line for line in gate.splitlines() if line.startswith("- **GATE [default: C]**")]
-    for needle in ("keep the chain's pick and never halt", "(`also_found_in: ...`), unless it is a `registry_not_read: ...`, which the `ok` branch records: write it to "
-                   "`{run_dir}/warning.txt` with a file write, then run",
+    for needle in ("keep the chain's pick and never halt",
+                   "(`also_found_in: ...`): write it to `{run_dir}/warning.txt` with a file write, then run",
                    "when `halts_headless` names a registry, run the headless stop above. Otherwise keep the chain's pick",
                    '--warning "$(cat "{run_dir}/warning.txt")"`. Record the decision:',
                    '"gate": "resolve-target.ambiguous-package"', 'continue as on `status: "ok"`'):
@@ -1565,6 +1565,33 @@ def test_an_ambiguous_name_offers_every_candidate_and_headless_keeps_the_pick():
         assert f"  {field}:" in doc, field
 
 
+def _unread_halt() -> dict:
+    """What a headless run stages when a registry could not be read."""
+    staged = re.search(r'Stage `(\{[^`]*"cause": "registry-not-read", "registries"[^`]*\})` as `\{run_dir\}/halt\.json`',
+                       _read(RESOLVE_TARGET))[1]
+    return json.loads(staged.replace("[<halts_headless>]", "[]").replace('"<resolved_url, or null>"', "null"))
+
+
+@pytest.mark.parametrize("fail_fast", [False, True])
+def test_a_registry_that_was_not_read_stops_its_target_and_no_other_of_a_batch(tmp_path, capsys, fail_fast):
+    """Through the batch's helper: the next target still runs, unless --fail-fast asks for an end."""
+    helper = _load(SCRIPTS / "skf-quick-batch.py", "skf_quick_batch_for_the_unread_registry")
+
+    def run(*argv) -> dict:
+        assert helper.main([*argv, "--run-dir", str(tmp_path / "run")]) == 0
+        return json.loads(capsys.readouterr().out)
+
+    (tmp_path / "targets.txt").write_text("alpha\nbeta\n", encoding="utf-8")
+    (tmp_path / "run").mkdir()
+    run("start", str(tmp_path / "targets.txt"), *["--fail-fast"] * fail_fast)
+    first = run("next")
+    (Path(first["run_dir"]) / "halt.json").write_text(json.dumps(_unread_halt()), encoding="utf-8")
+    event = run("record", "--batch", str(first["batch"]))
+    assert (event["status"], event["exit"], event["error_code"]) == ("fail", 3, "resolution-failure")
+    second = run("next")
+    assert (second["status"], second.get("target")) == (("done", None) if fail_fast else ("next", "beta"))
+
+
 def test_a_headless_run_builds_nothing_in_place_of_a_registry_it_could_not_read():
     """With a pick and without one. The resolver names the registries, so which ones stop a run is decided there."""
     registry = _step("### 3. Registry Resolution", "### 3a. ")
@@ -1574,12 +1601,13 @@ def test_a_headless_run_builds_nothing_in_place_of_a_registry_it_could_not_read(
     for way in ("Try again later", "pass the project's GitHub URL or its registry page's URL", "name its language (`--language-hint`, or "
                 "`language=` on a batch line)"):
         assert way in stop, way
-    staged = json.loads(re.search(r"Stage `(\{.*\})` as `\{run_dir\}/halt\.json`", stop)[1].replace(
-        "[<halts_headless>]", "[]").replace('"<resolved_url, or null>"', "null"))
+    staged = _unread_halt()
     assert (staged["halt_reason"], staged["details"]) == (
         "resolution-failure", {"cause": "registry-not-read", "registries": [], "other_project": None})
     [without] = [line for line in registry.splitlines() if line.startswith('- **On `status: "fallthrough"`**')]
-    assert without.index("when `halts_headless` names a registry, run the headless stop below") < without.index("search the web")
+    # A project on another host is shown first, and stops a headless run by itself.
+    assert ("run §2's GATE. Otherwise, in headless mode, when `halts_headless` names a registry, run the headless stop below. "
+            'Otherwise search the web for `"{package_name} github repository"`') in without
     [asked] = [line for line in registry.splitlines() if line.startswith('- **On `status: "ambiguous"`**')]
     assert "or one before `registry_used` in the chain did not answer in time" in asked
     assert "  halts_headless:" in _resolver().__doc__
@@ -1696,9 +1724,11 @@ def test_the_new_step_1_halts_name_their_codes():
     [cancel] = [line for line in gate.splitlines() if line.startswith("- **IF X**")]
     assert "HARD HALT with **exit code 6 (user-cancelled)**" in cancel
     [headless] = [line for line in gate.splitlines() if line.startswith("- **GATE [default: C]**")]
-    assert "HARD HALT" not in headless, "a headless run keeps the first registry's pick of an ambiguous name"
+    assert "HARD HALT" not in headless, "another registry that answered stops no headless run"
     [gates] = [line for line in _read(INVOCATION_CONTRACT).splitlines() if line.startswith("| **Gates** |")]
-    assert "ambiguous package name [C/n/U/X]" in gates and "headless keeps the first registry's pick" in gates
+    assert "ambiguous package name [C/n/U/X]" in gates and (
+        "headless keeps the first registry's pick, and halts with exit 3 when a registry before it, or any of them when none "
+        "gives a pick, could not be read") in gates
 
 
 # --------------------------------------------------------------------------
