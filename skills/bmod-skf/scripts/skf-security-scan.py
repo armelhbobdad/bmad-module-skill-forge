@@ -110,9 +110,11 @@ has [redacted] in place of
 - each value the secret rules find, wherever it stands on the line again;
 - up to two words after `Authorization`, if a colon or an equals sign is among
   the blanks, quote signs and other signs in front of them. A word ends at a
-  blank, a quote sign or `<`. The word of a scheme (Bearer) stays in view and
-  does not count, a reference ($NAME, ${NAME}, <name>, {name}) and an address
-  stay in view. What follows the second word is shown, as in a Digest header;
+  blank, a quote sign or `<`. The word of seven schemes (Bearer, Basic, Token,
+  ApiKey, Digest, SSWS, DeepL-Auth-Key) stays in view and does not count. A
+  reference ($NAME, ${NAME}, <name>, {name}) and a word that starts as an
+  address (https://) stay in view and count, and so does an opening tag (<td>).
+  What follows the second word is shown, as in a Digest header;
 - the password of an address: from the first colon behind the user to the last
   @ before a blank, a port with an @ behind it too. A reference stays.
 A value in any other place is shown as it stands. A key's known prefix (the
@@ -459,11 +461,11 @@ UNQUOTED_SECRET = [re.compile(r"(?ix)" + before + r"(?P<tok>[a-z0-9_+/][a-z0-9_+
 # A variable, a command or a placeholder: it stays in view.
 REFERENCE = (r"\$(?:env:)?\w++|\$\([^()]*+\)|\$?\{{1,2}[^{}]*+\}{1,2}|<(?!/)[^<>]*+>|%\w++%|%s\b|\[redacted\]")
 # Authorization, and the signs up to the next word: all that is no letter or digit, a closing tag too. One of them has
-# to be a colon or an equals sign. A header of that very name is reported, after a comma too, but in no list and no
-# comparison.
+# to be a colon or an equals sign. A header of that very name is reported, after a comma too, but in no list, no object
+# and no comparison.
 AUTH_SIGNS = r"(?:</\w++>|(?!" + REFERENCE + r")[\W_])*+"
 AUTH_HEAD = re.compile(r"(?i)(?P<inner>(?<=[^\W_])|(?<=[^\W_]_))?authorization(?P<signs>" + AUTH_SIGNS + ")")
-AUTH_UNREPORTED = re.compile(r"[=!]=|[\[(]")
+AUTH_UNREPORTED = re.compile(r"[=!]=|[\[({]")
 # The next word: of a scheme, which stays in view and does not count, or any other, up to a blank, a quote sign or `<`.
 AUTH_WORD = re.compile(r"(?i)" + AUTH_SIGNS + r"(?:(?:bearer|basic|token|apikey|digest|ssws|deepl-auth-key)(?![\w-])"
                        r"|(?P<word>" + REFERENCE + r"|(?!authorization)[^\W_](?:(?!authorization)[^\s\"'`<])*+))")
@@ -472,6 +474,7 @@ AUTH_TOKEN = re.compile(r"(?i)[a-z0-9_+/][a-z0-9_+/=.~-]{15,}+" + VALUE_END)
 ADDRESS_PASSWORD = re.compile(
     r"""(?i)(?<![a-z0-9+.-])[a-z][a-z0-9+.-]{1,40}://(?:\$\w{1,64}|\$?\{{1,2}[^\s{}]{0,64}\}{1,2}|<[^\s<>]{0,64}>"""
     r"""|[^\s:/?#"'`<>{}$]{0,64}):(?P<tok>[^\s/?#"'`<>{}$]{8,128})@(?P<host>[^\s:/?#@"'`,;)<>]{1,253})""")
+ADDRESS_START = re.compile(r"(?i)[a-z][a-z0-9+.-]*+://")
 ADDRESS = re.compile(r"://(?:\$?\{{1,2}[^{}\r\n]*+\}{1,2}|<[^<>\r\n]*+>|[^\s:])*+(?::(?P<rest>\S*+))?")
 _REFERENCE = re.compile(REFERENCE + r"|\*+|\.+")
 # The names a documentation address has (RFC 2606): nothing there is real.
@@ -498,6 +501,8 @@ PEM_MAX_LINES = 100
 PEM_KEY = re.compile(r"(?P<begin>-----BEGIN [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----)"
                      r"(?:.*?-----END [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----|.+)", re.S)
 PEM_LINE = re.compile(r"[A-Za-z0-9+/=]+")
+# The same in quotes or a comment, as in `"MIIE\n" +` and `# MIIE`.
+PEM_WRITTEN_LINE = re.compile(r"[\W_]*+[A-Za-z0-9+/=]++(?:\\[nr])*+[\W_]*+")
 # The lines an encrypted key has before its key material (Proc-Type, DEK-Info), a PGP block its Version or Comment.
 PEM_HEADER = re.compile(r"[A-Za-z][A-Za-z0-9-]{0,40}: ?\S.{0,200}")
 PEM_MAX_HEADERS = 8
@@ -505,9 +510,10 @@ PEM_NAME = re.compile(r"""["']?[A-Za-z][\w-]{0,40}["']?:""")
 
 
 def _is_key_line(line: str) -> bool:
-    """Does a line of a private key block hold key material? Any other line of it is text the rules read."""
-    line = line.strip()
-    return not PEM_NAME.match(line) and bool(PEM_LINE.fullmatch(line) or PEM_BODY.search(line))
+    """Does a line of a private key block hold key material, an invisible character in it or not? Any other line of it is
+    text the rules read."""
+    line = _strip_hidden(line).strip()
+    return not PEM_NAME.match(line) and bool(PEM_WRITTEN_LINE.fullmatch(line) or PEM_BODY.search(line))
 
 
 def _shannon(text: str) -> float:
@@ -647,17 +653,18 @@ def _is_reference(text: str) -> bool:
 
 
 def _header_values(text: str) -> tuple[list[tuple[int, int]], list[int]]:
-    """The two words after each Authorization: the spans to hide, and the starts of the words to judge as a secret. An
-    address and a reference stay in view."""
+    """The two words after each Authorization: the spans to hide, and the starts of the words to judge as a secret. A word
+    that starts as an address, and a reference, stay in view."""
     hidden, judged, at = [], [], 0
     while m := AUTH_HEAD.search(text, at):
         at, words, signs = m.end(), [], m.group("signs")
-        while len(words) < 2 and re.search("[:=,]", signs) and (word := AUTH_WORD.match(text, at)):
+        parted = re.search("[:=,]", signs)  # once: a line may hold thousands of scheme words, which do not count
+        while len(words) < 2 and parted and (word := AUTH_WORD.match(text, at)):
             at = word.end()
             words += [word.span("word")] if word.group("word") else []
         if re.search("[:=]", signs):
             hidden += [(start, end) for start, end in words
-                       if "://" not in text[start:end] and not _is_reference(text[start:end])]
+                       if not (ADDRESS_START.match(text, start, end) or _is_reference(text[start:end]))]
         if m.group("inner") is None and not AUTH_UNREPORTED.search(signs):
             judged += [start for start, _end in words]
     return hidden, judged
@@ -714,7 +721,9 @@ def _is_split(text: str) -> bool:
         return False
     kept = [at for at, ch in enumerate(text) if not SPECIAL.match(ch)]
     whole, bare = _secret_spans(text), _secret_spans(stripped)
-    if {span[:3] for span in whole} != {(kept[start], kept[end - 1] + 1, kind) for start, end, kind, _sev in bare}:
+    # Of a kind only its first word counts: the name in `generic api_key` may read otherwise, and its value not.
+    if ({(start, end, kind.split()[0]) for start, end, kind, _sev in whole}
+            != {(kept[start], kept[end - 1] + 1, kind.split()[0]) for start, end, kind, _sev in bare}):
         return True
     values = {text[start:end] for start, end, *_rest in whole}
     return set(_again(text, values)) != {(kept[start], kept[end - 1] + 1) for start, end in _again(stripped, values)}

@@ -1366,6 +1366,28 @@ def test_a_closing_tag_as_the_password_of_an_address_is_hidden():
     assert mod.redact("https://jane:</pass>@a.io/x") == "https://jane:[redacted]@a.io/x"
 
 
+@pytest.mark.parametrize("line,shown", [
+    ("Authorization: Bearer hunter2,https://a.io/x", "Authorization: Bearer [redacted]"),
+    ('curl -H "Authorization: Bearer hunter2;url=https://a.io/x"', 'curl -H "Authorization: Bearer [redacted]"'),
+    ("{Authorization:hunter2,url:https://a.io}", "{Authorization:[redacted]"),
+    ("Authorization: url=https://a.io/x let me", "Authorization: [redacted] [redacted] me"),
+    ("Authorization: git+HTTPS://a.io/x let me", "Authorization: git+HTTPS://a.io/x [redacted] me"),
+], ids=["comma", "semicolon", "object", "name-in-front", "address"])
+def test_only_a_word_that_starts_as_an_address_stays_in_view(line, shown):
+    assert mod.redact(line) == shown
+
+
+@pytest.mark.parametrize("line", [
+    "HTTP_AUTHORIZATION={v},url=https://a.io/x", "HTTP_AUTHORIZATION={v};url=https://a.io/x",
+    "Authorization:[{v},https://a.io]", "HTTP_AUTHORIZATION={v}&url=https://a.io/x", "HTTP_AUTHORIZATION={v}|https://a.io/x",
+], ids=["comma", "semicolon", "list", "ampersand", "bar"])
+def test_a_key_in_front_of_an_address_is_hidden_in_a_header_that_is_not_reported(line):
+    """Only its place hides it there: no rule reports a header of a longer name, or one in a list."""
+    value = _drawn()
+    assert mod._secret_spans(line.format(v=value)) == []
+    assert mod.redact(line.format(v=value)) == line.partition("{v}")[0] + "[redacted]"
+
+
 def test_each_header_of_a_line_is_hidden():
     line = 'x "Authorization: a b-Authorization: c Authorization: d e f'
     assert mod.redact(line) == (
@@ -1376,9 +1398,16 @@ def test_each_header_of_a_line_is_hidden():
     ("my_Authorization: Bearer {v}", 0), ("xAuthorization: Bearer {v}", 0), ("_Authorization_: Bearer {v}", 1),
     ('Authorization := "Bearer {v}"', 1), ('Authorization != "Bearer {v}"', 0), ('Authorization == "Bearer {v}"', 0),
     ('Authorization: ("Bearer {v}")', 0), ('Authorization: ["Bearer {v}"]', 0), ('Authorization "Bearer {v}"', 0),
-], ids=["longer-name", "longer-word", "italic", "declared", "unequal", "equal", "bracket", "list", "no-separator"])
+    ('"authorization": {{"id": "{v}", "links": [{{"href": "x"}}]', 0), ('authorization = client.create("{v}")', 1),
+], ids=["longer-name", "longer-word", "italic", "declared", "unequal", "equal", "bracket", "list", "no-separator", "object",
+        "call"])
 def test_which_header_is_reported(line, found):
     assert len(mod._secret_spans(line.format(v=_drawn()))) == found
+
+
+def test_a_value_in_an_object_named_authorization_is_hidden():
+    line = '"authorization": {{"id": "{}", "links": [{{"href": "x"}}]'
+    assert mod.redact(line.format(_drawn())) == line.format("[redacted]").replace('"id"', '"[redacted]"')
 
 
 def test_hiding_twice_changes_nothing(tmp_path):
@@ -1405,8 +1434,14 @@ def test_a_comment_is_redacted_before_it_is_cut(tmp_path):
 def test_each_of_many_values_is_hidden_wherever_it_stands_again(tmp_path):
     """Long ones are looked for by their pieces, and ones that start alike are told apart."""
     head = _drawn(16)
-    values = [_drawn(n) for n in range(16, 129, 7)] + [head + _drawn(16 + n) for n in range(40)]
-    values += [_drawn(120) + _drawn(n) for n in (9, 40, 41)] + [head[:8] + _drawn(8 + n) for n in range(16)]
+
+    def joined(draw) -> str:
+        """Two draws that the rules take for a secret as one value too."""
+        return next(value for value in iter(draw, None) if mod._is_unquoted_secret(value, in_header=True))
+
+    values = [_drawn(n) for n in range(16, 129, 7)] + [joined(lambda: head + _drawn(16 + n)) for n in range(40)]
+    values += [joined(lambda: _drawn(120) + _drawn(n)) for n in (9, 40, 41)]
+    values += [joined(lambda: head[:8] + _drawn(8 + n)) for n in range(16)]
     text = " ".join(f"Authorization: Bearer {value};" for value in values) + " " + " ".join(values)
     shown = mod.redact(text)
     assert [value for value in values if _pieces(shown, value, 8)] == []
@@ -1566,6 +1601,16 @@ def test_an_invisible_character_beside_a_secret_withholds_nothing(tmp_path, line
     assert _pieces(json.dumps(out), v) == []
 
 
+@pytest.mark.parametrize("line", ["Set{zw}API_KEY='{v}'", "k\ufe0fAPI_KEY={v}"], ids=["space", "selector"])
+def test_an_invisible_character_in_front_of_a_name_splits_no_value(tmp_path, line):
+    """The name of the value reads otherwise without it, and the value does not."""
+    value = _drawn()
+    out = _scan(tmp_path, {"SKILL.md": SKILL + line.format(zw=ZW, v=value) + "\n"})
+    found = [f for f in out["findings"] if f["rule"] == "secret.patterns"]
+    assert [(f["detail"], f["severity"], "API_KEY=" in f["excerpt"]) for f in found] == [("generic api_key", "review", True)]
+    assert _pieces(json.dumps(out), value) == []
+
+
 def test_an_invisible_character_right_behind_a_key_withholds_nothing(tmp_path):
     key = _drawn(36)
     out = _scan(tmp_path, {"SKILL.md": SKILL + "see gh" + f"p_{key}{ZW} now\n"})
@@ -1653,6 +1698,20 @@ def test_a_long_line_in_a_private_key_block_is_read_and_a_quoted_key_line_is_not
     assert _shown(out, body) == []
 
 
+@pytest.mark.parametrize("form", ["{}", '  "{}\\n" +', "# {}"], ids=["bare", "quoted", "comment"])
+@pytest.mark.parametrize("at,sign,place", [
+    (1, ZW, 32), (3, ZW, 22), (1, U("<U+00AD>") * 8, 32), (3, U("<U+00AD>") * 8, 11), (3, RLO, 0)],
+                         ids=["long-line", "behind-the-short-line", "soft-hyphens", "short-line", "in-front"])
+def test_a_key_line_with_an_invisible_character_is_never_shown(tmp_path, form, at, sign, place):
+    """Cut in two by it, the line read as text, and the excerpt of its own finding printed it."""
+    lines = [_token(ALNUM + "+/", 64) for _ in range(3)] + [_token(ALNUM, 20) + "=="]
+    written = [line[:place] + sign + line[place:] if n == at else line for n, line in enumerate(lines)]
+    out = _scan(tmp_path, {"notes.md": "\n".join(["-----BEGIN RSA " + "PRIVATE KEY-----", *map(form.format, written),
+                                                  "-----END RSA " + "PRIVATE KEY-----"]) + "\n"})
+    assert _hits(out) == [("secret.patterns", "high", "notes.md", 1)]
+    assert [piece for line in lines for piece in _pieces(json.dumps(out), line, 8)] == []
+
+
 @pytest.mark.parametrize("after", [
     "Note: paste the key here\n\nand save the file.",
     "\n\n\n\n" + "A1b2" * 16,
@@ -1683,6 +1742,16 @@ def test_a_hostile_line_of_keys_scans_in_linear_time(tmp_path, cpu_growth, unit)
 
     assert cpu_growth(lambda pkg: mod.run_scan(pkg, timeout=600), package("short", 5_000),
                       package("long", 40_000)) < 24
+
+
+def test_a_hostile_line_of_two_parts_scans_in_linear_time(tmp_path, cpu_growth):
+    """A line of one unit missed it: the signs behind Authorization were read again for each scheme word after them."""
+    def package(name: str, length: int) -> Path:
+        line = "Authorization" + "-" * (length // 2) + ":" + " bearer" * (length // 14)
+        return _package(tmp_path / name, {"a.md": line + "\n"})
+
+    assert cpu_growth(lambda pkg: mod.run_scan(pkg, timeout=600), package("short", 15_000),
+                      package("long", 120_000)) < 24
 
 
 @pytest.mark.parametrize("form,values", [
