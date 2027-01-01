@@ -76,9 +76,9 @@
     },
     "next_workflow": {
       "type": ["string", "null"],
-      "enum": ["update-skill", null],
+      "enum": ["update-skill", "create-stack-skill", null],
       "default": null,
-      "description": "'update-skill' when the classification counts a CRITICAL or HIGH finding, or when upstream_moved is true (the skill is built from an older ref than the remote now names), so a maintain pipeline reaches update-skill after an upstream release; null otherwise and on a halt."
+      "description": "'update-skill' when the classification counts a CRITICAL or HIGH finding, or when upstream_moved is true (the skill is built from an older ref than the remote now names), so a maintain pipeline reaches update-skill after an upstream release; 'create-stack-skill' in its place for a stack skill, which update-skill refuses: create-stack-skill needs the inputs the stack was built with, and mode compose for a stack composed from other skills, which the user gives; null otherwise and on a halt."
     },
     "audit_ref": {
       "type": ["string", "null"],

@@ -53,7 +53,7 @@ Build the result payload and the route it hands on from the drift report's front
 uv run {resultContextScript} --report "{outputFile}" --classification "{auditDataFolder}/severity.json" [--resolver-unavailable "$(cat "{run_dir}/resolver-unavailable.txt")"] --output "{run_dir}/result-context.json"
 ```
 
-Bind `{next_workflow}` ← its JSON's `next_workflow` (`update-skill`, or null). Exit 2: correct the command and run it again. On exit 1, its `error` names the value or the file it could not read: fix that value in {outputFile}'s frontmatter, or that file, and run the command once more. If it exits 1 again, HALT with **exit 4**, `halt_reason: "write-failed"`, phase `report:result-contract`: the run's result payload could not be built.
+Bind `{next_workflow}` ← its JSON's `next_workflow` (`update-skill`, `create-stack-skill` for a stack skill, or null). Exit 2: correct the command and run it again. On exit 1, its `error` names the value or the file it could not read: fix that value in {outputFile}'s frontmatter, or that file, and run the command once more. If it exits 1 again, HALT with **exit 4**, `halt_reason: "write-failed"`, phase `report:result-contract`: the run's result payload could not be built.
 
 ### 2. Generate Remediation Suggestions
 
@@ -101,7 +101,7 @@ Append to {outputFile}:
 {IF `audit_ref_source` is `source-folder`:}
 **Not compared with the skill's own commit.** This run did not read the commit the skill was built from, `{baseline_commit_short}`: it compared the skill with the source folder as it was, at `{audit_commit_short}`. That commit alone can account for any drift above, so do not update the skill for it yet: audit it again once its own commit can be read. The warning `baseline_tree_unavailable` in this run's result says what kept it from being read.
 
-{IF {next_workflow} is update-skill, and `audit_ref_source` is not `source-folder`:}
+{IF {next_workflow} is not null, and `audit_ref_source` is not `source-folder`:}
 **Recommended:** Run `[US] Update Skill`{ with `--target-ref {upstream_ref}`, when the frontmatter's `upstream_moved` is true}{ to apply the Priority Actions above, when that table has rows}.
 
 {IF the frontmatter's `upstream_moved` is true:}

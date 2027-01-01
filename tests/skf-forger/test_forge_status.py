@@ -522,6 +522,16 @@ def test_a_file_that_cannot_be_read_stops_nothing(exported_skill, text):
     assert mod._rebuild({**skill, "active_version": None}, forge) is None
 
 
+@pytest.mark.parametrize("mode,held,rebuild", [
+    ("compose", None, "SS x mode=compose"), ("compose", [], "SS x mode=compose"), ("code", None, "SS x"),
+    (["compose"], None, "SS x"), ("compose", {"entries": []}, "SS x")])
+def test_without_a_map_the_metadata_says_how_a_stack_was_built(exported_skill, mode, held, rebuild):
+    """A map that can be read is the one that counts."""
+    metadata = make_stack(exported_skill, provenance=held)
+    _write_json(metadata, {**json.loads(_read(metadata)), "mode": mode})
+    assert mod.stack_rebuild(exported_skill / "skills", exported_skill / "forge", "x") == rebuild
+
+
 @pytest.mark.parametrize("provenance,rebuild", [({"entries": []}, "SS iota"), (CONSTITUENTS, "SS iota mode=compose")])
 def test_a_flat_stacks_map_is_read_in_its_forge_folder(tmp_path, provenance, rebuild):
     """The flat layout has no version folder: the map lies beside the skill's other forge files."""

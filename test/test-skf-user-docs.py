@@ -2938,8 +2938,7 @@ def test_a_first_run_pick_and_maintain_read_the_forge_state_the_docs_say():
                   "a step whose bracket names another skill is never passed over",
                   "the steps a gate `skipped`",
                   "report the gate's `message` and the codes of the steps `skipped`; when `skipped` is empty, "
-                  "the next step works on another skill and runs, so report instead that the gate passed over no "
-                  "step"):
+                  "the next step works on another skill, so report instead that the gate passed over no step"):
         assert token in record, token
 
     contracts = _read(CONTRACTS)
