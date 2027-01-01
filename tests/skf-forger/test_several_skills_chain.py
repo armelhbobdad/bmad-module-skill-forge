@@ -262,6 +262,16 @@ def test_each_parked_chain_names_the_skill_it_picks_up_at(chain):
     assert offer["user_action"].count("(cc, parked: resume at TS: TS[cc] EX)") == 2
 
 
+def test_a_parked_chain_with_no_skill_yet_shows_its_invocation(chain):
+    plan = "AN[/repo] CS TS EX --split-sessions"
+    for _ in range(2):
+        chain.start(plan)
+        chain.ends("AN", brief_paths=["aa/skill-brief.yaml", "bb/skill-brief.yaml"])
+    offer = chain.resume()
+    assert [row["skill_name"] for row in offer["chains"]] == [None, None]
+    assert offer["user_action"].count(f"({plan}, parked: resume at CS: CS TS EX)") == 2
+
+
 @pytest.mark.parametrize("plan,skills,names", [
     ("AN[/repo] CS TS EX", ["aa"], "aa"), ("AN[/repo] CS TS EX", ["aa", "aa"], "aa")], ids=["one-brief", "one-name"])
 def test_a_chain_on_one_skill_keeps_one_test(chain, plan, skills, names):
