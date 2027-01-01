@@ -54,7 +54,7 @@ With `-o` the helper saves the diff to the file and prints one line, `{"status":
 - It starts `Cannot write output`: HALT with **exit 4**, `halt_reason: "write-failed"`, phase `structural-diff:diff`, `"path": "{auditDataFolder}/structural-diff.json"`.
 - Otherwise it names `{provenanceMap}`, which step 1 §4 read: HALT with **exit 3**, `halt_reason: "provenance-invalid"`, phase `structural-diff:diff`, `"path": "{provenanceMap}"`, showing the `error`.
 
-The saved diff holds every set §5 renders. `label_changes[]`, `signature_unverified[]`, `not_public[]`, `no_source_file[]` (the map entries that name no source file and that the source at the map's commit proves it did not drop: the map is at fault, not the source) and `folded_variants[]` (the map entries compared as the export they are a second name of) are no drift and reach no finding of step 5. This step reads these fields itself: §1b the names in `removed[]` (an export in the provenance map but not in the snapshot) and in `no_source_file[]`, with both counts in `summary`; §5 the names in `no_source_file[]`; and §6 records `applied_transforms` (each transform the helper applied, with its count) in the drift report's frontmatter for step 6's Provenance table.
+The saved diff holds every set §5 renders. `label_changes[]`, `signature_unverified[]`, `not_public[]`, `not_recorded[]` and `read_differently[]` (only when step 2 read the very commit the skill was built from: the exports of it the map does not hold, and those of the map it does not find or reads differently), `no_source_file[]` (the map entries that name no source file and that the source at the map's commit proves it did not drop: the map is at fault, not the source) and `folded_variants[]` (the map entries compared as the export they are a second name of) are no drift and reach no finding of step 5. This step reads these fields itself: §1b the names in `removed[]` (an export in the provenance map but not in the snapshot) and in `no_source_file[]`, with both counts in `summary`; §5 those names and the count of `read_differently`; and §6 records `applied_transforms` (each transform the helper applied, with its count) in the drift report's frontmatter for step 6's Provenance table.
 
 ### 1b. Find Relocated Exports (Forge+ and Deep with ccc)
 
@@ -71,7 +71,7 @@ Add `--ccc` unless `{source_tree}` is set: the helper then searches each name wi
 ```bash
 rm -f "{auditDataFolder}/relocations.json"
 uv run {extractPublicApiHelper} --mode full --source-root "{source_root}" --files-from "{auditDataFolder}/relocation-candidates.json" --head-cap 0 -o "{auditDataFolder}/relocations.json"
-uv run {extractionSnapshotHelper} relocate "{extractionSnapshot}" --diff "{auditDataFolder}/structural-diff.json" --extraction "{auditDataFolder}/relocations.json"
+uv run {extractionSnapshotHelper} relocate "{extractionSnapshot}" --diff "{auditDataFolder}/structural-diff.json" --extraction "{auditDataFolder}/relocations.json" --source-root "{source_root}" --provenance-map "{provenanceMap}"
 ```
 
 `relocate` adds each export the runner found under one of those names in a file outside the bounded scan list (with the entry's `source_library` for a stack), recounts the snapshot and prints `added`: never edit the snapshot by hand. Of a name whose entry names no file it adds the export only when it is the single one; with several, nothing says which the entry is, so it adds none, lists the name with its files in the snapshot's `found_in_several` and counts it in `in_several_places`.
@@ -123,7 +123,7 @@ Render the section's tables from the saved files, never by hand: a hand copy of 
 uv run {renderDriftTablesScript} structural "{auditDataFolder}/structural-diff.json" --file-drift "{auditDataFolder}/file-drift.json"
 ```
 
-It prints the section's tables (`--help` lists them). Among them, a **Provenance label differences (not drift)** table comes only when `label_changes[]` is non-empty and three notes under the Summary each come only when their set is non-empty: **Off the public surface:** (`not_public[]`), **Provenance map entries to fix:** (`no_source_file[]`; it also names a removed entry that names no file and was found in several places, or whose name a line of the source may give without holding it (`unseen_in`): that one stays counted) and **Second names in the map:** (`folded_variants[]`). Nothing else they name is counted in Total Drift Items. A rollup changes no count: the headings and the summary come from the JSON.
+It prints the section's tables (`--help` lists them). Among them, a **Provenance label differences (not drift)** table comes only when `label_changes[]` is non-empty and five notes under the Summary each come only when their set is non-empty: **Off the public surface:** (`not_public[]`), **Not recorded by the skill:** (`not_recorded[]`), **Read differently from the map:** (`read_differently[]`), **Provenance map entries to fix:** (`no_source_file[]`; it also names a removed entry that names no file and was found in several places, or whose name a line of the source may give without holding it (`unseen_in`): that one stays counted) and **Second names in the map:** (`folded_variants[]`). Nothing else they name is counted in Total Drift Items. A rollup changes no count: the headings and the summary come from the JSON.
 
 Append to {outputFile}, with `{provenance_age_from}` from its own frontmatter (its `provenance_generated_at` when that is null) and `{scan_date}` ← the `extraction_date` that `head -n 2 "{extractionSnapshot}"` shows:
 
@@ -135,6 +135,8 @@ Append to {outputFile}, with `{provenance_age_from}` from its own frontmatter (i
 
 {what the command printed, unchanged}
 ```
+
+When `summary.read_differently` is above 0, the source is the commit the skill was built from and those exports of the map did not read as it says. The score leaves them out, so display the note and record that number as `{count}` for the envelope: from `{project-root}`, run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "map_entries_not_confirmed: {count}"`.
 
 When `summary.no_source_file` is above 0, the score leaves those entries out, so display the note and record them for the envelope: write `map_entries_without_source_file: {their names, comma-separated}` to `{run_dir}/warning.txt` with a file write (a name can hold `$`), then, from `{project-root}`, run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`.
 
