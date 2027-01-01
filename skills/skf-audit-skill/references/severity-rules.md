@@ -11,11 +11,14 @@ Each line below is one rule of `skf-severity-classify.py`, which grades a findin
 - Changed class inheritance or interface contracts
 - **Impact:** Skill instructions will produce incorrect code if followed
 
+An audit grades a changed function signature, here and below, only when the function's declarations at the map's commit and today prove that a caller must notice it. Any other difference, a parameter or return type in other words included, is listed in the **Signatures that differ, not graded** note and moves no score.
+
 ### HIGH: Significant Drift
 - New public API exports not documented in skill (>3 new exports)
 - Removed internal helpers that are referenced in documented patterns
 - Changed default parameter values that affect documented behavior
 - New required parameters added to documented functions
+- Optional parameters gone that only the function's `**kwargs` still takes (Python)
 - Deprecated APIs still documented as current in skill
 - Constituent skills changed since the stack was composed (compose-mode stacks)
 - Changed documentation sources of a docs-only skill (doc drift)

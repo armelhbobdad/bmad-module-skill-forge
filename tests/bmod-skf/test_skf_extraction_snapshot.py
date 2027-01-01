@@ -2699,11 +2699,13 @@ def test_a_file_the_commit_does_not_hold_can_still_drop_an_export(causes):
 @pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
 @pytest.mark.parametrize("change", ["newer commit", "uncommitted change"])
 def test_any_other_source_is_diffed_as_it_always_was(causes, change):
-    """Word for word, and with neither of the two lists."""
+    """Word for word, and with neither of the two lists. The list of signatures, empty here, is every audit's."""
     seen, _, entries = causes
     code, result, snap = seen[change]
     assert code == 1 and _says_nothing_of_the_commit(snap)
     before = diff_mod.diff_inventories(
         entries, snap["exports"], variants=diff_mod.variants_from_data(snap), same=diff_mod.same_from_data(snap),
         unsourced=diff_mod.unsourced_from_data(snap))
-    assert json.dumps(result) == json.dumps(before)
+    assert (result["signature_differs"], result["summary"]["signature_differs"]) == ([], 0)
+    rest = {**result, "summary": {key: n for key, n in result["summary"].items() if key != "signature_differs"}}
+    assert json.dumps({key: value for key, value in rest.items() if key != "signature_differs"}) == json.dumps(before)

@@ -433,12 +433,13 @@ def test_step_3_names_only_the_diff_fields_it_reads_itself(tmp_path):
             "`no_source_file[]`, with both counts in `summary`; §5 those names and the count of `read_differently`; and "
             "§6 records `applied_transforms`") in section
     audit = Audit(tmp_path, [_entry("a", "a.py", 1)], [_export("b", "b.py", 2)], ("held.py",))
+    _write_json(audit.snapshot, {**_load(audit.snapshot), "declared_then": [], "declared_now": []})
     saved = audit.diff()
     assert saved["summary"]["removed"] == 1 and saved["removed"][0]["name"] == "a"
     assert isinstance(saved["applied_transforms"], list)
     quiet = re.findall(r"`(\w+)\[\]`", section.split(" are no drift")[0])
-    assert quiet == ["label_changes", "signature_unverified", "not_public", "not_recorded", "read_differently",
-                     "no_source_file", "folded_variants"]
+    assert quiet == ["label_changes", "signature_unverified", "signature_differs", "not_public", "not_recorded",
+                     "read_differently", "no_source_file", "folded_variants"]
     assert all(saved[field] == [] and saved["summary"][field] == 0 for field in quiet)
     structural = _read(STRUCTURAL)
     for gone in ("Read the saved diff from the file:", "An `<entry>` in `added[]` or `removed[]` holds",
@@ -490,12 +491,12 @@ def test_what_the_diff_decides_lives_where_it_acts():
     # two fields that name the tool or the field layout, not the source
     assert "Label changes never enter changed[], never make an export count as changed" in diff_doc
     assert "Informational: never a change, never in the exit code" in diff_doc
-    # step 5 grades only the sets --from-diff projects: not_public[], label_changes[] and signature_unverified[] never
+    # step 5 grades only the sets --from-diff projects, never one of these
     projected = _slice(classify_mod.__doc__, "--from-diff DIFF:", "Changed exports.")
     buckets = re.findall(r"^ +([a-z_]+)\[\] {2,}\S", projected, re.M)
     assert sorted(buckets) == ["added", "changed", "moved", "removed"], buckets
     assert "not_public" not in projected
-    assert "label_changes[] and signature_unverified[] are never findings." in _flow(projected)
+    assert "label_changes[], signature_unverified[] and signature_differs[] are never findings." in _flow(projected)
     rules = _flow(_slice(_read(SEVERITY), "## Rules", "## MANDATORY SEQUENCE"))
     assert ("A provenance label difference (step 3's **Provenance label differences (not drift)** table) is never a "
             "finding: do not classify it, count it or let it move the drift score") in rules

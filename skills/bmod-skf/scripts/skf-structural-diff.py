@@ -196,12 +196,15 @@ Canonicalization (applied symmetrically to BOTH sides before matching):
                                  else its file's extension), by
                                  skf-extract-public-api.py's rule, so
                                  `void {}` == `void`.
-  A stamped baseline is compared as it is. An entry's `async` key is never
-  compared, so a map written before it reports none.
+  A stamped baseline is compared as it is.
 
 Change detection:
   The diffed fields are type (compared through export-type, below),
-  signature, params, return_type and line. A field is only compared when
+  signature, params, return_type, async and line. async is compared for a
+  function in Python or Rust, where no return type tells it: an entry marked
+  `async: true` is async, and one of the recipe runner's without the mark is
+  not, unless the baseline is older than signature_format 2, whose entries
+  may lack it. A field is only compared when
   present (non-null) on BOTH sides: a field absent on one side means
   "insufficient data", never an asserted change.
   This avoids false positives when the two inventories carry different
@@ -238,6 +241,20 @@ Change detection:
   the export is listed in signature_unverified[]: a change there cannot be
   seen, so a diff that finds nothing does not pass for a verified one.
 
+  Declarations. The current inventory may carry `declared_then` and
+  `declared_now`, what skf-extraction-snapshot.py build reads of each
+  function the map holds with params, at the map's commit and in the source.
+  params, return_type and async are then compared through them, and only
+  what they prove is a change: both must be read, the map must say what the
+  first says, and skf-severity-classify.py's proven_change must name a
+  category, which each changed[] row of the export carries as `proven`. Any
+  other difference goes to signature_differs[], with its `why`:
+    commit-not-read     the source at the map's commit could not be read
+    no-one-declaration  it is not one plain function declaration, now or then
+    map-otherwise       the map does not say what its own commit declares
+    nothing-proven      a caller may not notice the change
+  With no such lists, as in update-skill, the parts are compared as above.
+
 Provenance labels:
   confidence and extraction_method describe the tool that extracted an export,
   not the source, so a difference in them is not drift. For an export matched
@@ -255,13 +272,15 @@ Output:
                           label_changes, ambiguous_names,
                           signature_unverified, not_public,
                           not_recorded, read_differently, no_source_file,
-                          folded_variants }
+                          folded_variants, signature_differs }
     added:              list of entries present in current but not baseline
     removed:            list of entries present in baseline but not current
     changed:            list of { name, field, baseline_value, current_value,
                         file, line, confidence } where field is type,
-                        signature, params, return_type or line, and file,
-                        line and confidence are the export's current ones
+                        signature, params, return_type, async or line, and
+                        file, line and confidence are the export's current
+                        ones; `proven`, a category, stands on the rows its
+                        declarations prove (see Change detection)
     moved:              list of { name, previous_file, current_file,
                         previous_line, line, confidence }
     ambiguous_names:    list of { name, removed: [{file, line}], added:
@@ -299,6 +318,12 @@ Output:
     folded_variants:    list of { name, base, file }: the baseline entries
                         compared as their base (see Bookkeeping variants).
                         Not drift, never in the exit code
+    signature_differs:  list of { name, field, baseline_value,
+                        current_value, file, line, why }: the signature
+                        parts that differ with nothing proven (see Change
+                        detection); the summary counts their exports. Only
+                        for an inventory that carries the declarations. Not
+                        drift, never in the exit code
     unchanged_count:    number of entries that matched with no field change
                         (a label change or an unverified signature alone
                         leaves an entry unchanged)
@@ -349,7 +374,8 @@ Exit codes:
   what an audit of the map's own commit reads otherwise (not_recorded and
   read_differently),
   entries that name no file (no_source_file) and folded variants
-  (folded_variants) do not count toward the exit code.
+  (folded_variants), and signatures nothing proves changed for a caller
+  (signature_differs) do not count toward the exit code.
 """
 
 from __future__ import annotations
@@ -366,6 +392,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 
 _INVENTORY = None
+_CLASSIFIER = None
 
 
 def _typed_params(params: object, language: object) -> object:
@@ -459,13 +486,25 @@ def legacy_shape(params: object, return_type: object, language: object, file: ob
     return params, return_type
 
 
+def signature_form(params: object, return_type: object, file: object, legacy: bool,
+                   transform_counts: collections.Counter | None = None) -> tuple[object, object]:
+    """(params, return_type) of a function declared in `file` as the diff compares them: in the map's typed form,
+    legacy_shape's with `legacy`, and canonical."""
+    counts = transform_counts if transform_counts is not None else collections.Counter()
+    language = _extractor()._file_language(file) if isinstance(file, str) else None
+    params = _typed_params(params, language)
+    if legacy:
+        params, return_type = legacy_shape(params, return_type, language, file, counts)
+    return _canon_value(params, counts), _canon_value(return_type, counts)
+
+
 # Fields compared for change detection (in order).
 # "name" and "file" identify the export and are not diffed as fields; a file
 # change is tracked separately in the "moved" list.
 # Provenance labels are excluded too: they say which tool extracted the export,
 # so a relabel is reported in label_changes[] and is never drift.
 # params and return_type are the provenance map's form of a signature.
-DIFF_FIELDS = ["type", "signature", "params", "return_type", "line"]
+DIFF_FIELDS = ["type", "signature", "params", "return_type", "async", "line"]
 
 # The fields that hold a signature, and for each of its two parts (the
 # parameters, the return type) the fields that hold that part: a signature
@@ -733,6 +772,27 @@ def at_commit_from_data(data: object) -> set[str]:
 # --------------------------------------------------------------------------
 
 
+def declared_from_data(data: object, reexport_map: dict[str, str], legacy: bool) -> tuple[dict, dict] | None:
+    """({key: declaration} at the map's commit, {key: declaration} in the source read) of a snapshot that carries
+    `declared_then` and `declared_now`, None for any other inventory. A declaration is its params and return_type as
+    the diff compares them, and `text`, the item as the snapshot holds it; or its `unread` reason alone."""
+    if not isinstance(data, dict) or not all(isinstance(data.get(s), list) for s in ("declared_then", "declared_now")):
+        return None
+    sides: list[dict] = []
+    for side in ("declared_then", "declared_now"):
+        held = {}
+        for item in data[side]:
+            name, file = item["name"], item["file"]
+            if item.get("unread"):
+                parts = {"unread": item["unread"]}
+            else:
+                params, return_type = signature_form(item["params"], item["return_type"], file, legacy)
+                parts = {"params": params, "return_type": return_type, "text": item}
+            held[(reexport_map.get(name, name), _file_key(file))] = parts
+        sides.append(held)
+    return sides[0], sides[1]
+
+
 def _with_extracted(entry: dict) -> dict:
     """The entry with the params and return_type the recipe runner read in
     place of the ones a repair read by eye (extracted_signature). A part it
@@ -849,11 +909,25 @@ def _file_key(file: object) -> str | None:
     return path or None
 
 
+def _async(entry: dict, stamped: bool) -> bool | None:
+    """Whether a Python or Rust entry is an async function, None when nothing says so. The recipe runner writes `async:
+    true`, and no key for any other function; a map without its format stamp may lack the key either way."""
+    file = _first(entry, "file", "source_file")
+    if not isinstance(file, str) or _extractor()._file_language(file) not in ("python", "rust"):
+        return None  # elsewhere the return type tells it
+    if entry.get("async") is True:
+        return True
+    by_runner = _label_key("extraction_method", entry.get("extraction_method")) == "ast-grep" \
+        and entry.get("params") is not None and _first(entry, "type", "export_type") == "function"
+    return False if stamped and by_runner else None
+
+
 def _normalize_entries(
     entries: list[dict],
     reexport_map: dict[str, str],
     transform_counts: collections.Counter,
     legacy: bool = False,
+    stamped: bool = False,
 ) -> dict[tuple, dict]:
     """Build a dict of canonicalized records keyed by (name, file).
 
@@ -907,6 +981,8 @@ def _normalize_entries(
             record["exported_at_commit"] = True
         if entry.get("unread"):
             record["unread"] = entry["unread"]
+        if (is_async := _async(entry, stamped)) is not None:
+            record["async"] = is_async
         if isinstance(entry.get("declared"), dict):  # the snapshot's, beside a signature that was cut
             record["declared"] = entry["declared"]
         key = (name, _file_key(record["file"]))
@@ -1052,10 +1128,60 @@ def _unverified_signature(base_rec: dict, curr_rec: dict) -> dict | None:
 # --------------------------------------------------------------------------
 
 
+def _classifier():
+    """skf-severity-classify.py, loaded once from this folder: it says what two declarations prove."""
+    global _CLASSIFIER
+    if _CLASSIFIER is None:
+        path = Path(__file__).resolve().parent / "skf-severity-classify.py"
+        spec = importlib.util.spec_from_file_location("skf_severity_classify", path)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"cannot load {path}")
+        _CLASSIFIER = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_CLASSIFIER)
+    return _CLASSIFIER
+
+
+def _signature_rows(held: dict, shown: dict, then: dict | None, now: dict | None) -> tuple[str | None, list[tuple]]:
+    """(category, rows) for a map entry (`held`) and the same export today (`shown`): the (field, map's value, today's
+    value, why) of each part the two do not say alike, and the category its declarations prove, None when they prove
+    none. They can only when each was read, `then` at the map's commit and `now` today, and the map says what `then`
+    says. `why` tells what kept them from it. Spacing is no difference."""
+    both = then is not None and now is not None and "text" in then
+    quotes = _classifier()._quotes(shown["file"])
+
+    def same(one: object, other: object) -> bool:
+        return _classifier()._squash(one, quotes) == _classifier()._squash(other, quotes)
+
+    rows = []
+    for part in ("params", "return_type"):
+        before, after = held.get(part), shown.get(part)
+        # A part only one side states is a difference where `then` stated it, or left it out, as the map does: a map
+        # may hold a return type someone inferred, which no declaration ever stated.
+        if not same(before, after) and (None not in (before, after) or both and (then[part] is None) == (before is None)):
+            rows.append((part, before, after))
+    if not both:
+        why = (then or {}).get("unread") or "no-one-declaration"
+    elif not same(held.get("params"), then["params"]):
+        why = "map-otherwise"
+    else:
+        was, is_now, file = then["text"], now["text"], shown["file"]
+        if was["async"] != is_now["async"] and _extractor()._file_language(file) in ("python", "rust"):
+            rows.append(("async", was["async"], is_now["async"]))
+        category = _classifier().proven_change(was, is_now, file)
+        if category is not None:
+            return category, [(*row, None) for row in rows]
+        unchanged = all(was[part] == is_now[part] for part in ("params", "return_type", "async"))
+        why = "map-otherwise" if unchanged else "nothing-proven"
+    return None, [(*row, why) for row in rows]
+
+
 LISTS = ["added", "removed", "changed", "moved", "ambiguous_names", "label_changes", "signature_unverified",
-         "not_public", "not_recorded", "read_differently", "no_source_file", "folded_variants"]
-# The two that only an inventory with files_at_map_commit gets.
+         "not_public", "not_recorded", "read_differently", "no_source_file", "folded_variants", "signature_differs"]
+# The two that only an inventory with files_at_map_commit gets, and the one only an inventory with declared_then does.
 COMMIT_LISTS = ("not_recorded", "read_differently")
+DECLARED_LIST = "signature_differs"
+# What a record holds for the comparison alone: no list shows it.
+_COMPARED_ONLY = frozenset({"declared", "exported_at_commit", "unread", "async"})
 
 
 def _key_order(key: tuple) -> tuple:
@@ -1077,6 +1203,7 @@ def _diff_records(
     same: set[tuple] | frozenset = frozenset(),
     unsourced: tuple[dict[str, bool], dict[str, list[str]], dict[str, dict]] | None = None,
     at_commit: set[str] | frozenset = frozenset(),
+    declared: tuple[dict, dict] | None = None,
 ) -> dict:
     """Diff two (name, file)-keyed record sets: the LISTS, plus the counts
     unchanged_count, changed_exports (exports with a changed field) and
@@ -1090,8 +1217,8 @@ def _diff_records(
     leftover baseline entry that names none goes to no_source_file[] when
     unsourced, unsourced_from_data's, proves it. variants is
     variants_from_data's, same same_from_data's, at_commit
-    at_commit_from_data's, and legacy says both sides' signatures take the
-    older shape.
+    at_commit_from_data's, declared declared_from_data's, and legacy says
+    both sides' signatures take the older shape.
     """
     if transform_counts is None:
         transform_counts = collections.Counter()
@@ -1164,7 +1291,7 @@ def _diff_records(
     for key in added_keys:
         if key in paired_curr:
             continue
-        rec = {field: value for field, value in current[key].items() if field not in ("declared", "exported_at_commit")}
+        rec = {field: value for field, value in current[key].items() if field not in _COMPARED_ONLY}
         if rec.get("public") is False and (rec["name"] not in ambiguous or unchanged_files(key[1])):
             not_public.append(rec)
         elif at_commit and current[key].get("exported_at_commit"):
@@ -1175,7 +1302,7 @@ def _diff_records(
     read_differently: list[dict] = []
     for key in removed_keys:
         if key not in paired_base:
-            rec = {field: value for field, value in baseline[key].items() if field != "unread"}
+            rec = {field: value for field, value in baseline[key].items() if field not in _COMPARED_ONLY}
             if unchanged_files(key[1]):
                 read_differently.append({"read_as": "removed", **rec})
             else:
@@ -1186,6 +1313,7 @@ def _diff_records(
     moved: list[dict] = []
     label_changes: list[dict] = []
     signature_unverified: list[dict] = []
+    signature_differs: list[dict] = []
     unchanged_count = 0
     changed_exports = 0
 
@@ -1212,9 +1340,27 @@ def _diff_records(
         # name it holds it under, with what the source declares today.
         second = seconds.get(base_key, [])
         compared = [] if base_rec in second else [(base_rec, curr_rec)]
-        if second:
-            declared = _with_declared_parts(curr_rec, legacy, transform_counts)
-            compared += [(record, declared) for record in second]
+        shown = curr_rec
+        if second or declared is not None:
+            shown = _with_declared_parts(curr_rec, legacy, transform_counts)
+        then, now_declared = (side.get(key) for side, key in zip(declared or ({}, {}), (base_key, curr_key)))
+        if now_declared is not None:  # the source's own text, whoever read the export
+            shown = {**shown, **{part: now_declared[part] for part in ("params", "return_type")}}
+        compared += [(record, shown) for record in second]
+        # An audit grades a signature part only where its declarations prove the change: see _signature_rows.
+        proven: dict[int, tuple[str, dict[str, tuple]]] = {}
+        differs: list[dict] = []
+        for held, _ in compared if declared is not None else []:
+            if held.get("params") is None and not second:
+                continue
+            category, parts = _signature_rows(held, shown, then, now_declared)
+            if category is not None:
+                proven[id(held)] = category, {part: (before, after) for part, before, after, _ in parts}
+                continue
+            listed = [(row["field"], row["baseline_value"]) for row in differs]
+            differs += [{"name": curr_rec["name"], "field": part, "baseline_value": before, "current_value": after,
+                         "file": curr_rec["file"], "line": curr_rec["line"], "why": why}
+                        for part, before, after, why in parts if (part, before) not in listed]
         rows: list[tuple] = []
         changes: list[dict] = []
         for field in DIFF_FIELDS:
@@ -1222,6 +1368,10 @@ def _diff_records(
                 continue
             for held, now in compared:
                 base_val, curr_val = held.get(field), now.get(field)
+                category = None
+                if declared is not None and field in ("params", "return_type", "async"):
+                    category, parts = proven.get(id(held), (None, {}))
+                    base_val, curr_val = parts.get(field, (None, None))
                 # Compare only when data is present on both sides; a missing value
                 # on either side is insufficient evidence to assert a change.
                 if base_val is None or curr_val is None or base_val == curr_val:
@@ -1243,14 +1393,18 @@ def _diff_records(
                     "current_value": curr_val,
                     "file": curr_rec["file"],
                     "line": curr_rec["line"],
+                    **({"proven": category} if category else {}),
                     "confidence": curr_rec["confidence"],
                 })
 
-        if no_drift and (moves or changes):
+        if no_drift and (moves or changes or differs):
             read_exports += 1
+            changes += [{**{field: value for field, value in row.items() if field != "why"},
+                         "confidence": curr_rec["confidence"]} for row in differs]
             read_differently += [{"read_as": "moved", "type": base_rec["type"], **row} for row in moves]
             read_differently += [{"read_as": "changed", "type": base_rec["type"], **row} for row in changes]
         else:
+            signature_differs += differs
             moved += moves
             changed += changes
             if rows:
@@ -1265,7 +1419,9 @@ def _diff_records(
 
         # A signature part the two sides hold in different fields was never
         # compared: reported, so an empty diff does not read as verified.
-        unverified = _unverified_signature(*compared[0])
+        held, now = compared[0]
+        read = declared is not None and None not in (held.get("params"), shown.get("params"))
+        unverified = None if read else _unverified_signature(held, now)
         if unverified is not None:
             signature_unverified.append(unverified)
 
@@ -1282,6 +1438,7 @@ def _diff_records(
         "read_differently": read_differently,
         "no_source_file": no_source_file,
         "folded_variants": folded_variants,
+        "signature_differs": signature_differs,
         "unchanged_count": unchanged_count,
         "changed_exports": changed_exports,
         "read_exports": read_exports,
@@ -1303,8 +1460,10 @@ def _summary(part: dict, lists: list[str]) -> dict:
         "read_differently": part["read_exports"],
         "no_source_file": len(part["no_source_file"]),
         "folded_variants": len(part["folded_variants"]),
+        "signature_differs": len({(row["name"], _file_key(row["file"])) for row in part["signature_differs"]}),
     }
-    return {name: count for name, count in counts.items() if name in lists or name not in COMMIT_LISTS}
+    return {name: count for name, count in counts.items()
+            if name in lists or name not in (*COMMIT_LISTS, DECLARED_LIST)}
 
 
 def _group_of(entry: object, group_by: str) -> str | None:
@@ -1332,6 +1491,7 @@ def diff_inventories(
     same: set[tuple] | frozenset = frozenset(),
     unsourced: tuple[dict[str, bool], dict[str, list[str]], dict[str, dict]] | None = None,
     at_commit: set[str] | frozenset = frozenset(),
+    declared: tuple[dict, dict] | None = None,
 ) -> dict:
     """Compute the structural diff between two export inventories.
 
@@ -1345,8 +1505,8 @@ def diff_inventories(
     baseline map's (the CLI reads it from the baseline's header): below
     SIGNATURE_FORMAT, or None, both sides' signatures take the older shape
     (see the module docstring). variants is variants_from_data of the current
-    inventory, same its same_from_data, unsourced its unsourced_from_data and
-    at_commit its at_commit_from_data.
+    inventory, same its same_from_data, unsourced its unsourced_from_data,
+    at_commit its at_commit_from_data and declared its declared_from_data.
 
     Raises ValueError when group_by is set and one side has entries but
     none with a group_by value while the other side has some; the message
@@ -1376,7 +1536,8 @@ def diff_inventories(
         curr_groups[_group_of(entry, group_by) if group_by else None].append(entry)
     values = sorted(set(base_groups) | set(curr_groups), key=lambda v: (v is None, v or ""))
 
-    lists = [name for name in LISTS if at_commit or name not in COMMIT_LISTS]
+    lists = [name for name in LISTS if (at_commit or name not in COMMIT_LISTS)
+             and (declared is not None or name != DECLARED_LIST)]
     total: dict = {name: [] for name in LISTS}
     total.update(unchanged_count=0, changed_exports=0, read_exports=0)
     groups: list[dict] = []
@@ -1400,8 +1561,8 @@ def diff_inventories(
             base_part = [e for e in base_part if _in_scope(e, scope)]
             curr_part = [e for e in curr_part if _in_scope(e, scope)]
         part = _diff_records(
-            _normalize_entries(base_part, reexport_map, transform_counts, legacy),
-            _normalize_entries(curr_part, reexport_map, transform_counts, legacy),
+            _normalize_entries(base_part, reexport_map, transform_counts, legacy, stamped=not legacy),
+            _normalize_entries(curr_part, reexport_map, transform_counts, legacy, stamped=True),
             unchanged_names,
             transform_counts,
             files_recorded,
@@ -1410,6 +1571,7 @@ def diff_inventories(
             same,
             unsourced,
             at_commit,
+            declared,
         )
         if group_by:
             for name in LISTS:
@@ -1570,6 +1732,8 @@ def main(argv: list[str] | None = None) -> int:
             same=same_from_data(current_data),
             unsourced=unsourced_from_data(current_data),
             at_commit=at_commit_from_data(current_data),
+            declared=declared_from_data(current_data, reexport_map, legacy_signatures(
+                baseline_data.get("signature_format") if isinstance(baseline_data, dict) else None)),
         )
     except ValueError as exc:
         return _fail(str(exc))

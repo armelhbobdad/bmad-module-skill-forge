@@ -81,13 +81,18 @@ Classify (the default mode):
   carries "ambiguous_name": true. It stays as projected unless
   --pair-move records it as a move: a finding that keeps ambiguous_name
   with another type fits no rule.
-  label_changes[] and signature_unverified[] are never findings. Only the
+  label_changes[], signature_unverified[] and signature_differs[] are never
+  findings. Only the
   findings with category_choices or ambiguous_name need judgment (the
   summary line's judge lists them); the rest are fixed.
 
   Changed exports. The items of one export (one name, file and library)
   are one finding. Its line is the only field that changed: location.
   Otherwise, the line left out:
+    proven      an item holds `proven`, the category skf-structural-diff.py
+                had from proven_change here, which reads two declarations
+                of one function (see its text), unless the type or the
+                signature text changed too
     whitespace  every item is equal on both sides once squashed: each
                 whitespace run one space, a space beside a character that
                 is not a letter, digit or _ dropped, the ends stripped,
@@ -258,6 +263,7 @@ CONSTITUENT_MISSING_RULE = "Constituent skills that can no longer be found (comp
 SCRIPT_ASSET_RULE = "Added or changed script, asset or doc files (Script/Asset Drift)"
 DOC_SOURCE_RULE = "Changed documentation sources of a docs-only skill (doc drift)"
 CITATION_RULE = "Exports a code-mode stack cites that their file no longer names, or whose file is gone"
+KWARGS_RULE = "Optional parameters gone that only the function's `**kwargs` still takes (Python)"
 LIBRARY_RULE = ("Libraries whose major version (in npm and Cargo the minor of a 0.x) moved in the project since the stack was "
                 "built (code-mode stacks)")
 
@@ -294,6 +300,7 @@ RULES = (
           ("changed",), ("default_value",)),
     _rule("HIGH", "New required parameters added to documented functions",
           ("changed",), ("required_parameter",)),
+    _rule("HIGH", KWARGS_RULE, ("changed",), ("kwargs_parameter",)),
     _rule("HIGH", "Deprecated APIs still documented as current in skill",
           ("deprecated",), PUBLIC_EXPORTS),
     _rule("HIGH", CONSTITUENT_CHANGED_RULE, ("changed",), ("constituent",)),
@@ -936,6 +943,93 @@ def settle_changed(items, rec):
     return None, CHANGED_CHOICES
 
 
+# A return type that is, or may be, what an async function gives its caller without `async`.
+_AWAITED_RE = re.compile(r"Async|Await|Corout|Future|Promise|Task|Deferred|Stream")
+
+
+def _literal(text, python):
+    """[the value] of a default written as a literal, None for any other one: a name may hold the same value, and so may
+    the `...` of a stub. Outside Python a backslash may escape otherwise, so such a text is no literal here."""
+    word = text.strip() if isinstance(text, str) else ""
+    if not python:
+        word = "" if "\\" in word else {"true": "True", "false": "False", "null": "None"}.get(word, word)
+    tree = _parsed(word, "eval")
+    try:
+        value = ast.literal_eval(tree) if tree is not None else ...
+    except (ValueError, TypeError, MemoryError, RecursionError):
+        return None
+    return None if value is ... else [value]
+
+
+def _other_value(before, after, python):
+    """True when two defaults are literals of other values. None and an empty container or string are not told apart:
+    each is the usual way to write "none given" for the other."""
+    base, curr = _literal(before, python), _literal(after, python)
+    if base is None or curr is None or base == curr:
+        return False
+    return not all(value[0] is None or value[0] in ("", (), [], {}, set()) for value in (base, curr))
+
+
+def proven_change(before, after, file):
+    """The category that two declarations of one function in `file` prove, None when they prove none: a caller may not
+    notice it, or a reader must judge. `before` and `after` are {params (the map's typed form), return_type, async,
+    async_in_doubt?}. The first that fits:
+
+    signature           Python and Rust: `async` came or went, both sides state one return type, and neither that type
+                        nor the function (a generator, a decorated one) may hide that the caller awaits as before
+    kwargs_parameter    Python: each named parameter that is gone could be left out, and `**kwargs` still takes it
+    parameter_count     a named parameter is gone (outside Python, where a name binds no caller: there are fewer)
+    required_parameter  a new one must be given, or an old one no longer may be left out. Not in JavaScript, where a
+                        caller may leave out any; outside Python a new one only after the others, which keep their names
+    default_value       a default is a literal of another value
+    optional_parameter  a new one may be left out, or an old one now may be
+
+    A `*args` or `**kwargs` (`...rest`, Go's `...T`) that is gone proves nothing, since named parameters may have taken
+    its place; nor does an order that moved, a type in other words, a new destructured parameter, or a default that is
+    a name."""
+    language = _runner()._file_language(file)
+    python, quotes = language == "python", _quotes(file)
+    told = [_squash(_python_type(side.get("return_type")) if python else side.get("return_type"), quotes)
+            for side in (before, after)]
+    if language in ("python", "rust") and bool(before.get("async")) != bool(after.get("async")) \
+            and not before.get("async_in_doubt") and not after.get("async_in_doubt") \
+            and told[0] and told[0] == told[1] and not _AWAITED_RE.search(told[0]):
+        return "signature"
+    sides = [_marked(_typed_params(side.get("params"))) for side in (before, after)]
+    if None in sides:
+        return None
+    # Go's `opts ...Option` takes any number, none too
+    sides = [[{**param, "optional": True} if str(param.get("type") or "").startswith("...") else param
+              for param in side] for side in sides]
+    base, curr = (_keyed(side, python) for side in sides)
+    if python:
+        curr = _renamed(base, curr, *map(_listed_kinds, sides))
+    gone = [param for key, param in base.items() if key not in curr]
+    named = [param for param in gone if not str(param.get("name")).startswith(("*", "..."))
+             and not str(param.get("type") or "").startswith("...")]
+    if named:
+        taken = any(str(param.get("name")).startswith("**") for param in curr.values())
+        return "kwargs_parameter" if taken and all(
+            param.get("optional") and param.get("kind") != "positional" for param in named) else "parameter_count"
+    if gone:
+        return None
+    new = [param for key, param in curr.items() if key not in base]
+    kept = [(param, curr[key]) for key, param in base.items()]
+    if not python and (any(str(param.get("name")).startswith(("{", "[")) for param in new) or any(
+            _squash(old.get("name"), quotes) != _squash(now.get("name"), quotes) for old, now in kept)):
+        return None
+    if any(not param.get("optional") for param in new) or any(
+            old.get("optional") and not now.get("optional") for old, now in kept):
+        return "required_parameter" if language != "javascript" else None
+    if python and _reordered([{"field": "params"}], sides, base, curr):
+        return None
+    if any(_other_value(old.get("default"), now.get("default"), python) for old, now in kept):
+        return "default_value"
+    if new or any(now.get("optional") and not old.get("optional") for old, now in kept):
+        return "optional_parameter"
+    return None
+
+
 def _finding(f_type, category, rec, detail, choices=None, ambiguous=False):
     finding = {"type": f_type, "category": category}
     if choices:
@@ -1002,7 +1096,11 @@ def project_diff(diff):
             f"{item.get('field')}: {_text(item.get('baseline_value'))} -> {_text(item.get('current_value'))}"
             for item in items
         )
-        category, choices = settle_changed(items, rec)
+        proven = next((item["proven"] for item in items if item.get("proven")), None)
+        if proven and not {"type", "signature"}.intersection(fields):
+            category, choices = proven, None
+        else:
+            category, choices = settle_changed(items, rec)
         if category is None:
             findings.append(_finding("changed", "signature", rec, detail, choices=choices))
         else:

@@ -726,8 +726,8 @@ def test_a_clean_audit_says_how_many_entries_it_could_not_confirm() -> None:
     assert ('run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "map_entries_not_confirmed: '
             '{count}"`') in step
     report = _read(AUDIT / "references" / "report.md")
-    assert ("(`{audit_commit_short}`){, but for the exports the **Read differently from the map** note of the Structural "
-            "Drift section names, when it has that note}{;") in report
+    assert ("(`{audit_commit_short}`){, but for the exports the **Read differently from the map** or the **Signatures "
+            "that differ, not graded** note of the Structural Drift section names, when it has one}{;") in report
     schema = json.loads((SRC / "bmod-skf" / "scripts" / "schemas" / "skf-audit-result-envelope.v1.json")
                         .read_text(encoding="utf-8"))["properties"]["warnings"]["description"]
     assert "map_entries_not_confirmed (with their count) when the source read is the commit the skill was built" in schema
@@ -749,8 +749,8 @@ def test_the_step_names_each_note_the_renderer_prints_from_a_set() -> None:
     assert "Read differently from the map" in printed
     step = _flow(_slice(_read(STRUCTURAL_DIFF), "It prints the section's tables", "A rollup changes no count"))
     named = set(re.findall(r"\*\*([A-Z][^*:]+):\*\*", step))
-    assert named == printed - {"Signatures not compared"} and "five notes under the Summary" in step
-    assert len(named) == 5
+    assert named == printed - {"Signatures not compared"} and "six notes under the Summary" in step
+    assert len(named) == 6
 
 
 def test_the_comparison_line_binds_both_dates(tmp_path: Path) -> None:

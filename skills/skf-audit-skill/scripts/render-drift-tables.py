@@ -38,6 +38,14 @@ structural DIFF [--file-drift FILE]
                                 own commit, where nothing was removed)
     ### Summary                 Added, Removed, Moved, Changed and
                                 **Total Drift Items**, their sum
+    **Signatures that differ, not graded:** (only when
+                                summary.signature_differs is above 0: the
+                                exports whose signature is not the map's,
+                                with nothing that proves a caller must
+                                change, so they are no drift item; the
+                                first ten with both readings and why, and
+                                once how many lack the source at the map's
+                                commit)
     **Signatures not compared:** (only when summary.signature_unverified
                                 is above 0)
     **Off the public surface:** (only when summary.not_public is above 0:
@@ -612,6 +620,44 @@ def _readings(diff: dict, count: int) -> str:
     return "; ".join(named) + (f"; and {count - len(named)} more" if count > len(named) else "")
 
 
+# Why a signature that differs is not graded, by the diff's `why`; a commit that was not read is said once for all.
+NOT_GRADED = {"nothing-proven": "a caller may not notice",
+              "map-otherwise": "the map does not say what its own commit declares",
+              "no-one-declaration": "not one plain function declaration"}
+
+
+def _signature_differences(diff: dict, count: int) -> str:
+    """The note on `signature_differs[]`, after its title: the first exports with both readings of each part, and why
+    none is graded."""
+    exports: dict[tuple, list[dict]] = {}
+    for r in _records(diff, "signature_differs"):
+        exports.setdefault((r.get("source_library"), r.get("name"), r.get("file")), []).append(r)
+    named = []
+    for rows in list(exports.values())[:NAMED_IN_NOTE]:
+        says = []
+        for r in rows:
+            if r.get("field") == "async":
+                says.append(f"{'' if r.get('baseline_value') else 'not '}async in the map, "
+                            f"{'' if r.get('current_value') else 'not '}async in the source")
+                continue
+            held, read = (code(_flat(r.get(side)) if r.get("field") == "params" and r.get(side) is not None
+                               else r.get(side)) for side in ("baseline_value", "current_value"))
+            part = "parameters" if r.get("field") == "params" else "return type"
+            says.append(f"{part} {held} in the map, {read} in the source")
+        reason = NOT_GRADED.get(rows[0].get("why"))
+        named.append(f"{export_cell(rows[0])} ({where(rows[0].get('file'), rows[0].get('line'))}): {', '.join(says)}"
+                     + (f" ({reason})" if reason else ""))
+    one = count == 1
+    unread = sum(any(r.get("why") == "commit-not-read" for r in rows) for rows in exports.values())
+    missing = (f" For {'it' if unread == count == 1 else unread if unread < count else 'all of them'} the source at "
+               "the map's commit could not be read, and without it no changed signature is graded.") if unread else ""
+    return (f"{count} {'export has' if one else 'exports have'} another signature than the provenance map records "
+            "(`signature_differs[]` in the saved diff). Nothing proves that a caller must change, so "
+            f"{'it is' if one else 'they are'} excluded from Total Drift Items and from the score. "
+            f"Check what the skill says of {'it' if one else 'each'}.{missing} {'; '.join(named)}"
+            + (f"; and {count - len(named)} more" if count > len(named) else "") + ".")
+
+
 def _shape(rec: dict):
     """An export's signature: its signature, else its params and return type."""
     if rec.get("signature"):
@@ -759,10 +805,15 @@ def render_structural(diff, file_drift=None, file_drift_skipped=None) -> str:
               (("Added", "added"), ("Removed", "removed"), ("Moved", "moved"), ("Changed", "changed"))]
     rows = [[label, str(n)] for label, n in counts] + [["**Total Drift Items**", str(sum(n for _, n in counts))]]
     block = "### Summary\n\n" + _table(("Category", "Count"), rows)
+    ungraded = _count(summary, "signature_differs")
+    if ungraded:
+        block += "\n\n**Signatures that differ, not graded:** " + _signature_differences(diff, ungraded)
     unverified = _count(summary, "signature_unverified")
     if unverified:
-        block += (f"\n\n**Signatures not compared:** {unverified} matched exports hold their signature in "
-                  "different fields on the two sides, so a change there cannot be seen.")
+        why = ("have parameters or a return type this audit could not read as one function's"
+               if "signature_differs" in diff else "hold their signature in different fields on the two sides")
+        block += (f"\n\n**Signatures not compared:** {unverified} matched exports {why}, so a change there cannot "
+                  "be seen.")
     not_public = _count(summary, "not_public")
     if not_public:
         one = not_public == 1
