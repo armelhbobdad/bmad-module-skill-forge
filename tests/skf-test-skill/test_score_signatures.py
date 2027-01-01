@@ -8530,7 +8530,7 @@ LISTED_DEFAULTS = {
 }
 
 
-def _checks(plan):
+def _planned(plan):
     return [(check["name"], group["file"], check["line"]) for group in plan["files"] for check in group["checks"]]
 
 
@@ -8559,7 +8559,7 @@ def _from_source(tmp_path, tree, documented, entry="index.js", *flags):
     plan = json.loads(Path(path).read_text(encoding="utf-8"))
     results = _write(tmp_path / "signatures.txt", json.dumps([{"file": file, "signature_mismatches": [
         {"name": name, "line": line, "source_sig": "(options, callback)", "documented_sig": "(opts)", "issue": "no `callback`"}]}
-        for name, file, line in _checks(plan)]))
+        for name, file, line in _planned(plan)]))
     out = json.loads(_run("score", "--inventory", inventory, "--surface", surface, "--plan", path, "--results", results,
                           "--gaps-output", str(tmp_path / "gaps.json")).stdout)
     return plan, out, inventory, surface
@@ -8576,7 +8576,7 @@ def test_a_listed_default_leaves_the_check_of_the_name_its_file_gives_it(tmp_pat
     tree = {rel: text + (beside if rel == "index.js" else "") for rel, text in tree.items()}
     plan, out, inventory, surface = _from_source(tmp_path, tree, {"createFoo": "opts", "fooBar": "opts"})
     assert json.loads(Path(surface).read_text(encoding="utf-8"))["extraction"]["otherNames"] == {"default": ["createFoo", "fooBar"]}
-    checks = _checks(plan)
+    checks = _planned(plan)
     assert (checks, plan["notCompared"]) == ([("createFoo", *at)] if at else [], [])
     assert [(g["severity"], g["title"]) for g in out["gapRecords"]] == [("Critical", "Signature mismatch: createFoo")] * len(checks)
     proc = subprocess.run([sys.executable, str(SCRIPTS / "reconcile-coverage.py"), "--denominator-source", "barrel",
@@ -8600,7 +8600,7 @@ def test_a_signature_documented_under_a_listed_default_is_not_compared(tmp_path,
     tree = {"index.js": _LISTS + "export function one(a) {}\n", "src/core.js": f"export default function createFoo{_TAKES}",
             **({"index.d.ts": typings} if typings else {})}
     plan, out, *_ = _from_source(tmp_path, tree, {"default": params, **beside}, "index.js", *flags)
-    assert (_checks(plan), plan["notCompared"]) == ([("one", "index.js", 3)] * len(beside), ["default"])
+    assert (_planned(plan), plan["notCompared"]) == ([("one", "index.js", 3)] * len(beside), ["default"])
     assert (out["totalDocumented"], out["signatureAccuracy"]) == ((1, 0.0) if beside else (0, 100.0))
     assert [g["title"] for g in out["gapRecords"]] == ["Signature mismatch: one"] * len(beside)
     assert [w for w in out["warnings"] if "leaves out" in w] == [_ONLY_LISTED]
@@ -8612,7 +8612,7 @@ def test_a_signature_documented_under_a_listed_default_is_not_compared(tmp_path,
     ("index.ts", f"function createFoo{_TAKES}export {{ createFoo as default }};\n", 1)], ids=["declared", "listed-in-typescript"])
 def test_any_other_default_is_compared_as_before(tmp_path, entry, text, at):
     plan, out, *_ = _from_source(tmp_path, {entry: text}, {"default": "nope"}, entry)
-    assert (_checks(plan), plan["notCompared"], out["signatureAccuracy"]) == ([("default", entry, at)], [], 0.0)
+    assert (_planned(plan), plan["notCompared"], out["signatureAccuracy"]) == ([("default", entry, at)], [], 0.0)
     assert _ONLY_LISTED not in out["warnings"]
 
 
@@ -8635,7 +8635,7 @@ def test_a_listed_default_s_class_gives_no_method_check_and_no_type(tmp_path):
     plan, scores = _over(tmp_path, [_LISTED], [
         {"name": "default", "kind": "class", "params": "a", "description": "d", "at": "SKILL.md:3"},
         {"name": "connect", "owner": "default", "kind": "method", "params": "b", "description": "d", "at": "SKILL.md:4"}])
-    assert (_checks(plan), plan["notCompared"]) == ([], ["default"])
+    assert (_planned(plan), plan["notCompared"]) == ([], ["default"])
     for out in scores:
         assert (out["totalDocumented"], out["totalTypes"], _ONLY_LISTED in out["warnings"]) == (0, 0, True)
 
@@ -8646,7 +8646,7 @@ def test_a_default_another_language_declares_beside_it_is_compared(tmp_path):
     plan, scores = _over(tmp_path, [_LISTED, other], [
         {"name": "default", "kind": "function", "params": "a", "description": "d", "at": "SKILL.md:3"}],
         [{"file": "a.py", "signature_mismatches": []}])
-    assert (_checks(plan), plan["notCompared"]) == ([("default", "a.py", 2)], [])
+    assert (_planned(plan), plan["notCompared"]) == ([("default", "a.py", 2)], [])
     for out in scores:
         assert (out["totalDocumented"], out["matchingSignatures"], _ONLY_LISTED in out["warnings"]) == (1, 1, False)
 
