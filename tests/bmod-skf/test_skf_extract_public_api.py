@@ -4725,11 +4725,15 @@ class TestCommonJs:
     ]], ids=["build", "require-condition", "es-wrapper", "typed", "a-record-elsewhere", "another-language",
              "a-name-with-no-record", "main-out-of-scope", "default-typed", "typed-one-line-bundle",
              "typed-tsup-bundle"])
-    def test_a_run_that_found_an_export_never_reads_commonjs(self, tmp_path, capsys, monkeypatch, files, manifest, flags):
-        """One name or record in any language: the run is the one 14.1.0 gave, whatever its CommonJS files hold."""
-        monkeypatch.setattr(mod, "_cjs_entries", lambda *_: pytest.fail("the run read CommonJS"))
+    def test_a_run_that_found_an_export_takes_no_name_from_commonjs(self, tmp_path, capsys, monkeypatch, files, manifest,
+                                                                    flags):
+        """One name or record in any language: the run is the one that reads no CommonJS file, but for the warning that
+        names what such a file alone may hold."""
         root = _cjs_package(tmp_path, files, **manifest)
-        code, out = _cjs_full(capsys, root, *flags)
+        code, read = _cjs_full(capsys, root, *flags)
+        monkeypatch.setattr(mod, "_cjs_entries", lambda *_: [])
+        out = _cjs_full(capsys, root, *flags)[1]
+        assert {**read, "warnings": [w for w in read["warnings"] if " may export names the ES modules " not in w]} == out
         assert (code, out["entry_points"].pop("commonjs"), out["aggregates"]["t1_low"]) == (0, False, 0)
         assert _full(capsys, root, *flags) == (0, out)
         assert _recorded(out) == [] and (_public(out) or out["exports"])
@@ -5762,6 +5766,142 @@ def _namespace_package(folder: str, name: str, listed: str = "") -> dict[str, st
 
 _QUICK_UNREAD = ("passes on names from a module quick mode does not read: pass that module as an entry too, or read it "
                  "by eye")
+
+
+_ES_DEFAULT = "const make = (a) => a;\nexport { make as default };\n"
+_CJS_ONE = "function make(a) {}\nmodule.exports = make;\nmodule.exports.parse = function parse(x) {};\n"
+_BOTH = {"import": "./index.mjs", "require": "./index.cjs"}
+
+
+@needs_ast_grep
+class TestADefaultInAnExportList:
+    """ast-grep's JavaScript grammar reads the word `default` in an export list as a keyword, its TypeScript grammar as a
+    name: in a .js file the default was left out without a word."""
+
+    @pytest.mark.parametrize("ext", ["js", "mjs", "cjs", "jsx", "ts", "mts"])
+    @pytest.mark.parametrize("text, other, default", [
+        ("const make = 1;\nexport { make as default };\n", "", ("index", 2)),
+        ("const b = 1, make = 2;\nexport { make as default, b };\n", "", ("index", 2)),
+        ("import { make } from './x';\nexport { make as default };\n", "export const make = 1;\n", ("x", 1)),
+        ("export { default } from './x';\n", "export default function make() {}\n", ("x", 1)),
+        ("export { default } from './x';\n", "const make = 1;\nexport { make as default };\n", ("x", 2)),
+        ("export { make as default } from './x';\n", "export const make = 1;\n", ("x", 1)),
+    ], ids=["list", "list-first", "imported", "default-from", "default-from-a-list", "name-from"])
+    def test_is_a_public_name_in_every_file_type(self, tmp_path, capsys, ext, text, other, default) -> None:
+        at = f".{ext}" if ext in ("mjs", "cjs", "mts") else ""
+        code, out = _full(capsys, _tree(tmp_path, {
+            "package.json": json.dumps({"name": "lib", "main": f"./index.{ext}"}),
+            f"index.{ext}": text.replace("'./x'", f"'./x{at}'") + "export const a = 1;\n", f"x.{ext}": other}))
+        assert (code, out["warnings"]) == (0, [])
+        public = {row["name"]: (row["local"], row["file"], row["line"]) for row in out["entry_point_diff"]["public"]}
+        assert public.pop("default") == ("make", f"{default[0]}.{ext}", default[1])
+        assert sorted(public) == (["a", "b"] if "b = 1" in text else ["a"])
+
+    def test_passed_on_by_another_name(self, tmp_path, capsys) -> None:
+        out = _full(capsys, _tree(tmp_path, {"package.json": json.dumps({"name": "lib", "main": "./index.js"}),
+                                             "index.js": "export { default as N } from './x.js';\n", "x.js": _ES_DEFAULT}))[1]
+        assert _public(out) == {"N": ("x.js", 2, "re-export")}
+
+    @pytest.mark.parametrize("files, found, commonjs", [
+        ({"index.mjs": _ES_DEFAULT, "index.cjs": _CJS_ONE}, ["make", "parse"], True),
+        ({"index.mjs": "export { default } from './index.cjs';\n", "index.cjs": _CJS_ONE}, ["make", "parse"], True),
+        # a file no entry point leads to
+        ({"index.mjs": "", "index.cjs": _CJS_ONE, "es/x.mjs": _ES_DEFAULT}, ["make", "parse"], True),
+        # the CommonJS modules hold no name, or the package has none
+        ({"index.mjs": _ES_DEFAULT, "index.cjs": "require('./side');\n"}, ["default"], False),
+        ({"index.mjs": _ES_DEFAULT}, ["default"], False),
+        # another name beside it, and an `export default`, which every release has read: no CommonJS, as before
+        ({"index.mjs": _ES_DEFAULT + "export const a = 1;\n", "index.cjs": _CJS_ONE}, ["a", "default"], False),
+        ({"index.mjs": "const make = 1;\nexport default make;\n", "index.cjs": _CJS_ONE}, ["default"], False),
+        ({"index.mts": _ES_DEFAULT, "index.cjs": _CJS_ONE}, ["default"], False),
+    ], ids=["list", "re-export", "inner-file", "empty-commonjs", "no-commonjs", "another-name", "export-default", "typescript"])
+    def test_alone_it_gives_way_to_the_names_of_the_commonjs_modules(self, tmp_path, capsys, files, found, commonjs) -> None:
+        """A run without --commonjs then finds no export, so that Test Skill asks once more with it: cytoscape, whose .mjs
+        file passes on the default alone, keeps the names of its .cjs file."""
+        main = next(iter(files))
+        root = _tree(tmp_path, {"package.json": json.dumps({"name": "lib", "exports": {**_BOTH, "import": f"./{main}"}}), **files})
+        for flags, names in (((), [] if commonjs else found), (("--commonjs",), found)):
+            code, out = _full(capsys, root, *flags)
+            assert (code, sorted(_public(out)), out["entry_points"].get("commonjs")) == (
+                0, names, commonjs if flags else None)
+            assert commonjs is False or sorted(e["export_name"] for e in out["exports"]) == names
+            assert out["entry_points"]["unresolved"] == []
+            # what the CommonJS reader left is said of a run that took its names alone
+            assert [w for w in out["warnings"] if "holds no export" in w] == []
+
+
+@needs_ast_grep
+class TestTheWarningOfAnUnnamedDefault:
+    """`export default {...}` has no name to list, unless another file of the same entry point gives the default one."""
+
+    @pytest.mark.parametrize("package, more", [
+        ({"exports": {".": {"types": "./index.d.ts", "default": "./es/index.js"}, "./sub": "./es/index.js"}}, {}),
+        ({"module": "./es/index.js", "types": "./index.d.ts"}, {"es/package.json": '{"type": "module"}'}),
+    ], ids=["a-second-subpath", "a-second-package.json"])
+    def test_not_for_a_file_whose_default_a_typed_one_names(self, tmp_path, capsys, package, more) -> None:
+        out = _full(capsys, _tree(tmp_path, {
+            "package.json": json.dumps({"name": "lib", **package}), **more,
+            "es/index.js": "export default { a: 1 };\nexport const a = 1;\n",
+            "index.d.ts": "declare const lib: { a: number };\nexport default lib;\nexport declare const a: number;\n"}))[1]
+        assert len([e for e in out["entry_points"]["files"] if e["file"] == "es/index.js"]) == 2
+        assert (sorted(_public(out)), out["warnings"]) == (["a", "default"], [])
+
+    @pytest.mark.parametrize("default", [True, False])
+    def test_not_when_the_commonjs_reader_lists_the_default(self, tmp_path, capsys, default) -> None:
+        out = _full(capsys, _tree(tmp_path, {
+            "package.json": json.dumps({"name": "lib", "main": "./index.cjs", "exports": _BOTH}),
+            "index.mjs": "export default function () {}\n",
+            "index.cjs": "module.exports = { a: 1 };\n" + ("module.exports.default = module.exports;\n" if default else "")}),
+            "--commonjs")[1]
+        assert sorted(_public(out)) == (["a", "default"] if default else ["a"])
+        assert any("exports a value with no name of its own" in w for w in out["warnings"]) is not default
+
+
+@needs_ast_grep
+class TestNamesOnlyTheCommonJsFileHolds:
+    """A package's `import` file and its `require` file can differ: the run reads the first and says what the second adds."""
+
+    ES = "export const a = 1;\n"
+
+    def _warned(self, tmp_path, capsys, files: dict[str, str], package: dict | None = None, *flags: str) -> list[str]:
+        out = _full(capsys, _tree(tmp_path, {"package.json": json.dumps({"name": "lib", **(package or {"exports": _BOTH})}), **files}),
+                    *flags)[1]
+        assert sorted(_public(out)) == ["a"]
+        return out["warnings"]
+
+    @pytest.mark.parametrize("flags", [(), ("--commonjs",)], ids=["plain", "commonjs"])
+    @pytest.mark.parametrize("files, package, file", [
+        ({"index.mjs": ES, "index.cjs": "exports.a = 1;\nexports.more = 2;\n"}, None, "index.cjs"),
+        ({"index.mjs": ES, "index.js": "module.exports = { a: 1, more: 2 };\n"},
+         {"main": "./index.js", "module": "./index.mjs"}, "index.js"),
+        ({"index.d.ts": "export declare const a: number;\n", "index.js": "exports.a = 1;\nexports.more = 2;\n"},
+         {"main": "./index.js", "types": "./index.d.ts"}, "index.js"),
+    ], ids=["exports-map", "main-and-module", "types"])
+    def test_are_named_in_a_warning(self, tmp_path, capsys, files, package, file, flags) -> None:
+        assert self._warned(tmp_path, capsys, files, package, *flags) == [
+            f"{file} may export names the ES modules and type declarations of the package do not give, which the public names "
+            "leave out: more; read it by eye"]
+
+    def test_the_first_five_and_how_many_more(self, tmp_path, capsys) -> None:
+        names = "".join(f"exports.n{i} = {i};\n" for i in range(7))
+        assert self._warned(tmp_path, capsys, {"index.mjs": self.ES, "index.cjs": names})[0].endswith(
+            "leave out: n0, n1, n2, n3, n4 and 2 more; read it by eye")
+
+    @pytest.mark.parametrize("files, package", [
+        ({"index.mjs": ES, "index.cjs": "exports.a = 1;\n"}, None),
+        # the whole module is one function, whose name is no name of a list
+        ({"index.mjs": ES, "index.cjs": "module.exports = function make() {};\nmodule.exports.a = 1;\n"}, None),
+        ({"index.mjs": ES, "index.cjs": "exports.a = 1;\n", "sub.cjs": "exports.more = 1;\n"},
+         {"exports": {".": _BOTH, "./sub": "./sub.cjs"}}),
+        ({"index.mjs": ES, "index.cjs": "module.exports = require('./side');\n"}, None),
+    ], ids=["same-names", "one-function", "another-subpath", "nothing-read"])
+    def test_no_warning(self, tmp_path, capsys, files, package) -> None:
+        assert self._warned(tmp_path, capsys, files, package) == []
+
+    def test_not_for_a_file_out_of_scope(self, tmp_path, capsys) -> None:
+        said = self._warned(tmp_path, capsys, {"index.mjs": self.ES, "index.cjs": "exports.more = 1;\n"}, None,
+                            "--exclude", "index.cjs")
+        assert len(said) == 1 and "index.cjs (subpath '.' of package .) is outside the files in scope" in said[0]
 
 
 @needs_ast_grep
@@ -8631,6 +8771,33 @@ class TestPackageName:
         assert (out["version"], out["version_source"], out["manifest_file"], out["rule"],
                 out["package_name"]) == expected
         assert tags == ([str(root)] if expected[0] is None else [])
+
+    @pytest.mark.parametrize(("root_package", "expected"), [
+        ({"version": "3.1.0"}, ("package.json", "root", "3.1.0")),
+        ({"version": "3.1.0", "private": False, "bin": "cli.js"}, ("package.json", "root", "3.1.0")),
+        # no version of its own: a private root, or one that states none SKF can use
+        ({"version": "3.1.0", "private": True}, ("tools/cli/package.json", "bin", "4.0.0")),
+        ({}, ("tools/cli/package.json", "bin", "4.0.0")),
+        ({"version": "0.0.0-development"}, ("tools/cli/package.json", "bin", "4.0.0")),
+        ({"version": 3}, ("tools/cli/package.json", "bin", "4.0.0")),
+        ({"version": "$(id)"}, ("tools/cli/package.json", "bin", "4.0.0")),
+    ], ids=["public", "public-with-bin", "private", "no-version", "placeholder", "no-string", "unusable"])
+    def test_when_no_package_has_the_name_a_public_root_comes_first(self, tmp_path, capsys, tags, root_package, expected):
+        """A script package of the repository, which has a `bin` and a version of its own, named the skill's version."""
+        root = _stage(tmp_path / "repo", {
+            "package.json": json.dumps({"name": "acme", **root_package}),
+            "examples/demo/package.json": '{"name": "demo", "version": "0.0.1", "private": true, "bin": "x.js"}',
+            "tools/cli/package.json": '{"name": "@acme/cli", "version": "4.0.0", "bin": "cli.js"}'})
+        out = self._pick(capsys, root, "typescript", "acme-guide")
+        assert (out["manifest_file"], out["rule"], out["version"]) == expected
+
+    def test_a_private_script_package_never_gives_the_version(self, tmp_path, capsys, tags):
+        """With no public package that has a `bin`, the private root is asked as before."""
+        root = _stage(tmp_path / "repo", {
+            "package.json": '{"name": "acme-repo", "version": "1.1.0", "private": true}',
+            "packages/scripts/package.json": '{"name": "@acme/scripts", "version": "0.0.1", "private": true, "bin": "x.js"}'})
+        out = self._pick(capsys, root, "typescript", "acme")
+        assert (out["manifest_file"], out["rule"], out["version"]) == ("package.json", "root", "1.1.0")
 
     def test_an_unscoped_name_matches_the_scoped_package(self, tmp_path, capsys, tags):
         """A skill named after its package's unscoped name (`foo` for `@acme/foo`) reads that package, never a

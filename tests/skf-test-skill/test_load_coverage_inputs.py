@@ -1507,6 +1507,7 @@ _MAKE = "export default function createFoo(): void {}\n"
     ("foo-bar", {"index.ts": _MAKE}, "createFoo", True),
     ("foo-bar", {"index.js": "function createFoo(a) {}\nexport default createFoo;\n"}, "createFoo", True),
     ("foo-bar", {"index.ts": "function createFoo(): void {}\nexport { createFoo as default };\n"}, "createFoo", True),
+    ("foo-bar", {"index.js": "function createFoo(a) {}\nexport { createFoo as default };\n"}, "createFoo", True),
     ("foo-bar", {"index.ts": "export { default } from './make';\n", "make.ts": _MAKE}, "createFoo", True),
     ("foo-bar", {"index.ts": "export default class Maker { run(): void {} }\n"}, "Maker", True),
     ("foo-bar", {"index.ts": "export { default } from './make';\n", "make.ts": "export default (a: string) => a;\n"},
@@ -1516,7 +1517,7 @@ _MAKE = "export default function createFoo(): void {}\n"
     ("foo-bar", {"index.ts": _MAKE}, "makeIt", False),
     ("foo-bar", {"index.ts": _MAKE, "b.ts": "export default function createB(): void {}\n"}, "createB", True),
     ("foo-bar", {"index.ts": "", "b.ts": _MAKE}, "fooBar", False),
-], ids=["function", "identifier", "list", "re-export", "class", "anonymous", "scoped-package", "public-too", "neither",
+], ids=["function", "identifier", "list", "list-in-a-js-file", "re-export", "class", "anonymous", "scoped-package", "public-too", "neither",
         "two-entry-points", "only-a-subpath"])
 def test_a_default_documented_by_its_import_name_counts(tmp_path, name, files, documented, counted):
     """The runner, the surface and the coverage together: it was missing, and its import name stale."""

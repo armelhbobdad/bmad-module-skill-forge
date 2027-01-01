@@ -242,8 +242,9 @@ caller chooses which manifest names the version, and reads it as
           one whose `name` is <name> or gives it as a skill name
           (skf-skill-inventory.py's _manifest_skill_name), whole or without
           its `@scope/` (`@acme/foo` matches `acme-foo` and `foo`), else
-          one with a `bin` field, else the root one; a tie goes to the
-          shallowest, then to path order
+          the root one when it is not private and states a version SKF can
+          use, else one with a `bin` field that is not private, else the
+          root one; a tie goes to the shallowest, then to path order
 
 The output then also holds `manifest_file`, the file picked (relative to
 --source-root, with `/`), and `rule`: `name`, `bin` or `root`. With no file
@@ -650,7 +651,12 @@ language, and no `errors` item) also reads the CommonJS modules of its
 JS/TS entry points, and `entry_points.commonjs` says whether it did; any
 other run with the flag, and every run without it, is the one the
 recipes and the entry points give, and nothing in it lists a name only a
-CommonJS module exports. Test Skill passes the flag, for a run it would
+CommonJS module exports. It warns of them: each main entry point that is a
+CommonJS module, and no single function or class, is read beside it, and
+the names it alone may hold are named. The default of a .js file's export
+list (`export { f as default }`) counts as no export found while the
+CommonJS modules hold names: a run without the flag then leaves it out.
+Test Skill passes the flag, for a run it would
 stop with no export, and so does the drift sentinel
 (skf-drift-sentinel.py), for two versions one of which gives no public
 name. In a package with no `exports` map the .js
@@ -991,6 +997,7 @@ import argparse
 import ast
 import bisect
 import configparser
+import copy
 import functools
 import hashlib
 import importlib.util
@@ -4232,7 +4239,7 @@ def _js_facts(matches: list[dict], text: str, forms: dict, barrel_ids: set[str])
 
 def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict,
                 barrel_ids: set[str], scan: Callable[[list[str]], dict[str, list[dict]]],
-                surface: _Surface, warnings: list[str]) -> None:
+                surface: _Surface, warnings: list[str]) -> str | None:
     """Add the names the JS/TS entry points export: those each declares,
     re-exports or exports as a namespace, and those its `export *`
     statements pass on through every module they chain to (a default
@@ -4241,7 +4248,7 @@ def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict
     cycle ends the trace); a namespace export makes reachable the names its
     module passes on, traced the same way, and those of the namespaces
     among them. The modules the exports lead to are scanned a level at a
-    time."""
+    time. Returns its warning of a default with no name, if it gave one."""
     entry_files = sorted({e["file"] for e in entries})
     by_file = dict(scan(entry_files))
     cache: dict[str, dict] = {}
@@ -4407,12 +4414,14 @@ def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict
         own = _own_name(root, e["package"]) if e["subpath"] == "." and (e["package"], ".") in named else ""
         if re.fullmatch(_CJS_NAME, own):
             e.update(one_export="default", other_names=[own])
-    unnamed = [(entry, line) for entry in entry_files if subpaths[entry] - named
+    unnamed = [(entry, line) for entry in entry_files if not subpaths[entry] & named
                and (line := _unnamed_default(_read_text(root, entry) or ""))]
+    message = None
     if unnamed:
         more = f" (the first of {len(unnamed)} such entry points)" if len(unnamed) > 1 else ""
-        warnings.append(f"{unnamed[0][0]} line {unnamed[0][1]}: `export default` exports a value with no name of its "
-                        f"own{more}, which the public names leave out: read it by eye")
+        message = (f"{unnamed[0][0]} line {unnamed[0][1]}: `export default` exports a value with no name of its "
+                   f"own{more}, which the public names leave out: read it by eye")
+        warnings.append(message)
     for entry in entry_files:
         for source, _ in facts(entry)["stars"]:
             start = target(source, entry)
@@ -4425,6 +4434,7 @@ def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict
                 for inner, _ in facts(module)["stars"]:
                     if target(inner, module) is None:
                         surface.unresolve(entry, "*", inner, module)
+    return message
 
 
 # --------------------------------------------------------------------------
@@ -6738,24 +6748,58 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
                 scanned.setdefault(m["file"], []).append(m)
             return {f: scanned.get(f, []) for f in files}
 
+        unnamed = None
         if js_entries:
-            _js_surface(root, js_entries, tree_set, forms, barrel_ids, scan_barrels, surfaces["javascript"], warnings)
+            unnamed = _js_surface(root, js_entries, tree_set, forms, barrel_ids, scan_barrels, surfaces["javascript"], warnings)
         _py_surface(root, py_entries, tree_set, surfaces["python"], warnings)
         _rust_surface(root, rust_entries, tree_set, surfaces["rust"], warnings)
 
-        # CommonJS fills a gap, it never changes a surface: it is read only when nothing else gave an export.
+        # CommonJS fills a gap, it never changes a surface: it is read only when nothing else gave an export. The default
+        # of a .js file's export list is no such export when the CommonJS modules hold names: without --commonjs the run
+        # then finds none, so that Test Skill asks once more with it.
         commonjs: list[dict] = []
-        if args.commonjs and not (exports or errors or any(s.names for s in surfaces.values())):
-            commonjs = _cjs_entries(root, facts)
+        js = surfaces["javascript"]
+
+        def listed(name: str, language: str | None, file: str) -> bool:
+            """Whether `name`, found in `file`, is the default of a .js file's export list, not its `export default`."""
+            return (name, language) == ("default", "javascript") and not _unnamed_default(_read_text(root, file) or "")
+
+        if not errors and (args.commonjs or exports or js.names) and all(
+                listed(e["export_name"], e["language"], e["source_file"]) for e in exports) and all(
+                listed(name, _file_language(info["entry"]), info["entry"]) for s in surfaces.values()
+                for name, info in s.names.items()):
+            modules, default, said = _cjs_entries(root, facts), js.names, []
+            given = surfaces["javascript"] = copy.deepcopy(js)
+            given.names = {}
 
             def scan_commonjs(files: list[str], names: list[str]) -> list[dict]:
                 langs = sorted({_file_language(f) for f in files})
                 return _scan(exe, root, folder, [r for lang in langs for r in _cjs_rules(lang, names)], files,
                              errors, clock)
 
-            exports = _cjs_surface(root, commonjs, tree_set, surfaces["javascript"], in_scope_set, scan_commonjs,
-                                   warnings)
-            entries = commonjs + [e for e in entries if e not in js_entries]
+            found = _cjs_surface(root, modules, tree_set, given, in_scope_set, scan_commonjs, said)
+            if args.commonjs and (given.names or not default):
+                commonjs, exports, entries = modules, found, modules + [e for e in entries if e not in js_entries]
+                warnings += said
+                if unnamed and any("default" in (info["name"], info["local"]) for info in (
+                        *given.names.values(), *(o for rows in given.others.values() for o in rows))):
+                    warnings.remove(unnamed)
+            else:
+                surfaces["javascript"] = js
+                if given.names:
+                    exports, js.names = [], {}
+        elif js.names:
+            # A main entry point that is a CommonJS module can hold names the ES modules or the .d.ts files do not give.
+            for entry in _cjs_entries(root, facts):
+                if entry["subpath"] != "." or not entry["in_scope"] or _JS_DECLARATION_FILE_RE.search(entry["file"]):
+                    continue
+                read, beside = dict(entry), _Surface("javascript")
+                _cjs_surface(root, [read], tree_set, beside, set(), lambda files, names: [], [])
+                more = sorted(beside.names.keys() - js.names.keys())
+                if more and "one_export" not in read:  # a function or class that is the whole module is no list of names
+                    warnings.append(f"{entry['file']} may export names the ES modules and type declarations of the package "
+                                    f"do not give, which the public names leave out: {', '.join(more[:5])}"
+                                    f"{f' and {len(more) - 5} more' if len(more) > 5 else ''}; read it by eye")
 
     for record in exports:
         if record["from"] and not record["from_file"] and record["language"] in JS_FAMILY:
@@ -7349,7 +7393,8 @@ def _build_parser() -> argparse.ArgumentParser:
                        help="with --resolve-version and --source-root, in place of --manifest-file: pick the "
                             "version file under --source-root (Python pyproject.toml, setup.py, setup.cfg; Rust "
                             "Cargo.toml; JS/TS the package.json named NAME, whole or without its @scope/, as given "
-                            "or as a skill name, else one with a bin field, else the root one) and report it as "
+                            "or as a skill name, else the root one when it is public and states a version, else a "
+                            "public one with a bin field, else the root one) and report it as "
                             "manifest_file, with the rule that chose it")
     quick.add_argument("--repo", metavar="OWNER/REPO",
                        help="with --follow: fetch each module from this GitHub repository into --source-root "
@@ -7804,15 +7849,13 @@ def _release_tag(args: argparse.Namespace, warnings: list[str]) -> tuple[str, st
 PY_VERSION_FILES = ("pyproject.toml", "setup.py", "setup.cfg")
 
 
-def _package_json_facts(path: Path) -> tuple[object, object]:
-    """(name, bin) of a package.json, both None when it is not a JSON object."""
+def _package_json(path: Path) -> dict:
+    """The object a package.json holds, {} when it holds none."""
     try:
         data = json.loads(path.read_bytes().decode("utf-8-sig"))
     except (OSError, UnicodeDecodeError, ValueError):
-        return None, None
-    if not isinstance(data, dict):
-        return None, None
-    return data.get("name"), data.get("bin")
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def select_version_file(language: str, root: Path, package_name: str) -> tuple[str | None, str | None]:
@@ -7822,9 +7865,11 @@ def select_version_file(language: str, root: Path, package_name: str) -> tuple[s
     Rust: the root Cargo.toml; JavaScript or TypeScript: among the
     package.json files find_manifests lists, the one whose `name` is
     `package_name` or gives it as a skill name, whole or without its
-    `@scope/` (`@acme/foo` matches `acme-foo` and `foo`), else one with a
-    `bin` field, else the root one, the shallowest then the first by path
-    winning a tie. Raises QuickInputError."""
+    `@scope/` (`@acme/foo` matches `acme-foo` and `foo`), else the root one
+    when it is not private and states a version SKF can use, else one with a
+    `bin` field that is not private (a repository's private script package
+    has a version of its own), else the root one, the shallowest then the
+    first by path winning a tie. Raises QuickInputError."""
     language = language.lower()
     if language == "python":
         return next(((name, "root") for name in PY_VERSION_FILES if (root / name).is_file()), (None, None))
@@ -7848,19 +7893,17 @@ def select_version_file(language: str, root: Path, package_name: str) -> tuple[s
             forms |= {bare, skill_name(bare)}
         return forms - {""}
 
-    named: list[str] = []
-    with_bin: list[str] = []
-    for rel in packages:
-        name, bin_field = _package_json_facts(root / rel)
-        if isinstance(name, str) and name.strip() and package_name in names(name.strip()):
-            named.append(rel)
-        elif bin_field:
-            with_bin.append(rel)
-    if named:
-        return named[0], "name"
-    if with_bin:
-        return with_bin[0], "bin"
-    return ("package.json", "root") if "package.json" in packages else (None, None)
+    facts = {rel: _package_json(root / rel) for rel in packages}
+    for rel, data in facts.items():
+        if isinstance(data.get("name"), str) and package_name in names(data["name"].strip()):
+            return rel, "name"
+    at_root = facts.get("package.json", {})
+    if at_root.get("private") or _unusable_version(at_root.get("version")) or _literal_version(
+            at_root.get("version"), []) is None:
+        for rel, data in facts.items():
+            if data.get("bin") and not data.get("private"):
+                return rel, "bin"
+    return ("package.json", "root") if "package.json" in facts else (None, None)
 
 
 def resolve_version(args: argparse.Namespace, result: dict, payload: dict) -> None:
