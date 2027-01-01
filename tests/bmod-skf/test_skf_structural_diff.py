@@ -1414,6 +1414,183 @@ class TestPublicSurface:
         assert r["summary"]["not_public"] == 2 and r["added"] == []
 
 
+def _audited(baseline, current, at_commit=("held.py",), **options):
+    """The diff of an audit's snapshot read at the baseline's own commit, which holds these files."""
+    return diff_inventories(baseline, current, at_commit=set(at_commit), **options)
+
+
+class TestExportsTheBaselineDoesNotRecord:
+    """skf-extraction-snapshot.py build marks `exported_at_commit: true` on an export the map does not hold when the
+    source read is the map's own commit: such a leftover goes to not_recorded[], never added[]."""
+
+    def test_an_unpaired_marked_export_is_not_recorded_not_added(self):
+        r = _audited([_prov_entry()], [
+            _snap_export(), _snap_export(name="old", file="a.py", line=3, exported_at_commit=True),
+            _snap_export(name="fresh", file="a.py", line=9)])
+        assert [a["name"] for a in r["added"]] == ["fresh"]
+        assert [(n["name"], n["file"], n["line"]) for n in r["not_recorded"]] == [("old", "a.py", 3)]
+        assert (r["summary"]["added"], r["summary"]["not_recorded"], r["summary"]["unchanged"]) == (1, 1, 1)
+        # the item is the normalized record added[] holds, without the mark the list itself says
+        assert set(r["not_recorded"][0]) == set(r["added"][0])
+
+    @pytest.mark.parametrize("mark", [False, None, "true", 1], ids=repr)
+    def test_only_true_is_a_mark(self, mark):
+        r = _audited([], [_snap_export(exported_at_commit=mark)])
+        assert [a["name"] for a in r["added"]] == ["search"] and r["not_recorded"] == []
+
+    @pytest.mark.parametrize("line", [27, 31], ids=["unchanged", "changed"])
+    def test_a_marked_export_the_baseline_holds_is_compared(self, line):
+        r = _audited([_prov_entry()], [_snap_export(line=line, exported_at_commit=True)])
+        assert r["added"] == r["not_recorded"] == r["removed"] == []
+        assert (r["summary"]["unchanged"], r["summary"]["changed"]) == ((1, 0) if line == 27 else (0, 1))
+
+    def test_a_move_onto_a_marked_export_is_a_move(self):
+        r = _audited([_prov_entry()], [_snap_export(file="cognee/impl.py", exported_at_commit=True)])
+        assert [m["current_file"] for m in r["moved"]] == ["cognee/impl.py"]
+        assert r["added"] == r["not_recorded"] == r["removed"] == []
+
+    def test_an_ambiguous_name_of_a_file_the_commit_does_not_hold_stays_in_added(self):
+        base = [_route("GET", "routes/a.ts", 1), _route("GET", "routes/b.ts", 1)]
+        r = _audited(base, [_route("GET", "gen/c.ts", 1, public=False)])
+        assert [a["name"] for a in r["ambiguous_names"]] == ["GET"]
+        assert [a["file"] for a in r["added"]] == ["gen/c.ts"] and r["not_recorded"] == r["not_public"] == []
+
+    def test_one_off_the_public_surface_is_listed_as_that(self):
+        r = _audited([], [_snap_export(public=False, exported_at_commit=True)])
+        assert (len(r["not_public"]), r["not_recorded"], r["added"]) == (1, [], [])
+
+    def test_it_is_tagged_and_summed_by_library(self):
+        base = [_prov_entry(source_library="lib-a")]
+        curr = [_snap_export(source_library="lib-a"),
+                _snap_export(name="old", file="a/x.py", source_library="lib-a", exported_at_commit=True),
+                _snap_export(name="old", file="b/x.py", source_library="lib-b", exported_at_commit=True)]
+        r = _audited(base, curr, group_by="source_library")
+        assert [(n["source_library"], n["name"]) for n in r["not_recorded"]] == [("lib-a", "old"), ("lib-b", "old")]
+        assert {g["source_library"]: g["summary"]["not_recorded"] for g in r["groups"]} == {"lib-a": 1, "lib-b": 1}
+        assert r["summary"]["not_recorded"] == 2 and r["added"] == []
+
+    def test_it_is_no_difference_for_the_exit_code(self, tmp_path):
+        base = _write(tmp_path / "b.json", {"entries": [_prov_entry()]})
+        curr = _write(tmp_path / "c.json", {"files_at_map_commit": ["a.py"], "exports": [
+            _snap_export(), _snap_export(name="old", file="a.py", exported_at_commit=True)]})
+        res = _run([str(base), str(curr)])
+        assert res.returncode == 0, res.stdout
+        assert json.loads(res.stdout)["summary"]["not_recorded"] == 1
+
+
+class TestReadAtTheBaselinesOwnCommit:
+    """skf-extraction-snapshot.py build lists the files that are what the baseline's commit holds: no row of theirs is
+    drift. Each stands in read_differently[] with the list it would have been in."""
+
+    BASE = [_prov_entry(export_name=name, export_type=kind, source_file=file, source_line=line)
+            for name, kind, file, line in (("gone", "function", "a.py", 1), ("kept", "type", "a.py", 5),
+                                           ("went", "function", "a.py", 9), ("same", "function", "a.py", 12))]
+    CURRENT = [_snap_export(name=name, type=kind, file=file, line=line)
+               for name, kind, file, line in (("kept", "interface", "a.py", 6), ("went", "class", "b.py", 2),
+                                              ("same", "function", "a.py", 12))]
+
+    def test_each_row_stands_apart_as_what_it_is(self):
+        r, plain = _audited(self.BASE, self.CURRENT, {"a.py", "b.py"}), diff_inventories(self.BASE, self.CURRENT)
+        assert r["removed"] == r["changed"] == r["moved"] == r["added"] == []
+        assert [(row["read_as"], row["name"], row.get("field")) for row in r["read_differently"]] == [
+            ("removed", "gone", None), ("changed", "kept", "type"), ("changed", "kept", "line"),
+            ("moved", "went", None), ("changed", "went", "type")]
+        for kind in ("removed", "changed", "moved"):  # nothing of a row is lost, and each says the map's type
+            added = {"read_as", "type"} if kind != "removed" else {"read_as"}
+            assert [{k: v for k, v in row.items() if k not in added} for row in r["read_differently"]
+                    if row["read_as"] == kind] == plain[kind] != []
+        types = {entry["export_name"]: entry["export_type"] for entry in self.BASE}
+        assert all(row["type"] == types[row["name"]] for row in r["read_differently"])
+        # the summary counts exports, as it does for changed
+        counts = r["summary"]
+        assert (counts["removed"], counts["changed"], counts["moved"]) == (0, 0, 0)
+        assert (counts["read_differently"], counts["unchanged"], r["unchanged_count"]) == (3, 1, 1)
+
+    @pytest.mark.parametrize("files, apart, drift", [
+        ({"a.py"}, ["gone", "kept"], ["went"]), ({"b.py"}, [], ["gone", "kept", "went"]),
+        (set(), [], ["gone", "kept", "went"])], ids=["not the one it moved to", "not the one it moved from", "none"])
+    def test_a_row_of_any_other_file_stays_drift(self, files, apart, drift):
+        r = _audited(self.BASE, self.CURRENT, files)
+        assert sorted({row["name"] for row in r.get("read_differently", [])}) == apart
+        assert sorted({row["name"] for kind in ("removed", "changed", "moved") for row in r[kind]}) == drift
+        plain = diff_inventories(self.BASE, self.CURRENT)
+        assert r["moved"] == plain["moved"]
+        assert r["changed"] == [row for row in plain["changed"] if row["name"] in drift]
+        assert r["summary"]["changed"] == len({row["name"] for row in r["changed"]})
+
+    def test_a_move_that_changes_nothing_else_stands_apart_too(self):
+        base = [_prov_entry(export_name="went", source_file="a.py", source_line=9)]
+        r = _audited(base, [_snap_export(name="went", file="b.py", line=2)], {"a.py", "b.py"})
+        assert r["changed"] == r["moved"] == []
+        assert [(row["read_as"], row["name"]) for row in r["read_differently"]] == [("moved", "went")]
+
+    def test_an_entry_that_names_no_file_is_held_by_the_commit_as_a_whole(self):
+        base = [*self.BASE, _prov_entry(export_name="nowhere", source_file=None, source_line=None)]
+        for files, apart in (({"a.py", "b.py"}, True), (set(), False)):
+            r = _audited(base, self.CURRENT, files)
+            assert ("nowhere" in [row["name"] for row in r.get("read_differently", [])]) is apart
+            assert ("nowhere" in [row["name"] for row in r["removed"]]) is not apart
+
+    def test_a_name_on_both_sides_is_no_move_to_judge(self):
+        base = [_route("GET", "a.ts", 1), _route("GET", "b.ts", 1), _route("PUT", "a.ts", 1), _route("PUT", "b.ts", 1)]
+        current = [_route("GET", "c.ts", 1, exported_at_commit=True), _route("PUT", "c.ts", 9, public=False)]
+        r = _audited(base, current, {"a.ts", "b.ts", "c.ts"})
+        assert [a["name"] for a in r["ambiguous_names"]] == ["GET", "PUT"]  # still listed, for the reader
+        assert r["added"] == r["removed"] == []
+        assert [n["name"] for n in r["not_recorded"]] == ["GET"] and [n["name"] for n in r["not_public"]] == ["PUT"]
+        assert r["summary"]["read_differently"] == 4
+
+    def test_it_is_tagged_and_summed_by_library(self):
+        base = [_prov_entry(source_library=lib) for lib in ("lib-a", "lib-b")]
+        file = base[0]["source_file"]
+        r = _audited(base, [_snap_export(source_library="lib-a"), _snap_export(source_library="lib-b", line=1)], {file},
+                     group_by="source_library")
+        assert [(row["source_library"], row["read_as"]) for row in r["read_differently"]] == [("lib-b", "changed")]
+        assert {g["source_library"]: g["summary"]["read_differently"] for g in r["groups"]} == {"lib-a": 0, "lib-b": 1}
+        assert r["summary"]["read_differently"] == 1
+
+    def test_the_command_reads_the_list_and_finds_no_difference(self, tmp_path):
+        base = _write(tmp_path / "b.json", {"entries": self.BASE})
+        curr = _write(tmp_path / "c.json", {"exports": self.CURRENT, "files_at_map_commit": ["./a.py", "b.py", None, 1]})
+        res = _run([str(base), str(curr)])
+        assert res.returncode == 0, res.stdout
+        assert json.loads(res.stdout)["summary"]["read_differently"] == 3
+
+    @pytest.mark.parametrize("value", [None, True, "a.py", {"a.py": 1}], ids=repr)
+    def test_only_a_list_says_which_commit_was_read(self, value):
+        assert mod.at_commit_from_data({"exports": [], "files_at_map_commit": value}) == set()
+        assert mod.at_commit_from_data([]) == set()
+
+    def test_any_other_caller_gets_the_same_bytes_as_before(self, tmp_path):
+        """Update Skill's slice and the drift sentinel compare a runner's inventory, which says nothing of a commit:
+        neither list comes, and not even a mark counts."""
+        base = _write(tmp_path / "b.json", {"entries": [
+            {"export_name": n, "export_type": k, "source_file": "a.py", "source_line": at, "confidence": "T1"}
+            for n, k, at in (("gone", "function", 1), ("kept", "type", 5), ("went", "function", 9))]})
+        curr = _write(tmp_path / "c.json", {"status": "ok", "files": ["a.py", "b.py"], "exports": [
+            {"export_name": n, "export_type": k, "source_file": f, "source_line": at, "confidence": "T1", **mark}
+            for n, k, f, at, mark in (("kept", "interface", "a.py", 6, {}), ("went", "function", "b.py", 2, {}),
+                                      ("new", "function", "b.py", 7, {"exported_at_commit": True}))]})
+        shape = {"signature": None, "params": None, "return_type": None}
+        labels = {"confidence": "T1", "extraction_method": None}
+        res = _run([str(base), str(curr)])
+        assert res.stdout == json.dumps({
+            "summary": {"added": 1, "removed": 1, "changed": 1, "moved": 1, "unchanged": 1, "label_changes": 0,
+                        "ambiguous_names": 0, "signature_unverified": 0, "not_public": 0, "no_source_file": 0,
+                        "folded_variants": 0},
+            "added": [{"name": "new", "type": "function", **shape, "file": "b.py", "line": 7, **labels}],
+            "removed": [{"name": "gone", "type": "function", **shape, "file": "a.py", "line": 1, **labels}],
+            "changed": [{"name": "kept", "field": field, "baseline_value": then, "current_value": now, "file": "a.py",
+                         "line": 6, "confidence": "T1"} for field, then, now in (("type", "type", "interface"),
+                                                                                 ("line", 5, 6))],
+            "moved": [{"name": "went", "previous_file": "a.py", "current_file": "b.py", "previous_line": 9, "line": 2,
+                       "confidence": "T1"}],
+            "ambiguous_names": [], "label_changes": [], "signature_unverified": [], "not_public": [],
+            "no_source_file": [], "folded_variants": [], "unchanged_count": 1, "applied_transforms": [],
+        }, indent=2) + "\n"
+        assert res.returncode == 1
+
+
 class TestCurrentExtra:
     """--current-extra adds to a recipe runner's records what the recipes do not record (update-skill Category B)."""
 
