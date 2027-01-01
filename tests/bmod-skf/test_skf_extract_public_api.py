@@ -5911,6 +5911,31 @@ class TestADefaultInAnExportList:
         assert status == "barrel" or not [e for e in out["entry_points"]["files"] if "one_export" in e or "other_names" in e]
 
     @pytest.mark.parametrize("flags", [(), ("--commonjs",)], ids=["plain", "commonjs"])
+    @pytest.mark.parametrize("files, scope, names, count", [
+        ({"src/core.js": "export default function make() {}\n"}, [], ["h", "make"], 2),
+        ({"index.js": "export { default } from './src/all.js';\n", "src/all.js": "import * as all from './core.js';\nexport { all as default };\n",
+          "src/core.js": "export default function make() {}\n"}, [], ["h", "make"], 2),
+        ({"src/core.js": "exports.run = function () {};\n"}, [], ["h"], 1),
+        # its one name is in a file out of scope
+        ({"src/core.js": "export * from './deep.js';\n", "src/deep.js": "export function a() {}\n"},
+         ["index.js", "src/core.js", "src/u.js"], ["h"], 1),
+        # a name in scope, or one of another library, which every brief counts
+        ({"src/core.js": "export * from './deep.js';\n", "src/deep.js": "export function a() {}\n"}, [], ["default"], 1),
+        ({"src/core.js": "export * from './deep.js';\nexport const b = 1;\n", "src/deep.js": "export function a() {}\n"},
+         ["index.js", "src/core.js", "src/u.js"], ["default"], 1),
+        ({"src/core.js": "export { a } from 'elsewhere';\n"}, [], ["default"], 0),
+    ], ids=["a-default-only", "passed-on", "a-commonjs-file", "out-of-scope", "in-scope", "one-in-scope", "elsewhere"])
+    def test_a_whole_module_with_no_name_to_count_hides_no_export(self, tmp_path, capsys, files, scope, names, count,
+                                                                  flags) -> None:
+        """`import * as all` of a module with no named export: as the one name of the entry points it left none to count."""
+        code, out = _full(capsys, _tree(tmp_path, {
+            "package.json": '{"name": "lib", "main": "./index.js"}', "src/u.js": "export function h() {}\n",
+            "index.js": "import * as all from './src/core.js';\nexport { all as default };\n", **files}),
+            *(x for g in scope for x in ("--include", g)), *flags)
+        assert (code, sorted(_public(out)), out["counts"]["effective_denominator"]) == (0, names, count)
+        assert [e["export_name"] for e in out["exports"] if e["export_name"] == "default"] == (["default"] if names == ["default"] else [])
+
+    @pytest.mark.parametrize("flags", [(), ("--commonjs",)], ids=["plain", "commonjs"])
     @pytest.mark.parametrize("module", [_ES_DEFAULT, "export { default } from './src/core.js';\n"], ids=["its-own", "passed-on"])
     def test_the_one_a_type_declaration_in_scope_gives_stays(self, tmp_path, capsys, module, flags) -> None:
         """The module comes first in path order and is out of scope; every release has read the declaration's."""

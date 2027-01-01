@@ -6801,11 +6801,15 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
                 entry.pop("one_export", None), entry.pop("other_names", None)
             return bare()
 
+        def counts(info: dict) -> bool:
+            """Whether a default leaves a name to count: its two files are in scope, and a name of a whole module too."""
+            return {info["entry"], info["file"] or info["entry"]} <= in_scope_set and (not _has_members(info) or any(
+                member["file"] is None or member["file"] in in_scope_set for member in info["members"]))
+
         # A skill of a part of a library: a brief that leaves out the file which gives such a default, or lists it, has
-        # the other exports in scope counted, as when no entry point gives a name. A file list names what a skill cites:
-        # it keeps its records.
-        if js.names and all(listed(info["name"], _file_language(info["entry"]), info["entry"])
-                            and not {info["entry"], info["file"] or info["entry"]} <= in_scope_set
+        # the other exports in scope counted, as when no entry point gives a name. So has a default that is a whole
+        # module with no name to count. A file list names what a skill cites: it keeps its records.
+        if js.names and all(listed(info["name"], _file_language(info["entry"]), info["entry"]) and not counts(info)
                             for info in (*js.names.values(), *(other for rows in js.others.values() for other in rows))):
             js = surfaces["javascript"] = give_way()
             if not args.files_from:
