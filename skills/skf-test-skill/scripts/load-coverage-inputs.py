@@ -596,7 +596,8 @@ is there alone, and only for a `default` the surface counts: the name its file
 gives it and the package's own, less each name another export has.
 reconcile-coverage.py and score-signatures.py count another name
 as the name the source gives the value, and a documented `method` as the
-export only when `members` has it; read-command-surface.py select stops a
+export only when `members` has it; verify-declared-numerator.py finds a
+declared `default` under one; read-command-surface.py select stops a
 run whose names, counted so, and the skill's disagree.
 `extraction.unread` lists the files nobody can
 read (a `missing` or `unreadable` file issue); a `no-recipes` file, such as

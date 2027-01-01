@@ -1545,6 +1545,50 @@ def test_a_default_documented_by_its_import_name_counts(tmp_path, name, files, d
 
 
 @pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+@pytest.mark.parametrize("main, text", [
+    ("index.ts", _MAKE + _OTHER), ("index.ts", "function createFoo(): void {}\nexport { createFoo as default };\n" + _OTHER),
+    ("index.js", "function createFoo() {}\nexport default createFoo;\nexport function other() {}\n"),
+], ids=["ts", "ts-list", "js"])
+def test_a_default_documented_by_its_import_name_counts_against_a_stored_count(tmp_path, main, text):
+    """The whole of §2 to §2c: the numerator check called the `createFoo` the coverage counts absent, a High gap."""
+    source, run, skill = tmp_path / "src", tmp_path / "run", tmp_path / "skill"
+    _write(source / "package.json", json.dumps({"name": "foo-bar", "main": f"./{main}"}))
+    _write(source / main, text)
+    run.mkdir()
+    extraction, surface, inputs = run / "extract-full.json", run / "surface.json", run / "coverage-inputs.json"
+    numerator, inventory = run / "numerator.json", run / "inventory.json"
+    proc = subprocess.run([sys.executable, str(EXTRACTOR), "--mode", "full", "--source-root", str(source), "--head-cap", "0",
+                           "--output", str(extraction)], capture_output=True, text=True)
+    if proc.returncode == 3:
+        pytest.skip("the extractor found no ast-grep it can run")
+    assert proc.returncode == 0, proc.stderr
+    meta = _write(skill / "metadata.json", {"skill_type": "single", "scope_type": "specific-modules", "exports": [
+        "default", "other"], "stats": {"exports_documented": 2, "effective_denominator": 2}})
+    for args in (("surface", "--extraction", str(extraction), "--metadata", str(meta), "--output", str(surface)),
+                 ("metadata", "--metadata", str(meta), "--output", str(inputs))):
+        proc = _run(*args)
+        assert proc.returncode == 0, proc.stderr
+    assert json.loads(inputs.read_text(encoding="utf-8"))["inflationSignature"] is True
+
+    def count(documented: str, kind: str = "function") -> tuple:
+        _write(skill / "SKILL.md", f"`other()` is one. `{documented}()` is another.\n")
+        _write(inventory, {"exports": [{"name": "other", "kind": "function"}, {"name": documented, "kind": kind}]})
+        for args in (
+                [str(NUMERATOR), "--inputs", str(inputs), "--skill-dir", str(skill), "--surface", str(surface),
+                 "--inventory", str(inventory), "--output", str(numerator)],
+                [str(SCRIPT.with_name("reconcile-coverage.py")), "--denominator-source", "scalar", "--coverage-inputs",
+                 str(inputs), "--inventory", str(inventory), "--surface", str(surface), "--surface-set", "all",
+                 "--skill-dir", str(skill), "--verified", str(numerator)]):
+            proc = subprocess.run([sys.executable, *args], capture_output=True, text=True, encoding="utf-8")
+            assert proc.returncode == 0, proc.stdout + proc.stderr
+        gaps = gap_ledger.from_numerator(json.loads(numerator.read_text(encoding="utf-8")), "skill/metadata.json")
+        return json.loads(proc.stdout)["documented"], [gap["category"] for gap in gaps]
+    assert [count(name) for name in ("createFoo", "fooBar", "default")] == [(2, [])] * 3
+    padded = (1, ["numerator-inflation"])
+    assert [count("makeIt"), count("other"), count("fooBar", "command")] == [padded] * 3
+
+
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 @pytest.mark.parametrize("exclude, names", [
     ([], ["createA", "createB", "fooBar", "theOther"]), (["packages/b/**"], ["createA", "fooBar"]),
     (["packages/b/index.ts"], ["createA", "fooBar"]),  # the package is still read, and its entry point is named

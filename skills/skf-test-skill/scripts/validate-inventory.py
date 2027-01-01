@@ -581,11 +581,15 @@ def counted_names(exports, other_names=None, members=(), held=()):
     whose `owner` is one of them is that module's export when `members`, its `extraction.members`, has it
     (`micromatch.isMatch`), so none its file shows on its instances in a form the runner reads, and `held`, the
     surface's names, holds it. A member the instances inherit or get in another way is not seen and counts.
+    `members` is None for names read from ES modules: there a `command` or `tool`, which documents no export
+    (INTERFACE_KINDS), stands for its own name alone.
 
     >>> counted_names([{"name": "split2"}, {"name": "on", "kind": "method", "owner": "split2"}, {"name": ["x"]}, "y",
     ...                {"name": "end", "kind": "method", "owner": "split2"}], {"split": ["split2"]}, ["split2.on"],
     ...               {"split", "on", "end"})
     {'split2': 'split', 'on': 'on'}
+    >>> counted_names([{"name": "json5", "kind": "command"}, {"name": "parse"}], {"default": ["json5"]}, None)
+    {'json5': 'json5', 'parse': 'parse'}
     """
     value = {name: source for source, others in (other_names or {}).items() for name in (source, *others)}
     names = {}
@@ -593,8 +597,10 @@ def counted_names(exports, other_names=None, members=(), held=()):
         name, owner = (entry.get("name"), entry.get("owner")) if isinstance(entry, dict) else (None, None)
         if not isinstance(name, str) or not name:
             continue
-        if entry.get("kind") != "method" or (isinstance(owner, str) and owner in value and f"{owner}.{name}" in members
-                                             and value.get(name, name) in held):
+        if members is None and entry.get("kind") in INTERFACE_KINDS:
+            names.setdefault(name, name)
+        elif entry.get("kind") != "method" or (isinstance(owner, str) and owner in value and f"{owner}.{name}" in (
+                members or ()) and value.get(name, name) in held):
             names[name] = value.get(name, name)
     return names
 
