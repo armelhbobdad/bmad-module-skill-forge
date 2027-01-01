@@ -5830,6 +5830,21 @@ class TestADefaultInAnExportList:
             assert [w for w in out["warnings"] if "holds no export" in w] == []
 
 
+    @pytest.mark.parametrize("flags, names", [((), []), (("--commonjs",), ["make", "parse", "x", "y"])],
+                             ids=["plain", "commonjs"])
+    def test_the_default_it_gave_way_with_leaves_nothing_behind(self, tmp_path, capsys, flags, names) -> None:
+        """Each subpath of @babel/runtime lists a default: those of the other subpaths counted as one name more."""
+        code, out = _full(capsys, _tree(tmp_path, {
+            "package.json": json.dumps({"name": "lib", "exports": {
+                ".": _BOTH, **{f"./{n}": {"import": f"./{n}.mjs", "require": f"./{n}.cjs"} for n in "xy"}}}),
+            "index.mjs": "export { default } from 'elsewhere';\n", "index.cjs": _CJS_ONE,
+            **{f"{n}.mjs": f"const {n} = 1;\nexport {{ {n} as default }};\n" for n in "xy"},
+            **{f"{n}.cjs": f"exports.{n} = 1;\n" for n in "xy"}}), *flags)
+        assert (code, sorted(_public(out)), out["counts"]["effective_denominator"]) == (0, names, len(names))
+        assert "default" not in {row["name"] for row in out["entry_point_diff"]["other_definitions"]}
+        assert "default" not in {entry.get("one_export") for entry in out["entry_points"]["files"]}
+        assert out["entry_points"]["unresolved"] == []
+
     @pytest.mark.parametrize("more, names", [
         ({}, ["default"]),
         ({"lib/old.cjs": _CJS_ONE}, ["default"]),
@@ -5878,10 +5893,11 @@ class TestNamesOnlyTheCommonJsFileHolds:
 
     ES = "export const a = 1;\n"
 
-    def _warned(self, tmp_path, capsys, files: dict[str, str], package: dict | None = None, *flags: str) -> list[str]:
+    def _warned(self, tmp_path, capsys, files: dict[str, str], package: dict | None = None, *flags: str,
+                names: tuple[str, ...] = ("a",)) -> list[str]:
         out = _full(capsys, _tree(tmp_path, {"package.json": json.dumps({"name": "lib", **(package or {"exports": _BOTH})}), **files}),
                     *flags)[1]
-        assert sorted(_public(out)) == ["a"]
+        assert sorted(_public(out)) == [*names]
         return out["warnings"]
 
     @pytest.mark.parametrize("flags", [(), ("--commonjs",)], ids=["plain", "commonjs"])
@@ -5891,11 +5907,19 @@ class TestNamesOnlyTheCommonJsFileHolds:
          {"main": "./index.js", "module": "./index.mjs"}, "index.js"),
         ({"index.d.ts": "export declare const a: number;\n", "index.js": "exports.a = 1;\nexports.more = 2;\n"},
          {"main": "./index.js", "types": "./index.d.ts"}, "index.js"),
-    ], ids=["exports-map", "main-and-module", "types"])
+        ({"index.mjs": ES, "index.cjs": "exports.a = 1;\nexports.more = function () {};\nexports.default = exports.more;\n"},
+         None, "index.cjs"),
+    ], ids=["exports-map", "main-and-module", "types", "a-default-beside-it"])
     def test_are_named_in_a_warning(self, tmp_path, capsys, files, package, file, flags) -> None:
         assert self._warned(tmp_path, capsys, files, package, *flags) == [
             f"{file} may export names the ES modules and type declarations of the package do not give, which the public names "
             "leave out: more; read it by eye"]
+
+    @pytest.mark.parametrize("default", ["export default function make() {}\n", "const make = 1;\nexport { make as default };\n"])
+    def test_are_named_beside_a_default_too(self, tmp_path, capsys, default) -> None:
+        said = self._warned(tmp_path, capsys, {"index.mjs": self.ES + default,
+                                               "index.cjs": "exports.a = 1;\nexports.more = 2;\n"}, names=("a", "default"))
+        assert len(said) == 1 and "which the public names leave out: more; read" in said[0]
 
     def test_the_first_five_and_how_many_more(self, tmp_path, capsys) -> None:
         names = "".join(f"exports.n{i} = {i};\n" for i in range(7))
@@ -5909,7 +5933,8 @@ class TestNamesOnlyTheCommonJsFileHolds:
         ({"index.mjs": ES, "index.cjs": "exports.a = 1;\n", "sub.cjs": "exports.more = 1;\n"},
          {"exports": {".": _BOTH, "./sub": "./sub.cjs"}}),
         ({"index.mjs": ES, "index.cjs": "module.exports = require('./side');\n"}, None),
-    ], ids=["same-names", "one-function", "another-subpath", "nothing-read"])
+        ({"index.mjs": ES, "index.cjs": "exports.a = 1;\nexports.default = { a: 1 };\n"}, None),
+    ], ids=["same-names", "one-function", "another-subpath", "nothing-read", "a-default"])
     def test_no_warning(self, tmp_path, capsys, files, package) -> None:
         assert self._warned(tmp_path, capsys, files, package) == []
 

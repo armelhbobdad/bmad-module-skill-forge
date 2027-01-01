@@ -997,7 +997,6 @@ import argparse
 import ast
 import bisect
 import configparser
-import copy
 import functools
 import hashlib
 import importlib.util
@@ -5163,8 +5162,8 @@ def _node_main(root: Path, pkg: str, tree: set[str]) -> str | None:
 def _cjs_entries(root: Path, facts: dict) -> list[dict]:
     """The JS/TS entry points as a CommonJS run reads them: in a package with
     no `exports` map, the file Node loads in place of every other but the
-    declaration files."""
-    entries = list(facts["js_entries"])
+    declaration files. None says what the ES reading found of its default."""
+    entries = [{k: v for k, v in e.items() if k not in ("one_export", "other_names")} for e in facts["js_entries"]]
     files = [f for f in facts["in_scope"] if _file_language(f) in JS_FAMILY]
     for pkg in _owners(files, "package.json", facts["tree"]):
         label = pkg or "."
@@ -6764,13 +6763,18 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
             """Whether `name`, found in `file`, is the default of a .js file's export list, not its `export default`."""
             return (name, language) == ("default", "javascript") and not _unnamed_default(_read_text(root, file) or "")
 
+        def bare() -> _Surface:
+            """The JavaScript surface as if no export list held a default: what each entry point's default left goes too."""
+            surface = _Surface("javascript", js.in_scope)
+            surface.unresolved = [u for u in js.unresolved if u["name"] != "default"]
+            return surface
+
         if not errors and (args.commonjs or exports or js.names) and all(
                 listed(e["export_name"], e["language"], e["source_file"]) for e in exports) and all(
                 listed(name, _file_language(info["entry"]), info["entry"]) for s in surfaces.values()
                 for name, info in s.names.items()):
             modules, default, said = _cjs_entries(root, facts), js.names, []
-            given = surfaces["javascript"] = copy.deepcopy(js)
-            given.names = {}
+            given = surfaces["javascript"] = bare()
 
             def scan_commonjs(files: list[str], names: list[str]) -> list[dict]:
                 langs = sorted({_file_language(f) for f in files})
@@ -6787,7 +6791,9 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
             else:
                 surfaces["javascript"] = js
                 if given.names:
-                    exports, js.names = [], {}
+                    exports, surfaces["javascript"] = [], bare()
+                    for entry in js_entries:
+                        entry.pop("one_export", None), entry.pop("other_names", None)
         elif js.names:
             # A main entry point that is a CommonJS module can hold names the ES modules or the .d.ts files do not give.
             for entry in _cjs_entries(root, facts):
@@ -6795,8 +6801,9 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
                     continue
                 read, beside = dict(entry), _Surface("javascript")
                 _cjs_surface(root, [read], tree_set, beside, set(), lambda files, names: [], [])
-                more = sorted(beside.names.keys() - js.names.keys())
-                if more and "one_export" not in read:  # a function or class that is the whole module is no list of names
+                more = sorted(beside.names.keys() - js.names.keys() - {"default"})  # an unnamed default has its own warning
+                # a function or class that is the whole module is no list of names; names beside a `default` are
+                if more and read.get("one_export", "default") == "default":
                     warnings.append(f"{entry['file']} may export names the ES modules and type declarations of the package "
                                     f"do not give, which the public names leave out: {', '.join(more[:5])}"
                                     f"{f' and {len(more) - 5} more' if len(more) > 5 else ''}; read it by eye")
