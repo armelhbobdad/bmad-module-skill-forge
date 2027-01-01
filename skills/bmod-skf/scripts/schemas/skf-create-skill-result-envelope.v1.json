@@ -126,7 +126,7 @@
             "message": {
               "type": "string",
               "minLength": 1,
-              "description": "The halt's reason, the one-line form of the message the step displayed."
+              "description": "The halt's reason, the one-line form of the message the step displayed. In the saved result file the project root in it reads `.` and the home folder `~`."
             },
             "phase": {
               "type": "string",
@@ -219,7 +219,7 @@
     },
     "skill_package": {
       "type": ["string", "null"],
-      "description": "Absolute path of {skill_package} once step 7 promoted it; null before, and at the step 7 ownership halts (the refused folder is in error.path)."
+      "description": "Absolute path of {skill_package} once step 7 promoted it, relative to the project root (or `~/...` elsewhere under the home folder) in the saved result file of a stopped run; null before, and at the step 7 ownership halts (the refused folder is in error.path)."
     },
     "timestamp": {
       "type": "string",
@@ -232,7 +232,7 @@
     },
     "result_path": {
       "type": ["string", "null"],
-      "description": "The per-run create-skill-result-<YYYYMMDD-HHmmss>.json this envelope's call wrote in {forge_version}, beside its -latest copy, or null when it wrote none (every halt before step 7 created {forge_version})."
+      "description": "The per-run create-skill-result-<YYYYMMDD-HHmmss>.json this envelope's call wrote in {forge_version}, beside its -latest copy, or null when it wrote none (every halt before step 7 created {forge_version}). Absolute here, in the short form of skill_package in the saved file of a stopped run."
     },
     "headless_decisions": {
       "type": "array",

@@ -151,6 +151,16 @@ ROUTES = [
     pytest.param(_severity("SIGNIFICANT", 1, MEDIUM=1), {"upstream_moved": ""}, None, None, id="medium-moved-empty"),
     pytest.param(_severity("SIGNIFICANT", 1, MEDIUM=1), {"upstream_moved": "false", "upstream_ref": "v9"}, None,
                  False, id="medium-unchanged"),
+    # Update Skill refuses every stack skill, so its route is Create Stack Skill, for the same audits.
+    pytest.param(_severity("CRITICAL", 1, CRITICAL=1), {"is_stack_skill": True}, "create-stack-skill", None,
+                 id="stack-critical"),
+    pytest.param(_severity("SIGNIFICANT", 2, HIGH=2), {"is_stack_skill": "true"}, "create-stack-skill", None,
+                 id="stack-high-as-text"),
+    pytest.param(_severity("CLEAN", 0), {"is_stack_skill": True, "upstream_moved": True, "upstream_ref": "v1.1.0"},
+                 "create-stack-skill", True, id="stack-upstream-moved"),
+    pytest.param(_severity("SIGNIFICANT", 1, MEDIUM=1), {"is_stack_skill": True}, None, None, id="stack-medium"),
+    pytest.param(_severity("SIGNIFICANT", 2, HIGH=2), {"is_stack_skill": False}, "update-skill", None, id="no-stack"),
+    pytest.param(_severity("SIGNIFICANT", 2, HIGH=2), {"is_stack_skill": ""}, "update-skill", None, id="stack-empty"),
 ]
 
 
@@ -353,6 +363,8 @@ def test_the_rule_has_one_statement_the_schema_agrees_with():
                            "a CRITICAL or HIGH finding, or when upstream_moved is true")
     described = json.loads(_read(SCHEMA))["properties"]["next_workflow"]["description"]
     assert "a CRITICAL or HIGH finding, or when upstream_moved is true" in described
+    assert "'create-stack-skill' in its place for a stack skill" in described
+    assert 'For a stack skill "create-stack-skill" stands in its place' in rule
     # It reads the frontmatter with the renderer's reader, which sits beside it.
     assert '_sibling("render-drift-tables.py"' in _read(SCRIPT)
 
@@ -366,8 +378,8 @@ def test_report_1b_builds_the_payload_and_binds_the_route():
     for token in ("never by hand: `{resultContextScript}` (it resolves relative to the skill root) reads both, works "
                   "out `next_workflow` and writes the payload the Result Contract hands the emitter",
                   "first write it to `{run_dir}/resolver-unavailable.txt` with a file write, never `echo`",
-                  "Bind `{next_workflow}` ← its JSON's `next_workflow` (`update-skill`, or null). Exit 2: correct "
-                  "the command and run it again.",
+                  "Bind `{next_workflow}` ← its JSON's `next_workflow` (`update-skill`, `create-stack-skill` for a "
+                  "stack skill, or null). Exit 2: correct the command and run it again.",
                   "fix that value in {outputFile}'s frontmatter, or that file, and run the command once more",
                   'If it exits 1 again, HALT with **exit 4**, `halt_reason: "write-failed"`, phase '
                   "`report:result-contract`"):
@@ -383,7 +395,7 @@ def test_the_stages_read_the_route_and_state_no_rule():
     # The route recommends Update Skill with the ref upstream moved to, and minor drift is
     # optional only when no route was set, so one report never calls one update both. Neither is
     # said of an audit that did not read the skill's own commit: its drift is not proven.
-    assert ("{IF {next_workflow} is update-skill, and `audit_ref_source` is not `source-folder`:}\n"
+    assert ("{IF {next_workflow} is not null, and `audit_ref_source` is not `source-folder`:}\n"
             "**Recommended:** Run `[US] Update Skill`{ with `--target-ref {upstream_ref}`, when the "
             "frontmatter's `upstream_moved` is true}{ to apply the Priority Actions above, when that table has rows}.") in recommendation
     assert ("{IF only MEDIUM or LOW findings, and {next_workflow} is null, and no `stack-citations.json`, and "

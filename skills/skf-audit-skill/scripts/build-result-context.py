@@ -15,8 +15,8 @@ already wrote, so this script builds them rather than the model retyping
 them from memory:
 
   - the drift report's frontmatter (read with render-drift-tables.py's
-    reader, beside this script): skill_name, and audit_ref, upstream_moved
-    and upstream_ref, which step 1 sections 5b and 6 wrote;
+    reader, beside this script): skill_name, and is_stack_skill, audit_ref,
+    upstream_moved and upstream_ref, which step 1 sections 5b and 6 wrote;
   - the classification step 5 saved (severity.json): drift_score,
     by_severity and total_findings.
 
@@ -96,11 +96,13 @@ def _is_count(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
-def next_workflow(by_severity: dict, upstream_moved) -> str | None:
+def next_workflow(by_severity: dict, upstream_moved, stack: bool = False) -> str | None:
     """The route a finished audit hands on: "update-skill" when the saved
     classification counts a CRITICAL or HIGH finding, or when upstream_moved
     is true (the skill is built from an older ref than the remote now names,
     so the update compares the ref upstream moved to); None otherwise.
+    For a stack skill "create-stack-skill" stands in its place, since Update
+    Skill refuses every stack.
 
     >>> next_workflow({"CRITICAL": 0, "HIGH": 2, "MEDIUM": 0, "LOW": 0}, None)
     'update-skill'
@@ -108,10 +110,14 @@ def next_workflow(by_severity: dict, upstream_moved) -> str | None:
     'update-skill'
     >>> next_workflow({"CRITICAL": 0, "HIGH": 0, "MEDIUM": 3, "LOW": 1}, False) is None
     True
+    >>> next_workflow({"CRITICAL": 0, "HIGH": 2, "MEDIUM": 0, "LOW": 0}, None, stack=True)
+    'create-stack-skill'
     """
     counts = by_severity if isinstance(by_severity, dict) else {}
     serious = any(_is_count(counts.get(level)) and counts[level] > 0 for level in ("CRITICAL", "HIGH"))
-    return "update-skill" if serious or upstream_moved is True else None
+    if not serious and upstream_moved is not True:
+        return None
+    return "create-stack-skill" if stack else "update-skill"
 
 
 def _text(value) -> str | None:
@@ -167,7 +173,7 @@ def build(report: str, classification: str, resolver_unavailable: str | None = N
         raise ContextError(f"--report {report}: upstream_moved is true but upstream_ref is empty: set it to the ref "
                            "upstream moved to")
     audit_ref = _text(front.get("audit_ref"))
-    route = next_workflow(by_severity, moved)
+    route = next_workflow(by_severity, moved, stack=render.flag(front.get("is_stack_skill")) is True)
 
     payload = {
         "status": "success",

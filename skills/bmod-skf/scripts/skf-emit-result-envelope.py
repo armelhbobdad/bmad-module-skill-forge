@@ -272,8 +272,19 @@ is written relative to the root with `/`; a path outside the project stays
 absolute, and an item with no `path` string is kept as it is. A
 `report_path` the record holds keeps its absolute value and gains
 `report_relative_path`, its relative form, right after it; the envelope
-line gains it too when the workflow's schema declares it. With no root,
-every path is written as given.
+line gains it too when the workflow's schema declares it.
+  Every text of the record outside `outputs[]`, except those two
+(`warnings`, `headless_decisions`, `summary` and any key a workflow adds),
+loses the two folders that name a machine: a path alone reads relative to the project root, or `~/...`
+elsewhere under the home folder; inside a sentence the project root reads
+`.` (`./forge-data/...`) and the home folder `~`. The record of a run
+without a result contract, such as one that stopped, is the envelope, and
+there every text does, `outputs` and `report_path` too. Any other path
+stays, and so does the envelope line: a caller opens the paths it prints.
+skf-source-root.py (`in_file`) writes the form, and names its limits;
+where it cannot be used the texts stay and the envelope warns
+`result_file_paths_in_full: <why>`. With no root, only the home folder is
+shortened.
 
 Cost. The `cost` object holds only values a workflow can read, never an
 estimate:
@@ -2533,27 +2544,48 @@ def fold_rename_record(payload: dict, run_dir: Path | None, label: str) -> dict:
 # ─── subcommands ────────────────────────────────────────────────────────────
 
 
+def _source_rules():
+    """skf-source-root.py beside this script: how a file holds an address and a path."""
+    path = Path(__file__).resolve().parent / "skf-source-root.py"
+    spec = importlib.util.spec_from_file_location("skf_source_root", path)
+    rules = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rules)
+    return rules
+
+
+def _each_text(value, change):
+    """`value` with every text in it as `change` gives it; the keys of an object stay."""
+    if isinstance(value, str):
+        return change(value)
+    if isinstance(value, (list, tuple)):
+        return type(value)(_each_text(item, change) for item in value)
+    return {key: _each_text(item, change) for key, item in value.items()} if isinstance(value, dict) else value
+
+
 def _without_logins(value, address=None):
     """`value`, a payload or its warnings, with no login in any text of it, and with `address`, the halt's `path`, as
     skf-source-root.py writes it. A halt can report a missing or broken helper, and it must be printed all the same:
     where that one cannot be used, the texts stay as they are."""
     try:
-        path = Path(__file__).resolve().parent / "skf-source-root.py"
-        spec = importlib.util.spec_from_file_location("skf_source_root", path)
-        rules = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(rules)
+        rules = _source_rules()
         known = [(address, rules.without_login(address))] if isinstance(address, str) else []
-
-        def clean(part):
-            if isinstance(part, str):
-                return rules.in_message(part, *known)
-            if isinstance(part, (list, tuple)):
-                return type(part)(clean(item) for item in part)
-            return {key: clean(item) for key, item in part.items()} if isinstance(part, dict) else part
-
-        return clean(value)
+        return _each_text(value, lambda text: rules.in_message(text, *known))
     except Exception:  # noqa: BLE001 - see above
         return value
+
+
+def _without_folders(record: dict, root: Path | None, contract: bool) -> tuple[dict, str | None]:
+    """`record`, a result file's content, with each path under the project or the home folder in its short form ("Paths
+    in the result files" in the module docstring), and None; or as it is, and why, when skf-source-root.py cannot be
+    used: the file is written all the same. With `contract`, a result contract's record, `outputs`, `report_path` and
+    `report_relative_path` stay as _result_record wrote them."""
+    try:
+        rules = _source_rules()
+        kept = ("outputs", "report_path", "report_relative_path") if contract else ()
+        return {key: item if key in kept else _each_text(item, lambda text: rules.in_file(text, root))
+                for key, item in record.items()}, None
+    except Exception as exc:  # noqa: BLE001 - see above
+        return record, " ".join(str(exc).split()) or type(exc).__name__
 
 
 def run_emit(workflow: str | None, *, halt: bool, label: str, run_dir: str | None = None,
@@ -2683,7 +2715,10 @@ def run_emit(workflow: str | None, *, halt: bool, label: str, run_dir: str | Non
 
     envelope, warnings = assemble()
     if per_run is not None:
-        record = _result_record(payload, envelope, timestamp, run_id, decisions, warnings, root)
+        record, unshortened = _without_folders(
+            _result_record(payload, envelope, timestamp, run_id, decisions, warnings, root), root, contract is not None)
+        if unshortened:
+            extra.append(f"result_file_paths_in_full: {unshortened}")
         latest = result_path_dir / f"{stem}-latest.json"
         for path in (per_run, latest):
             try:

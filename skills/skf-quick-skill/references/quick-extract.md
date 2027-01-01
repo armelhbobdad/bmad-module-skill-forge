@@ -137,7 +137,7 @@ With `--envelope-on-error`, a call that exits non-zero (1 for a language quick m
 
 The helper writes JSON to `{run_dir}/extract.json`: §4 builds the inventory from its `package_name`, `version`, `description`, `exports[]` and `dependencies[]`, and the paragraphs below read:
 
-- `unlisted[]`: one record per statement that passes on another module's names, `{file, line, statement, specifier, module_file}`; `module_file` is null when the listing holds none.
+- `unlisted[]`: one record per statement that passes on another module's names, `{file, line, statement, specifier, module_file}`; `module_file` is null when the listing holds none, or when `--follow` does not read the statement.
 - `modules[]` and `module_folders[]`: the sub-modules of a Maven or Gradle build, and the folder of each.
 - `warnings[]`: advisory (the envelope is still valid); the paragraph below and §5 read them.
 - `followed[]`: the modules `--follow` read.
