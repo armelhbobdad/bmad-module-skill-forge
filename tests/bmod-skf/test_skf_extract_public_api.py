@@ -5831,6 +5831,10 @@ _TREES = {
                                       "x.js": "export const make = 1;\nconst other = 2;\nexport { other as default };\n"},
     "a-namesake-in-another-file": {**_LIB, "index.js": _PASSES_CORE + "export const z = 1;\n", "src/core.js": _CORE,
                                    "src/a.js": "export function make() {}\n"},
+    "a-namesake-and-no-other-name": {**_LIB, "index.js": _PASSES_CORE, "src/core.js": _CORE, "src/a.js": "export function make() {}\n",
+                                     "a.py": "def make():\n    pass\n"},
+    "an-unnamed-default-in-another-file": {**_LIB, "index.js": _PASSES_CORE + "export const z = 1;\n", "src/core.js": _CORE,
+                                           "src/a.js": "export default () => 1;\n"},
     "a-whole-module-through-a-file": {**_LIB, "index.js": "export { default } from './ns.js';\nexport const z = 1;\n",
                                       "ns.js": "import * as all from './src/all.js';\nexport { all as default };\n",
                                       "src/all.js": "export const a = 1, b = 2;\n"},
@@ -5916,6 +5920,8 @@ _RUNS = [
     ("two-list-one-by-name", (), ("b.js", "b.js", 2, "b"), 2),
     ("a-file-with-a-list-of-its-own", (), ("index.js", "x.js", 1, "make"), 1),
     ("a-namesake-in-another-file", (), _MADE, 2),
+    ("a-namesake-and-no-other-name", (), _MADE, 2),
+    ("an-unnamed-default-in-another-file", (), _MADE, 2),
 ]
 
 
@@ -5984,8 +5990,9 @@ class TestADefaultInAnExportList:
         assert all("listed_default=True" in x for x in come if x.startswith(("other_definitions ", "extraction_gaps ", "outside_scope ")))
         # what the default stands for stays internal under the name its file gives it, so Test Skill compares a signature
         # documented under that name as it did; with no other name the folders' exports are not public
-        was = [(e["export_name"], e["language"], e["source_file"]) for e in out["exports"]] if alone else [
-            tuple(v.split("=")[1] for v in x.split()[1:4]) for x in before if x.startswith("internal ")]
+        said = [(x.split()[0], dict(v.split("=", 1) for v in x.split()[1:] if "=" in v)) for x in before]
+        was = [(row["name"], row["language"], row.get("source_file") or row["file"]) for kind, row in said
+               if kind == "internal" or kind == "public" and alone and row["language"] == "javascript"]
         assert sorted((r["name"], r["language"], r["source_file"]) for r in out["entry_point_diff"]["internal"]) == sorted(
             (name, language, file) for name, language, file in was if (name, file) != ("default", rows[0]["file"]))
         assert all(x.startswith(("run ", "entry ", "counts ", "internal ", *(["public "] if alone else []))) for x in gone)
@@ -6092,8 +6099,10 @@ class TestADefaultInAnExportList:
 
     @pytest.mark.parametrize("flags, file, others, told", [
         ((), "b.js", ["a.js"], ["index.js"]), (("--exclude", "a.js"), "b.js", [], []), (("--exclude", "b.js"), "a.js", [], ["index.js"]),
+        (("--exclude", "index.js"), "b.js", [], []),
         (("--tier-a-include", "b.js"), "b.js", ["a.js"], ["index.js"]), (("--tier-a-include", "a.js"), "a.js", ["b.js"], ["index.js"])],
-        ids=["both", "not-the-main-file-s", "the-main-file-s", "not-the-main-file-s-in-tier-a", "the-main-file-s-in-tier-a"])
+        ids=["both", "not-the-main-file-s", "the-main-file-s", "not-the-main-file-s-list",
+             "not-the-main-file-s-in-tier-a", "the-main-file-s-in-tier-a"])
     def test_the_first_entry_point_whose_default_counts_gives_it(self, tmp_path, capsys, flags, file, others, told) -> None:
         """In the order a TypeScript library's are read. The package's name stands for the default of its main file, unless
         the brief leaves that default out."""
@@ -6207,6 +6216,14 @@ class TestTheBriefOfAFileList:
         files = {**_TREES["beside-other-names"], "src/core.js": "const make = 1;\nexport { make as default };\n"}
         assert self._adds(tmp_path, capsys, files, ["src/a.js"], None) == (True, [])
         assert self._adds(tmp_path, capsys, files, ["src/a.js", "src/core.js"], None) == (True, [])
+
+    def test_another_entry_point_s_is_told_of_where_the_list_names_its_file(self, tmp_path, capsys) -> None:
+        """As any other definition of a public name, the brief covering both."""
+        root = _tree(tmp_path / "src", _TREES["two-list-one"])
+        for listed in (["b.js", "index.js", "y.js"], ["b.js", "index.js", "x.js", "y.js"]):
+            (tmp_path / "files.json").write_text(json.dumps(listed), encoding="utf-8")
+            diff = _full(capsys, root, "--files-from", str(tmp_path / "files.json"))[1]["entry_point_diff"]
+            assert [(row["name"], row["file"]) for row in diff["other_definitions"]] == [("default", "x.js")] * ("x.js" in listed)
 
     def test_one_that_cannot_be_read_is_no_matter_where_no_entry_point_lists_a_default(self, tmp_path, capsys) -> None:
         files = {**_LIB, "index.js": "export { a } from './src/a.js';\n", "src/a.js": "export function a() {}\n"}

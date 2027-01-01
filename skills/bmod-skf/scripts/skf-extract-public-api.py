@@ -6808,8 +6808,7 @@ def _with_default(default: _Surface, diff: tuple, exports: list[dict], entries: 
     else:
         public = {key: row for key, row in public.items() if key[0] != family}
         its_own = [e for e in exports if FAMILY_OF[e["language"]] == family and e["export_name"] == info["local"]][:1]
-        internal = [e for e in internal if FAMILY_OF[e["language"]] != family] + its_internal + [
-            e for e in its_own if e["export_name"] != "default"]
+        internal = [e for e in internal if FAMILY_OF[e["language"]] != family] + its_internal + its_own
     return {**statuses, family: "barrel"}, {**public, **own}, internal, gaps + gap, outside + out, others + more
 
 
