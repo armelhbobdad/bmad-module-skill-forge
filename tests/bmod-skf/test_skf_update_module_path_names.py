@@ -463,6 +463,20 @@ def test_an_export_whose_line_alone_changed_keeps_its_type_word() -> None:
         ("task", "function", "T1"), ("New", "class", "T1")]
 
 
+@pytest.mark.parametrize("untyped", [{"export_type": None}, {}], ids=["a-null-type", "no-type"])
+def test_an_unchanged_export_whose_record_has_no_type_keeps_the_entrys(untyped: dict) -> None:
+    """A record a worker wrote may leave the type out, and the runner's may hold none."""
+    read = {key: value for key, value in _read("task", 4).items() if key != "export_type"}
+    new, summary = manifests.apply_update(
+        update_type="incremental", skill_name="lib", manifest={"per_file": []}, extraction={"exports": [{**read, **untyped}]},
+        provenance={"provenance_version": "2.0", "signature_format": 2, "entries": [_entry("ops.text.task", 1, "decorator", note="kept")]},
+        categories={"category_c": {"renamed_exports": [
+            {"old_name": "ops.text.task", "new_name": "task", "file": TEXT, "modified": False}]}},
+        test_report_run_id=None, **BLOCK)
+    assert [(e["export_name"], e["export_type"], e["source_line"], e["note"]) for e in new["entries"]] == [
+        ("task", "decorator", 4, "kept")], summary
+
+
 @pytest.mark.parametrize(("source", "params", "after"), [
     ("T1-low", None, "T1-low"), ("T2", None, "T2"), ("T1", None, "T1"), (None, None, "T1-low"),
     ("T1-low", [_param("sep", "str")], "T1"), ("T2", [_param("sep", "str")], "T1")])

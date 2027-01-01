@@ -2482,7 +2482,7 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
             if "modified" in rename and not stays:
                 fields["signature_source"] = _signature_source(_as_extracted(entry), record)
             if rename.get("modified") is False:
-                del fields["export_type"]
+                fields.pop("export_type", None)
         # a module path pair is one export under one more name, so its `async` follows the source as a refresh's does
         drop = fresh.async_drop(new_name, path) if "modified" in rename else ()
         pmap.update(index, fields, drop=drop, signed=record is not None and not stays)
