@@ -1918,7 +1918,7 @@ def test_an_end_marker_is_looked_for_behind_the_last_long_line_of_a_key(tmp_path
     (["{begin} {key}", "{step}", "{step}", "{step}"], "wwwssss"),
     (["{begin}", "{step}", "{step}"], "wwwwws"),
     (["{begin}", "Version: 1", "Comment: a", "Hash: b", "Charset: c", ""], "wwws"),
-    (["commit " + "0f1e2d3c4b" * 4, "{step}", "{begin}"], "swwws"),
+    (["commit " + "0f1e2d3c4b" * 4, *["{step}"] * 3, "{begin}"], "ssswwws"),
 ], ids=["on-the-marker-line", "third-line", "behind-headers", "hash-in-front"])
 def test_a_private_key_with_no_end_starts_within_three_lines_of_its_marker(tmp_path, front, withheld):
     """Of its marker or its headers, and each file has its own: the key of the one before stands further down."""
