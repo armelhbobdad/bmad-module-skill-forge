@@ -198,6 +198,38 @@ class TestRecorded:
             data.replace(world.pin.encode(), head.encode()) for data in before]
         assert json.loads(world.metadata.read_bytes())["nested"] == {"source_commit": "0" * 40}
 
+    @pytest.mark.parametrize("attributes, text", [("* text=auto", CODE.replace("\n", "\r\n")), ("*.py ident", CODE)],
+                             ids=["the line ends of a Windows checkout", "a file git had nothing to rewrite in"])
+    def test_a_file_that_holds_the_text_of_the_commit(self, tmp_path, attributes, text):
+        world = World(tmp_path, ("**/*.py",), files={".gitattributes": f"{attributes}\n"})
+        world.write("text.py", text, old=True)
+        head = world.change({"README.md": "two\n"})
+        assert world.update()["source_commit"] == {"from": world.pin, "to": head}
+
+    def test_a_metadata_file_with_a_byte_order_mark(self, tmp_path):
+        """Some editors on Windows write one, and Test Skill reads past it."""
+        world = World(tmp_path)
+        world.metadata.write_bytes(b"\xef\xbb\xbf" + world.metadata.read_bytes())
+        before = world.metadata.read_bytes()
+        head = world.change({"README.md": "two\n"})
+        out = world.update()
+        assert out["no_changes"] is True and out["source_commit"] == {"from": world.pin, "to": head}
+        assert world.metadata.read_bytes() == before.replace(world.pin.encode(), head.encode())
+        assert not world.test_skill_stops()
+
+    @pytest.mark.parametrize("cites", ["[SRC:docs/gone.md]", "[SRC:docs/gone.md:L1]", "[SRC:docs]", "[SRC:link.md]"])
+    def test_a_citation_of_no_file_the_commit_holds(self, tmp_path, cites):
+        """Of a file that is gone from both, of a folder, and of a link, whose text no commit holds."""
+        world = World(tmp_path, ("**/*.py",), cites, files={"docs/guide.md": "one\n"})
+        if "link" in cites:
+            try:
+                (world.source / "link.md").symlink_to("docs/guide.md")
+            except OSError:
+                pytest.skip("no links here")
+        head = world.change({"README.md": "two\n"})
+        out = world.update()
+        assert out["source_commit"] == {"from": world.pin, "to": head}
+
     def test_the_recorded_commit_is_on_another_branch(self, tmp_path):
         world = World(tmp_path)
         _git(world.project, "checkout", "-q", "-b", "side")
@@ -256,19 +288,82 @@ class TestKept:
         out = world.update(read_only=True)
         _kept(world, out, f"an update without --detect-only or --dry-run records {head[:8]}")
 
-    @pytest.mark.parametrize("cites", ["", "[SRC:docs/guide.md:L1]"])
+    @pytest.mark.parametrize("cites", ["", "[SRC:docs/guide.md:L1]", "[SRC:docs/guide.md]"])
     def test_an_uncommitted_edit_of_a_file_the_skill_uses(self, tmp_path, cites):
         world = World(tmp_path, ("**/*.py",), cites, files={"docs/guide.md": "one\n"})
-        world.change({"README.md": "two\n"})
-        world.write("docs/guide.md" if cites else "text.py", "# edited\n" + CODE, old=True)
-        _kept(world, world.update(), "has edits in the folder that ")
+        head = world.change({"README.md": "two\n"})
+        rel = "docs/guide.md" if cites else "text.py"
+        world.write(rel, "# edited\n" + CODE, old=True)
+        _kept(world, world.update(), f"{rel} has edits in the folder that {head[:8]} does not hold")
 
-    def test_edits_git_cannot_rule_out(self, tmp_path, monkeypatch):
+    @pytest.mark.parametrize("line", [":L1", ""])
+    def test_a_cited_file_deleted_or_never_committed(self, tmp_path, line):
+        world = World(tmp_path, ("**/*.py",), f"[SRC:docs/guide.md{line}]", files={"docs/guide.md": "one\n"})
+        head = world.change({"README.md": "two\n"})
+        (world.source / "docs" / "guide.md").unlink()
+        _kept(world, world.update(), "docs/guide.md cannot be read (No such file or directory)")
+        head = world.change({"README.md": "three\n"})
+        world.write("docs/guide.md", "one\n", old=True)
+        _kept(world, world.update(), f"docs/guide.md has edits in the folder that {head[:8]} does not hold")
+
+    @pytest.mark.parametrize("attribute", ["ident", "filter=up", "working-tree-encoding=UTF-16"])
+    def test_an_edit_in_a_file_git_rewrites_at_checkout(self, tmp_path, attribute):
+        """Its bytes differ from the commit's without an edit too, and no filter of the user's runs to tell."""
+        world = World(tmp_path, ("**/*.py",), files={".gitattributes": "text.py -text\n"})
+        ran = tmp_path / "ran"
+        world.change({"README.md": "two\n"})
+        world.write(".gitattributes", f"text.py {attribute}\n", old=True)
+        for way in ("clean", "smudge"):
+            _git(world.project, "config", f"filter.up.{way}", f"touch '{ran.as_posix()}' && cat")
+        world.write("text.py", "def other():\n    pass\n", old=True)
+        _kept(world, world.update(), "git rewrites text.py at checkout, so an edit in it cannot be told")
+        assert not ran.exists()
+
+    def test_attributes_git_cannot_read(self, tmp_path, monkeypatch):
         world = World(tmp_path, ("**/*.py",))
         world.change({"README.md": "two\n"})
+        world.write("text.py", "# edited\n" + CODE, old=True)
         rules = classifier._beside("skf-verify-provenance-completeness")
-        monkeypatch.setattr(rules, "check_commit", lambda *_: ([], "skipped-git-cannot-read"))
-        _kept(world, world.update(), "has edits in the folder that ")
+        monkeypatch.setattr(rules, "_rewritten_at_checkout", lambda *_: None)
+        _kept(world, world.update(), "git cannot say whether it rewrites text.py at checkout")
+
+    def test_a_source_file_that_cannot_be_read(self, tmp_path):
+        world = World(tmp_path, ("**/*.py",))
+        world.change({"README.md": "two\n"})
+        path = world.write("text.py", "def other():\n    pass\n", old=True)
+        path.chmod(0)
+        if os.access(path, os.R_OK):
+            pytest.skip("this user reads every file")
+        try:
+            _kept(world, world.update(), "text.py cannot be read (Permission denied)")
+        finally:
+            path.chmod(0o644)
+
+    @pytest.mark.parametrize("name", ["metadata.json", "provenance-map.json"])
+    def test_a_file_that_names_the_commit_twice(self, tmp_path, name):
+        """Every reader takes the last one, and by hand someone has to say which is right."""
+        world = World(tmp_path, ("**/*.py",))
+        path = world.metadata if name == "metadata.json" else world.map
+        path.write_bytes(path.read_bytes().replace(b"{", b'{"source_commit": "%s",' % (b"1" * 40), 1))
+        world.change({"README.md": "two\n"})
+        _kept(world, world.update(), f"{name} records source_commit twice")
+        # in the scope the README counts, so an update writes a version, as it did
+        world.include = ("**",)
+        assert world.update()["category_a"]["added"] == ["README.md"]
+
+    def test_a_tag_as_the_recorded_commit(self, tmp_path):
+        world = World(tmp_path, ("**/*.py",))
+        _git(world.project, "tag", "v1")
+        world.edit(world.metadata, source_commit="v1")
+        head = world.change({"README.md": "two\n"})
+        _kept(world, world.update(), f"git cannot compare it with {head[:8]} in the source folder")
+
+    @pytest.mark.parametrize("commit", [None, "", 7])
+    def test_a_map_that_records_no_commit(self, tmp_path, commit):
+        world = World(tmp_path, ("**/*.py",))
+        world.edit(world.map, source_commit=commit)
+        world.change({"README.md": "two\n"})
+        _kept(world, world.update(), "provenance-map.json records no commit")
 
     def test_no_shared_history(self, tmp_path):
         world = World(tmp_path, ("**/*.py",))
@@ -382,12 +477,14 @@ class TestKept:
         _kept(world, world.update(), "text.py, which the skill is made from, is another one at ")
 
     @pytest.mark.parametrize("recorded", [None, "", 7, "gone/lib", "other"])
-    def test_another_or_an_unreadable_recorded_folder(self, tmp_path, recorded):
+    def test_another_or_no_recorded_folder(self, tmp_path, recorded):
         """`--source-root` names another folder than the one metadata.json records: that one may be at any commit."""
         world = World(tmp_path, ("**/*.py",), source_root=recorded)
         (world.project / "other").mkdir()
         world.change({"README.md": "two\n"})
-        _kept(world, world.update(), "metadata.json records another source folder than the one this run read")
+        _kept(world, world.update(), "metadata.json records " + (
+            "another source folder than the one this run read" if recorded in ("gone/lib", "other") else
+            "no source folder"))
 
     def test_a_folder_recorded_by_its_absolute_path(self, tmp_path):
         world = World(tmp_path, ("**/*.py",))
@@ -430,6 +527,32 @@ class TestKept:
         out = world.shorten()
         assert (out["files_written"], out["source_commit"]) == ([], None)
         assert "the commit cannot be written: No space left on device" in out["warnings"][-1]
+
+    @pytest.mark.parametrize("back", [True, False])
+    def test_when_the_second_file_cannot_be_written_the_first_is_put_back(self, tmp_path, monkeypatch, back):
+        world = World(tmp_path, ("**/*.py",))
+        head = world.change({"README.md": "two\n"})
+        world.update(read_only=True)
+        before, time = world.map.read_bytes(), world.map.stat().st_mtime_ns
+        write, calls = builder._write_atomic, []
+
+        def second_fails(path, data, **more):
+            calls.append(path.name)
+            if len(calls) == 2 or len(calls) > 2 and not back:
+                raise OSError(28, "No space left on device")
+            write(path, data, **more)
+
+        monkeypatch.setattr(builder, "_write_atomic", second_fails)
+        out = world.shorten()
+        assert calls == ["provenance-map.json", "metadata.json", "provenance-map.json"]
+        assert out["source_commit"] is None and out["warnings"] == [
+            f"source-commit-kept: the skill stays pinned at {world.pin[:8]}: the commit cannot be written: No space "
+            "left on device"]
+        if back:
+            assert out["files_written"] == [] and world.map.read_bytes() == before
+            assert world.map.stat().st_mtime_ns == time
+        else:
+            assert out["files_written"] == ["provenance-map.json"] and world.pins() == (world.pin, head)
 
 
 # --------------------------------------------------------------------------
@@ -475,7 +598,7 @@ class TestGitSaysWhatChanged:
         _git(world.project, "commit", "-q", "-m", "renamed")
         assert world.update()["category_a"]["modified"] == ["text.py"]
 
-    def test_a_folder_outside_git_is_read_as_before(self, tmp_path, monkeypatch):
+    def test_code_in_a_folder_outside_git_goes_by_its_time(self, tmp_path, monkeypatch):
         world = World(tmp_path, ("**/*.py",))
         (world.project / ".git").rename(tmp_path / "gone")
         monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
@@ -488,14 +611,53 @@ class TestFilesWithoutCode:
     KINDS = ["README.md", "LICENSE", "docs/new.rst", "uv.lock", ".editorconfig", "logo.svg", "go.sum"]
 
     def test_the_kinds(self):
-        no_code = classifier.holds_no_code
+        def no_code(rel, made_from):
+            return classifier.holds_no_code(rel, {classifier._kind(path) for path in made_from})
+
         assert all(no_code(rel, {"a.py"}) for rel in [*self.KINDS, "go.mod", "Notice", "a/CHANGELOG", "x.JSON"])
         # code, a build script, a kind the list does not know, and a module that only looks like go.mod
         assert not any(no_code(rel, {"a.py"}) for rel in (
-            "b.py", "CMakeLists.txt", "Makefile", "schema.graphql", "page.mdx", "index.html", "linux.mod", "x.sh"))
+            "b.py", "CMakeLists.txt", "Makefile", "schema.graphql", "page.mdx", "index.html", "linux.mod", "x.sh",
+            ".eslintrc.js"))
         # the skill was made from a file of that kind
         assert not any(no_code(rel, {made}) for rel, made in (
-            ("b.json", "schemas/a.json"), ("b.JSON", "a.json"), ("b.json", "a.JSON")))
+            ("b.json", "schemas/a.json"), ("b.JSON", "a.json"), ("b.json", "a.JSON"), (".zshrc", "home/.bashrc"),
+            ("b/LICENSE", "license")))
+        # a name with no extension says no more than itself, and an extension no more than the files that have it
+        assert all(no_code(rel, {made}) for rel, made in (
+            ("README", "LICENSE"), (".zshrc", "LICENSE"), (".prettierrc.json", ".bashrc"), (".zshrc", "a.json")))
+
+    @pytest.mark.parametrize("made_from, kind, changed", [
+        ("docs/guide.md", "doc", "docs/two.md"), ("assets/a.json", "asset", "conf/b.json"), (".bashrc", None, ".zshrc")],
+        ids=["a document", "an asset", "a dotfile"])
+    def test_a_file_of_a_kind_the_skill_is_made_from_counts(self, tmp_path, made_from, kind, changed):
+        """Whichever list of the map names it: an export's file, or a document, script or asset the skill took over."""
+        world = World(tmp_path, files={made_from: "one\n"})
+        rows = {"entries": [], "file_entries": []}
+        rows["file_entries" if kind else "entries"] = [{"source_file": made_from, "file_type": kind}]
+        world.edit(world.map, **rows)
+        world.change({changed: "two\n"})
+        out = world.update()
+        assert out["category_a"]["added"] == [changed] and out["no_changes"] is False
+
+    def test_the_kinds_of_the_map_are_read_once(self, tmp_path, monkeypatch):
+        world = World(tmp_path, tracked=("text.py", "a.py", "b.py"), files={"a.py": CODE, "b.py": CODE})
+        world.change({f"docs/{i}.md": "two\n" for i in range(5)})
+        asked, kind = [], classifier._kind
+        monkeypatch.setattr(classifier, "_kind", lambda rel: asked.append(rel) or kind(rel))
+        assert world.classify()["record_commit"]["to"]
+        assert len(asked) == 3 + 5
+
+    def test_in_a_folder_outside_git(self, tmp_path, monkeypatch):
+        """Test Skill does not stop there, so there is no commit to record either."""
+        world = World(tmp_path)
+        (world.project / ".git").rename(tmp_path / "gone")
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+        world.write("README.md", "two\n")
+        assert world.classify(package=False)["category_a"]["added"] == ["README.md"]
+        out = world.update()
+        assert out["no_changes"] is True and out["record_commit"] is None
+        assert (out["files_written"], out["warnings"]) == ([], [])
 
     @pytest.mark.parametrize("rel", KINDS)
     def test_it_does_not_count_and_the_commit_is_recorded(self, tmp_path, rel):
@@ -514,7 +676,9 @@ class TestFilesWithoutCode:
         out = world.update()
         assert out["no_changes"] is True
         [warning] = out["found"]
-        assert warning.startswith(f"package-manifest-not-counted: {name} changed. ") and "Audit Skill" in warning
+        assert warning == (f"package-manifest-not-counted: {name} changed. It holds no code and the skill does not "
+                           "cite it, so it is not counted as a change: run Audit Skill when it changed the version or "
+                           "what the package exports")
 
     @pytest.mark.parametrize("cites", ["[SRC:README.md:L1]", "[AST:./README.md:L1]", "[SRC:README.md]"])
     def test_a_cited_file_counts(self, tmp_path, cites):
@@ -608,7 +772,7 @@ class TestRemoteSkillsStay:
             {"status": "M", "path": rel} for rel in rows]}), encoding="utf-8")
         flags = ("--tree-status", "ready", "--diff-status", "ok", "--changed-files", listed)
         before = [path.read_bytes() for path in (world.metadata, world.map)]
-        assert world.classify(*flags) == world.classify(*flags, package=False)
+        assert world.classify(*flags) == {**world.classify(*flags, package=False), "record_commit": None}
         out = world.update(*flags)
         assert (out["mode"], out["category_a"]["added"], out["record_commit"]) == ("diff", added, None)
         assert out["no_changes"] is not bool(added)
@@ -626,7 +790,7 @@ class TestRemoteSkillsStay:
         world.change({"text.py": CODE + "\n"}, old=True)
         world.change({"README.md": "two\n"})
         out = world.classify()
-        assert out == world.classify(package=False) and out["record_commit"] is None
+        assert out == {**world.classify(package=False), "record_commit": None}
         assert out["category_a"] == {"modified": [], "added": ["README.md"], "deleted": []}
 
 
@@ -703,7 +867,9 @@ class TestTheOptions:
         world = World(tmp_path)
         world.change({"README.md": "two\n"})
         out = world.classify(package=False)
-        assert out["category_a"]["added"] == ["README.md"] and out["record_commit"] is None
+        keys = {"status", "mode", "category_a", "moved_files", "summary", "baseline_time", "baseline_source", "warnings"}
+        assert out["category_a"]["added"] == ["README.md"] and set(out) == keys
+        assert set(world.classify()) == keys | {"record_commit"}
         found = _call(builder.main, "shorten-paths", "--metadata", world.metadata, "--provenance-map", world.map,
                       "--forge-data-folder", world.forge, "--project-root", world.project)
         assert found == {"status": "ok", "files_written": [], "warnings": []}

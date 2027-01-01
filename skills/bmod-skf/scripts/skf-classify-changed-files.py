@@ -118,12 +118,15 @@ skf-source-tree.py `open` skips as `not-remote`, where git runs):
     alone count, and so they do, with a `git-changes-not-read` warning, when
     a helper this part loads fails: nothing here stops an update.
   - An ADDED file that holds no code (a document, a settings, data, lock or
-    image file) counts as no change when nothing else changed, the skill's
-    text does not cite it, and the map holds no entry of a file with that
-    extension; and only when the run can record the folder's commit or Test
-    Skill does not stop at the recorded one. Else it counts, and the update
-    writes a version, which records the commit. A `package-manifest-not-
-    counted` warning names a package.json or another manifest left out so.
+    image file) is not counted when no code changed beside it, the skill's
+    text does not cite it, and the map names no file of that kind (with that
+    extension, or for a name without one that name or another dotfile); and
+    only when the run can record the folder's commit or Test Skill does not
+    stop at the recorded one. Else it counts, and the update writes a
+    version, which records the commit. A new script or asset, which another
+    category finds, can still make the update write one: its lists then
+    leave such a file out. A `package-manifest-not-counted` warning names a
+    package.json or another manifest left out so.
   - `record_commit` says what a run that writes no version does with the
     commit it read; skf-build-change-manifest.py carries it out. It is null
     when Test Skill does not stop at the recorded commit, and else {"from":
@@ -131,7 +134,9 @@ skf-source-tree.py `open` skips as `not-remote`, where git runs):
     <why the recorded one stays> | null, "cited_changed": [...]}. `to` is
     set only when git holds the text of every file the map names (a file
     in a submodule or behind a link is not in the commit), the same at both
-    commits and as the folder holds it.
+    commits and as the folder holds it. A file that cannot be read, or whose
+    bytes differ where git rewrites it at checkout (`ident`, a filter, another
+    encoding), shows neither, so the recorded commit stays.
 
 An unknown --language value adds an `unknown-language` warning.
 
@@ -167,6 +172,7 @@ Output JSON (stdout):
     "baseline_time": "<YYYY-MM-DDTHH:MM:SSZ>" | null,
     "baseline_source": "last_update" | "generated_at" | null,
     "record_commit": {"from", "to", "reason", "cited_changed"} | null,
+                                   (only with --skill-package)
     "warnings": ["file-diff-unavailable: ..." | "no-baseline-time: ..." |
                  "moved-check-skipped: ..." | "unknown-language: ..." |
                  "package-manifest-not-counted: ..." |
@@ -565,8 +571,9 @@ class Skill:
         self.package, self.provenance_map = package, provenance_map
         self.forge_data, self.project_root = forge_data, project_root
         try:
-            found = _read_json(package / "metadata.json", "metadata.json")
-        except (ValueError, RecursionError):
+            # as Test Skill reads it: bytes can start with a byte order mark
+            found = json.loads((package / "metadata.json").read_bytes())
+        except (OSError, ValueError, RecursionError):
             found = None
         self.metadata = found if isinstance(found, dict) else None
 
@@ -580,20 +587,29 @@ class Skill:
         return found["skip_reason"] == "not-remote"
 
 
-def holds_no_code(rel: str, tracked: set[str]) -> bool:
-    """True for a document, a settings, data, lock or image file, unless the map holds an entry of a file with that
-    extension. An unknown kind counts as code.
+def _kind(rel: str) -> str:
+    """A file's extension; for a name without one that name, and "." for each dotfile.
 
-    >>> [holds_no_code(p, {"a.py"}) for p in ("docs/README.md", "LICENSE", ".gitignore", "b.py", "x.graphql")]
-    [True, True, True, False, False]
-    >>> holds_no_code("CMakeLists.txt", set()), holds_no_code("b.json", {"a.json"})
-    (False, False)
+    >>> [_kind(p) for p in ("a/b.JSON", "LICENSE", "home/.bashrc", ".eslintrc.js")]
+    ['.json', 'license', '.', '.js']
     """
     path = PurePosixPath(rel)
-    name, suffix = path.name.lower(), path.suffix.lower()
-    if name in CODE_NAMES or suffix and suffix in {PurePosixPath(p).suffix.lower() for p in tracked}:
+    return path.suffix.lower() or ("." if path.name.startswith(".") else path.name.lower())
+
+
+def holds_no_code(rel: str, made_from: set[str]) -> bool:
+    """True for a document, a settings, data, lock or image file, unless its kind is in `made_from`, those of the files
+    the map names. An unknown kind counts as code.
+
+    >>> [holds_no_code(p, {".py"}) for p in ("docs/README.md", "LICENSE", ".gitignore", "b.py", "x.graphql")]
+    [True, True, True, False, False]
+    >>> holds_no_code("CMakeLists.txt", set()), holds_no_code("b.json", {".json"}), holds_no_code(".zshrc", {"."})
+    (False, False, False)
+    """
+    name, kind = PurePosixPath(rel).name.lower(), _kind(rel)
+    if name in CODE_NAMES or kind in made_from:
         return False
-    return suffix in NO_CODE_EXTENSIONS or name in NO_CODE_NAMES or not suffix and name.startswith(".")
+    return kind in NO_CODE_EXTENSIONS or name in NO_CODE_NAMES or kind == "."
 
 
 def cited_files(package: Path) -> set[str]:
@@ -611,6 +627,34 @@ def committed_changes(source_root: Path, commit: object, head: str | None) -> se
     listed = _beside("skf-verify-provenance-completeness")._commit_git(
         source_root, "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--relative", commit, head)
     return None if listed is None else set(filter(None, listed.decode("utf-8", "surrogateescape").split("\0")))
+
+
+def _unlike_commit(source_root: Path, held: dict, commit: str, paths: set[str]) -> str | None:
+    """Why the folder does not show that each of `paths` has the text `commit` holds, None when it does. `held` is what
+    the commit holds. A path it holds no text of (inside a submodule or behind a link), or that is no file in it nor in
+    the folder, says nothing. No filter of the user's runs: git is asked which files it rewrites, never to do so."""
+    rules = _beside("skf-verify-provenance-completeness")
+    differ = []
+    for path in sorted(paths):
+        parts = path.split("/")
+        if any(held.get("/".join(parts[:end]), ("",))[0] in ("120000", "160000") for end in range(1, len(parts) + 1)):
+            continue
+        if path not in held:
+            differ += [path] if os.path.isfile(source_root / path) else []
+            continue
+        try:
+            data = (source_root / path).read_bytes()
+        except OSError as exc:
+            return f"{path} cannot be read ({exc.strerror})"
+        if not rules._is_blob(data, held[path][1]):
+            differ.append(path)
+    rewritten = rules._rewritten_at_checkout(source_root, [path for path in differ if path in held])
+    if rewritten is None:
+        return f"git cannot say whether it rewrites {differ[0]} at checkout"
+    for path in differ:
+        if path not in rewritten:
+            return f"{path} has edits in the folder that {commit[:8]} does not hold"
+    return f"git rewrites {differ[0]} at checkout, so an edit in it cannot be told" if differ else None
 
 
 def _kept(found: dict, reason: str) -> dict:
@@ -637,41 +681,49 @@ def commit_to_record(source_root: Path, skill: Skill, provenance: dict, found: d
     if found["status"] != "overridden":
         return None
     rules, pin, head = _beside("skf-verify-provenance-completeness"), found["pinned_commit"], found["head_sha"]
+    builder, metadata = _beside("skf-build-change-manifest"), skill.package / "metadata.json"
 
     def kept(reason: str) -> dict:
         return _kept(found, reason)
 
     folder = _beside("skf-source-root").resolve(skill.metadata.get("source_root"), skill.project_root)
-    if not isinstance(folder, str) or not folder.strip() or not _source_tree()._same_path(folder, source_root):
+    if not isinstance(folder, str) or not folder.strip():
+        return kept("metadata.json records no source folder")
+    if not _source_tree()._same_path(folder, source_root):
         return kept("metadata.json records another source folder than the one this run read")
+    for path in (metadata, skill.provenance_map):
+        try:
+            builder.recorded_commit(path)
+        except ValueError as exc:
+            return kept(str(exc))
     before, after = (rules._files_of_commit(source_root, commit) if _COMMIT_RE.fullmatch(commit) else None
                      for commit in (pin, head))
     if listed is None or before is None or after is None:
         return kept(f"git cannot compare it with {head[:8]} in the source folder")
     if rules._commit_git(source_root, "merge-base", pin, head) is None:
         return kept(f"it shares no history with {head[:8]}")
-    for name in sorted(_source_files(provenance, "entries") | _source_files(provenance, "file_entries")):
-        path = "/".join(rules._cited_parts(name) or (name,))
+    made_from = {"/".join(rules._cited_parts(name) or (name,))
+                 for key in ("entries", "file_entries") for name in _source_files(provenance, key)}
+    for path in sorted(made_from):
         if before.get(path) != after.get(path):
             return kept(f"{path}, which the skill is made from, is another one at {head[:8]}")
         if not (after.get(path) or ("",))[0].startswith("100"):  # git's mode of a file: no link, and no submodule
             return kept(f"git does not hold the text of {path}, which the skill is made from")
-    notes, checked = rules.check_commit({"source_commit": head}, provenance, source_root, skill.package)
-    if notes or checked != "checked":
-        return kept(f"a file the skill is made from or cites has edits in the folder that {head[:8]} does not hold")
-    metadata = skill.package / "metadata.json"
+    cited = cited_files(skill.package)
+    unlike = _unlike_commit(source_root, after, head, made_from | cited)
+    if unlike:
+        return kept(unlike)
     for path in (metadata, skill.provenance_map):
         if path.is_symlink() or path.stat().st_nlink > 1:
             return kept(f"{path.name} is a symbolic or hard link")
         if not os.access(path, os.W_OK):
             return kept(f"{path.name} is read-only")
-    stacks, unread = _beside("skf-build-change-manifest")._stacks_recording(
-        skill.forge_data, hashlib.sha256(metadata.read_bytes()).hexdigest())
+    stacks, unread = builder._stacks_recording(skill.forge_data, hashlib.sha256(metadata.read_bytes()).hexdigest())
     if stacks or unread:
         return kept(f"a compose-mode stack records the hash of this metadata.json ({', '.join(stacks)})" if stacks else
                     f"a provenance map that may be a compose-mode stack's cannot be read ({', '.join(unread)})")
     return {"from": pin, "to": head, "reason": None, "cited_changed": sorted(
-        path for path in cited_files(skill.package) if before.get(path) != after.get(path))}
+        path for path in cited if before.get(path) != after.get(path))}
 
 
 # --------------------------------------------------------------------------
@@ -826,8 +878,9 @@ def classify(
             rel for rel, path in walk_source(source_root)
             if candidate(rel) and (touched(rel, path) or is_promoted(rel))
         )
+        kinds = {_kind(rel) for rel in named} if found is not None else set()
         if found is not None and not modified and not deleted and all(
-                holds_no_code(rel, tracked) and not is_promoted(rel) for rel in added):
+                holds_no_code(rel, kinds) and not is_promoted(rel) for rel in added):
             try:
                 cited = added and added & cited_files(skill.package)
                 record = None if cited else commit_to_record(source_root, skill, provenance, found, listed)
@@ -838,8 +891,8 @@ def classify(
                 if manifests:
                     warnings.append(
                         f"package-manifest-not-counted: {', '.join(manifests)} changed. It holds no code and the skill "
-                        "does not cite it, so it counts as no change: run Audit Skill when it changed the version or "
-                        "what the package exports")
+                        "does not cite it, so it is not counted as a change: run Audit Skill when it changed the "
+                        "version or what the package exports")
                 added = set()
         if baseline is None:
             warnings.append(
@@ -868,7 +921,7 @@ def classify(
         },
         "baseline_time": baseline.strftime("%Y-%m-%dT%H:%M:%SZ") if baseline is not None else None,
         "baseline_source": baseline_source,
-        "record_commit": record,
+        **({"record_commit": record} if skill is not None else {}),
         "warnings": warnings,
     }
 

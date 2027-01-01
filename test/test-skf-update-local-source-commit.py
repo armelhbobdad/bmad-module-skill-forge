@@ -355,6 +355,14 @@ LOCAL_NO_CHANGE = (
     "\"The skill stays pinned at `{source_commit}`: the folder's files are the same at `{local_head_commit}`.\"")
 
 
+# pipeline-contracts.md and the forger send a `pass-with-drift` test to Update Skill, whose run then records the
+# workspace's HEAD: the report that is still unconsumed speaks of the old pin.
+AFTER_A_DRIFT_TEST = (
+    "An unconsumed test report's recommendation and the gap-driven one stay as they are, except `pass-with-drift` when "
+    "`source_commit` is not null, since the workspace now holds the pinned commit: \"**Recommendation:** Run test-skill "
+    "without `--allow-workspace-drift`, then commit or publish the rewritten {each file it names}.\"")
+
+
 def test_the_report_names_the_local_commit():
     report = _read(REPORT)
     planned = _slice(report, "**Planned writes (skipped):**", "**Recommendation:**")
@@ -364,6 +372,7 @@ def test_the_report_names_the_local_commit():
             "load-baseline.md §6b bound it") in planned
     one = _slice(report, "### 1. Handle No-Change Shortcut", "### 1a.")
     assert LOCAL_NO_CHANGE in one
+    assert one.index("- `pass-with-drift`: ") < one.index(LOCAL_NO_CHANGE) < one.index(AFTER_A_DRIFT_TEST)
     # #1344 round 1 review RR1: the sentence keys on what the helper did, never on a bound HEAD alone
     assert "When `{local_head_commit}` is bound and does not start with `{source_commit}`" not in one
     assert "When `{local_drift_status}` is `overridden`" not in one
@@ -376,7 +385,7 @@ def _no_change_run(tmp_path: Path, repo: Path, pin: str, made: float) -> tuple[P
     package, run_dir = repo / "skills" / "tinylib" / "0.1.0" / "tinylib", tmp_path / "run"
     pmap = repo / "forge-data" / "tinylib" / "0.1.0" / "provenance-map.json"
     for path in (package, run_dir, pmap.parent):
-        path.mkdir(parents=True)
+        path.mkdir(parents=True, exist_ok=True)
     (package / "SKILL.md").write_bytes(b"---\nname: tinylib\n---\n")
     (package / "metadata.json").write_bytes(json.dumps({
         "name": "tinylib", "version": "0.1.0", "source_repo": "libs/tinylib", "source_root": "libs/tinylib",
@@ -443,6 +452,42 @@ def test_an_update_that_finds_no_change_gets_test_skill_past_the_halt(tmp_path):
     assert out["files_written"] == ["provenance-map.json", "metadata.json"]
     code, out = _run(DRIFT, [str(folder), "--metadata", str(package / "metadata.json"), "--workflow", "test-skill"])
     assert (code, out["status"], out["match_kind"]) == (0, "ok", "full")
+
+
+def test_after_a_drift_test_the_update_records_what_that_test_read(tmp_path):
+    """Test Skill under `--allow-workspace-drift`, then the update its report names, then Test Skill again."""
+    repo, pin = _project(tmp_path)
+    folder = repo / "libs" / "tinylib"
+    made = time.time() - 3600
+    os.utime(folder / "text.py", (made - 60, made - 60))
+    head = _commit(repo, "libs/tinylib/README.md", "tinylib, documented\n")
+    version = repo / "forge-data" / "tinylib" / "0.1.0"
+    version.mkdir(parents=True)
+    (version / "test-report-tinylib-20300101T000000Z-1-abcd.md").write_bytes(
+        b"---\ntestResult: pass-with-drift\nscore: 95\n---\n# Test Report\n")
+
+    def unconsumed() -> tuple:
+        code, out = _run(SCRIPTS / "skf-find-test-report.py", [
+            "find", "--forge-data-folder", str(repo / "forge-data"), "--skill-name", "tinylib", "--version=0.1.0",
+            "--newer-than=2026-01-01T00:00:00Z", "--provenance-map", str(version / "provenance-map.json")])
+        return code, out["status"], out["testResult"], out["newer"], out["applied"]
+
+    package, out = _no_change_run(tmp_path, repo, pin, made)
+    assert out["source_commit"] == {"from": pin, "to": head}
+    # the report still counts as unconsumed, though the folder is now at the commit the skill records
+    assert unconsumed() == (0, "found", "pass-with-drift", True, False)
+    code, out = _run(DRIFT, [str(folder), "--metadata", str(package / "metadata.json"), "--workflow", "test-skill"])
+    assert (code, out["status"]) == (0, "ok")
+
+
+def test_the_steps_that_name_a_normal_update_say_what_it_records():
+    spot = " ".join(_read(GAP_SPOT_CHECK).split())
+    assert ("which records the commit it reads as the new pin when it writes the skill, and for a local folder also "
+            "when nothing changed, then re-run test-skill.") in spot
+    assert ("a normal update reads a fresh tree and records its commit when it writes, and for a local folder also "
+            "when nothing changed;") in _read(LOAD_BASELINE)
+    # Category A leaves a file with no code out of its lists
+    assert "lists every changed in-scope file" not in _read(DETECT)
 
 
 def test_an_update_that_keeps_the_pin_names_the_way_past_the_halt(tmp_path):
@@ -560,9 +605,9 @@ def test_a_pass_with_drift_report_says_the_checkout_moves_a_project_repository()
 def test_the_docs_say_a_local_update_records_its_commit():
     workflows = _read(DOCS / "workflows.md")
     assert ("When that folder is in a git repository, the update records the commit the folder was on as the skill's "
-            "`source_commit`, so the next Test Skill run compares against that commit. In such a folder, a changed "
-            "file that holds no code, such as a README, a licence or a lock file, does not count as a change by "
-            "itself, unless the skill cites it or was made from a file of that kind.") in workflows
+            "`source_commit`, so the next Test Skill run compares against that commit. In a local folder, in git or "
+            "not, a changed file that holds no code, such as a README, a licence or a lock file, does not count as a "
+            "change by itself, unless the skill cites it or was made from a file of that kind.") in workflows
     assert ("For a skill built from a local folder, it still records the folder's commit in the version you have, so "
             "Test Skill can run there, and its report says why when the recorded commit has to stay.") in workflows
     verifying = _read(DOCS / "verifying-a-skill.md")
@@ -600,7 +645,9 @@ def test_troubleshooting_names_a_checkout_that_works():
                   "checkout moves the whole repository the folder is in, so a skill committed to that repository "
                   "after the pin leaves the disk, and Test Skill cannot find it, until `git -C <source> checkout -` "
                   "returns the repository to where it was: the message says so.",
-                  "only a commit that changes a file under that folder does. Uncommitted edits are not checked: the "
+                  "only a commit that changes a file under that folder does. So for a skill of a whole repository "
+                  "that is committed in that same repository, test first and commit after: that commit moves HEAD "
+                  "again. Uncommitted edits are not checked: the "
                   "check compares the folder's committed files. When the repository does not hold the pinned commit, as "
                   "after a squash merge or in a shallow clone, no checkout can work"):
         assert token in trouble, token

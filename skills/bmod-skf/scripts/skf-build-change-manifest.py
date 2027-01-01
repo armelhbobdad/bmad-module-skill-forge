@@ -708,8 +708,9 @@ Record the commit (the same call, with --change-manifest: build's output):
   can record the folder's commit, and the manifest carries that as
   `record_commit`. The top-level source_commit of the provenance map and
   metadata.json then takes it, the map first, and every other byte, the
-  file's time and its mode stay. It never fails the call either, and says in
-  `warnings`:
+  file's time and its mode stay. When metadata.json cannot be written, the map
+  gets its old bytes back; when that fails too, `files_written` names it. It
+  never fails the call either, and says in `warnings`:
     source-commit-kept     the recorded commit stays, and why
     cited-file-changed     the commit is recorded, and these files that only
                            the skill's text cites differ between the two
@@ -1088,6 +1089,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import difflib
 import errno
 import hashlib
@@ -4662,6 +4664,18 @@ def shorten_paths(metadata: Path, provenance_map: Path | None, forge_data: Path,
     return written, warnings + unshortened
 
 
+def recorded_commit(path: Path) -> tuple[str, str, int, int]:
+    """(the text of metadata.json or a provenance map, the commit its top level records, where that value starts and
+    ends in the text). ValueError when it records none, or names it twice: a reader takes the last, an edit the first."""
+    text = path.read_bytes().decode("utf-8")
+    found = [item[1:] for item in _json_items(text, text.index("{")) if item[0] == "source_commit"]
+    if len(found) > 1:
+        raise ValueError(f"{path.name} records source_commit twice: remove the wrong one by hand")
+    if not found or not isinstance(found[0][0], str) or not found[0][0].strip():
+        raise ValueError(f"{path.name} records no commit")
+    return text, *found[0]
+
+
 def record_commit(manifest: Path, metadata: Path, provenance_map: Path | None,
                   read_only: bool = False) -> tuple[list[str], dict | None, list[str]]:
     """Write the commit that classify decided a run without a change records (the change manifest's `record_commit`) into
@@ -4677,26 +4691,27 @@ def record_commit(manifest: Path, metadata: Path, provenance_map: Path | None,
         return [], None, []
     old, new, why = record["from"], record["to"], record["reason"]
     written: list[str] = []
+    edits: list[tuple[Path, bytes, bytes]] = []
     if new and read_only:
         why = f"an update without --detect-only or --dry-run records {new[:8]}"
     elif new and provenance_map is None:
         why = "this run has no provenance map"
     elif new:
         try:
-            edits = []
             for path in (provenance_map, metadata):
-                text = path.read_bytes().decode("utf-8")
-                items = _json_items(text, text.index("{"))
-                value, start, end = next((item[1:] for item in items if item[0] == "source_commit"), (None, 0, 0))
-                if value is None:
-                    raise ValueError(f"{path.name} records no commit")
+                text, value, start, end = recorded_commit(path)
                 if value != new:
-                    edits.append((path, (text[:start] + json.dumps(new) + text[end:]).encode("utf-8")))
-            for path, data in edits:
+                    edits.append((path, text.encode("utf-8"),
+                                  (text[:start] + json.dumps(new) + text[end:]).encode("utf-8")))
+            for path, _old, data in edits:
                 _write_atomic(path, data, keep_stat=True)
                 written.append(path.name)
         except (OSError, ValueError, IndexError, RecursionError) as exc:
             why = f"the commit cannot be written: {getattr(exc, 'strerror', None) or exc}"
+            for path, data, _new in edits[:len(written)]:  # the map alone: put its old bytes back
+                with contextlib.suppress(OSError):
+                    _write_atomic(path, data, keep_stat=True)
+                    written.remove(path.name)
     if why:
         return written, None, [f"source-commit-kept: the skill stays pinned at {old[:8]}: {why}"]
     cited = record["cited_changed"]

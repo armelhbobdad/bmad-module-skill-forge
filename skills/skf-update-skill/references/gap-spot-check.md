@@ -77,7 +77,8 @@ Fix one of the following, then re-run update-skill:
      (git fetches only a full 40-digit commit id.)
      Then re-run --from-test-report without --allow-workspace-drift.
   b) Run a normal update (without --from-test-report), which records the commit
-     it reads as the new pin when it writes the skill, then re-run test-skill.
+     it reads as the new pin when it writes the skill, and for a local folder
+     also when nothing changed, then re-run test-skill.
 ```
 
 The halt procedure takes `phase: "re-extract:workspace-drift"`, `path: "{source_root}"`, `reason: "drift-override: {N} gap(s) need the pinned tree: {name} ({reason}), ..."`.
