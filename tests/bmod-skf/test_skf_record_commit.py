@@ -148,6 +148,16 @@ class World:
         return drift.check(self.source, pinned_commit=pin, source_ref=ref, allow_drift=False)["status"] == "mismatch"
 
 
+def _inner_repository(world: World, rel: str) -> Path:
+    """A repository of its own inside the source folder, with one committed file."""
+    inner = world.source / "vendored"
+    world.write(f"vendored/{rel}", "x = 1\n", old=True)
+    _git(inner, "init", "-q", "-b", "main")
+    _git(inner, "add", "-A")
+    _git(inner, "commit", "-q", "-m", "one")
+    return inner
+
+
 def _kept(world: World, out: dict, reason: str) -> None:
     """The run wrote nothing, says why, and Test Skill still stops."""
     assert out["no_changes"] is True, out
@@ -229,6 +239,18 @@ class TestRecorded:
         head = world.change({"README.md": "two\n"})
         out = world.update()
         assert out["source_commit"] == {"from": world.pin, "to": head}
+
+    def test_a_citation_of_a_file_in_a_submodule(self, tmp_path):
+        """git names the inner repository's commit alone, so an edit in there says nothing about this one."""
+        world = World(tmp_path, ("**/*.py",), "[SRC:vendored/docs/x.md]")
+        _inner_repository(world, "docs/x.md")
+        pin = world.commit()
+        for path in (world.metadata, world.map):
+            world.edit(path, source_commit=pin)
+        world.write("vendored/docs/x.md", "edited\n", old=True)
+        head = world.change({"README.md": "two\n"})
+        out = world.update()
+        assert out["source_commit"] == {"from": pin, "to": head} and out["warnings"] == []
 
     def test_the_recorded_commit_is_on_another_branch(self, tmp_path):
         world = World(tmp_path)
@@ -425,12 +447,7 @@ class TestKept:
     def test_a_source_file_no_commit_lists(self, tmp_path):
         """A file in a repository inside the folder (a submodule): git names the inner repository's commit alone."""
         world = World(tmp_path, ("**/*.py",))
-        inner = world.source / "vendored"
-        inner.mkdir()
-        _git(inner, "init", "-q", "-b", "main")
-        world.write("vendored/x.py", "x = 1\n", old=True)
-        _git(inner, "add", "-A")
-        _git(inner, "commit", "-q", "-m", "one")
+        inner = _inner_repository(world, "x.py")
         pin = world.commit()
         for path in (world.metadata, world.map):
             world.edit(path, source_commit=pin)
