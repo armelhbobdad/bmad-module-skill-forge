@@ -6778,7 +6778,7 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
                              errors, clock)
 
             found = _cjs_surface(root, modules, tree_set, given, in_scope_set, scan_commonjs, said)
-            if args.commonjs and (given.names or not default):
+            if args.commonjs and (given.names or not (default or exports)):
                 commonjs, exports, entries = modules, found, modules + [e for e in entries if e not in js_entries]
                 warnings += said
                 if unnamed and any("default" in (info["name"], info["local"]) for info in (

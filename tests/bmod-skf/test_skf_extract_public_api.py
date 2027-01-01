@@ -5830,6 +5830,21 @@ class TestADefaultInAnExportList:
             assert [w for w in out["warnings"] if "holds no export" in w] == []
 
 
+    @pytest.mark.parametrize("more, names", [
+        ({}, ["default"]),
+        ({"lib/old.cjs": _CJS_ONE}, ["default"]),
+        ({"package.json": '{"name": "lib", "main": "./gone.js"}'}, ["default"]),
+        ({"lib/b.ts": "export const b = 1;\n"}, ["b", "default"]),
+    ], ids=["alone", "a-commonjs-file-beside", "a-main-with-no-file", "a-typescript-file-beside"])
+    def test_without_an_entry_point_both_runs_give_it(self, tmp_path, capsys, more, names) -> None:
+        """The run with --commonjs took the empty reading of no CommonJS module for the names, and lost the default."""
+        root = _tree(tmp_path, {"package.json": '{"name": "lib"}', "lib/make.mjs": _ES_DEFAULT, **more})
+        for flags in ((), ("--commonjs",)):
+            code, out = _full(capsys, root, *flags)
+            assert (code, sorted(_public(out)), sorted(e["export_name"] for e in out["exports"])) == (0, names, names)
+            assert not out["entry_points"].get("commonjs")
+
+
 @needs_ast_grep
 class TestTheWarningOfAnUnnamedDefault:
     """`export default {...}` has no name to list, unless another file of the same entry point gives the default one."""
