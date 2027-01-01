@@ -638,11 +638,11 @@ def test_an_audit_of_another_commit_says_so_wherever_it_is_read():
     assert ("auditing {the baseline, or, when `{baseline_unread}` is set, the source folder at `{head_short_sha}`} "
             "instead.") in gate
     report = _read(REPORT)
-    note = _flow(_slice(report, "{IF `audit_ref_source` is `source-folder`:}", "{IF {next_workflow} is update-skill"))
+    note = _flow(_slice(report, "{IF `audit_ref_source` is `source-folder`:}", "{IF {next_workflow} is not null, and"))
     assert "it compared the skill with the source folder as it was, at `{audit_commit_short}`" in note
     assert ("That commit alone can account for any drift above, so do not update the skill for it yet: audit it again once "
             "its own commit can be read.") in note
-    assert "{IF {next_workflow} is update-skill, and `audit_ref_source` is not `source-folder`:}\n**Recommended:** Run" in report
+    assert "{IF {next_workflow} is not null, and `audit_ref_source` is not `source-folder`:}\n**Recommended:** Run" in report
     assert ("{IF only MEDIUM or LOW findings, and {next_workflow} is null, and no `stack-citations.json`, and "
             "`audit_ref_source` is not `source-folder`:}\n**Optional:**") in report
     assert "this audit read the source folder at `{audit_commit_short}`, when it is `source-folder`" in report
@@ -1201,7 +1201,7 @@ def test_the_result_contract_emits_the_payload_step_1b_built():
     assert ("If the emitter exits non-zero, fix the value the message on its stderr names (in {outputFile}'s "
             "frontmatter, or the saved classification), run §1b again, then run the emitter once more") in flow
     # The emitter-built line keeps the module's a|b sketch: no one fills it in.
-    assert '"next_workflow":"update-skill|null"' in _read(HEADLESS)
+    assert '"next_workflow":"update-skill|create-stack-skill|null"' in _read(HEADLESS)
 
 
 def _result_context(tmp_path: Path, drift_score: str, upstream_moved, upstream_ref) -> Path:

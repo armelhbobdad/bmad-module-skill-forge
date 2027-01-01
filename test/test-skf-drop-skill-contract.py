@@ -2217,10 +2217,12 @@ def test_an_older_versions_purge_names_the_version_that_holds_foreign_entries(tm
 
 
 @pytest.mark.parametrize("older", [("0.6.0", "0.5.0"), ("0.6.0",)], ids=["two-versions", "one-version"])
-def test_an_older_versions_purge_lists_each_forge_folder_it_leaves(tmp_path, older):
+def test_an_older_versions_purge_lists_each_forge_folder_it_leaves(tmp_path, monkeypatch, older):
     """enhancement-3: each forge version folder SKF did not generate is left in place, and the dry-run, success and
     halt envelopes carry `forge_left_in_place` as a list the schema accepts, also when one older version is left
     (lane review: the type follows `version=older`, not how many versions it finds)."""
+    for name in ("HOME", "USERPROFILE"):  # the saved file names a folder under the user's home as `~/...`
+        monkeypatch.setenv(name, str(tmp_path / "home"))
     statuses = {"0.7.0": "active", **{version: "archived" for version in older}}
     skills, forge = _cognee(tmp_path, statuses, "0.7.0")
     (forge / "cognee").mkdir()

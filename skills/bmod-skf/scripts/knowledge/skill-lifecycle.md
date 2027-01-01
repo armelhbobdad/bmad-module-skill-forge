@@ -94,7 +94,7 @@ AS → US → TS → EX
 3. **TS** re-verifies the updated skill
 4. **EX** re-exports the updated package
 
-A stack skill has no US step, since Update Skill refuses every stack: after an AS that found drift, run **SS** with the stack's name (and `mode=compose` for a composed stack, and the inputs the stack was built with), then TS → EX. A chain takes no `mode`, so SS runs on its own, then `TS[<skill>] EX`.
+A stack skill has no US step, since Update Skill refuses every stack: after an AS that found drift, run **SS** with the stack's name (and `mode=compose` for a composed stack, and the inputs the stack was built with), then TS → EX. A chain takes no `mode`, so SS runs on its own: a chain that would go on to US stops before it and asks for that run, and a resume goes on at TS once SS has run.
 
 ### Management
 
