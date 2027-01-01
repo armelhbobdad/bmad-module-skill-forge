@@ -405,6 +405,16 @@ def test_one_stack_by_two_names_is_built_again_once(chain, halt, first, then):
     goes_on_at_ts(chain, chain.rebuilt())
 
 
+def test_the_skill_a_bracket_names(tmp_path, monkeypatch):
+    skills = tmp_path / "skills"
+    monkeypatch.chdir(tmp_path)
+    for given in ("x", "skills/x", "skills/x/", "./skills/x/active/x", str(skills / "x"), str(skills / "x" / "1.0.0" / "x")):
+        assert mod._skill_in(given, skills) == mod._skill_in(given, "skills") == "x", given
+    for other in (None, "", "skills", str(skills), "elsewhere/x", str(tmp_path / "x")):
+        assert mod._skill_in(other, skills) == other
+    assert mod._skill_in("skills/x", None) == "skills/x"
+
+
 def test_a_later_bracket_of_another_skill_keeps_it(chain):
     """Only the brackets that hold the stack take its name once it was built again."""
     chain.skill()

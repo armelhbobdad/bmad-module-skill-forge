@@ -2107,7 +2107,7 @@ def cmd_reopen(args) -> dict:
     if rebuild:
         given = _skill_in(_worked_on(journal, halted), args.skills_output_folder)
         for later in steps[at:]:
-            if later["target"] and _skill_in(later["target"], args.skills_output_folder) == given:
+            if _skill_in(later["target"], args.skills_output_folder) == given:
                 later["target"] = rebuild["skill"]  # a path may name the version the stack had
         journal["data"]["skill_name"] = rebuild["skill"]  # as Update Skill hands it on
     skill = _skill_name(journal)

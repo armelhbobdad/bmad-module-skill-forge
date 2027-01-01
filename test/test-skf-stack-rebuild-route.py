@@ -146,7 +146,7 @@ TEST_SKILL = "Update Skill refuses every stack"
                   "then run `@Ferris US <name>` yourself (for a stack skill, `@Ferris SS <name>`, with "
                   "`mode=compose` for a composed one)",
                   "so for a stack `maintain` stops before US, whatever drift AS found, and asks you to run SS.",
-                  "For a stack skill, which US refuses, the offer asks you to run `@Ferris SS <name>` first, as "
+                  "Where a stack skill would get US, which refuses it, the offer asks you to run `@Ferris SS <name>` first, as "
                   "[Reruns](#stack-skill-ss) says. Once you have, take the offer, with `--headless` too, and the "
                   "pipeline goes on at TS; it refuses while the stack is still the one it stopped on. To go on without "
                   "building it again, run `@Ferris TS[<name>] EX`.",
@@ -167,6 +167,14 @@ def test_each_text_that_names_update_skill_says_what_a_stack_takes(path, tokens)
     text = _read(path)
     for token in tokens:
         assert token in text, (path, token)
+
+
+def test_an_audit_with_no_map_names_the_workflow_that_writes_one():
+    """Create Skill writes the map of a skill and Create Stack Skill that of a stack, which the audit cannot tell yet."""
+    said = next(line for line in _read("skills/skf-audit-skill/references/init.md").splitlines()
+                if line.startswith("**If `{provenanceMap}` is null**"))
+    assert ("`[CS] Create Skill`, or for a stack skill `[SS] Create Stack Skill`, with the inputs it was built with."
+            ) in said
 
 
 def test_the_rule_stands_before_the_branches_it_changes():
