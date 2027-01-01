@@ -2015,7 +2015,8 @@ def from_extraction(data: dict, language: str | None = None, brief: dict | None 
         kind = found.get("export_type") if found else None
         line, signature_line = _declared_at(found) if found else (info.get("line"), None)
         (nested_records if info.get("entry") in nested else records).append(
-            _record(name, None if kind == "re-export" else kind, file, line, signature_line, "extraction"))
+            _record(name, None if kind == "re-export" else kind, file, line, signature_line,
+                    "listed-default" if info.get("listed_default") else "extraction"))
 
     # What a skill may call an ES module's `default`, which whoever imports it names: the name its file gives it, or the
     # package's own, less each name the package exports.

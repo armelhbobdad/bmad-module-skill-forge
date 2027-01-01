@@ -8516,6 +8516,7 @@ def test_a_deep_tier_doc_check_takes_the_declaration_file_candidate_too(tmp_path
                                     "signatureLine": "export declare class Client {"}]
 
 
+_ONLY_LISTED = "Signature Accuracy leaves out `default`, which only an export list in a `.js` file names"
 _LISTS = "import createFoo from './src/core.js';\nexport { createFoo as default };\n"
 _TAKES = "(options, callback) {}\n"
 # {case: (package foo-bar's files, the file and line a signature documented under `createFoo` is compared at, or None)}
@@ -8529,16 +8530,16 @@ LISTED_DEFAULTS = {
 }
 
 
-@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
-@pytest.mark.parametrize("beside", ["export const one = 1;\n", ""], ids=["beside-a-name", "alone"])
-@pytest.mark.parametrize("case", LISTED_DEFAULTS)
-def test_a_listed_default_leaves_the_check_of_the_name_its_file_gives_it(tmp_path, case, beside):
-    """End to end, for a default a `.js` file names in an export list: a signature documented under the name its own file
-    gives it is compared where it was before the default was found, at that export. Under the package's name none is, nor
-    one of a default no file exports under a name. Coverage counts the documented names once, as the default."""
-    tree, at = LISTED_DEFAULTS[case]
-    for rel, text in {"package.json": '{"name": "foo-bar", "main": "./index.js"}', **tree}.items():
-        _write(tmp_path / "src" / rel, text + (beside if rel == "index.js" else ""))
+def _checks(plan):
+    return [(check["name"], group["file"], check["line"]) for group in plan["files"] for check in group["checks"]]
+
+
+def _from_source(tmp_path, tree, documented, entry="index.js", *flags):
+    """(plan, score, the inventory's path, the surface's) of a skill that documents `{name: its parameters}` for the
+    package foo-bar of `tree`, each form citing the line of the entry point that lists the default, and every check of the
+    plan answered with a mismatch."""
+    for rel, text in {"package.json": json.dumps({"name": "foo-bar", "main": f"./{entry}"}), **tree}.items():
+        _write(tmp_path / "src" / rel, text)
     extraction, surface = str(tmp_path / "extract-full.json"), str(tmp_path / "surface.json")
     proc = subprocess.run([sys.executable, str(EXTRACTOR), "--mode", "full", "--source-root", str(tmp_path / "src"),
                            "--head-cap", "0", "--output", extraction], capture_output=True, text=True, timeout=600)
@@ -8547,22 +8548,36 @@ def test_a_listed_default_leaves_the_check_of_the_name_its_file_gives_it(tmp_pat
     proc = subprocess.run([sys.executable, str(LOADER), "surface", "--extraction", extraction, "--output", surface],
                           capture_output=True, text=True, timeout=600)
     assert proc.returncode == 0, proc.stderr
-    assert json.loads(Path(surface).read_text(encoding="utf-8"))["extraction"]["otherNames"] == {"default": ["createFoo", "fooBar"]}
-    _write(tmp_path / "skill" / "SKILL.md", "# D\n\n`createFoo(opts)` makes one\n`fooBar(opts)` makes one\n")
+    _write(tmp_path / "skill" / "SKILL.md", "# D\n\n" + "".join(
+        f"`{name}({params})` makes one [SRC:{entry}:L1]\n" for name, params in documented.items()))
     inventory = _write(tmp_path / "inventory.json", {"cross_check_mismatches": [], "exports": [
-        {"name": name, "kind": "function", "params": "opts", "description": "makes one", "at": f"SKILL.md:{n}"}
-        for n, name in enumerate(["createFoo", "fooBar"], 3)]})
+        {"name": name, "kind": "function", "params": params, "description": "makes one", "at": f"SKILL.md:{n}"}
+        for n, (name, params) in enumerate(documented.items(), 3)]})
     path = str(tmp_path / "signature-plan.json")
-    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--skill-dir", str(tmp_path / "skill"), "--output", path)
+    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--skill-dir", str(tmp_path / "skill"), *flags, "--output", path)
     assert proc.returncode == 0, proc.stderr
     plan = json.loads(Path(path).read_text(encoding="utf-8"))
-    checks = [(check["name"], group["file"], check["line"]) for group in plan["files"] for check in group["checks"]]
-    assert (checks, plan["notCompared"]) == ([("createFoo", *at)] if at else [], [])
     results = _write(tmp_path / "signatures.txt", json.dumps([{"file": file, "signature_mismatches": [
         {"name": name, "line": line, "source_sig": "(options, callback)", "documented_sig": "(opts)", "issue": "no `callback`"}]}
-        for name, file, line in checks]))
+        for name, file, line in _checks(plan)]))
     out = json.loads(_run("score", "--inventory", inventory, "--surface", surface, "--plan", path, "--results", results,
                           "--gaps-output", str(tmp_path / "gaps.json")).stdout)
+    return plan, out, inventory, surface
+
+
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+@pytest.mark.parametrize("beside", ["export const one = 1;\n", ""], ids=["beside-a-name", "alone"])
+@pytest.mark.parametrize("case", LISTED_DEFAULTS)
+def test_a_listed_default_leaves_the_check_of_the_name_its_file_gives_it(tmp_path, case, beside):
+    """End to end, for a default a `.js` file names in an export list: a signature documented under the name its own file
+    gives it is compared where it was before the default was found, at that export. Under the package's name none is, nor
+    one of a default no file exports under a name. Coverage counts the documented names once, as the default."""
+    tree, at = LISTED_DEFAULTS[case]
+    tree = {rel: text + (beside if rel == "index.js" else "") for rel, text in tree.items()}
+    plan, out, inventory, surface = _from_source(tmp_path, tree, {"createFoo": "opts", "fooBar": "opts"})
+    assert json.loads(Path(surface).read_text(encoding="utf-8"))["extraction"]["otherNames"] == {"default": ["createFoo", "fooBar"]}
+    checks = _checks(plan)
+    assert (checks, plan["notCompared"]) == ([("createFoo", *at)] if at else [], [])
     assert [(g["severity"], g["title"]) for g in out["gapRecords"]] == [("Critical", "Signature mismatch: createFoo")] * len(checks)
     proc = subprocess.run([sys.executable, str(SCRIPTS / "reconcile-coverage.py"), "--denominator-source", "barrel",
                            "--surface", surface, "--inventory", inventory, "--skill-dir", str(tmp_path / "skill")],
@@ -8570,3 +8585,72 @@ def test_a_listed_default_leaves_the_check_of_the_name_its_file_gives_it(tmp_pat
     coverage = json.loads(proc.stdout)
     missing = ["one"] if beside else []
     assert (coverage["documented"], coverage["missing"], coverage["stale"]) == (1, missing, []), coverage
+
+
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+@pytest.mark.parametrize("flags", [(), ("--doc-errors",)], ids=["forge", "deep"])
+@pytest.mark.parametrize("beside", [{}, {"one": "a"}], ids=["alone", "beside-a-name"])
+@pytest.mark.parametrize("params, typings", [
+    ("options, callback", ""), ("nope", ""),
+    ("options: Options, callback?: Done", "declare function createFoo(options: Options, callback?: Done): Foo;\nexport default createFoo;\n"),
+], ids=["right", "wrong", "typed-beside-it"])
+def test_a_signature_documented_under_a_listed_default_is_not_compared(tmp_path, params, typings, beside, flags):
+    """Only the list gives the name, as no release before read it: no check, no gap, and the score of the other names
+    alone. The plan lists the name, and score says why."""
+    tree = {"index.js": _LISTS + "export function one(a) {}\n", "src/core.js": f"export default function createFoo{_TAKES}",
+            **({"index.d.ts": typings} if typings else {})}
+    plan, out, *_ = _from_source(tmp_path, tree, {"default": params, **beside}, "index.js", *flags)
+    assert (_checks(plan), plan["notCompared"]) == ([("one", "index.js", 3)] * len(beside), ["default"])
+    assert (out["totalDocumented"], out["signatureAccuracy"]) == ((1, 0.0) if beside else (0, 100.0))
+    assert [g["title"] for g in out["gapRecords"]] == ["Signature mismatch: one"] * len(beside)
+    assert [w for w in out["warnings"] if "leaves out" in w] == [_ONLY_LISTED]
+
+
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+@pytest.mark.parametrize("entry, text, at", [
+    ("index.js", f"export default function createFoo{_TAKES}", 1),
+    ("index.ts", f"function createFoo{_TAKES}export {{ createFoo as default }};\n", 1)], ids=["declared", "listed-in-typescript"])
+def test_any_other_default_is_compared_as_before(tmp_path, entry, text, at):
+    plan, out, *_ = _from_source(tmp_path, {entry: text}, {"default": "nope"}, entry)
+    assert (_checks(plan), plan["notCompared"], out["signatureAccuracy"]) == ([("default", entry, at)], [], 0.0)
+    assert _ONLY_LISTED not in out["warnings"]
+
+
+_LISTED = {"name": "default", "kind": "class", "file": "index.js", "line": 1, "signatureLine": "class Client {", "origin": "listed-default"}
+
+
+def _over(tmp_path, exports, inventory, results=()):
+    surface = _write(tmp_path / "surface.json", {"exports": exports, "sets": {"all": sorted({e["name"] for e in exports})}})
+    inventory = _write(tmp_path / "inventory.json", {"cross_check_mismatches": [], "exports": inventory})
+    path = str(tmp_path / "plan.json")
+    assert _run("plan", "--inventory", inventory, "--surface", surface, "--output", path).returncode == 0
+    answers = _write(tmp_path / "signatures.txt", json.dumps([*results]))
+    return json.loads(Path(path).read_text(encoding="utf-8")), [json.loads(_run(
+        "score", "--inventory", inventory, "--surface", surface, *more, "--surface-set", "all", "--results", answers).stdout)
+        for more in (("--plan", path), ())]
+
+
+def test_a_listed_default_s_class_gives_no_method_check_and_no_type(tmp_path):
+    """Type Coverage and a documented method of the class read no record of it, with a plan or without one."""
+    plan, scores = _over(tmp_path, [_LISTED], [
+        {"name": "default", "kind": "class", "params": "a", "description": "d", "at": "SKILL.md:3"},
+        {"name": "connect", "owner": "default", "kind": "method", "params": "b", "description": "d", "at": "SKILL.md:4"}])
+    assert (_checks(plan), plan["notCompared"]) == ([], ["default"])
+    for out in scores:
+        assert (out["totalDocumented"], out["totalTypes"], _ONLY_LISTED in out["warnings"]) == (0, 0, True)
+
+
+def test_a_default_another_language_declares_beside_it_is_compared(tmp_path):
+    """A Python function called `default` is a declaration of its own."""
+    other = {"name": "default", "kind": "function", "file": "a.py", "line": 2, "signatureLine": "def default(a):", "origin": "extraction"}
+    plan, scores = _over(tmp_path, [_LISTED, other], [
+        {"name": "default", "kind": "function", "params": "a", "description": "d", "at": "SKILL.md:3"}],
+        [{"file": "a.py", "signature_mismatches": []}])
+    assert (_checks(plan), plan["notCompared"]) == ([("default", "a.py", 2)], [])
+    for out in scores:
+        assert (out["totalDocumented"], out["matchingSignatures"], _ONLY_LISTED in out["warnings"]) == (1, 1, False)
+
+
+def test_a_listed_default_no_signature_documents_is_named_nowhere(tmp_path):
+    plan, scores = _over(tmp_path, [_LISTED], [{"name": "default", "kind": "class", "description": "d", "at": "SKILL.md:3"}])
+    assert (plan["notCompared"], [_ONLY_LISTED in out["warnings"] for out in scores]) == ([], [False, False])

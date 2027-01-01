@@ -6807,6 +6807,7 @@ def _with_default(default: _Surface, diff: tuple, exports: list[dict], entries: 
         internal = [e for e in internal if (e["source_file"], e["export_name"]) != (info["file"], "default")]
     else:
         public = {key: row for key, row in public.items() if key[0] != family}
+        # the first of that name in any file, as entry_point_diff takes one where no entry point gives a name
         its_own = [e for e in exports if FAMILY_OF[e["language"]] == family and e["export_name"] == info["local"]][:1]
         internal = [e for e in internal if FAMILY_OF[e["language"]] != family] + its_internal + its_own
     return {**statuses, family: "barrel"}, {**public, **own}, internal, gaps + gap, outside + out, others + more

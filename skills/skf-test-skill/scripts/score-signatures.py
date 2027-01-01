@@ -1943,6 +1943,9 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
     the plan lists where each of its records and internal declarations is,
     as `declarations`, the internal ones marked: those in a file a check
     names, where its judge reads."""
+    every, exports = exports, [e for e in exports if e.get("origin") != "listed-default"]
+    listed = set(_records_by_name(every)) - set(_records_by_name(exports))  # no certain declaration to compare with
+    names = names and [n for n in names if n not in listed]
     forms = _forms_and_places(inventory)
     spots = _places_by_name(inventory)
     shared = _shared_places(inventory)
@@ -2033,7 +2036,7 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
         "compared": compared,
         "files": groups,
         "batches": batches(groups),
-        "notCompared": not_compared,
+        "notCompared": sorted({*not_compared, *(listed & set(forms))}),
         # The files the skill cites for a name no record locates: a mismatch in any other one is a namesake's (score).
         **({"citedFiles": cited_files} if cited_files else {}),
         # Built over a surface: each name it could compare has a check or a `notCompared` entry (score's unplanned).
@@ -3276,6 +3279,9 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     #1084) gives its name, else of a documented name; they change no
     count."""
     bound = bound or {}
+    every, exports = exports, [e for e in exports if e.get("origin") != "listed-default"]
+    listed = set(_records_by_name(every)) - set(_records_by_name(exports))  # no certain declaration to compare with
+    names = [n for n in names if n not in listed]
     by_name = _records_by_name(exports)
     methods = method_keys(inventory)
     # The declarations the judges read: each the plan lists, else those it offered a check at.
@@ -3318,6 +3324,8 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
                       if len(planned[name]) != len(forms[name]) else "different forms than the inventory gives")
             warnings.append(f"`{name}`: the plan offered {differ}: graded against the plan's")
             forms[name] = planned[name]
+    if listed & set(forms):
+        warnings.append("Signature Accuracy leaves out `default`, which only an export list in a `.js` file names")
     # No judge read a name the plan gave no check (#1061): counted, it would match.
     left_out = sorted(compared & (not_compared or set()))
     if left_out:
