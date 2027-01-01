@@ -247,6 +247,17 @@ def test_the_update_of_another_skill_runs(chain, by):
     assert (out["next"]["code"], out["next"]["inputs"]) == ("TS", {"skill_name": "hono"})
 
 
+@FORMS
+def test_the_stack_a_step_made_is_not_the_skill_of_a_path_behind_it(chain, by):
+    """No step has named the skill of the path yet, and the envelope of SS names the stack."""
+    chain.skill()
+    chain.skill("lib", skill_type="single", by="create-skill")
+    given = chain.given(by, "lib")
+    chain.start(f"SS US[{given}] TS EX")
+    out = chain.record("SS", skill_name=STACK)
+    assert (out["next"]["code"], out["next"]["inputs"], "rebuild" in chain.data()) == ("US", {"target": given}, False)
+
+
 # --------------------------------------------------------------------------
 # A halt whose offer led to US
 # --------------------------------------------------------------------------
@@ -335,6 +346,7 @@ MIXED = {
     "a-stack-first": ("SS TS[hono] EX", [("SS", STACK), ("TS", "hono")], STACK),
     "an-update-first": ("US[lib] TS[hono] EX", [("US", "lib"), ("TS", "hono")], "lib"),
     "two-tests": ("TS[lib] TS[hono] EX", [("TS", "lib"), ("TS", "hono")], "lib"),
+    "an-update-between": ("SS US[lib] TS[hono] EX", [("SS", STACK), ("US", "lib"), ("TS", "hono")], "lib"),
     "a-maker-behind": ("SS TS[hono] US[lib] TS EX", [("SS", STACK), ("TS", "hono"), ("US", "lib"), ("TS", "lib")], "lib"),
     "the-stack-tested": (f"US[lib] TS[{STACK}] EX", [("US", "lib"), ("TS", STACK)], "lib"),
     "the-stack-audited": (f"US[lib] AS[{STACK}] EX", [("US", "lib"), ("AS", STACK)], "lib"),
@@ -403,6 +415,18 @@ def test_a_repair_leaves_each_later_step_the_skill_it_had(chain, name, switch, b
     if name not in ("the-stack-updated", "its-update-behind"):  # Update Skill refuses a stack, so none goes through
         assert export(False) == exported
     assert export(True) == exported
+
+
+@pytest.mark.parametrize("first,then", [("folder", "package"), ("name", "folder"), ("package", "name")])
+def test_a_repair_hands_on_the_one_skill_of_a_chain(chain, first, then):
+    """A path stands for its skill, so a test with another path of it is the chain's own."""
+    chain.skill("solo", skill_type="single", by="create-skill")
+    chain.start(f"AS[{chain.given(first, 'solo')}] TS[{chain.given(then, 'solo')}] EX")
+    chain.record("AS", skill="solo")
+    chain.record("TS", skill="solo", verdict="FAIL")
+    chain.reopened()
+    assert chain.record("US", skill="solo", status="success")["data"] == {"skill_name": "solo"}
+    assert chain.record("TS", skill="solo")["next"]["inputs"] == {"skill_name": "solo"}
 
 
 @pytest.mark.parametrize("switch", ["", " --split-sessions"], ids=["one-session", "split"])

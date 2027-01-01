@@ -1630,7 +1630,8 @@ def _built_again(journal: dict, args) -> bool | None:
 def _stop_for_a_stack(journal: dict, args, gate=None, skill: str | None = None, result: dict | None = None) -> None:
     """Stop the chain before a US step whose skill is a stack, and note under `rebuild` what its offer names instead.
 
-    `skill` is the one the step just recorded was given, and `result` its envelope, whose name stands for a path.
+    `skill` is the one the step just recorded was given, and `result` its envelope, whose name stands for a path. A step
+    that made a skill was given none: its envelope names that one, never the skill of a path behind it.
     `gate` is pipeline-gate.py when the call has loaded it, so the skill it looked up is not looked up again. With no
     answer, whatever fails, the skill counts as no stack: Update Skill still refuses one. The caller saves the journal.
     """
@@ -1748,7 +1749,8 @@ def cmd_step(args) -> dict:
     line = None
     if looped:
         line = _after_step(journal, index, results[-1] if results else None, decision, args, _stamp(now))
-    _stop_for_a_stack(journal, args, gate, skill, _payload(args.code, results[-1]) if results else None)
+    _stop_for_a_stack(journal, args, gate, skill if args.code in SKILL_TARGET_CODES else None,
+                      _payload(args.code, results[-1]) if results else None)
     following = None if journal["status"] == "halted" else _first(steps, "pending")
     boundary = boundary_after(journal, index, following)
     # A split chain parks in the same write that records the step, so a session that ends here loses nothing.
@@ -2137,7 +2139,7 @@ def cmd_reopen(args) -> dict:
                 later["target"] = rebuild["skill"]  # a path may name the version the stack had
         # An update passed over would have handed the stack on. A test or an audit hands no skill on.
         if (any(passed["code"] == "US" for passed in steps[halted:at])
-                or _skill_in(_skill_name(journal), args.skills_output_folder) in (given, rebuild["skill"])):
+                or _skill_in(_skill_name(journal), args.skills_output_folder) == given):
             journal["data"]["skill_name"] = rebuild["skill"]
     skill = _skill_name(journal)
     if offer["repair"] in REPAIR_STEPS:
