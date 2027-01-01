@@ -879,6 +879,12 @@ def _worked_on(journal: dict, index: int) -> str | None:
     return target.strip() if isinstance(target, str) and target.strip() else _skill_name(journal)
 
 
+def _to_repair(journal: dict, index: int) -> str | None:
+    """The skill the step at `index` was given, which its repair is for: for a path of the journal's skill, its name."""
+    given, known = _worked_on(journal, index), _skill_name(journal)
+    return known if given and Path(given).name == known else given
+
+
 def _takes(code: str) -> list[str]:
     """The inputs DATA_FLOW gives `code`, in table order, each once."""
     names: list[str] = []
@@ -976,8 +982,8 @@ def next_action(journal: dict) -> dict:
     run = " ".join(s["code"] for s in steps[at:])
     if repair in REPAIR_STEPS:
         code, flags = REPAIR_STEPS[repair]
-        tested = _worked_on(journal, offer["halted_on"])
-        route = f"{' '.join([code, tested or '<skill>', *flags])}, then {run}"
+        skill = _to_repair(journal, offer["halted_on"])
+        route = f"{' '.join([code, skill or '<skill>', *flags])}, then {run}"
     elif user:
         route = f"{user}, then {run}"
     else:
@@ -2113,7 +2119,7 @@ def cmd_reopen(args) -> dict:
     skill = _skill_name(journal)
     if offer["repair"] in REPAIR_STEPS:
         code, flags = REPAIR_STEPS[offer["repair"]]
-        steps.insert(at, _step_entry(code, target=_worked_on(journal, halted), flags=flags))
+        steps.insert(at, _step_entry(code, target=_to_repair(journal, halted), flags=flags))
     first = steps[at]
     # A parked chain keeps the values its steps handed on, so its steps stay as one session left them.
     if first["code"] in SKILL_TARGET_CODES and first["target"] is None and skill and offer["kind"] != "handoff":

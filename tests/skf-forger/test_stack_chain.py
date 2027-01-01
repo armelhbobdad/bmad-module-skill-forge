@@ -312,18 +312,21 @@ def test_a_failed_test_keeps_its_halt_and_names_the_rebuild(chain, invocation, t
     goes_on_at_ts(chain, chain.rebuilt())
 
 
-def test_a_failed_test_of_another_skill_repairs_that_skill(chain):
-    """The stack an earlier step built has nothing wrong: the repair is for the skill that was tested."""
+@FORMS
+@pytest.mark.parametrize("before,named", [("SS", False), ("AS[solo]", True)], ids=["a-stack", "the-same-skill"])
+def test_a_failed_test_repairs_the_skill_that_was_tested(chain, before, named, by):
+    """The stack an earlier step built has nothing wrong. A path of the skill the chain has a name for keeps the name."""
     chain.skill()
     chain.skill("solo", skill_type="single", by="create-skill")
-    chain.start("SS TS[solo] EX")
-    chain.record("SS", skill_name=STACK)
+    given = chain.given(by, "solo")
+    chain.start(f"{before} TS[{given}] EX")
+    chain.record("SS", skill_name=STACK) if before == "SS" else chain.record("AS", skill="solo", severity="CLEAN")
     chain.record("TS", verdict="FAIL", skill="solo")
-    done = chain.ended()
-    assert (done["repair"], done["route"]) == ("update-from-test-report", "US solo --from-test-report, then TS EX")
+    done, skill = chain.ended(), "solo" if named else given
+    assert (done["repair"], done["route"]) == ("update-from-test-report", f"US {skill} --from-test-report, then TS EX")
     out = chain.reopened()
-    assert (out["next"]["code"], out["next"]["inputs"]) == ("US", {"target": "solo", "flags": ["--from-test-report"]})
-    assert chain.record("US", skill="solo", status="success")["next"]["inputs"] == {"target": "solo"}
+    assert (out["next"]["code"], out["next"]["inputs"]) == ("US", {"target": skill, "flags": ["--from-test-report"]})
+    assert chain.record("US", skill="solo", status="success")["next"]["inputs"] == {"target": given}
 
 
 @pytest.mark.parametrize("gaps,repair", [([], "fix-by-hand"), (["a"], "rebuild-stack")], ids=["score", "blocking-gap"])
