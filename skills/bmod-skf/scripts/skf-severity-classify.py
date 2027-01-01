@@ -533,7 +533,7 @@ def _runner():
             spec.loader.exec_module(module)
         except Exception as exc:  # whatever the script raises, the projection reports it
             raise RunnerError(f"cannot load {RUNNER} beside {Path(__file__).name}: {exc}") from exc
-        missing = [need for need in ("signature_parts", "_file_language", "_js_param")
+        missing = [need for need in ("signature_parts", "_file_language", "_js_param", "_split_top")
                    if getattr(module, need, None) is None]
         if missing:
             raise RunnerError(f"cannot load {RUNNER} beside {Path(__file__).name}: it has no {', '.join(missing)}")
@@ -1009,6 +1009,12 @@ def _rest(param):
     return "..." if "..." in (name[:3], str(param.get("type") or "")[:3]) else ""
 
 
+def _takes_void(told):
+    """True for a TypeScript type that is `void` or a union with it (the one a function type returns is its own)."""
+    split, told = _runner()._split_top, str(told or "")
+    return len(split(told, "=>")) == 1 and "void" in map(str.strip, split(told, "|"))
+
+
 def proven_change(before, after, file):
     """The category that two declarations of one function in `file` prove, None when they prove none: a caller may not
     notice it, or a reader must judge. `before` and `after` are {name, params (the map's typed form), return_type,
@@ -1043,14 +1049,16 @@ def proven_change(before, after, file):
     sides = [_marked(_typed_params(side.get("params"))) for side in (before, after)]
     if None in sides or language == "rust" and any("{" in text for side in (before, after) for text in side["params"]):
         return None
-    # Go's `opts ...Option` takes any number, none too, and a TypeScript call may leave out a last `void` one
+    # Go's `opts ...Option` takes any number, none too, and a TypeScript call may leave out one that takes `void` when it
+    # may leave out each one after it
     sides = [[{**param, "optional": True} if str(param.get("type") or "").startswith("...") else param
               for param in side] for side in sides]
     for side in sides if language in ("typescript", "tsx") else []:
         for index in range(len(side) - 1, -1, -1):
-            if side[index].get("type") != "void":
+            if _takes_void(side[index].get("type")):
+                side[index] = {**side[index], "optional": True}
+            elif not side[index].get("optional"):
                 break
-            side[index] = {**side[index], "optional": True}
     if not sides[0] and file.lower().endswith((".tsx", ".jsx")) and str(after.get("name") or "")[:1].isupper():
         return None
     base, curr = (_keyed(side, python) for side in sides)
@@ -1060,13 +1068,14 @@ def proven_change(before, after, file):
     named = [param for param in gone if not _rest(param) and not (python and str(param.get("name")).startswith("_"))]
     takes = {_rest(param) for param in curr.values()}
     if named:
-        # every old call still fits: by position and by name in Python, by position elsewhere, where a rest one is last
+        # Each of these may take what an old call gave for the lost ones, by position and by name in Python, by position
+        # elsewhere. Whether every old call still fits, the two declarations alone do not settle: the audit lists it.
         if "..." in takes or {"*", "**"} <= takes or "*" in takes and all(
                 param.get("kind") == "positional" for param in named):
             return None
         return "kwargs_parameter" if "**" in takes and all(
             param.get("optional") and param.get("kind") != "positional" for param in named) else "parameter_count"
-    if gone:
+    if gone:  # nor do they for a rest one that is gone, or one private by its name
         return None
     new = [param for key, param in curr.items() if key not in base]
     kept = [(param, curr[key]) for key, param in base.items()]

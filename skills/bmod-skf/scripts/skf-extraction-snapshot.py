@@ -143,7 +143,7 @@ build
   `doubt` marks a Python or Rust one whose declaration may not say what a
   caller passes or gets: `decorated` (a decorator, or a Rust attribute that
   is not inert, may give a parameter or take others, and so may a later line
-  at the margin that binds the function's name again), `not-parsed`
+  outside any function or class that binds its name again), `not-parsed`
   (Python's parser reads no function there, so it may be decorated) or
   `generator` (an `async def` nobody awaits). Both keys are absent when a
   helper that reads a declaration cannot load.
@@ -494,7 +494,8 @@ def _runner_rules():
     """skf-extract-public-api.py, for the rules it writes and reads a
     declaration's signature by."""
     return _sibling("skf-extract-public-api.py", "_joined_declaration", "_file_language", "_read_text",
-                    "_split_top", "CUT_MARK_RE", "cut_line", "signature_parts", "signature_async")
+                    "_split_top", "_blank", "_close", "_RUST_CHAR_RE", "CUT_MARK_RE", "cut_line", "signature_parts",
+                    "signature_async")
 
 
 def _source_root():
@@ -1165,10 +1166,10 @@ class _Declarations:
 
     def doubt(self, name: str) -> dict:
         """{doubt} for a Python or Rust function whose declaration may not tell what a caller passes or gets:
-        `decorated`, by a decorator, a later line at the margin that binds its name again, or a Rust attribute that is
-        not one of RUST_INERT; `generator`, an `async def` that holds a `yield`, which nobody awaits; `not-parsed`
-        where Python's parser reads no function, in a file it cannot read or inside a string: nothing says whether it
-        is decorated. {} for any other."""
+        `decorated`, by a decorator, a later line outside any function or class that binds its name again, or a Rust
+        attribute that is not one of RUST_INERT; `generator`, an `async def` that holds a `yield`, which nobody awaits;
+        `not-parsed` where Python's parser reads no function, in a file it cannot read or inside a string: nothing says
+        whether it is decorated. {} for any other."""
         if self._doubts is None:
             read = {"python": _python_doubts, "rust": _rust_doubts}.get(self.language)
             self._doubts = read(self.rows) if read else {}
@@ -1194,18 +1195,23 @@ def _header(text: str) -> str:
     return text.encode("utf-8")[:tree.body[0].body[0].col_offset].decode("utf-8").rstrip()
 
 
+_PYTHON_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda, ast.comprehension)
+
+
 def _python_doubts(rows: list[str]) -> dict[int, str | None]:
     """{line: its doubt} of each `def` of a file, by Python's own parser, from one parse and one walk; {} for a file it
     cannot read."""
     tree = _parsed("\n".join(rows))
     if tree is None:
         return {}
-    margin, functions, yields = {node.lineno for node in tree.body}, [], []
+    functions, yields, nodes = [], [], [(tree, True)]
     bound: dict[str, int] = {}
-    for node in ast.walk(tree):
+    while nodes:
+        node, in_module = nodes.pop()  # False inside a function, a class or a comprehension: what it binds stays there
         names: list[str] = []
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             functions.append(node)
+            names = [node.name]
         elif isinstance(node, (ast.Yield, ast.YieldFrom)):
             yields.append(node.lineno)
         elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
@@ -1214,8 +1220,10 @@ def _python_doubts(rows: list[str]) -> dict[int, str | None]:
             names = [(alias.asname or alias.name).split(".")[0] for alias in node.names]
         elif isinstance(node, ast.ClassDef):
             names = [node.name]
-        for name in names if names and node.lineno in margin else []:
+        for name in names if in_module else []:
             bound[name] = max(bound.get(name, 0), node.lineno)
+        in_module = in_module and not isinstance(node, _PYTHON_SCOPES)
+        nodes += [(child, in_module) for child in ast.iter_child_nodes(node)]
     yields.sort()
     doubts: dict[int, str | None] = {}
     for node in functions:
@@ -1228,25 +1236,32 @@ def _python_doubts(rows: list[str]) -> dict[int, str | None]:
 # The Rust attributes that change nothing of what a caller passes or gets.
 RUST_INERT = frozenset({"doc", "allow", "warn", "deny", "forbid", "expect", "must_use", "inline", "cold", "deprecated",
                         "cfg", "track_caller"})
-_RUST_ATTRIBUTE_RE = re.compile(r"#\s*\[\s*([\w:]+)")
-_RUST_STRING_RE = re.compile(r'"(?:\\.|[^"\\])*"')
+_RUST_ATTRIBUTE_RE = re.compile(r"#\s*(\[)\s*([\w:]*)")
+_SPACE_RE = re.compile(r"\s*")
 
 
 def _rust_doubts(rows: list[str]) -> dict[int, str | None]:
     """{line: `decorated`} of each `fn` with an attribute above it that is not one of RUST_INERT, such as
-    `#[tokio::main]` or `#[pyfunction]`: a macro may give a parameter itself, or make another function of it."""
-    code_end, doubts, above, depth = _runner_rules()._code_end, {}, set(), 0
-    for line, row in enumerate(rows, start=1):
-        text = _RUST_STRING_RE.sub("", row).strip()
-        if depth > 0 or text.startswith("#["):
-            above.update(_RUST_ATTRIBUTE_RE.findall(text))
-            depth, end = code_end(text, "rust", depth)
-            if depth > 0 or text[:end].rstrip().endswith("]"):
-                continue  # else what it marks stands on its line
-        if text and not text.startswith(("//", "/*", "*")):
-            if above - RUST_INERT and DECLARES_RE["rust"].match(row):
+    `#[tokio::main]` or `#[pyfunction]`: a macro may give a parameter itself, or make another function of it. So is
+    each `fn` after an attribute that never closes, since nothing says what that one marks."""
+    runner, declares = _runner_rules(), DECLARES_RE["rust"]
+    # no string, character or comment holds a bracket now
+    code = runner._RUST_CHAR_RE.sub("' '", runner._blank("\n".join(rows), "rust"))
+    doubts, above, line, counted = {}, set(), 1, 0
+    found = _RUST_ATTRIBUTE_RE.search(code)
+    while found:
+        close = runner._close(code, found.start(1), angle=False, quotes="")
+        if close is None:
+            first = code.count("\n", 0, found.start(1))
+            return doubts | {at + 1: "decorated" for at in range(first, len(rows)) if declares.match(rows[at])}
+        above.add(found[2])
+        following = _RUST_ATTRIBUTE_RE.match(code, _SPACE_RE.match(code, close + 1).end())
+        if following is None:  # the last one above what they all mark
+            if above - RUST_INERT and (marked := declares.match(code, close + 1)):
+                line, counted = line + code.count("\n", counted, marked.start(1)), marked.start(1)
                 doubts[line] = "decorated"
             above = set()
+        found = following or _RUST_ATTRIBUTE_RE.search(code, close + 1)
     return doubts
 
 

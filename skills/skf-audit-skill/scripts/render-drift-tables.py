@@ -625,7 +625,7 @@ def _readings(diff: dict, count: int) -> str:
 
 # Why a signature that differs is not graded, by the diff's `why`; a commit that was not read is said once for all.
 NOT_GRADED = {"nothing-proven": "a caller may not notice",
-              "decorated": "decorated: what a caller passes may differ",
+              "decorated": "a decorator, a macro or a later line of the file may change it",
               "not-parsed": "Python's parser reads no function there, so it may be decorated",
               "map-otherwise": "the map does not say what its own commit declares",
               "no-one-declaration": "not one plain function declaration"}
@@ -634,15 +634,14 @@ NOT_GRADED = {"nothing-proven": "a caller may not notice",
 def _signature_difference(r: dict) -> str:
     """One row of `signature_differs[]`: what the map says and what the source does, of parameters only the ones that
     differ."""
-    field, older = r.get("field"), "in the map"
+    field = r.get("field")
     if field == "async":
         return (f"{'' if r.get('baseline_value') else 'not '}async in the map, "
                 f"{'' if r.get('current_value') else 'not '}async in the source")
     sides = [side if isinstance(side, list) else [] if side is None else [side]
              for side in (r.get("baseline_value"), r.get("current_value"))]
     part = {"params": "parameter", "signature": "declaration"}.get(field, "return type")
-    if field == "signature" and r.get("why") != "commit-not-read":
-        older = "at the map's commit"
+    older = "at the map's commit" if field == "signature" else "in the map"
     apart = r.get("apart") or {}
     if apart:
         sides = [apart.get("baseline") or [], apart.get("current") or []]

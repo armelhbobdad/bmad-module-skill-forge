@@ -172,7 +172,6 @@ UPDATE_ROUTE = "update-skill"
 UPSTREAM_NOT_CHECKED = "The audit did not check whether upstream moved."
 # Added to the drift of an audit that could not read the skill's own commit.
 NOT_ITS_COMMIT = "The drift was measured against another commit than the one the skill was built from."
-# The audit's warning that a CLEAN score leaves exports of the map out, with their count.
 # What a CLEAN score leaves out, by the audit's warning with its count, and the sentence a skip adds for it.
 LEFT_OUT = tuple((re.compile(rf"\b{code}(?:: ([0-9]+)\b)?"), sentence) for code, sentence in (
     ("map_entries_not_confirmed", "The audit could not confirm {exports} of the provenance map."),

@@ -251,8 +251,13 @@ Change detection:
   category, which each changed[] row of the export carries as `proven`. Any
   other difference goes to signature_differs[] (`baseline_value` and
   `current_value`, and for lists `apart`: what one side alone holds, and
-  whether the rest is `reordered`), with its `why`:
-    commit-not-read     the source at the map's commit could not be read
+  whether the rest is `reordered`), unless changed[] has the export's type
+  or signature, with its `why`:
+    commit-not-read     the source at the map's commit could not be read: what
+                        the map says is compared with a function that one line
+                        declares today, and any other export stays in
+                        signature_unverified[], as does a Python or Rust one of
+                        which the map does not say whether it was async
     no-one-declaration  it is not one plain function declaration, now or then:
                         the `signature` row holds what its lines say
     map-otherwise       the map does not say what its own commit declares
@@ -787,8 +792,8 @@ def at_commit_from_data(data: object) -> set[str]:
 def declared_from_data(data: object, reexport_map: dict[str, str], legacy: bool) -> tuple[dict, dict] | None:
     """({key: declaration} at the map's commit, {key: declaration} in the source read) of a snapshot that carries
     `declared_then` and `declared_now`, None for any other inventory. A declaration is its params and return_type as
-    the diff compares them, and `text`, the item as the snapshot holds it, or the `forms` of one that is not one plain
-    declaration, with params and return_type when one line gives them; or its `unread` reason alone."""
+    the diff compares them, its async, and `text`, the item as the snapshot holds it, or the `forms` of one that is not
+    one plain declaration, with the three parts when one line gives them; or its `unread` reason alone."""
     if not isinstance(data, dict) or not all(isinstance(data.get(s), list) for s in ("declared_then", "declared_now")):
         return None
     sides: list[dict] = []
@@ -799,7 +804,7 @@ def declared_from_data(data: object, reexport_map: dict[str, str], legacy: bool)
             parts = {key: item[key] for key in ("unread", "forms") if key in item} or {"text": item}
             if "params" in item:
                 params, return_type = signature_form(item["params"], item["return_type"], file, legacy)
-                parts.update(params=params, return_type=return_type)
+                parts.update({"params": params, "return_type": return_type, "async": item["async"]})
             held[(reexport_map.get(name, name), _file_key(file))] = parts
         sides.append(held)
     return sides[0], sides[1]
@@ -814,10 +819,9 @@ def declared_form(name: str, parts: dict, language: str | None) -> str:
 
 
 def _forms(said: dict, file: str) -> list[str]:
-    """What the lines that declare a function say: its `forms`, or the one of a plain declaration or a map entry."""
-    parts = said.get("text", said)
+    """What the lines that declare a function say: its `forms`, or the one of a plain declaration."""
     return said["forms"] if "forms" in said else [
-        declared_form(parts["name"], parts, _extractor()._file_language(file))]
+        declared_form(said["text"]["name"], said["text"], _extractor()._file_language(file))]
 
 
 def _with_extracted(entry: dict) -> dict:
@@ -936,12 +940,17 @@ def _file_key(file: object) -> str | None:
     return path or None
 
 
+def _shows_async(file: str) -> bool:
+    """Whether `async` is a part of a function's signature in `file`: outside Python and Rust the return type tells it."""
+    return _extractor()._file_language(file) in ("python", "rust")
+
+
 def _async(entry: dict, stamped: bool) -> bool | None:
     """Whether a Python or Rust entry is an async function, None when nothing says so. The recipe runner writes `async:
     true`, and no key for any other function; a map without its format stamp may lack the key either way."""
     file = _first(entry, "file", "source_file")
-    if not isinstance(file, str) or _extractor()._file_language(file) not in ("python", "rust"):
-        return None  # elsewhere the return type tells it
+    if not isinstance(file, str) or not _shows_async(file):
+        return None
     if entry.get("async") is True:
         return True
     by_runner = _label_key("extraction_method", entry.get("extraction_method")) == "ast-grep" \
@@ -1190,10 +1199,13 @@ def _signature_rows(held: dict, shown: dict, then: dict | None, now: dict | None
     none. They can only when each is one plain declaration, `then` at the map's commit and `now` today, and the map
     says what `then` says. `why` tells what kept them from it. Spacing is no difference, nor is a list default that is
     now the tuple of its items. A function that is not one plain declaration has one `signature` row, with what the
-    lines that declare it say at the map's commit (where that could not be read, what the map says) and today; none at
-    the map's `own` commit, where they say the same."""
+    lines that declare it say at the map's commit and today; none at the map's `own` commit, where they say the same.
+    Where that commit could not be read, the map alone says what it was, of a function that one line declares today; any
+    other export (a class, an alias, one of several overloads) has no row: nothing says that it changed."""
     then, now, file = then or {}, now or {}, shown["file"]
-    both = "text" in then and "text" in now
+    both, unread = "text" in then and "text" in now, "unread" in then
+    if unread and "params" not in now:
+        return None, []
 
     def same(one: object, other: object) -> bool:
         quotes, key = _classifier()._quotes(file), _classifier().parameter_key
@@ -1208,20 +1220,22 @@ def _signature_rows(held: dict, shown: dict, then: dict | None, now: dict | None
             continue
         # A part only one side states is a difference when the source's own changed: a map may hold a return type
         # someone inferred, which no declaration ever stated. Where the older one could not be read, nothing says so.
-        if None not in (before, after) or both and not same(then[part], now[part]) \
-                or "unread" in then and "params" in now:
+        if None not in (before, after) or unread or both and not same(then[part], now[part]):
             rows.append((part, before, after))
     if not both:
         why = then.get("unread") or "no-one-declaration"
-        if then and now and not own:
-            forms = _forms(held if "unread" in then else then, file), _forms(now, file)
-            if not same(*forms) and ("unread" not in then or len(forms[1]) != 1):
+        if unread:
+            if held.get("async") not in (None, now["async"]):
+                rows.append(("async", held["async"], now["async"]))
+        elif then and now and not own:
+            forms = _forms(then, file), _forms(now, file)
+            if not same(*forms):
                 rows = [("signature", *forms)]
     elif not same(held.get("params"), then["params"]):
         why = "map-otherwise"
     else:
         was, is_now = then["text"], now["text"]
-        if was["async"] != is_now["async"] and _extractor()._file_language(file) in ("python", "rust"):
+        if was["async"] != is_now["async"] and _shows_async(file):
             rows.append(("async", was["async"], is_now["async"]))
         category = _classifier().proven_change(was, is_now, file)
         if category is not None:
@@ -1463,8 +1477,8 @@ def _diff_records(
             read_differently += [{"read_as": "moved", "type": base_rec["type"], **row} for row in moves]
             read_differently += [{"read_as": "changed", "type": base_rec["type"], **row} for row in changes]
         else:
-            # an entry that holds its signature's text is compared by that text too: what it grades needs no note
-            signature_differs += [] if any(row["field"] == "signature" for row in changes) else differs
+            # an export graded for its type, or by the signature's text its entry holds, needs no note
+            signature_differs += [] if any(row["field"] in ("type", "signature") for row in changes) else differs
             moved += moves
             changed += changes
             if rows:
@@ -1482,6 +1496,8 @@ def _diff_records(
         # with a row above is, by name and with both readings.
         held, now = compared[0]
         read = declared is not None and None not in (held.get("params"), shown.get("params"))
+        if then is not None and "unread" in then:  # the map alone is compared, if it says all that one declaration does
+            read = read and "text" in (now_declared or {}) and ("async" in held or not _shows_async(curr_rec["file"]))
         unverified = None if read or differs else _unverified_signature(held, now)
         if unverified is not None:
             signature_unverified.append(unverified)
