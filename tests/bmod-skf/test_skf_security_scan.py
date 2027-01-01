@@ -1928,6 +1928,27 @@ def test_a_private_key_with_no_end_starts_within_three_lines_of_its_marker(tmp_p
     assert _withheld(out, "b.md") == withheld
 
 
+@pytest.mark.parametrize("size", [None, 167, 216], ids=["no-end", "167-lines", "216-lines"])
+@pytest.mark.parametrize("count, at", [(1, 0), (2, 0), (2, 1), (3, 0), (3, 1), (3, 2), (5, 0), (5, 2), (5, 4)])
+def test_a_header_with_a_long_run_is_not_where_a_private_key_ends(tmp_path, count, at, size):
+    """A fingerprint without spaces in a header of a PGP block looks like a line of the key."""
+    begin, end = ("-----" + word + " PGP " + "PRIVATE KEY BLOCK-----" for word in ("BEGIN", "END"))
+    headers, step = [f"Comment: {n}" for n in range(count)], "Step 2" + ZW + "."
+    headers[at] = "Comment: " + "0F1E2D3C4B" * 4
+    body = [_token(ALNUM, 64) for _ in range(size - count - 3 if size else 4)]
+    for n in (0, len(body) // 2, -1):
+        body[n] += " # " + step
+    out = _scan(tmp_path, {"notes.md": "\n".join([begin, *headers, "", *body, *[end] * bool(size), *[step] * 5]) + "\n"})
+    assert _withheld(out, "notes.md") == "www" + ("sssss" if size else "wwwss")
+
+
+@pytest.mark.parametrize("count, withheld", [(1, "wwsss"), (2, "wssss"), (3, "sssss")])
+def test_a_header_with_the_only_long_run_hides_three_lines_behind_it(tmp_path, count, withheld):
+    headers = ["Comment: " + "0F1E2D3C4B" * 4, *["Comment: a"] * (count - 1)]
+    lines = ["-----BEGIN PGP " + "PRIVATE KEY BLOCK-----", *headers, "", *["Step 2" + ZW + "."] * 5]
+    assert _withheld(_scan(tmp_path, {"notes.md": "\n".join(lines) + "\n"}), "notes.md") == withheld
+
+
 def test_the_lines_of_a_private_key_are_noted_once():
     """However many BEGIN markers stand in it."""
     class Noted(set):
@@ -1981,7 +2002,7 @@ def test_many_begin_markers_scan_in_linear_time(tmp_path, cpu_growth, unit):
 
 
 @pytest.mark.parametrize("end", [None, 104], ids=["no-end", "end-too-far"])
-def test_a_private_key_that_never_ends_hides_no_excerpt(tmp_path, end):
+def test_a_private_key_that_never_ends_hides_three_lines_of_what_follows(tmp_path, end):
     """Of the lines behind it only the first three are withheld: one may be the key's short last one."""
     pem, body = _pem("RSA PRIVATE KEY", lines=3)
     lines = ["-----BEGIN RSA " + "PRIVATE KEY-----", *body, *["Step 2" + ZW + ZW + "."] * 120]

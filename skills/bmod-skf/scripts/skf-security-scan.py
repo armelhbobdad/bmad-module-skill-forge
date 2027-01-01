@@ -536,8 +536,8 @@ class _KeyPlaces:
         """The line a key goes to whose BEGIN marker stands on line `begin`, and its first line behind the headers on
         `body`. That is its END marker, unless this stands too far from both the BEGIN marker and the key's last long
         line: a truncated key does not reach for the END of another. A short last line may follow that long one."""
-        k = bisect.bisect_right(self.long, begin)
-        last = self.last[k] if k < len(self.long) and self.long[k] < body + PEM_WINDOW else begin
+        k = bisect.bisect_left(self.long, body + PEM_WINDOW) - 1  # not the first one: a header can hold such a run too
+        last = self.last[k] if k >= 0 and self.long[k] > begin else begin
         e = bisect.bisect_right(self.ends, begin)
         return self.ends[e] if e < len(self.ends) and self.ends[e] <= last + PEM_MAX_LINES else last + PEM_WINDOW
 
