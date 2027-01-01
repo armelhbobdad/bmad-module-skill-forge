@@ -6,8 +6,9 @@
   - a failed test stops the chain, also when a later skill would pass; its repair works on the skill that failed, and the
     tests left and the export follow, whatever halted and however the chain was picked up again
   - a journal of an earlier version, where one TS stood for all, tests each skill anew: nothing says which one failed;
-    a name that version wrote into a TS or EX when it resumed goes out again, and each skill its TS left out is tested
-  - an offer names the skill of the step it picks up at
+    a name that version wrote into a TS or EX when it resumed goes out again, and each skill its TS left out is tested,
+    unless the export behind that TS has run
+  - an offer names the skill of the step it picks up at, when that step takes one
   - an offer goes only when each skill was tested, or exported, by hand
   - a TS whose bracket names a skill, a chain on one skill, and a skill a later step made are as before
 """
@@ -182,6 +183,25 @@ def test_a_name_an_earlier_version_wrote_goes_out_again(chain, plan, test, expor
     chain.goes_on(out, left)
 
 
+@pytest.mark.parametrize("behind,left", [
+    ("EX VS[docs/arch.md]", []), ("EX QS[hono] TS EX", []), ("VS[docs/arch.md]", ["bb", "cc"]),
+    ("VS[docs/arch.md] EX", ["bb", "cc"])],
+    ids=["exported", "exported-and-another-export", "no-export", "export-to-come"])
+def test_the_tests_an_earlier_version_left_out_come_before_the_export(chain, behind, left):
+    """Behind an EX that ran they stopped a chain that ended well, and nothing exported what they repaired."""
+    chain.made(plan="AN[/repo] CS TS " + behind)
+    data = chain.data()
+    at = next(i for i, step in enumerate(data["steps"]) if step["code"] == "TS")
+    data["steps"][at:at + len(SKILLS)] = [{**data["steps"][at], "target": "aa", "status": "completed"}]
+    if behind.startswith("EX"):
+        data["steps"][at + 1]["status"] = "completed"
+    chain.journal.write_text(json.dumps(data), encoding="utf-8")
+    stopped = next(code for code in ("VS", "QS") if code in behind)
+    out = chain.reopen()
+    assert [(step["code"], step["target"]) for step in out["run"]][:len(left) + 1] == [
+        *(("TS", name) for name in left), (stopped, "hono" if stopped == "QS" else "docs/arch.md")]
+
+
 @pytest.mark.parametrize("repair", ["offered", "halted"])
 def test_a_repair_after_an_earlier_versions_resume_goes_on_with_every_skill(chain, repair):
     chain.made()
@@ -250,6 +270,20 @@ def test_an_offer_names_the_skill_it_picks_up_at(chain, verdict):
     assert offer["skill_name"] == "bb" and "TS[bb] TS[cc] EX" in offer["route"]
     chain.goes_on(chain.ends("US", skf_update={"status": "success", "skill_name": "bb"})
                   if chain.reopen()["next"]["code"] == "US" else chain.reopened, ["bb", "cc"])
+
+
+@pytest.mark.parametrize("code,bracket,name", [
+    ("VS", "docs/arch.md", "aa"), ("QS", "https://github.com/o/bb", "aa"), ("AN", "/other/bb", "aa"),
+    ("TS", "skills/bb/1.0.0", "bb"), ("TS", "aa/skills/bb/1.0.0/bb", "bb"), ("AS", "skills/cc", "cc"),
+    ("TS", "skills/other/1.0.0", "skills/other/1.0.0"), ("EX", "other", "other")],
+    ids=["document", "address", "repository", "version", "two-names", "folder", "no-skill-of-it", "other-skill"])
+def test_an_offer_reads_a_bracket_only_where_it_names_a_skill(chain, code, bracket, name):
+    """The offer of a chain that stopped at VS named the document as its skill, so no row of WS showed it."""
+    chain.made(plan=f"AN[/repo] CS {code}[{bracket}] EX")
+    chain.envelope(code, "")
+    assert chain.finish()["kind"] == "error"
+    offer = chain.resume()
+    assert (offer["skill_name"], offer["route"]) == (name, f"resume at {code}: {code}[{bracket}] EX")
 
 
 def test_each_parked_chain_names_the_skill_it_picks_up_at(chain):
@@ -330,13 +364,14 @@ def test_an_offer_goes_when_each_skill_was_done_by_hand(chain, by_hand):
 
 def test_the_documents_say_it():
     contracts, mode = journal._read(journal.CONTRACTS), journal._read(journal.PIPELINE_MODE)
-    for token in ("a TS whose bracket names no skill (`TS`, `TS[min:90]`) becomes one TS step for each skill, in the order "
-                  "of the briefs",
-                  "goes on with all of their skills: after `US a --from-test-report` it tests `a` again, then each skill it has not "
-                  "tested yet, and EX without a bracket exports them all",
+    for token in ("a TS that comes next and whose bracket names no skill (`TS`, `TS[min:90]`) becomes one TS step "
+                  "for each skill, in the order of the briefs",
+                  "goes on with all of their skills, unless a US comes between CS and TS, which hands on one: "
+                  "after `US a --from-test-report` it tests `a` again, then each skill it has not tested yet, and EX "
+                  "without a bracket exports them all",
                   "(`US a --from-test-report, then TS[a] TS[b] EX`)", "the names of several, which EX exports in one run",
                   "or each of them when the chain made several",
-                  "its `skill_name` is the one the step it picks up at works on"):
+                  "its `skill_name` is the one the step it picks up at works on, and the first where that step takes no skill"):
         assert token in contracts, token
     assert ("A TS after it whose bracket names no skill (`TS`, `TS[min:90]`) becomes one TS step for each of those skills, so "
             "run each `next` entry on the one skill it names, and count the steps it added in `{total}`") in journal._step_d()
@@ -344,5 +379,7 @@ def test_the_documents_say_it():
     docs = journal._read(journal.REPO / "docs" / "workflows.md")
     for sentence in ("A resume then repairs that skill, tests the ones left and exports them all.",
                      "`CS[a] CS[b] TS EX`, or a chain with US between CS and TS, goes on with one skill.",
-                     "A chain that made several skills goes off offer once each of them was tested, or exported, later."):
+                     "An export of its skill on the day it parked does not, so Ferris still offers the chain",
+                     "if that export was all it had left to do. A chain that made several skills goes off offer once "
+                     "each of them was tested, or exported, later."):
         assert sentence in docs, sentence

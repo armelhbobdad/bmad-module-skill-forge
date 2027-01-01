@@ -1032,6 +1032,17 @@ def test_a_call_scans_the_inventory_once_at_most(chain, scans, invocation, code,
     assert scans == [STACK] * count
 
 
+def test_the_rebuild_in_a_chain_on_several_skills_names_the_stack(chain):
+    """WS showed `run SS` for the stack in the row of `aa`, the skill of the test behind the update."""
+    chain.skill()
+    chain.start(f"AN[/repo] CS US[{STACK}] TS[aa] EX")
+    chain.record("AN", brief_paths=["aa/skill-brief.yaml", "bb/skill-brief.yaml"])
+    chain.envelope("CS", "\n".join(envelope("CS", summary={"skill_name": name}) for name in ("aa", "bb")), *chain.folders)
+    chain.ended()
+    assert (chain.offered["repair"], chain.offered["skill_name"]) == (mod.REBUILD, STACK)
+    assert chain.offered["route"] == f"run SS {STACK}, {INPUTS}, then TS[aa] EX"
+
+
 def test_the_workflow_status_shows_the_rebuild(chain):
     """WS takes a stopped chain's offer for the skill it names, also when the chain was given a path."""
     chain.skill(composed=True)

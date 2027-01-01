@@ -237,7 +237,8 @@ same. Each entry of `parked` and `chains` holds the chain's `run_id`,
 `journal`, `invocation`, `skill_name`, `offer`, `kind`, `route`,
 `user_action`, `halted_on`, `resume_at`, `updated_at` and the `prompt` that
 resumes it. Where a chain made several skills, an offer's `skill_name` is the
-one the step it picks up at works on.
+one the step it picks up at works on, and the first where that step takes no
+skill, as VS does. An offer to build a stack again names the stack.
 
 A headless pick that named no run id passes --newest to `reopen`. When other
 chains wait parked, the call then leaves one warning, `resume_took_newest`,
@@ -913,16 +914,17 @@ def _test_each(journal: dict) -> None:
 
 def _as_typed(journal: dict, at: int, plan: list) -> None:
     """Take out the name an earlier version wrote into the TS or EX it picked up at, where `plan`, as the user typed it,
-    has none. When that TS has run, each skill it left out is tested next, at `at`. The caller saves the journal."""
+    has none. When that TS has run, each skill it left out is tested next, at `at`, unless the EX behind it has run too:
+    no test holds back what is exported. The caller saves the journal."""
     made, steps = _several(journal), journal["steps"]
     typed = [s for s in steps if "--from-test-report" not in s["flags"]]  # without a repair that joined the plan
     if not made or [s["code"] for s in typed] != [p["code"] for p in plan]:
         return  # also a chain that has a test for each skill by now
-    for step, entry in zip(typed, plan):
+    for i, (step, entry) in enumerate(zip(typed, plan)):
         if step["code"] in ("TS", "EX") and step["target"] and not entry["target"]:
             if step["status"] == "pending":
                 step["target"] = None
-            elif step["code"] == "TS":
+            elif step["code"] == "TS" and [s["status"] for s in typed[i:] if s["code"] == "EX"][:1] != ["completed"]:
                 steps[at:at] = [_step_entry("TS", step["min"], target=name) for name in made if name != step["target"]]
 
 
@@ -939,8 +941,13 @@ def _to_repair(journal: dict, index: int) -> str | None:
 
 
 def _offered_skill(journal: dict, action: dict) -> str | None:
-    """The skill whose row in WS shows the offer's route: of several, the one the step it picks up at works on."""
-    return _to_repair(journal, action["resume_at"]["index"]) if _several(journal) else _skill_name(journal)
+    """The skill whose row in WS shows the offer's route: of several, the one the step it picks up at works on, also where
+    its bracket is a path in that skill. A stack to build again goes first, and VS, QS or AN gets the chain's first."""
+    made, at = _several(journal), action["resume_at"]["index"]
+    if not made or journal.get("rebuild") or journal["steps"][at]["code"] not in SKILL_TARGET_CODES:
+        return _skill_name(journal)
+    given = _worked_on(journal, at)
+    return next((part for part in reversed(Path(given).parts) if part in made), given)
 
 
 def _takes(code: str) -> list[str]:
