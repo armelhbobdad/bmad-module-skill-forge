@@ -3,4 +3,4 @@ scope: skf-update-skill
 summary: >-
   For a skill built from a local folder, a changed file that holds no code (a document, a settings, data, lock or image file) no longer makes Update Skill write a new version by itself when it is in the brief's scope. It still counts when the skill cites it, when the skill was made from a file of that kind, when code changed as well, or when the update could not record the folder's commit without a new version. A changed `package.json`, `pyproject.toml` or another package manifest Skill Forge knows, such as `Cargo.toml` or `go.mod`, is left out in the same way, and the update names it in a warning: run Audit Skill when it changed the version or what the package exports. Skills built from a remote repository are unchanged.
 
-# prs: [<pull request number>]
+prs: [1552]
