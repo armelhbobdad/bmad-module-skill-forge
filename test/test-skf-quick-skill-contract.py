@@ -1533,7 +1533,9 @@ def test_an_ambiguous_name_offers_every_candidate_and_headless_keeps_the_pick():
         [line] = [line for line in gate.splitlines() if line.startswith(f"- **IF {option}**")]
         assert needle in line, option
     [headless] = [line for line in gate.splitlines() if line.startswith("- **GATE [default: C]**")]
-    for needle in ("keep the chain's pick and never halt", "(`also_found_in: ...`): write it to `{run_dir}/warning.txt` with a file write, then run",
+    for needle in ("keep the chain's pick and never halt", "(`also_found_in: ...`), unless it is a `registry_not_read: ...`, which the `ok` branch records: write it to "
+                   "`{run_dir}/warning.txt` with a file write, then run",
+                   "when `halts_headless` names a registry, run the headless stop above. Otherwise keep the chain's pick",
                    '--warning "$(cat "{run_dir}/warning.txt")"`. Record the decision:',
                    '"gate": "resolve-target.ambiguous-package"', 'continue as on `status: "ok"`'):
         assert needle in headless, needle
@@ -1561,6 +1563,26 @@ def test_an_ambiguous_name_offers_every_candidate_and_headless_keeps_the_pick():
     doc = resolver.__doc__[resolver.__doc__.index("resolve output"):]
     for field in ("also_found_in", "warning"):
         assert f"  {field}:" in doc, field
+
+
+def test_a_headless_run_builds_nothing_in_place_of_a_registry_it_could_not_read():
+    """With a pick and without one. The resolver names the registries, so which ones stop a run is decided there."""
+    registry = _step("### 3. Registry Resolution", "### 3a. ")
+    [stop] = [line for line in registry.splitlines() if line.startswith("**Headless stop for a registry that was not read**")]
+    assert "(in headless mode, when `halts_headless` names a registry)" in stop
+    assert "build none in its place: make no web search, and HARD HALT with **exit code 3 (resolution-failure)**" in stop
+    for way in ("Try again later", "pass the project's GitHub URL or its registry page's URL", "name its language (`--language-hint`, or "
+                "`language=` on a batch line)"):
+        assert way in stop, way
+    staged = json.loads(re.search(r"Stage `(\{.*\})` as `\{run_dir\}/halt\.json`", stop)[1].replace(
+        "[<halts_headless>]", "[]").replace('"<resolved_url, or null>"', "null"))
+    assert (staged["halt_reason"], staged["details"]) == (
+        "resolution-failure", {"cause": "registry-not-read", "registries": [], "other_project": None})
+    [without] = [line for line in registry.splitlines() if line.startswith('- **On `status: "fallthrough"`**')]
+    assert without.index("when `halts_headless` names a registry, run the headless stop below") < without.index("search the web")
+    [asked] = [line for line in registry.splitlines() if line.startswith('- **On `status: "ambiguous"`**')]
+    assert "or one before `registry_used` in the chain did not answer in time" in asked
+    assert "  halts_headless:" in _resolver().__doc__
 
 
 def test_the_tag_check_reads_the_github_probe_listing():
@@ -1772,9 +1794,10 @@ def test_the_scan_finds_every_hard_halt():
     # batch-mode.md gained the halts for a failing next, a second failing record and a failing summarize (#903).
     # ecosystem-check.md lost its two, which no input reached until agentskills.io has a registry API (#1173).
     # compile.md gained the halts for a metadata renderer that is missing or fails twice (#1174).
-    # resolve-target.md gained the [X] cancel of the missing-tag gate (#1175).
+    # resolve-target.md gained the [X] cancel of the missing-tag gate (#1175), and the headless stop for a registry that
+    # was not read.
     assert per_file == {"SKILL.md": 5, "batch-mode.md": 6, "compile.md": 3, "finalize.md": 1,
-                        "quick-extract.md": 5, "resolve-target.md": 13, "write-and-validate.md": 7}
+                        "quick-extract.md": 5, "resolve-target.md": 14, "write-and-validate.md": 7}
     assert set(per_file) - {"SKILL.md", "batch-mode.md"} == set(STAGES) - {"ecosystem-check.md"}
 
 
@@ -1813,13 +1836,13 @@ def test_no_stage_halts_without_an_exit_code():
     assert '"reason": "Headless mode requires a target argument."' in gate
 
 
-@pytest.mark.parametrize("site", range(40), ids=lambda i: f"halt-{i}")
+@pytest.mark.parametrize("site", range(41), ids=lambda i: f"halt-{i}")
 def test_every_hard_halt_emits_through_the_emitter(site):
     """#593: each HARD HALT runs the emitter, and its payload builds the envelope it names, except the runtime
     halt, which no emitter can serve (test_a_missing_runtime_halts_before_the_run_folder). #1173: a site that
     names no command of its own stages `{run_dir}/halt.json` for the standard command its file's Rules state."""
     sites = _halt_sites()
-    assert len(sites) == 40
+    assert len(sites) == 41
     name, code, reason, segment = sites[site]
     if _runtime_halt(segment):
         assert name == "SKILL.md"

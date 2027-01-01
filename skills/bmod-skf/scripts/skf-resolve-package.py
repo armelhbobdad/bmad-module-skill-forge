@@ -18,8 +18,9 @@ The first registry in that order that gives a GitHub repository is the
 pick; every other registry that holds the name is listed beside it, so a
 bare name such as `numpy`, which npm and PyPI both hold, never resolves to
 one project without the other being named. Per-call timeout (default
-10s); a timeout is treated as a soft failure, like a 404, but the
-`warning` names it when another registry gives the pick. Web-search
+10s). A registry that gives an error is asked once more, one that times
+out is not. Either may hold the name too: the `warning` names it when
+another registry gives the pick. Web-search
 fallback is intentionally NOT in this helper: registries are
 deterministic; web search is judgment, and stays in the LLM step
 (`skills/skf-quick-skill/references/resolve-target.md` §3).
@@ -137,17 +138,23 @@ resolve output (stdout JSON):
                      to the rule of parse-target's subdir (that URL's ref is
                      not used, whatever it holds)
   also_found_in:     every other registry that answered for the name, in
-                     chain order (ok, ambiguous; empty for ok): {registry,
+                     chain order (ok, ambiguous; empty for ok, and when a
+                     timeout alone makes it ambiguous): {registry,
                      outcome, resolved_url, repo_owner, repo_name,
                      source_subdir, other_host}, the repository fields null
                      unless its outcome is ok; other_host is {url, host}
                      when its entry names a repository on another host
                      (outcome no-github-link), else null
   warning:           the one-line warning a run that keeps the pick records:
-                     `also_found_in: ...` for an ambiguous name, which names
-                     every other registry that answered and any that timed
-                     out; `registry_not_read: ...` for status ok when a
-                     registry timed out; else null (ok, ambiguous)
+                     `also_found_in: ...` when another registry answered,
+                     which names each one and any that timed out;
+                     `registry_not_read: ...` when one only timed out;
+                     else null (ok, ambiguous)
+  halts_headless:    the registries that stop a headless run, in chain order:
+                     each that dropped the connection (HEADLESS_HALTS) and
+                     comes before the pick, or any such one without a pick.
+                     It may hold the name for another project, so nothing is
+                     built in its place. Empty when none does
   name_found_in:     the registries that answered for the name with
                      anything other than a 404 or a timeout (outcome ok,
                      no-github-link or error), in chain order
@@ -162,9 +169,9 @@ resolve output (stdout JSON):
   ok:           one registry answered for the name, and it resolved it.
   ambiguous:    the pick resolved the name, and another registry of the
                 chain answered for it too (name_found_in holds both, and
-                also_found_in the others), so the name may belong to two
-                projects. The fields name the pick's repository; the
-                caller decides.
+                also_found_in the others), or one before the pick timed
+                out, so the name may belong to two projects. The fields name
+                the pick's repository; the caller decides.
   fallthrough:  no registry gave a GitHub URL. With other_host set, the
                 package's own entry names its repository on another host, and
                 the caller searches for no other. Without, the LLM step
@@ -195,13 +202,13 @@ resolve output (stdout JSON):
   and `%/:?#@+=,~&;-._` is percent-encoded.
 
   An error (a registry that could not be read: an HTTP error other than
-  404, a refused or dropped connection, a cut or unreadable answer) counts
-  as an answer,
-  since that registry may still hold the name: while npm cannot be read,
-  a name PyPI resolves is ambiguous. A timeout does not count (#582's
-  rule, accepted): a registry that times out is left out of
-  name_found_in and changes no status; registry_outcomes shows the timeout,
-  and warning names the registry.
+  404, a refused or dropped connection, a cut or unreadable answer, at two
+  tries) counts as an answer, since that registry may still hold the name:
+  while npm cannot be read, a name PyPI resolves is ambiguous. A registry
+  that times out is left out of name_found_in and also_found_in;
+  registry_outcomes shows the timeout, and warning names the registry. It
+  makes the name ambiguous only when it comes before the pick, which it
+  could have given itself; one behind the pick changes no status.
 
   --registry queries that registry alone. --language picks the registry
   of a language hint (LANGUAGE_REGISTRIES, any letter case: javascript,
@@ -348,6 +355,10 @@ import urllib.request
 from typing import NamedTuple, Optional, Union
 
 REGISTRY_TIMEOUT_SECONDS = 10.0
+SECOND_TRY_SECONDS = 1.0  # the pause before a registry that could not be read is asked once more
+# A headless run builds nothing when a registry that could not be read in one of these ways comes before the pick, or when
+# there is no pick: "dropped", "error" and "timeout" are the ways. See halts_headless.
+HEADLESS_HALTS = ("dropped",)
 # What a module path's host gets: the time for its whole answer, redirects included, and the most that is read of it.
 MODULE_ANSWER_SECONDS = 10.0
 MODULE_ANSWER_BYTES = 1_000_000
@@ -710,14 +721,26 @@ def _parse_shape(text: str, local_first: bool = False) -> dict:
 
 
 def _http_get_json(url: str, timeout: float) -> tuple[Optional[dict], str]:
-    """Fetch JSON. Returns (payload_or_None, outcome).
+    """Fetch JSON, once more after an error. Returns (payload_or_None, outcome).
 
     Outcome values:
       "ok"       valid JSON object returned
       "404"      HTTP 404 (package does not exist on this registry)
       "timeout"  socket / urlopen timed out
+      "dropped"  the connection broke before a whole answer came, or what came is no HTTP
       "error"    any other transport / parse error
+
+    Of two tries that give no answer the first one's outcome counts: a second that times out changes nothing.
     """
+    first = _ask_once(url, timeout)
+    if first[1] not in ("dropped", "error"):
+        return first
+    time.sleep(SECOND_TRY_SECONDS)
+    second = _ask_once(url, timeout)
+    return second if second[1] in ("ok", "404") else first
+
+
+def _ask_once(url: str, timeout: float) -> tuple[Optional[dict], str]:
     req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -733,8 +756,10 @@ def _http_get_json(url: str, timeout: float) -> tuple[Optional[dict], str]:
         return None, "error"
     except (TimeoutError, socket.timeout):
         return None, "timeout"
-    except (OSError, http.client.HTTPException, ValueError):  # dropped, cut, no HTTP or no JSON
+    except ValueError:  # no JSON
         return None, "error"
+    except (OSError, http.client.HTTPException):
+        return None, "dropped"
 
 
 # Each try_* returns (found, outcome): (canonical_url, owner, repo, source_subdir) for `ok`, an OtherHost or None for
@@ -969,14 +994,20 @@ def resolve_package(package_name: str, timeout: float = REGISTRY_TIMEOUT_SECONDS
             elsewhere[name] = result
         elif result is not None:
             found[name] = result
-    name_found_in = [n for n in registries_tried if outcomes[n] not in ("404", "timeout")]
     picked = next((n for n in registries_tried if n in found), None)
+    # The registries that come before the pick and could not be read: one of them may hold the name for another project.
+    before = registries_tried if picked is None else registries_tried[:registries_tried.index(picked)]
+    unread = [n for n in before if outcomes[n] in ("dropped", "error", "timeout")]
+    halts_headless = [n for n in unread if outcomes[n] in HEADLESS_HALTS]
+    outcomes = {n: "error" if outcome == "dropped" else outcome for n, outcome in outcomes.items()}
+    name_found_in = [n for n in registries_tried if outcomes[n] not in ("404", "timeout")]
     if picked is None:
         first = next(iter(elsewhere), None)
         return {
             "status": "fallthrough",
             "package_name": package_name,
             "other_host": {"registry": first, **elsewhere[first]._asdict()} if first else None,
+            "halts_headless": halts_headless,
             "name_found_in": name_found_in,
             "registries_tried": registries_tried,
             "registry_outcomes": {**outcomes, **dict.fromkeys(elsewhere, "other-host")},
@@ -990,7 +1021,7 @@ def resolve_package(package_name: str, timeout: float = REGISTRY_TIMEOUT_SECONDS
                          "repo_owner": other[1], "repo_name": other[2], "source_subdir": other[3],
                          "other_host": elsewhere[name]._asdict() if name in elsewhere else None})
     return {
-        "status": "ambiguous" if also else "ok",
+        "status": "ambiguous" if also or unread else "ok",
         "package_name": package_name,
         "resolved_url": url,
         "repo_owner": owner,
@@ -1001,6 +1032,7 @@ def resolve_package(package_name: str, timeout: float = REGISTRY_TIMEOUT_SECONDS
         "also_found_in": also,
         "warning": _pick_warning(package_name, picked, url, also,
                                  [n for n in registries_tried if outcomes[n] == "timeout"]),
+        "halts_headless": halts_headless,
         "name_found_in": name_found_in,
         "registries_tried": registries_tried,
         "registry_outcomes": outcomes,

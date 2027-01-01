@@ -728,7 +728,8 @@ def test_quick_skill_searches_the_web_for_package_sites_and_maven_coordinates_al
     # The whole step: no other sentence speaks of a search, nor of the web by these words.
     text = _read("skf-quick-skill/references/resolve-target.md")
     assert re.findall(r"[\w-]*search[\w-]*(?!\.maven)(?=(.{0,12}))", text, re.I) == [
-        " step of §3'", ". When it fi", " and ask tha", ", and show t", ", and show §", " the web for", " also finds ", " the file fo"]
+        " step of §3'", ". When it fi", " and ask tha", ", and show t", ", and show §", " the web for", " also finds ",
+        ", and HARD H", " the file fo"]
     assert re.findall(r"(.{0,11})\b(?:web(?!.search)|internet|online|google(?!/|\.guava))\b(?=(.{0,12}))", text, re.I) == [
         ("search the ", ' for `"{pack')]
     resolver = _load(SCRIPTS / "skf-resolve-package.py")
@@ -795,7 +796,8 @@ def test_quick_skill_searches_for_no_package_whose_entry_names_another_host():
     [branch] = [line for line in _read("skf-quick-skill/references/resolve-target.md").splitlines()
                 if line.startswith('- **On `status: "fallthrough"`**')]
     assert branch == (
-        '- **On `status: "fallthrough"`**: no registry gave a GitHub URL. When `registry_outcomes` holds a `timeout` or an `error`, '
+        '- **On `status: "fallthrough"`**: no registry gave a GitHub URL. In headless mode, when `halts_headless` names a registry, '
+        'run the headless stop below. When `registry_outcomes` holds a `timeout` or an `error`, '
         'say first: "{each such registry} could not be read, and may hold a package of this name. Try again later, or paste the '
         'GitHub URL." In headless mode also record that line, with `registry_not_read: ` in front, as the `ok` branch records its '
         'own. When `other_host` is set, the package\'s own entry on '

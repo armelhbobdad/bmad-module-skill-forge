@@ -2020,9 +2020,11 @@ def test_quick_skill_documents_the_registry_lookup_and_the_hints():
                   "lists every candidate and asks which project to build",
                   "keeps the first registry's pick (npm, then PyPI, then crates.io)", "`also_found_in` warning",
                   "a project on another host; a skill of that one takes Brief Skill on a local clone",
-                  "only one other holds the name and gives a GitHub repository, QS builds that one and records a `registry_not_read` warning",
-                  "A registry that refuses or drops the connection counts as one that answered, since it may hold the name too: an "
-                  "interactive run says so and asks, and a headless run names it in the `also_found_in` warning.",
+                  "A registry that refuses or drops the connection, or answers with an error, is asked once more.",
+                  "An interactive run says so and asks, except about one that only did not answer in time and comes after the pick.",
+                  "names that registry in its `also_found_in` or `registry_not_read` warning",
+                  "It stops with exit code `3` and builds nothing when a registry before the pick dropped the connection, or any "
+                  "registry did and none gave a pick.",
                   "its GitHub URL, its registry page URL or a language hint (`language=` on a batch line)"):
         assert token in lookup, token
     assert "Ecosystem check (skipped until agentskills.io offers a registry API)" in section

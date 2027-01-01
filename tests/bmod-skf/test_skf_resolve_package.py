@@ -774,14 +774,16 @@ class TestResolvePackage:
         assert result["registry_outcomes"] == {"npm": "404", "pypi": "404", "crates": "404"}
         assert result["name_found_in"] == []
 
-    def test_timeouts_and_404s_never_make_it_ambiguous(self, monkeypatch):
+    def test_a_timeout_before_the_pick_makes_it_ambiguous(self, monkeypatch):
+        """It could have given the pick itself, so an interactive run asks. No other registry is listed beside it."""
         monkeypatch.setattr(mod, "try_npm", lambda n, t: (None, "timeout"))
         monkeypatch.setattr(mod, "try_pypi", lambda n, t: (None, "404"))
         monkeypatch.setattr(
             mod, "try_crates", lambda n, t: (("https://github.com/serde-rs/serde", "serde-rs", "serde", None), "ok")
         )
         result = mod.resolve_package("serde")
-        assert result["status"] == "ok"
+        assert (result["status"], result["also_found_in"], result["halts_headless"]) == ("ambiguous", [], [])
+        assert result["warning"].startswith("registry_not_read: serde resolved on crates")
         assert result["registry_used"] == "crates"
         assert result["registry_outcomes"] == {"npm": "timeout", "pypi": "404", "crates": "ok"}
         assert result["name_found_in"] == ["crates"]
@@ -803,8 +805,9 @@ class TestResolvePackage:
         self._answers(monkeypatch, outcomes)
         result = mod.resolve_package("r")
         assert result["warning"] == warning
-        # A timeout moves nothing else: the status goes by the registries that answered.
-        assert result["status"] == ("ambiguous" if warning and warning.startswith("also_found_in") else "ok")
+        # A timeout behind the pick moves nothing else.
+        asks = (warning or "").startswith("also_found_in") or "timeout" in outcomes[:outcomes.index("ok")]
+        assert result["status"] == ("ambiguous" if asks else "ok")
         silent = [name for name, outcome in zip(("npm", "pypi", "crates"), outcomes) if outcome == "timeout"]
         assert not set(silent) & {*result["name_found_in"], *(e["registry"] for e in result["also_found_in"])}
 
@@ -921,7 +924,7 @@ class TestResolvePackage:
         result = mod.resolve_package("widgets")
         assert result == {"status": "fallthrough", "package_name": "widgets",
                           "other_host": {"registry": registry, **self.GITLAB}, "name_found_in": list(answers),
-                          "registries_tried": ["npm", "pypi", "crates"],
+                          "registries_tried": ["npm", "pypi", "crates"], "halts_headless": [],
                           "registry_outcomes": dict(zip(("npm", "pypi", "crates"), outcomes))}
 
     @pytest.mark.parametrize("url, answer, outcomes", [
@@ -1197,6 +1200,7 @@ def _fake_result(status):
     return fake
 
 
+NO_JSON = "a page that is no JSON"  # a whole answer, so the connection was not dropped
 # What a registry sends before it closes the connection. None of it is an answer that can be read.
 DROPPED = {
     "closed at once": b"",
@@ -1205,7 +1209,7 @@ DROPPED = {
     "cut behind whole JSON": b'HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{"name": "r"}',
     "cut between two chunks": b'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nd\r\n{"name": "r"}\r\n',
     "no HTTP": b"SSH-2.0-OpenSSH_9.9\r\n",
-    "a page that is no JSON": b"HTTP/1.1 200 OK\r\nContent-Length: 17\r\n\r\n<html>Busy</html>",
+    NO_JSON: b"HTTP/1.1 200 OK\r\nContent-Length: 17\r\n\r\n<html>Busy</html>",
     "a cut redirect": b"HTTP/1.1 302 Found\r\nLocation: /whole\r\nContent-Length: 500\r\n\r\nmoved",
 }
 REGISTRY_PAYLOADS = {"npm": {"repository": "github:npm/r"}, "pypi": {"info": {"project_urls": {"Source": "https://github.com/pypi/r"}}},
@@ -1220,12 +1224,16 @@ class _Sender(socketserver.StreamRequestHandler):
         line = self.rfile.readline().decode("latin-1")
         while self.rfile.readline().strip():
             pass
-        self.wfile.write(self.server.sends[line.split(" ")[1]])
+        path = line.split(" ")[1]
+        self.server.asked.append(path)
+        sends = self.server.sends[path]
+        self.wfile.write(sends if isinstance(sends, bytes) else sends[min(self.server.asked.count(path), len(sends)) - 1])
 
 
 @pytest.fixture
 def registries(monkeypatch):
-    """The three registries on a local server: what each one sends, by name. A name left out answers 404."""
+    """The three registries on a local server: what each one sends, by name, or a list, one for each time it is asked. A
+    name left out answers 404."""
     server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), _Sender)
     server.daemon_threads = True
     server.sends = {f"/{name}": b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n" for name in REGISTRY_PAYLOADS}
@@ -1234,6 +1242,8 @@ def registries(monkeypatch):
     base = f"http://127.0.0.1:{server.server_address[1]}"
     monkeypatch.setattr(mod, "_http_get_json", lambda url, timeout: read(
         f"{base}/{REGISTRY_HOSTS[urllib.parse.urlsplit(url).hostname]}", timeout))
+    monkeypatch.setattr(mod, "SECOND_TRY_SECONDS", 0)
+    registries.asked = server.asked = []
     yield server.sends
     server.shutdown()
     server.server_close()
@@ -1258,6 +1268,7 @@ class TestADroppedConnection:
             result = json.loads(capsys.readouterr().out)
             assert (result["status"], result["other_host"]) == ("fallthrough", None)
             assert result["registry_outcomes"] == {"npm": "404", "pypi": "404", "crates": "404", drops: "error"}
+            assert result["halts_headless"] == ([] if how == NO_JSON else [drops])
             return
         registries[f"/{drops}"], registries[f"/{answers}"] = DROPPED[how], _whole(answers)
         assert mod.main(["resolve", "r", "--timeout", "60"]) == 3
@@ -1266,6 +1277,53 @@ class TestADroppedConnection:
         assert [(entry["registry"], entry["outcome"]) for entry in result["also_found_in"]] == [(drops, "error")]
         assert result["warning"] == (f"also_found_in: r resolved on {answers} (https://github.com/{answers}/r); also on {drops} "
                                      "(could not be read)")
+        order = list(REGISTRY_PAYLOADS)
+        before = order.index(drops) < order.index(answers)
+        assert result["halts_headless"] == ([drops] if before and how != NO_JSON else [])
+
+    @pytest.mark.parametrize("how", [*DROPPED, "a server error"])
+    def test_it_is_asked_once_more_and_the_second_answer_is_used(self, registries, how):
+        broken = {**DROPPED, "a server error": b"HTTP/1.1 503 Busy\r\nContent-Length: 0\r\n\r\n"}[how]
+        registries["/npm"], registries["/pypi"] = [broken, _whole("npm")], [broken, registries["/pypi"]]
+        result = mod.resolve_package("r", timeout=60)
+        assert (result["status"], result["registry_used"], result["warning"]) == ("ok", "npm", None)
+        assert result["registry_outcomes"] == {"npm": "ok", "pypi": "404", "crates": "404"}
+        assert sorted(self._asked()) == ["/crates", "/npm", "/npm", "/pypi", "/pypi"]
+
+    @pytest.mark.parametrize("how", [*DROPPED, "a server error"])
+    def test_there_is_no_third_try(self, registries, how):
+        broken = {**DROPPED, "a server error": b"HTTP/1.1 503 Busy\r\nContent-Length: 0\r\n\r\n"}[how]
+        registries["/npm"], registries["/pypi"] = [broken, broken, _whole("npm")], _whole("pypi")
+        result = mod.resolve_package("r", timeout=60)
+        assert (result["status"], result["registry_used"]) == ("ambiguous", "pypi")
+        assert self._asked().count("/npm") == 2 and self._asked().count("/pypi") == 1
+
+    @staticmethod
+    def _asked() -> list[str]:
+        """The registries the server was asked for, without the address a redirect leads to."""
+        return [path for path in registries.asked if path != "/whole"]
+
+    @pytest.mark.parametrize("tries,asked,result", [
+        ((TimeoutError(),), 1, "timeout"),
+        ((urllib.error.HTTPError("u", 404, "no", {}, None),), 1, "404"),
+        # Of two tries without an answer the first one counts, or a registry that dropped the connection would no longer
+        # stop a headless run.
+        ((ConnectionResetError("reset"), TimeoutError()), 2, "dropped"),
+        ((http.client.BadStatusLine("x"), urllib.error.URLError("refused")), 2, "dropped"),
+        ((urllib.error.URLError("refused"), ConnectionResetError("reset")), 2, "error"),
+        ((urllib.error.HTTPError("u", 500, "no", {}, None), TimeoutError()), 2, "error"),
+        ((ConnectionResetError("reset"), urllib.error.HTTPError("u", 404, "no", {}, None)), 2, "404"),
+    ], ids=["timeout", "404", "dropped-timeout", "dropped-refused", "refused-dropped", "500-timeout", "dropped-404"])
+    def test_what_two_tries_come_to(self, monkeypatch, tries, asked, result):
+        left, pauses = list(tries), []
+
+        def urlopen(*_args, **_kwargs):
+            raise left.pop(0)
+
+        monkeypatch.setattr(mod.urllib.request, "urlopen", urlopen)
+        monkeypatch.setattr(mod.time, "sleep", pauses.append)
+        assert mod._http_get_json("https://registry.npmjs.org/r", 60) == (None, result)
+        assert (len(tries) - len(left), pauses) == (asked, [mod.SECOND_TRY_SECONDS] * (asked - 1))
 
     @pytest.mark.parametrize("how", DROPPED)
     def test_a_redirect_that_ends_in_one_is_the_same(self, registries, how):
@@ -1289,7 +1347,31 @@ class TestADroppedConnection:
             def read(self, *_args):
                 raise error
         monkeypatch.setattr(mod.urllib.request, "urlopen", lambda *_a, **_k: Broken())
-        assert mod._http_get_json("https://registry.npmjs.org/r", 60) == (None, "error")
+        monkeypatch.setattr(mod, "SECOND_TRY_SECONDS", 0)
+        assert mod._http_get_json("https://registry.npmjs.org/r", 60) == (None, "dropped")
+
+
+@pytest.mark.parametrize("halts", [("dropped",), ("dropped", "error", "timeout")])
+@pytest.mark.parametrize("crates", ["ok", "404"])
+@pytest.mark.parametrize("pypi", ["ok", "404"])
+@pytest.mark.parametrize("npm", ["dropped", "error", "timeout", "404", "no-github-link"])
+@pytest.mark.parametrize("at", [0, 1, 2])
+def test_which_unread_registry_makes_a_name_ambiguous_and_stops_a_headless_run(monkeypatch, at, npm, pypi, crates, halts):
+    """One before the pick could have given the pick itself; without a pick, each one could. One behind it could not."""
+    outcomes = [pypi, crates]
+    outcomes.insert(at, npm)  # the outcome under test at each place of the chain
+    TestResolvePackage._answers(monkeypatch, outcomes)
+    monkeypatch.setattr(mod, "HEADLESS_HALTS", halts)
+    result = mod.resolve_package("r")
+    name = ("npm", "pypi", "crates")[at]
+    pick = next((n for n, outcome in zip(("npm", "pypi", "crates"), outcomes) if outcome == "ok"), None)
+    before = "ok" not in outcomes[:at]
+    assert result["halts_headless"] == ([name] if before and npm in halts else [])
+    assert result.get("registry_used") == pick
+    if pick:
+        another = npm in ("dropped", "error", "no-github-link") or outcomes.count("ok") == 2
+        assert result["status"] == ("ambiguous" if another or (before and npm == "timeout") else "ok")
+    assert "dropped" not in json.dumps({**result, "halts_headless": []})
 
 
 class TestCli:
