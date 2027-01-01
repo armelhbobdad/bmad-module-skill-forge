@@ -5838,7 +5838,7 @@ _TREES = {
                                      "index.js": "import * as all from './src/all.js';\nexport { all as default };\nexport const z = 1;\n",
                                      "src/all.js": "export const a = 1;\n", "y.js": "export default function y() {}\n"},
     "comments-in-the-list": {**_LIB, "q.js": "export default function q() {}\n", "index.js": (
-        "import q from './q.js';\nexport const z = 1;\nexport { q /* the\n default */ as // it is\n default };\n")},
+        "import q from './q.js';\nexport const z = 1;\nexport { q// the 'one'\n /* q as\n default */as/* it */default };\n")},
     "a-quoted-name": {**_LIB, "index.js": "export { 'a//b' as default } from './q.js';\nexport const z = 1;\n",
                       "q.js": "const q = 1;\nexport { q as 'a//b' };\n"},
 }
@@ -6069,6 +6069,7 @@ class TestADefaultInAnExportList:
         ("core-with-helpers", ("--exclude", "index.js"), True),
         ("beside-other-names", ("--tier-a-include", "src/a.js"), True),
         ("another-library-s", ("--exclude", "index.js"), False),
+        ("another-library-s", (), False),
         ("a-whole-module", ("--exclude", "src/all.js"), False),
         ("a-default-elsewhere", ("--exclude", "src/core.js"), False),
         ("core-with-helpers", ("--scope-type", "component-library"), False),
@@ -6077,6 +6078,27 @@ class TestADefaultInAnExportList:
     def test_a_run_says_when_the_brief_alone_leaves_it_out(self, tmp_path, capsys, tree, flags, left_out) -> None:
         points = _full(capsys, _tree(tmp_path, _TREES[tree]), *flags)[1]["entry_points"]
         assert points.get("default_left_out", False) is left_out and ("default_left_out" in points) is left_out
+
+    @pytest.mark.parametrize("flags, file, told", [
+        ((), "b.js", ["index.js"]), (("--exclude", "a.js"), "b.js", []), (("--exclude", "b.js"), "a.js", ["index.js"]),
+        (("--tier-a-include", "b.js"), "b.js", [])], ids=["both", "not-the-main-file-s", "the-main-file-s", "not-the-main-file-s-in-tier-a"])
+    def test_the_first_entry_point_whose_default_counts_gives_it(self, tmp_path, capsys, flags, file, told) -> None:
+        """In the order a TypeScript library's are read. The package's name stands for the default of its main file, unless
+        the brief leaves that default out."""
+        out = _full(capsys, _tree(tmp_path, {
+            "package.json": _TWO_POINTS, "index.js": "export { default } from './a.js';\nexport const z = 1;\n", "a.js": "export default function a() {}\n",
+            "b.js": "function b() {}\nexport { b as default };\n"}), *flags)[1]
+        assert next(row["file"] for row in out["entry_point_diff"]["public"] if row["name"] == "default") == file
+        assert [e["file"] for e in out["entry_points"]["files"] if e.get("one_export") == "default"] == told
+
+    @pytest.mark.parametrize("listed, gaps, outside", [(None, ["q.js"], []), (["index.js"], [], ["q.js"])], ids=["a-gap", "out-of-the-list"])
+    def test_a_definition_no_recipe_read_is_told_with_its_mark(self, tmp_path, capsys, listed, gaps, outside) -> None:
+        files = {**_LIB, "index.js": "export { default } from './q.js';\nexport const z = 1;\n", "q.js": "const q = 1;\nexport default q;\n"}
+        (tmp_path / "list.json").write_text(json.dumps(listed), encoding="utf-8")
+        flags = () if listed is None else ("--files-from", str(tmp_path / "list.json"))
+        diff = _full(capsys, _tree(tmp_path / "tree", files), *flags)[1]["entry_point_diff"]
+        assert [[(row["file"], row.get("listed_default")) for row in diff[key] if row["name"] == "default"]
+                for key in ("extraction_gaps", "outside_scope")] == [[(f, True) for f in gaps], [(f, True) for f in outside]]
 
     @pytest.mark.parametrize("name, typed, read", [
         ("export const z = 1;\n", True, []), ("", False, [f"s{i}.cjs" for i in range(9)])],

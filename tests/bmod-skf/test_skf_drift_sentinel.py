@@ -830,9 +830,9 @@ class TestPublicNames:
 # --------------------------------------------------------------------------
 
 
-_CORE_AT = {"package.json": '{"name": "lib", "main": "./index.js"}', "src/one.js": "export function one() {}\n"}
+_CORE_AT = {"package.json": '{"name": "lib", "main": "./index.js"}', "src/one.js": "export function one() {}\nexport function two() {}\n"}
 _MAKES = "function make(a) {}\nexport { make as default };\n"
-_NAMES_BOTH = "export {{ default }} from '{}';\nexport {{ one }} from './src/one.js';\n"
+_NAMES_BOTH = "export {{ default }} from '{}';\nexport {{ {} }} from './src/one.js';\n"
 
 
 @needs_ast_grep
@@ -844,15 +844,15 @@ _NAMES_BOTH = "export {{ default }} from '{}';\nexport {{ one }} from './src/one
 ], ids=["out-of-the-brief", "out-of-tier-a", "within-the-brief", "gone"])
 def test_a_default_that_only_left_the_brief_is_not_gone(tmp_path, flags, moved_to, unread):
     """The extractor leaves a default a .js file lists out of the names when the brief leaves out its file, so that one
-    side alone names it: not compared, as any name there, and no removal. Nor is it new the other way round."""
-    old = {**_CORE_AT, "index.js": _NAMES_BOTH.format("./src/core.js"), "src/core.js": _MAKES}
-    new = {**_CORE_AT, "index.js": _NAMES_BOTH.format(f"./{moved_to}"), moved_to: _MAKES} if moved_to else {
+    side alone names it: not compared, as any name there, and no removal. Nor is it new the other way round. Any other name is compared."""
+    old = {**_CORE_AT, "index.js": _NAMES_BOTH.format("./src/core.js", "one, two"), "src/core.js": _MAKES}
+    new = {**_CORE_AT, "index.js": _NAMES_BOTH.format(f"./{moved_to}", "one"), moved_to: _MAKES} if moved_to else {
         **_CORE_AT, "index.js": "export { one } from './src/one.js';\n"}
     there = _compare(tmp_path / "a", old, new, *flags, skill="Call `default(a)`.\n")
     assert (_names(there, "removed"), _names(there, "unread"), there["counts"]["documented_removed"]) == (
-        [] if moved_to else ["default"], unread, 0 if moved_to else 1)
+        ["two"] if moved_to else ["default", "two"], unread, 0 if moved_to else 1)
     back = _compare(tmp_path / "b", new, old, *flags, skill="Call `default(a)`.\n")
-    assert (_names(back, "added"), _names(back, "unread")) == ([] if moved_to else ["default"], unread)
+    assert (_names(back, "added"), _names(back, "unread")) == (["two"] if moved_to else ["default", "two"], unread)
 
 
 def _plain_extraction(**changes) -> dict:

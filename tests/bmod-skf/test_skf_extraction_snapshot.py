@@ -2094,6 +2094,11 @@ def test_the_new_file_of_a_default_the_skill_holds_is_out_of_scope_api(tmp_path,
     assert [r["name"] for r in diff["removed"]] == (["default"] if rows else []) and diff["added"] == diff["moved"] == []
 
 
+def test_a_map_that_lists_no_entries_holds_no_default():
+    row = {"name": "default", "file": "new.js", "line": 2, "entry": "index.js", "listed_default": True}
+    assert [mod._outside_scope({"entry_point_diff": {"outside_scope": [row]}}, held) for held in (None, {}, {"entries": 5}, {"entries": [7]})] == [[]] * 4
+
+
 @pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
 def test_an_export_public_through_it_alone_moves_as_it_did(tmp_path):
     """Earlier releases read `make`, off the public surface, and paired it with the entry of its old file."""
