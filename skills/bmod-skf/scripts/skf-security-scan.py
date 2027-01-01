@@ -513,10 +513,10 @@ PEM_NAME = re.compile(r"""["']?[A-Za-z][\w-]{0,40}["']?:""")
 
 
 def _is_key_line(line: str) -> bool:
-    """Does a line of a private key block hold key material, an invisible character in it or not? Any other line of it is
-    text the rules read."""
-    line = _strip_hidden(line).strip()
-    return not PEM_NAME.match(line) and bool(PEM_WRITTEN_LINE.fullmatch(line) or PEM_LONG_RUN.search(line))
+    """Does a line of a private key block hold key material alone, an invisible character in it or not, or a long run of
+    it? Any other line of it is text the rules read."""
+    bare = _strip_hidden(line).strip()
+    return not PEM_NAME.match(bare) and bool(PEM_WRITTEN_LINE.fullmatch(bare) or PEM_LONG_RUN.search(line))
 
 
 def _shannon(text: str) -> float:
