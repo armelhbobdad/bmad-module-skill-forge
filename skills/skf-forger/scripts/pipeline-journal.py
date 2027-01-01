@@ -100,7 +100,10 @@ Subcommands:
            name (a name given twice in one call holds a list): a CS, QS, SS
            or US that --gate or --status records completed must hand on
            `skill_name`, an AN or BS `brief_path`, an RA
-           `architecture_doc_path`. --output records a result or report
+           `architecture_doc_path`. A US that repairs a failed test whose
+           bracket names another skill than the chain's own hands on none,
+           so each later step keeps the skill it had before the test
+           failed. --output records a result or report
            path the step's envelope names. Prints the step it `recorded`,
            the steps a gate `skipped` (a list, empty when none), the `gate`
            decision it recorded (null for a code with no gate), the
@@ -148,7 +151,9 @@ Subcommands:
            again, under the session policy --sessions names for this session.
            Before a US on a stack skill the chain stops again, as in `step`:
            `run` is empty and `next` null. After `rebuild-stack` it refuses
-           (`not-built-again`) while the stack is the one the chain stopped on.
+           (`not-built-again`) while the stack is the one the chain stopped on,
+           and the later steps with no bracket go on with the stack only when
+           a US was passed over or the chain had no other skill.
            Prints the steps still to `run`, each with its `skill` and
            `description`, the `sessions` policy, and the `next` entry, the
            first of them. --newest warns of the chains left parked (Which
@@ -1577,11 +1582,22 @@ def _to_update(journal: dict, skills_output_folder) -> int | None:
 
 
 def _skill_in(given: str | None, skills_output_folder) -> str | None:
-    """The skill a bracket names: for a path below the skills folder, the skill whose folder it is or lies in."""
+    """The skill a bracket names: a name as it stands, and for a path below the skills folder the skill whose folder it
+    is or lies in."""
+    if not given or not {"/", os.sep} & set(given):
+        return given
     try:
         return Path(os.path.abspath(given)).relative_to(os.path.abspath(skills_output_folder)).parts[0]
     except (TypeError, ValueError, IndexError):
         return given
+
+
+def _repairs_another_skill(journal: dict, index: int, skills_output_folder) -> bool:
+    """Whether the step at `index` repairs the test behind it and that test's bracket names another skill than the
+    chain's own, which the later steps without a bracket work on."""
+    return ("--from-test-report" in journal["steps"][index]["flags"]
+            and _skill_in(_worked_on(journal, index + 1), skills_output_folder)
+            != _skill_in(_skill_name(journal), skills_output_folder))
 
 
 def _update_behind(journal: dict, index: int, skills_output_folder) -> bool:
@@ -1712,6 +1728,8 @@ def cmd_step(args) -> dict:
                                                   f"pass --set \"{need}=<value>\".")
         # The next workflow would start without its input.
         status, reason, skipped, skip_reason = "halted", "handoff-missing", [], None
+    if _repairs_another_skill(journal, index, args.skills_output_folder):
+        values.pop("skill_name", None)  # the later steps keep the skill they had before the test failed
     steps[index].update(status=status, reason=reason)
     for passed in skipped:
         steps[passed].update(status="skipped", reason=skip_reason)
@@ -2084,10 +2102,12 @@ def cmd_reopen(args) -> dict:
     if offer is None:
         raise JournalError("nothing-to-resume", "The journal's chain has nothing left to resume.")
     if _built_again(journal, args) is False:
-        skill = journal["rebuild"]["skill"]
+        skill, reason = journal["rebuild"]["skill"], journal["steps"][offer["halted_on"]]["reason"]
+        mapped = (f" If its provenance map is back, start `maintain {skill}` again."
+                  if _reason_key(reason) == "no-baseline" else "")
         raise JournalError("not-built-again", f"{skill} was not built again since this chain stopped: "
-                                              f"{_user_action(journal, REBUILD)}, then resume. To go on with the stack "
-                                              f"as it is, start a new chain, such as `TS[{skill}] EX`.")
+                                              f"{_user_action(journal, REBUILD)}, then resume.{mapped} To go on with "
+                                              f"the stack as it is, start a new chain, such as `TS[{skill}] EX`.")
     rebuild = journal.pop("rebuild", None)
     skills = _load_parser().SKILLS  # before anything changes: a reopen that fails leaves the offer as it was
     steps = journal["steps"]
@@ -2115,7 +2135,10 @@ def cmd_reopen(args) -> dict:
         for later in steps[at:]:
             if _skill_in(later["target"], args.skills_output_folder) == given:
                 later["target"] = rebuild["skill"]  # a path may name the version the stack had
-        journal["data"]["skill_name"] = rebuild["skill"]  # as Update Skill hands it on
+        # An update passed over would have handed the stack on. A test or an audit hands no skill on.
+        if (any(passed["code"] == "US" for passed in steps[halted:at])
+                or _skill_in(_skill_name(journal), args.skills_output_folder) in (given, rebuild["skill"])):
+            journal["data"]["skill_name"] = rebuild["skill"]
     skill = _skill_name(journal)
     if offer["repair"] in REPAIR_STEPS:
         code, flags = REPAIR_STEPS[offer["repair"]]

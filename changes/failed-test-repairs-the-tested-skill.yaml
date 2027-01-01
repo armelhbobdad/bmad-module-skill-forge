@@ -1,6 +1,6 @@
 type: fixed
 scope: skf-forger
 summary: |
-  In a pipeline that works on more than one skill, such as `SS TS[hono] EX`, a failed test offered to repair the wrong skill: the offer, and `@Ferris resume`, ran Update Skill on the skill an earlier step had made. Both now take the skill that failed its test.
+  In a pipeline that works on more than one skill, such as `SS TS[hono] EX`, a failed test offered to repair the wrong skill: the offer, and `@Ferris resume`, ran Update Skill on the skill an earlier step had made. Both now take the skill that failed its test. With `--repair=gaps`, the steps after a repaired test now work on the skill they get when the test passes at once: `US[lib] TS[hono] EX --repair=gaps` exports `lib`, where it exported `hono` once `hono` had been repaired.
 
 # prs: [<pull request number>]
