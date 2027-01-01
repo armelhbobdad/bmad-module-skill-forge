@@ -1355,9 +1355,15 @@ def test_what_only_looks_like_a_reference_does_not_count(line, shown):
     assert mod.redact(line) == shown
 
 
-@pytest.mark.parametrize("password", ["$PASS", "${PASS}", "{pass}", "<pass>", "%PASS%", "%s", "...", "***", "[redacted]"])
+@pytest.mark.parametrize("password", ["$PASS", "${PASS}", "{pass}", "{{pass}}", "${{pass}}", "<pass>", "%PASS%",
+                                      "%s", "...", "***", "[redacted]"])
 def test_a_reference_as_the_password_of_an_address_stays_in_view(password):
     assert mod.redact(f"https://jane:{password}@a.io/x") == f"https://jane:{password}@a.io/x"
+
+
+def test_a_closing_tag_as_the_password_of_an_address_is_hidden():
+    """It is no placeholder, as <pass> is."""
+    assert mod.redact("https://jane:</pass>@a.io/x") == "https://jane:[redacted]@a.io/x"
 
 
 def test_each_header_of_a_line_is_hidden():
