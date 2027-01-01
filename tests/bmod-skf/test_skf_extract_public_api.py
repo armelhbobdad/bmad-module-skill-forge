@@ -5833,8 +5833,8 @@ _TREES = {
                                    "src/a.js": "export function make() {}\n"},
     "a-namesake-and-no-other-name": {**_LIB, "index.js": _PASSES_CORE, "src/core.js": _CORE, "src/a.js": "export function make() {}\n",
                                      "a.py": "def make():\n    pass\n"},
-    "an-unnamed-default-in-another-file": {**_LIB, "index.js": _PASSES_CORE + "export const z = 1;\n", "src/core.js": _CORE,
-                                           "src/a.js": "export default () => 1;\n"},
+    "a-default-in-another-file": {**_LIB, "index.js": _PASSES_CORE + "export const z = 1;\n", "src/core.js": _CORE,
+                                  "src/a.ts": "const a = 1;\nexport { a as default };\n"},
     "a-whole-module-through-a-file": {**_LIB, "index.js": "export { default } from './ns.js';\nexport const z = 1;\n",
                                       "ns.js": "import * as all from './src/all.js';\nexport { all as default };\n",
                                       "src/all.js": "export const a = 1, b = 2;\n"},
@@ -5921,7 +5921,7 @@ _RUNS = [
     ("a-file-with-a-list-of-its-own", (), ("index.js", "x.js", 1, "make"), 1),
     ("a-namesake-in-another-file", (), _MADE, 2),
     ("a-namesake-and-no-other-name", (), _MADE, 2),
-    ("an-unnamed-default-in-another-file", (), _MADE, 2),
+    ("a-default-in-another-file", (), _MADE, 2),
 ]
 
 

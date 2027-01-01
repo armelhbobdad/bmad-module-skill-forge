@@ -667,17 +667,19 @@
     "public name=make via=declaration file=a.py line=1 language=python",
     "counts exports_public_api=4 exports_internal=0 effective_denominator=3 effective_denominator_basis=all-files denominator_files=5 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
   ],
-  "an-unnamed-default-in-another-file": [
-    "run status=ok surface=barrel javascript=barrel const=2 function=2",
+  "a-default-in-another-file": [
+    "run status=ok surface=barrel javascript=barrel const=3 function=2",
     "export export_name=z source_file=index.js source_line=2 export_type=const ast_recipe=js-exported-constants",
+    "export export_name=default source_file=src/a.ts source_line=2 export_type=const ast_recipe=js-local-exports",
     "export export_name=make source_file=src/core.js source_line=1 export_type=function ast_recipe=js-exported-functions",
     "export export_name=internalHelper source_file=src/core.js source_line=2 export_type=function ast_recipe=js-exported-functions",
     "export export_name=TABLE source_file=src/core.js source_line=3 export_type=const ast_recipe=js-exported-constants",
     "entry language=javascript file=index.js package=. subpath=. resolution=file in_scope=True",
     "public name=z entry=index.js via=declaration file=index.js line=2 language=javascript",
+    "internal name=default language=javascript source_file=src/a.ts source_line=2",
     "internal name=make language=javascript source_file=src/core.js source_line=1",
     "internal name=internalHelper language=javascript source_file=src/core.js source_line=2",
     "internal name=TABLE language=javascript source_file=src/core.js source_line=3",
-    "counts exports_public_api=1 exports_internal=3 effective_denominator=1 effective_denominator_basis=all-files denominator_files=4 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
+    "counts exports_public_api=1 exports_internal=4 effective_denominator=1 effective_denominator_basis=all-files denominator_files=4 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
   ]
 }
