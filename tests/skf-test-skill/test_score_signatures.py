@@ -8534,10 +8534,10 @@ def _planned(plan):
     return [(check["name"], group["file"], check["line"]) for group in plan["files"] for check in group["checks"]]
 
 
-def _from_source(tmp_path, tree, documented, entry="index.js", *flags):
+def _from_source(tmp_path, tree, documented, entry="index.js", *flags, cites=None):
     """(plan, score, the inventory's path, the surface's) of a skill that documents `{name: its parameters}` for the
-    package foo-bar of `tree`, each form citing the line of the entry point that lists the default, and every check of the
-    plan answered with a mismatch."""
+    package foo-bar of `tree`, each form citing the line of the entry point that lists the default, or `cites`, and every
+    check of the plan answered with a mismatch."""
     for rel, text in {"package.json": json.dumps({"name": "foo-bar", "main": f"./{entry}"}), **tree}.items():
         _write(tmp_path / "src" / rel, text)
     extraction, surface = str(tmp_path / "extract-full.json"), str(tmp_path / "surface.json")
@@ -8549,7 +8549,7 @@ def _from_source(tmp_path, tree, documented, entry="index.js", *flags):
                           capture_output=True, text=True, timeout=600)
     assert proc.returncode == 0, proc.stderr
     _write(tmp_path / "skill" / "SKILL.md", "# D\n\n" + "".join(
-        f"`{name}({params})` makes one [SRC:{entry}:L1]\n" for name, params in documented.items()))
+        f"`{name}({params})` makes one [SRC:{cites or entry + ':L1'}]\n" for name, params in documented.items()))
     inventory = _write(tmp_path / "inventory.json", {"cross_check_mismatches": [], "exports": [
         {"name": name, "kind": "function", "params": params, "description": "makes one", "at": f"SKILL.md:{n}"}
         for n, (name, params) in enumerate(documented.items(), 3)]})
@@ -8588,18 +8588,19 @@ def test_a_listed_default_leaves_the_check_of_the_name_its_file_gives_it(tmp_pat
 
 
 @pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
-@pytest.mark.parametrize("flags", [(), ("--doc-errors",)], ids=["forge", "deep"])
+@pytest.mark.parametrize("flags, cites", [((), None), (("--doc-errors",), None), ((), "src/core.js:L1"), ((), "src/core.js:L2")],
+                         ids=["forge", "deep", "citing-its-line", "citing-a-line-with-none"])
 @pytest.mark.parametrize("beside", [{}, {"one": "a"}], ids=["alone", "beside-a-name"])
 @pytest.mark.parametrize("params, typings", [
     ("options, callback", ""), ("nope", ""),
     ("options: Options, callback?: Done", "declare function createFoo(options: Options, callback?: Done): Foo;\nexport default createFoo;\n"),
 ], ids=["right", "wrong", "typed-beside-it"])
-def test_a_signature_documented_under_a_listed_default_is_not_compared(tmp_path, params, typings, beside, flags):
+def test_a_signature_documented_under_a_listed_default_is_not_compared(tmp_path, params, typings, beside, flags, cites):
     """Only the list gives the name, as no release before read it: no check, no gap, and the score of the other names
-    alone. The plan lists the name, and score says why."""
+    alone. The plan lists the name, and score says why. A citation of the file that defines it gives it no check either."""
     tree = {"index.js": _LISTS + "export function one(a) {}\n", "src/core.js": f"export default function createFoo{_TAKES}",
             **({"index.d.ts": typings} if typings else {})}
-    plan, out, *_ = _from_source(tmp_path, tree, {"default": params, **beside}, "index.js", *flags)
+    plan, out, *_ = _from_source(tmp_path, tree, {"default": params, **beside}, "index.js", *flags, cites=cites)
     assert (_planned(plan), plan["notCompared"]) == ([("one", "index.js", 3)] * len(beside), ["default"])
     assert (out["totalDocumented"], out["signatureAccuracy"]) == ((1, 0.0) if beside else (0, 100.0))
     assert [g["title"] for g in out["gapRecords"]] == ["Signature mismatch: one"] * len(beside)
@@ -8649,6 +8650,15 @@ def test_a_default_another_language_declares_beside_it_is_compared(tmp_path):
     assert (_planned(plan), plan["notCompared"]) == ([("default", "a.py", 2)], [])
     for out in scores:
         assert (out["totalDocumented"], out["matchingSignatures"], _ONLY_LISTED in out["warnings"]) == (1, 1, False)
+
+
+def test_a_listed_default_is_named_in_order_with_a_name_no_record_places(tmp_path):
+    placeless = {"name": "abacus", "kind": "function", "file": None, "line": None, "signatureLine": None, "origin": "provenance"}
+    plan, scores = _over(tmp_path, [_LISTED, placeless, {**placeless, "name": "zip"}], [
+        {"name": name, "kind": "function", "params": "a", "description": "d", "at": f"SKILL.md:{n}"}
+        for n, name in enumerate(("zip", "default", "abacus"), 3)])
+    assert (_planned(plan), plan["notCompared"]) == ([], ["abacus", "default", "zip"])
+    assert all(_ONLY_LISTED in out["warnings"] for out in scores)
 
 
 def test_a_listed_default_no_signature_documents_is_named_nowhere(tmp_path):
