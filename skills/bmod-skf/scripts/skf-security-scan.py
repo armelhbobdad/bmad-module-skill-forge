@@ -119,8 +119,9 @@ has [redacted] in place of
   @ before a blank, a port with an @ behind it too. A reference stays.
 A value in any other place is shown as it stands. A key's known prefix (the
 AWS or GitHub one) is no secret and stays, but for a header or an address.
-Private key material is never shown, and a line is withheld when an invisible
-character splits a secret on it.
+Private key material is never shown. A line is withheld when an invisible
+character splits a secret on it, and whenever it stands between the BEGIN and
+END markers of a private key block, when END stands within 100 lines.
 
 Output (stdout, one JSON object with every key in RESULT_KEYS; `parse`
 reads a saved result that has only the REQUIRED_KEYS, as 14.0 wrote it):
@@ -461,8 +462,8 @@ UNQUOTED_SECRET = [re.compile(r"(?ix)" + before + r"(?P<tok>[a-z0-9_+/][a-z0-9_+
 # A variable, a command or a placeholder: it stays in view.
 REFERENCE = (r"\$(?:env:)?\w++|\$\([^()]*+\)|\$?\{{1,2}[^{}]*+\}{1,2}|<(?!/)[^<>]*+>|%\w++%|%s\b|\[redacted\]")
 # Authorization, and the signs up to the next word: all that is no letter or digit, a closing tag too. One of them has
-# to be a colon or an equals sign. A header of that very name is reported, after a comma too, but in no list, no object
-# and no comparison.
+# to be a colon or an equals sign. A header of that very name is reported, after a comma too, but not when its value
+# opens a list or an object, and not in a comparison.
 AUTH_SIGNS = r"(?:</\w++>|(?!" + REFERENCE + r")[\W_])*+"
 AUTH_HEAD = re.compile(r"(?i)(?P<inner>(?<=[^\W_])|(?<=[^\W_]_))?authorization(?P<signs>" + AUTH_SIGNS + ")")
 AUTH_UNREPORTED = re.compile(r"[=!]=|[\[({]")
@@ -501,8 +502,10 @@ PEM_MAX_LINES = 100
 PEM_KEY = re.compile(r"(?P<begin>-----BEGIN [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----)"
                      r"(?:.*?-----END [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----|.+)", re.S)
 PEM_LINE = re.compile(r"[A-Za-z0-9+/=]+")
-# The same in quotes or a comment, as in `"MIIE\n" +` and `# MIIE`.
-PEM_WRITTEN_LINE = re.compile(r"[\W_]*+[A-Za-z0-9+/=]++(?:\\[nr])*+[\W_]*+")
+# The same in quotes or a comment, as in `"MIIE\n" +` and `# MIIE`. An equals sign only ends it: `# NAME=value` is text.
+PEM_WRITTEN_LINE = re.compile(r"[\W_]*+[A-Za-z0-9+/]++=*+(?:\\[nr])*+[\W_]*+")
+PEM_LONG_RUN = re.compile(r"[A-Za-z0-9+/]{40}")  # with no equals sign: `PASSWORD=` and a value of 32 signs is text
+IN_A_KEY = "[withheld: a line of a private key block]"
 # The lines an encrypted key has before its key material (Proc-Type, DEK-Info), a PGP block its Version or Comment.
 PEM_HEADER = re.compile(r"[A-Za-z][A-Za-z0-9-]{0,40}: ?\S.{0,200}")
 PEM_MAX_HEADERS = 8
@@ -510,10 +513,10 @@ PEM_NAME = re.compile(r"""["']?[A-Za-z][\w-]{0,40}["']?:""")
 
 
 def _is_key_line(line: str) -> bool:
-    """Does a line of a private key block hold key material, an invisible character in it or not? Any other line of it is
-    text the rules read."""
-    line = _strip_hidden(line).strip()
-    return not PEM_NAME.match(line) and bool(PEM_WRITTEN_LINE.fullmatch(line) or PEM_BODY.search(line))
+    """Does a line of a private key block hold key material alone, an invisible character in it or not, or a long run of
+    it? Any other line of it is text the rules read."""
+    bare = _strip_hidden(line).strip()
+    return not PEM_NAME.match(bare) and bool(PEM_WRITTEN_LINE.fullmatch(bare) or PEM_LONG_RUN.search(line))
 
 
 def _shannon(text: str) -> float:
@@ -1215,6 +1218,7 @@ class Scan:
         self.not_read = 0
         self.notices: list[dict] = []
         self.unread: list[tuple[str, str]] = []  # (file, reason) of every file counted but not read whole
+        self.in_a_key: set[int] = set()  # the lines behind a BEGIN marker up to its END marker, in the file read now
 
     def check_time(self) -> None:
         if self.clock() > self.deadline:
@@ -1222,12 +1226,14 @@ class Scan:
 
     def add(self, rule: str, severity: str, rel: str, line: int | None, shown, detail: str,
             in_code: bool = False) -> None:
-        """Record a finding; `shown`, the excerpt or a callable giving it, is built only for a listed one."""
+        """Record a finding; `shown`, the excerpt or a callable giving it, is built only for a listed one, and for none
+        on a line of a private key block."""
         self.total += 1
         self.counts[severity] += 1
         if len(self.findings) >= MAX_FINDINGS:
             return
-        self.findings.append(_finding(rule, severity, rel, line, shown, detail, in_code))
+        self.findings.append(_finding(rule, severity, rel, line, IN_A_KEY if line in self.in_a_key else shown, detail,
+                                      in_code))
 
     def unscanned(self, rel: str, why: str) -> None:
         self.add("package.unscanned_file", "review", rel, None, "", why)
@@ -1353,6 +1359,7 @@ class Scan:
         is_script = suffix in SCRIPT_EXT or (bool(lines) and lines[0].startswith("#!"))
         fenced = _fences(lines) if is_markdown else [False] * len(lines)
         key_lines: set[int] = set()
+        self.in_a_key.clear()
         for index, line in enumerate(lines):
             if index % DEADLINE_EVERY_LINES == 0:
                 self.check_time()
@@ -1398,7 +1405,8 @@ class Scan:
             self.scan_comments(rel, text, fenced)
 
     def check_secrets(self, rel: str, lines: list[str], index: int, in_code: bool) -> set[int]:
-        """Report the secrets of a line, and return the lines of key material that follow it: no rule reads them."""
+        """Report the secrets of a line, and return the lines of key material that follow it: no rule reads them. Any
+        other line up to the END marker is read and not shown: in code, a short last line reads as no key line."""
         line, key_lines = lines[index], set()
         spans = _secret_spans(line)
         kinds = list(dict.fromkeys(kind for _s, _e, kind, _sev in spans))
@@ -1409,13 +1417,14 @@ class Scan:
             body += 1
         if body > index + 1 and body < len(lines) and not lines[body].strip():
             body += 1
-        if m and (PEM_BODY.search(line[m.end():]) or any(
-                PEM_BODY.search(x) for x in lines[index + 1:index + 4] + lines[body:body + 3])):
+        if m and any(PEM_BODY.search(_strip_hidden(x))
+                     for x in [line[m.end():], *lines[index + 1:index + 4], *lines[body:body + 3]]):
             kinds.append("private_key_block")
             severity = "high"
             if not PEM_END.search(line, m.end()):  # a key on one line hides no line after it
                 last = min(len(lines), index + 1 + PEM_MAX_LINES)
                 until = next((n + 1 for n in range(index + 1, last) if PEM_END.search(lines[n])), None)
+                self.in_a_key.update(range(index + 2, (until or 0) + 1))  # counted from 1
                 if until is None:  # no END: the key goes as far as its long lines of base64 do, and, with no headers,
                     short = int(body == index + 1)  # one short line
                     until = next((n for n in range(body, last) if not PEM_LINE.fullmatch(lines[n].strip())
