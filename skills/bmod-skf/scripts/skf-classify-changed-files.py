@@ -115,7 +115,8 @@ skf-source-tree.py `open` skips as `not-remote`, where git runs):
   - A file git lists as changed between the map's source_commit and the
     folder's commit counts like one modified at or after the map's time.
     Without git's list (the commit is gone, a folder outside git) the times
-    alone count.
+    alone count, and so they do, with a `git-changes-not-read` warning, when
+    a helper this part loads fails: nothing here stops an update.
   - An ADDED file that holds no code (a document, a settings, data, lock or
     image file) counts as no change when nothing else changed, the skill's
     text does not cite it, and the map holds no entry of a file with that
@@ -168,7 +169,8 @@ Output JSON (stdout):
     "record_commit": {"from", "to", "reason", "cited_changed"} | null,
     "warnings": ["file-diff-unavailable: ..." | "no-baseline-time: ..." |
                  "moved-check-skipped: ..." | "unknown-language: ..." |
-                 "package-manifest-not-counted: ..."]
+                 "package-manifest-not-counted: ..." |
+                 "git-changes-not-read: ..."]
   }
 
 category_a is the slice skf-build-change-manifest.py build reads, and each
@@ -611,6 +613,18 @@ def committed_changes(source_root: Path, commit: object, head: str | None) -> se
     return None if listed is None else set(filter(None, listed.decode("utf-8", "surrogateescape").split("\0")))
 
 
+def _kept(found: dict, reason: str) -> dict:
+    """The answer of commit_to_record when the recorded commit has to stay."""
+    return {"from": found["pinned_commit"], "to": None, "reason": reason, "cited_changed": []}
+
+
+def _why(exc: Exception) -> str:
+    """One line for a failure of the git part, with a file's name and never its folder."""
+    if isinstance(exc, OSError) and exc.filename:
+        return f"{Path(os.fsdecode(exc.filename)).name}: {exc.strerror}"
+    return f"{type(exc).__name__}: {(str(exc).splitlines() or [''])[0]}"
+
+
 def commit_to_record(source_root: Path, skill: Skill, provenance: dict, found: dict,
                      listed: set[str] | None) -> dict | None:
     """What a run that finds no change does with the commit it read. `found` is the workspace check of the commit
@@ -625,7 +639,7 @@ def commit_to_record(source_root: Path, skill: Skill, provenance: dict, found: d
     rules, pin, head = _beside("skf-verify-provenance-completeness"), found["pinned_commit"], found["head_sha"]
 
     def kept(reason: str) -> dict:
-        return {"from": pin, "to": None, "reason": reason, "cited_changed": []}
+        return _kept(found, reason)
 
     folder = _beside("skf-source-root").resolve(skill.metadata.get("source_root"), skill.project_root)
     if not isinstance(folder, str) or not folder.strip() or not _source_tree()._same_path(folder, source_root):
@@ -784,11 +798,15 @@ def classify(
         baseline, baseline_source = baseline_time(provenance)
         since = baseline.timestamp() if baseline is not None else None
         found, listed = None, None
-        if skill is not None and _source_tree()._resolve_outside_cwd("git") and skill.is_local(source_root):
-            drift = _beside("skf-check-workspace-drift")
-            pin, ref = drift.recorded_pin(skill.metadata, str(source_root))
-            found = drift.check(source_root, pinned_commit=pin, source_ref=ref, allow_drift=True)
-            listed = committed_changes(source_root, provenance.get("source_commit"), found["head_sha"])
+        try:
+            if skill is not None and _source_tree()._resolve_outside_cwd("git") and skill.is_local(source_root):
+                drift = _beside("skf-check-workspace-drift")
+                pin, ref = drift.recorded_pin(skill.metadata, str(source_root))
+                found = drift.check(source_root, pinned_commit=pin, source_ref=ref, allow_drift=True)
+                listed = committed_changes(source_root, provenance.get("source_commit"), found["head_sha"])
+        except Exception as exc:  # noqa: BLE001 - a helper that is missing, older or broken never stops an update
+            warnings.append(f"git-changes-not-read: what git lists as changed in the folder could not be read "
+                            f"({_why(exc)}), so each file's modification time alone decided")
 
         def touched(rel: str, path: Path) -> bool:
             if since is None or rel in (listed or ()):
@@ -809,10 +827,13 @@ def classify(
             if candidate(rel) and (touched(rel, path) or is_promoted(rel))
         )
         if found is not None and not modified and not deleted and all(
-                holds_no_code(rel, tracked) and not is_promoted(rel) for rel in added) and not (
-                added and added & cited_files(skill.package)):
-            record = commit_to_record(source_root, skill, provenance, found, listed)
-            if record is None or record["to"]:
+                holds_no_code(rel, tracked) and not is_promoted(rel) for rel in added):
+            try:
+                cited = added and added & cited_files(skill.package)
+                record = None if cited else commit_to_record(source_root, skill, provenance, found, listed)
+            except Exception as exc:  # noqa: BLE001 - as above: every added file then counts, and the commit stays
+                cited, record = added, _kept(found, f"whether it can move could not be checked ({_why(exc)})")
+            if not cited and (record is None or record["to"]):
                 manifests = sorted(rel for rel in added if PurePosixPath(rel).name in PACKAGE_MANIFESTS)
                 if manifests:
                     warnings.append(

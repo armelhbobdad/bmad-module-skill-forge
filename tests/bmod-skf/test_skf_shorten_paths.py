@@ -542,6 +542,6 @@ class TestTheSteps:
         fields = schema["properties"]["skf_update"]["properties"]
         assert {"metadata.json", "provenance-map.json"} <= set(fields["files_written"]["items"]["enum"])
         for kind in ("source-path-shortened", "source-path-kept", "source-path-unchecked", "source-commit-kept",
-                     "cited-file-changed", "package-manifest-not-counted"):
+                     "cited-file-changed", "package-manifest-not-counted", "git-changes-not-read"):
             assert kind in fields["warnings"]["description"]
         assert "source-path-unchecked: entries (report.md §1 and §1a: " in fields["warnings"]["description"]

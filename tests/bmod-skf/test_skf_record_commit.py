@@ -19,6 +19,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -626,6 +627,74 @@ class TestRemoteSkillsStay:
         out = world.classify()
         assert out == world.classify(package=False) and out["record_commit"] is None
         assert out["category_a"] == {"modified": [], "added": ["README.md"], "deleted": []}
+
+
+class TestNothingHereStopsAnUpdate:
+    """The git part is new to this command: whatever fails in it, an update that finished by file times still does."""
+
+    HELPERS = ("skf-source-tree", "skf-check-workspace-drift", "skf-verify-provenance-completeness", "skf-source-root",
+               "skf-build-change-manifest")
+    STATES = {"missing": None, "too old": "VERSION = 1\n", "broken": "def (\n"}
+
+    @staticmethod
+    def _command(scripts: Path, world: World) -> dict:
+        brief = world.run_dir / "skill-brief.yaml"
+        brief.write_text(yaml.safe_dump({"scope": {"include": list(world.include), "exclude": []}}), encoding="utf-8")
+        proc = subprocess.run([
+            sys.executable, str(scripts / "skf-classify-changed-files.py"), "classify", "--source-root",
+            str(world.source), "--provenance-map", str(world.map), "--brief", str(brief), "--project-root",
+            str(world.project), "--skill-package", str(world.package), "--forge-data-folder", str(world.forge)],
+            capture_output=True, encoding="utf-8", timeout=60)
+        assert proc.returncode == 0, proc.stderr
+        return json.loads(proc.stdout)
+
+    @pytest.mark.parametrize("state", STATES)
+    @pytest.mark.parametrize("helper", HELPERS)
+    def test_a_helper_that_cannot_be_used(self, tmp_path, helper, state):
+        scripts = tmp_path / "scripts"
+        shutil.copytree(SCRIPTS, scripts, ignore=shutil.ignore_patterns("__pycache__"))
+        (scripts / f"{helper}.py").unlink()
+        if self.STATES[state]:
+            (scripts / f"{helper}.py").write_text(self.STATES[state], encoding="utf-8")
+        world = World(tmp_path)
+        world.change({"README.md": "two\n"})
+        # the README counts, as it does by its time alone, so the update writes a version as before
+        out = self._command(scripts, world)
+        assert out["category_a"] == {"modified": [], "added": ["README.md"], "deleted": []}
+        asked = helper not in self.HELPERS[:3]
+        warnings = [w for w in out["warnings"] if w.startswith("git-changes-not-read: ")]
+        assert len(out["warnings"]) == len(warnings) == (0 if asked else 1)
+        assert all("\n" not in w and str(tmp_path) not in w for w in warnings)
+        # out of the scope nothing changed: the commit stays, and the reason says why when Test Skill would stop
+        world.include = ("**/*.py",)
+        out = self._command(scripts, world)
+        assert out["category_a"] == {"modified": [], "added": [], "deleted": []}
+        if helper in self.HELPERS[:2]:
+            assert out["record_commit"] is None
+        else:
+            assert out["record_commit"]["to"] is None and out["record_commit"]["from"] == world.pin
+            assert out["record_commit"]["reason"].startswith("whether it can move could not be checked (")
+        # and code that changed is still found
+        world.write("text.py", CODE + "\n")
+        assert self._command(scripts, world)["category_a"]["modified"] == ["text.py"]
+
+    def test_an_unreadable_page_of_the_package(self, tmp_path):
+        """What it cites is not known, so a file with no code can be cited and counts."""
+        world = World(tmp_path)
+        page = world.package / "references" / "api.md"
+        page.parent.mkdir()
+        page.write_text("[SRC:README.md:L1]\n", encoding="utf-8")
+        page.chmod(0)
+        if os.access(page, os.R_OK):
+            pytest.skip("this user reads every file")
+        world.change({"README.md": "two\n"})
+        try:
+            out = self._command(SCRIPTS, world)
+            assert out["category_a"]["added"] == ["README.md"]
+            world.include = ("**/*.py",)
+            _kept(world, world.update(), "whether it can move could not be checked (api.md: Permission denied)")
+        finally:
+            page.chmod(0o644)
 
 
 class TestTheOptions:
