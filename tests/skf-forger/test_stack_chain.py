@@ -459,6 +459,20 @@ def test_a_repair_loop_leaves_the_export_its_skill(tmp_path, cli, clock, gaps, s
     assert (out["next"]["code"], inputs.get("target") or inputs["skill_name"]) == ("EX", "lib")
 
 
+def test_the_repair_of_a_test_with_no_bracket_is_of_the_chains_own_skill(tmp_path, cli, clock):
+    """Whatever name the journal holds: the repaired skill is tested again by the name its test printed."""
+    world = rule.World(tmp_path)
+    chain = Chain(tmp_path, cli, clock)
+    journal._link_active(chain.skills / "demo" / "active", "1.0.0")
+    chain.start("US[demo-old] TS EX --repair=gaps")
+    chain.record("US", skill="demo-old", status="success")
+    line = world.tested([rule.gap("a")], verdict="FAIL")
+    assert chain.envelope("TS", envelope("TS", **line), *chain.folders)["next"]["inputs"]["target"] == "demo"
+    world.write("SKILL.md", "# demo\nrepaired\n")
+    out = chain.record("US", skill="demo", status="success", version="1.0.0")
+    assert (out["next"]["code"], out["next"]["inputs"]["skill_name"]) == ("TS", "demo")
+
+
 @pytest.mark.parametrize("gaps,repair", [([], "fix-by-hand"), (["a"], "rebuild-stack")], ids=["score", "blocking-gap"])
 @KINDS
 def test_only_an_offer_that_led_to_update_skill_changes_after_a_repair_loop(tmp_path, cli, clock, composed, gaps, repair):
