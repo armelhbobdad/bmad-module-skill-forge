@@ -8912,7 +8912,7 @@ class TestPackageName:
     def test_a_sibling_with_no_name_is_passed_over(self, tmp_path, capsys, tags, sibling):
         root = _stage(tmp_path / "repo", {"a/package.json": sibling,
                                           "packages/foo/package.json": '{"name": " @acme/foo ", "version": "2.1.0"}'})
-        out = self._pick(capsys, root, "typescript", "acme-foo")
+        out = self._pick(capsys, root, "typescript", "foo")
         assert (out["version"], out["manifest_file"], out["rule"]) == ("2.1.0", "packages/foo/package.json", "name")
 
     def test_a_tie_goes_to_the_shallowest_then_to_path_order(self, tmp_path, capsys, tags):
