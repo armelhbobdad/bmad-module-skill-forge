@@ -1,5 +1,5 @@
 type: fixed
 scope: skf-forger
-# prs: [<pull request number>]
+prs: [1556]
 summary: |
   A pipeline with several `US` steps in a row on one stack skill, such as `US[x] US US[x] TS EX`, asked you to build the stack again a second time right after you had done so. One build now answers all of them.

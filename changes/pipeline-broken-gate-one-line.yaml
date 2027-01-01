@@ -1,5 +1,5 @@
 type: fixed
 scope: skf-forger
-# prs: [<pull request number>]
+prs: [1556]
 summary: |
   When `pipeline-gate.py` was empty or broken, as after an install that was cut off, or `forge-status.py` was empty or failed as it ran, a pipeline such as `maintain <skill>` ended after Audit Skill with a Python traceback. It now stops with the reason in one line, which names the script and its folder, and records nothing, so a resume runs that step again once Skill Forge is installed anew. With a `forge-status.py` that Python cannot parse it goes on as before, without what that script looks up.
