@@ -142,7 +142,7 @@ Input schema (one object):
     "perFileResults": [ {"exports_found": ["a", ...]} ],   # barrel: union'd if no barrelSet
     "surfaceSet": "tier_a_include",                        # scalar: barrelSet's name (null or "" is "all")
     "allSet": ["a", "b", "c", ...],                        # barrel, scalar: the whole public surface (stale)
-    "otherNames": {"a": ["a2", ...]},                      # the other names of a CommonJS module's one value
+    "otherNames": {"a": ["a2", ...]},                      # the other names of a module's one value or `default`
     "members": ["a2.b", ...],                              # that module's names, as members of the value
     "classMembers": ["a2.c", ...],                         # the members its class shows: no gap for one documented
     "commonjs": {"sourceRoot", "commonjs", "unresolved", "packages", "stars"},  # a CommonJS reading: sourceSearch
@@ -167,7 +167,7 @@ Output (stdout, one object):
     "denominator": <int>,
     "documented": <int>,
     "documentedNames": [names],  # enumerated, scalar counting its set: the documented names the numerator counts
-    "countedAs": {name: name},   # when not empty: a documented name -> the CommonJS name it counts as
+    "countedAs": {name: name},   # when not empty: a documented name -> the source's name it counts as
     "sourceSearch": {"files": <int>, "unread": [paths], "absent": [{"name", "why", "at"}],
                      "unchecked": [{"name", "at"}]},  # when a CommonJS surface lacks a documented name: how many
                                  # JavaScript and TypeScript files of the source tree were searched for it, those
@@ -980,8 +980,8 @@ def _reconcile(inp, doc_text=None):
                 # numerator check counts. Library and pair names (`composition`) name no export, so the
                 # inventory never lists them and the text alone decides.
                 candidates = _inventory().listed_names(candidates, inp["exports"], inp.get("moduleNames"))
-        present = {counts_as.get(name, name) for name in names_present(candidates, doc_text)}
-        documented = len(present if held is None else present & held)
+        present = set(names_present(candidates, doc_text))
+        documented = len(present if held is None else {counts_as.get(name, name) for name in present} & held)
 
     # The numerator and the resolved denominator can measure different sets,
     # so `documented` can legitimately exceed `denominator`: a looked-up
@@ -1431,17 +1431,17 @@ def render(coverage, surface=None, signatures=None, inputs=None):
                      "another module may be missing from the exports counted here"
                      + (". The runner did not read:" if commonjs else ""))
         lines += [f"  - {w}" for w in commonjs if isinstance(w, str)]
-        compared = _string_list(signatures, "comparedNames", "--signatures") if signatures is not None else []
-        as_member = {n.rpartition(".")[2] for n in compared if "." in n}  # a method's check names its owner
-        lines += [f"- **Counted Under Another Name:** `{other}` as "
-                  + ("the module's `default`" if name == "default" else
-                     f"`{name}`, the source's name for the one value that module exports")
-                  + ("" if other in as_member else "; its signature was not compared")
-                  for other, name in (coverage.get("countedAs") or {}).items()]
     elif coverage.get("staleApplicable"):
         lines.append(f"- **Stale Documentation:** {coverage.get('staleCount')}, documented extras included")
     else:
         lines.append(f"- **Stale Documentation:** N/A: {NO_NAMES.get(branch, 'the denominator names no stale export')}")
+    compared = _string_list(signatures, "comparedNames", "--signatures") if signatures is not None else []
+    as_member = {n.rpartition(".")[2] for n in compared if "." in n}  # a method's check names its owner
+    lines += [f"- **Counted Under Another Name:** `{other}` as "
+              + ("the module's `default`" if name == "default" else
+                 f"`{name}`, the source's name for the one value that module exports")
+              + ("" if other in as_member else "; its signature was not compared")
+              for other, name in (coverage.get("countedAs") or {}).items()]
     noted = _string_list(coverage, "warnings", "--coverage")
     if noted:
         lines.append("- **Coverage Warnings:**")
@@ -1611,9 +1611,10 @@ def apply_file_inputs(inp, args):
         extraction = data.get("extraction")
         if isinstance(extraction, dict) and isinstance(extraction.get("otherNames"), dict):
             inp.update({key: extraction.get(key) for key in ("otherNames", "members", "classMembers")})
-            inp["commonjs"] = {**extraction, "stars": data.get("unresolvedStars")}
-            brief = (data.get("inputs") or {}).get("brief")
-            inp["runFolders"] = [os.path.dirname(path) or "." for path in (args.inventory, brief) if path]
+            if isinstance(extraction.get("commonjs"), list):
+                inp["commonjs"] = {**extraction, "stars": data.get("unresolvedStars")}
+                brief = (data.get("inputs") or {}).get("brief")
+                inp["runFolders"] = [os.path.dirname(path) or "." for path in (args.inventory, brief) if path]
         guards = data.get("guards")
         deflation = guards.get("deflation") if isinstance(guards, dict) else None
         inp["sourceRead"] = isinstance(deflation, dict) and deflation.get("applicable") is True

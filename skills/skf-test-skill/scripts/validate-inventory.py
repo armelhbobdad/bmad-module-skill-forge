@@ -575,9 +575,9 @@ def inventory_names(exports):
 
 def counted_names(exports, other_names=None, members=(), held=()):
     """{each name the inventory documents as an export: the name the surface counts it as}, a `method` left out: it is
-    a member of a class or type, which declares no export of its own. On a surface read from CommonJS modules,
-    `other_names` ({name: [other names]}, its `extraction.otherNames`) gives each function or class that is all a
-    module exports, or its `default`: every name it goes by counts as the name the source gives it, and a `method`
+    a member of a class or type, which declares no export of its own. A surface's `extraction.otherNames`
+    (`other_names`, {name: [other names]}) gives each function or class that is all a CommonJS module exports, and a
+    module's `default`: every name it goes by counts as the name the source gives it, and a `method`
     whose `owner` is one of them is that module's export when `members`, its `extraction.members`, has it
     (`micromatch.isMatch`), so none its file shows on its instances in a form the runner reads, and `held`, the
     surface's names, holds it. A member the instances inherit or get in another way is not seen and counts.

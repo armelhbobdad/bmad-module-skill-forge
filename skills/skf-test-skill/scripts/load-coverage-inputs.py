@@ -591,7 +591,9 @@ there, and the static ones of the class body: none counts as an export, and one
 the skill documents as a method needs no gap. `extraction.sourceRoot`,
 `packages` and `unresolved` (each module or subpath the runner could not
 follow) are what reconcile-coverage.py needs to look for a documented name in
-the whole source tree.
+the whole source tree. On names read from ES modules `extraction.otherNames`
+is there alone, and only for a `default` the surface counts: the name its file
+gives it and the package's own, less each name another export has.
 reconcile-coverage.py and score-signatures.py count another name
 as the name the source gives the value, and a documented `method` as the
 export only when `members` has it; read-command-surface.py select stops a
@@ -2014,6 +2016,13 @@ def from_extraction(data: dict, language: str | None = None, brief: dict | None 
         (nested_records if info.get("entry") in nested else records).append(
             _record(name, None if kind == "re-export" else kind, file, line, signature_line, "extraction"))
 
+    # What a skill may call an ES module's `default`, which whoever imports it names: the name its file gives it, or the
+    # package's own, less each name the package exports.
+    default = [p for p in public if p["name"] == "default" and p.get("language") == "javascript"
+               and ("default", p.get("file")) not in outside_keys and entry_points.get("commonjs") is not True]
+    default_names = {n for p in default for n in (
+        p.get("local"), *(n for e in entry_files for n in e.get("other_names") or [])) if n}
+
     # Every declaration exports[] records, a re-export row left out (it declares nothing): the other
     # declarations of a surface name come from these (#918).
     declarations = []
@@ -2050,6 +2059,7 @@ def from_extraction(data: dict, language: str | None = None, brief: dict | None 
         "nestedRecords": nested_records,
         "declarations": declarations,
         "aliases": aliases,
+        "defaultNames": default_names - {p["name"] for p in public},
         "internal": internal,
         "packageRoots": package_roots,
         "sets": sets,
@@ -2393,6 +2403,8 @@ def surface(args: argparse.Namespace) -> dict:
     sets["all"] = sorted({r["name"] for r in records})
     # A nested Python top's records count in the scope sets, never in `all`.
     records += extracted["nestedRecords"] if extracted is not None else []
+    if extracted is not None and (names := extracted.get("defaultNames", set()) - {r["name"] for r in records}):
+        out["extraction"]["otherNames"] = {"default": sorted(names)}
     # A restored name, or one exports[] gives no kind at its file such as an extraction gap, takes its kind from the
     # provenance map at its file (#913, #1020): no set, count or guard changes.
     if provenance is not None:

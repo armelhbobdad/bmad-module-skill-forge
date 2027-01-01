@@ -868,7 +868,7 @@ def load_inventory(path: str) -> list[dict]:
 
 
 def load_other_names(path: str) -> tuple[dict[str, list[str]] | None, list[str]]:
-    """A surface's `extraction.otherNames` and its `members`, None and none for one that comes from no CommonJS."""
+    """A surface's `extraction.otherNames` and its `members`, None and none for one that gives neither."""
     extraction = _read_json(path, "--surface").get("extraction")
     extraction = extraction if isinstance(extraction, dict) else {}
     return extraction.get("otherNames"), extraction.get("members") or []

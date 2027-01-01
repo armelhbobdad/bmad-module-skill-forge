@@ -1456,6 +1456,93 @@ def test_a_surface_gives_the_other_names_of_the_one_value_a_module_exports(tmp_p
         assert out["extraction"].get("classMembers") == (["run.a2", "run.b2", "theTool.a2"] if read else None)
 
 
+def _default_surface(tmp_path: Path, row: dict, *args: str, diff: dict | None = None, **points) -> object:
+    """`extraction.otherNames` of EXTRACTION with a `default` row; `diff` and `points` add to its diff and entry points."""
+    data = json.loads(json.dumps(EXTRACTION))
+    at = {"name": "default", "entry": "src/index.ts", "file": "src/index.ts", "via": "declaration", "from": None, "line": 9,
+          "language": "javascript"}
+    data["entry_point_diff"]["public"].append({**at, **row})
+    for key, rows in (diff or {}).items():
+        data["entry_point_diff"][key] = [*(data["entry_point_diff"].get(key) or []), *({**at, **r} for r in rows)]
+    data["entry_points"]["files"][0].update(one_export="default", other_names=["theTool"])
+    data["entry_points"].update(points)
+    out = _surface(tmp_path, "--extraction", _write(tmp_path / "extract-full.json", data), *args)
+    return out["extraction"].get("otherNames", "none")
+
+
+def test_a_surface_gives_the_names_an_es_default_goes_by(tmp_path):
+    """createFoo: whoever imports a `default` names it, as its file does or as the package."""
+    both = {"default": ["createFoo", "theTool"]}
+    assert _default_surface(tmp_path, {"local": "createFoo"}) == both
+    assert _default_surface(tmp_path, {"local": None}) == {"default": ["theTool"]}
+    # the second entry point's default is the same name of the surface
+    assert _default_surface(tmp_path, {"local": "createFoo"}, diff={"other_definitions": [
+        {"local": "createB", "file": "src/b.ts"}]}) == {"default": ["createB", "createFoo", "theTool"]}
+    # a name another export has is that export's, `fetchData` in scope and `gone` out of it
+    assert _default_surface(tmp_path, {"local": "fetchData"}) == {"default": ["theTool"]}
+    assert _default_surface(tmp_path, {"local": "gone"}, diff={"public": [
+        {"name": "gone", "file": "gen/x.ts"}], "outside_scope": [{"name": "gone", "file": "gen/x.ts"}]}) == {
+            "default": ["theTool"]}
+    # one a per-file scan or a reader by eye adds is an export of its own too
+    assert _default_surface(tmp_path, {"local": "createFoo"}, "--name", "createFoo") == {"default": ["theTool"]}
+    assert _default_surface(tmp_path, {"local": "createFoo"}, "--name", "createFoo", "--name", "theTool") == "none"
+
+
+@pytest.mark.parametrize("row, more", [
+    ({"local": "createFoo", "file": "gen/make.ts"}, {"diff": {"outside_scope": [{"file": "gen/make.ts"}]}}),
+    ({"local": "make", "file": "pkg/a.py", "language": "python"}, {}),
+    ({"name": "other", "local": "createFoo"}, {}),
+], ids=["out-of-scope", "python", "no-default"])
+def test_a_default_the_surface_does_not_count_has_no_other_name(tmp_path, row, more):
+    """Its stale name would read `default`, which no provenance map holds; and Python's `default` is a name like any."""
+    assert _default_surface(tmp_path, row, **more) == "none"
+
+
+_OTHER = "export function other(): void {}\n"
+_MAKE = "export default function createFoo(): void {}\n"
+
+
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+@pytest.mark.parametrize("name, files, documented, counted", [
+    ("foo-bar", {"index.ts": _MAKE}, "createFoo", True),
+    ("foo-bar", {"index.js": "function createFoo(a) {}\nexport default createFoo;\n"}, "createFoo", True),
+    ("foo-bar", {"index.ts": "function createFoo(): void {}\nexport { createFoo as default };\n"}, "createFoo", True),
+    ("foo-bar", {"index.ts": "export { default } from './make';\n", "make.ts": _MAKE}, "createFoo", True),
+    ("foo-bar", {"index.ts": "export default class Maker { run(): void {} }\n"}, "Maker", True),
+    ("foo-bar", {"index.ts": "export { default } from './make';\n", "make.ts": "export default (a: string) => a;\n"},
+     "fooBar", True),
+    ("@acme/foo-bar", {"index.ts": _MAKE}, "fooBar", True),
+    ("foo-bar", {"index.ts": "export function createFoo(): void {}\nexport default createFoo;\n"}, "createFoo", False),
+    ("foo-bar", {"index.ts": _MAKE}, "makeIt", False),
+    ("foo-bar", {"index.ts": _MAKE, "b.ts": "export default function createB(): void {}\n"}, "createB", True),
+    ("foo-bar", {"index.ts": "", "b.ts": _MAKE}, "fooBar", False),
+], ids=["function", "identifier", "list", "re-export", "class", "anonymous", "scoped-package", "public-too", "neither",
+        "two-entry-points", "only-a-subpath"])
+def test_a_default_documented_by_its_import_name_counts(tmp_path, name, files, documented, counted):
+    """The runner, the surface and the coverage together: it was missing, and its import name stale."""
+    source, run = tmp_path / "src", tmp_path / "run"
+    main = next(iter(files))
+    exports = {".": f"./{main}", **({"./b": "./b.ts"} if "b.ts" in files else {})}
+    for rel, text in {"package.json": json.dumps({"name": name, "exports": exports}), **files}.items():
+        _write(source / rel, text + (_OTHER.replace(": void", "") if rel == "index.js" else _OTHER if rel == main else ""))
+    run.mkdir()
+    extraction, inventory = run / "extract-full.json", run / "inventory.json"
+    proc = subprocess.run([sys.executable, str(EXTRACTOR), "--mode", "full", "--source-root", str(source), "--head-cap", "0",
+                           "--output", str(extraction)], capture_output=True, text=True)
+    if proc.returncode == 3:
+        pytest.skip("the extractor found no ast-grep it can run")
+    assert proc.returncode == 0, proc.stderr
+    surface = _write(run / "surface.json", _surface(tmp_path, "--extraction", str(extraction)))
+    _write(inventory, {"exports": [{"name": n, "kind": "function"} for n in ("other", documented)]})
+    proc = subprocess.run([sys.executable, str(SCRIPT.with_name("reconcile-coverage.py")), "--denominator-source", "barrel",
+                           "--surface", str(surface), "--inventory", str(inventory)], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out = json.loads(proc.stdout)
+    assert ("default" in out["documentedNames"]) is counted is ("default" not in out["missing"])
+    assert out.get("countedAs") == ({documented: "default"} if counted else None)
+    assert out["stale"] == ([] if counted or documented == "createFoo" else [documented])
+
+
 def test_the_provenance_surface_is_the_same_with_the_runners_own_reading_beside_a_signature(tmp_path):
     """`extracted_signature` is for skf-structural-diff.py: State 2 reads the map's names, and the rule that points a
     judge at an entry's signature names its own params and return_type."""
