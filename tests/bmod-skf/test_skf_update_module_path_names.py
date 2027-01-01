@@ -319,6 +319,183 @@ def test_the_exports_list_takes_the_plain_name_in_the_same_place() -> None:
 
 
 # --------------------------------------------------------------------------
+# The file itself moved
+# --------------------------------------------------------------------------
+
+
+def _file_moved(entries: list, exports: list, to: str = "pkg/ops/cut.py", *, same: bool = True,
+                root: Path | None = None) -> tuple[dict, dict]:
+    """(the new map, apply's summary) of an update that found `TEXT` at `to`, with its content as it was or not."""
+    old = {"provenance_version": "2.0", "signature_format": 2, "skill_name": "lib", "entries": copy.deepcopy(entries)}
+    item = {"file_path": to, "old_path": TEXT, "status": "MOVED", "exports_affected": [],
+            **({"same_content": True} if same else {})}
+    return manifests.apply_update(
+        update_type="incremental", provenance=old, skill_name="lib", manifest={"per_file": [item]}, source_root=root,
+        extraction={"exports": [{**e, "source_file": to} for e in exports]}, test_report_run_id=None, **BLOCK)
+
+
+AT_HOME = [_read("Splitter", 10, "class"), _read("join", 60, params=[_param("parts", "list")], return_type="str")]
+
+
+@pytest.mark.parametrize("to", ["pkg/ops/text/__init__.py", "pkg/ops/cut.py", "lib/ops/text.py"])
+@pytest.mark.parametrize("same", [True, False], ids=["same-content", "changed-content"])
+def test_an_entry_of_a_moved_file_keeps_what_a_person_wrote(to: str, same: bool) -> None:
+    """Under the plain name, as the plain entry beside it, and with no warning that it went."""
+    entries = [_entry("ops.text.Splitter", 10, "class", params=["sep: str"], **HAND), _entry("join", 60, note="plain")]
+    lines = 0 if same else 7
+    today = [{**e, "source_line": e["source_line"] + lines} for e in AT_HOME]
+    new, summary = _file_moved(entries, today, to, same=same)
+    held = _by_name(new)
+    assert sorted(held) == [("Splitter", to), ("join", to)] and summary["warnings"] == []
+    splitter = held[("Splitter", to)]
+    assert [splitter[k] for k in ("note", "deprecated", "params", "source_line")] == [
+        HAND["note"], HAND["deprecated"], ["sep: str"], 10 + lines]
+    assert held[("join", to)]["note"] == "plain"
+
+
+STAYS_APART = {
+    # the plain name has an entry of its own, or a second one reaches it
+    "plain-entry": ([_entry("Splitter", 10, "class", note="its own"), _entry("ops.text.Splitter", 10, "class", note="mine")],
+                    [_read("Splitter", 10, "class")], ["its own"]),
+    "two-entries": ([_entry("ops.text.Splitter", 10, "class", note="one"), _entry("text.Splitter", 10, "class", note="two")],
+                    [_read("Splitter", 10, "class")], [None]),
+    "method": ([_entry("text.bar", 10, "method", note="mine")], [_read("bar", 10)], [None]),
+    "owner-today": ([_entry("text.bar", 10, note="mine")], [_read("text", 1, "class"), _read("bar", 10)], [None, None]),
+    # the run reads the entry under the name the map has
+    "read-as-it-is": ([_entry("ops.text.bar", 10, note="mine")], [_read("bar", 10), _read("ops.text.bar", 20)],
+                      [None, "mine"]),
+}
+
+
+@pytest.mark.parametrize("same", [True, False], ids=["same-content", "changed-content"])
+@pytest.mark.parametrize("case", sorted(STAYS_APART))
+def test_nothing_looser_is_paired_in_a_moved_file(case: str, same: bool) -> None:
+    entries, today, notes = STAYS_APART[case]
+    new, _summary = _file_moved(entries, today, same=same)
+    assert [e.get("note") for e in sorted(new["entries"], key=lambda e: (e["export_name"] != "text", e["source_line"]))] \
+        == notes
+
+
+def test_in_the_same_content_another_line_is_another_declaration() -> None:
+    """Nothing in the file changed, so the class at line 90 is not the one the entry cites: both stay in the map."""
+    new, _summary = _file_moved([_entry("ops.text.Splitter", 10, "class", note="mine")], [_read("Splitter", 90, "class")])
+    assert [(e["export_name"], e.get("note")) for e in new["entries"]] == [("ops.text.Splitter", "mine"), ("Splitter", None)]
+    # an entry with no line is the one of its name
+    new, _summary = _file_moved([{**_entry("ops.text.Splitter", 0, "class", note="mine"), "source_line": None}],
+                                [_read("Splitter", 90, "class")])
+    assert [(e["export_name"], e.get("note")) for e in new["entries"]] == [("Splitter", "mine")]
+
+
+# --------------------------------------------------------------------------
+# What the file declares before the plain name
+# --------------------------------------------------------------------------
+
+API, LOGGER = "src/api.ts", "pkg/logger.py"
+OWNERS = {
+    "object": (API, "const api = { post(u: string): void {} };\nexport default api;\nexport function get(): void {}\n", False),
+    "class": (API, "export default class api {\n  post(): void {}\n}\nexport function get(): void {}\n", False),
+    "class-exported-later": (API, "class api {}\nexport default api;\nexport function get(): void {}\n", False),
+    "function-with-members": (API, "function api() {}\nexport default api;\nexport function get(): void {}\n", False),
+    "nothing": (API, "import api from './other';\nexport function get(): void {}\n", True),
+    "inside-another": (API, "export function get(): void {\n  const api = 1;\n}\n", True),
+    "python-object": (LOGGER, "logger = _L()\n\n\ndef get():\n    pass\n", False),
+    "python-class": (LOGGER, "class logger:\n    pass\n\n\ndef get():\n    pass\n", False),
+    "python-function": (LOGGER, "def logger():\n    pass\n\n\ndef get():\n    pass\n", True),
+    "python-async-function": (LOGGER, "async  def logger():\n    pass\n\n\ndef get():\n    pass\n", True),
+    "python-function-below-a-class": (
+        LOGGER, "class Other:\n    pass\n\n\ndef logger():\n    pass\n\n\ndef get():\n    pass\n", True),
+    "python-name-that-starts-with-def": ("pkg/defaults.py", "defaults = _L()\n\n\ndef get():\n    pass\n", False),
+    "python-default": (LOGGER, "default = 1\n\n\ndef get():\n    pass\n", True),
+}
+
+
+@pytest.mark.parametrize("moved", [False, True], ids=["in-place", "moved"])
+@pytest.mark.parametrize("case", sorted(OWNERS))
+def test_a_name_the_file_declares_may_own_the_plain_one(tmp_path: Path, case: str, moved: bool) -> None:
+    """The runner names no default export `api`, so the file is asked: a member the map types `function` is no export."""
+    path, text, pairs = OWNERS[case]
+    at = path.replace("/", "/lib/") if moved else path
+    (tmp_path / at).parent.mkdir(parents=True)
+    (tmp_path / at).write_text(text, encoding="utf-8")
+    entry, today = _entry(f"{Path(path).stem}.get", 2, path=path, note="mine"), _read("get", 9, path=at)
+    provenance = {"signature_format": 2, "entries": [entry]}
+    if moved:
+        new, _summary = manifests.apply_update(
+            update_type="incremental", provenance=provenance, skill_name="lib", source_root=tmp_path,
+            manifest={"per_file": [{"file_path": at, "old_path": path, "status": "MOVED", "exports_affected": []}]},
+            extraction={"exports": [today]}, test_report_run_id=None, **BLOCK)
+        assert [(e["export_name"], e.get("note")) for e in new["entries"]] == [("get", "mine" if pairs else None)]
+        return
+    diff = diffs.diff_inventories([entry], [today], files=[path], signature_format=2)
+    for root, expected in ((tmp_path, pairs), (None, True)):  # no source tree: the run and the map alone say it
+        found = manifests.rename_candidates({"category_a": {"modified": [path]}}, diff, provenance, {"exports": [today]},
+                                            None, "Quick", source_root=root)
+        assert bool(_paired(found)) is expected
+
+
+# --------------------------------------------------------------------------
+# What a pair keeps of its entry
+# --------------------------------------------------------------------------
+
+
+def test_an_export_whose_line_alone_changed_keeps_its_type_word() -> None:
+    """As the plain export beside it, which moved by the same lines."""
+    entries = [_entry("ops.text.task", 1, "decorator", params=["fn: int"]), _entry("plain", 5, "decorator", params=["fn: int"])]
+    today = [_read(name, line, params=[_param("fn", "int")], signature=f"def {name}(fn: int):")
+             for name, line in (("task", 4), ("plain", 8))]
+    found, _manifest, new, _summary = _update(entries, today)
+    assert found["category_c"]["renamed_exports"][0]["modified"] is False
+    assert [(e["export_name"], e["export_type"], e["source_line"]) for e in new["entries"]] == [
+        ("task", "decorator", 4), ("plain", "decorator", 8)]
+    # one that changed takes today's, as any other
+    changed = [{**e, "params": [_param("fn", "str")]} for e in today]
+    _found, _manifest, new, _summary = _update(entries, changed)
+    assert [e["export_type"] for e in new["entries"]] == ["function", "function"]
+    # and so does an export that got another name, whose rename says nothing of a change
+    old = [{**entries[0], "export_name": "other"}, {**_entry("Old", 30, "class", params=["sep: str"]), "signature_source": "T1-low"}]
+    renames = [{"old_name": was, "new_name": now, "file": TEXT} for was, now in (("other", "task"), ("Old", "New"))]
+    new, _summary = manifests.apply_update(
+        update_type="incremental", skill_name="lib", manifest={"per_file": []},
+        extraction={"exports": [*today, _read("New", 30, "class")]},
+        provenance={"provenance_version": "2.0", "signature_format": 2, "entries": old},
+        categories={"category_c": {"renamed_exports": renames}}, test_report_run_id=None, **BLOCK)
+    assert [(e["export_name"], e["export_type"], e["signature_source"]) for e in new["entries"]] == [
+        ("task", "function", "T1"), ("New", "class", "T1")]
+
+
+@pytest.mark.parametrize(("source", "params", "after"), [
+    ("T1-low", None, "T1-low"), ("T2", None, "T2"), ("T1", None, "T1"), (None, None, "T1-low"),
+    ("T1-low", [_param("sep", "str")], "T1"), ("T2", [_param("sep", "str")], "T1")])
+def test_a_signature_no_record_reads_keeps_its_source(source: str | None, params: list | None, after: str) -> None:
+    entry = {**_entry("ops.text.Splitter", 10, "class", params=["sep: str"]), "signature_source": source}
+    _found, _manifest, new, _summary = _update([entry], [_read("Splitter", 12, "class", params=params)])
+    assert (new["entries"][0]["params"], new["entries"][0]["signature_source"]) == (["sep: str"], after)
+    assert new["entries"][0]["confidence"] == "T1"
+
+
+def test_a_signature_read_by_eye_stays_with_its_source_while_the_runner_reads_the_same() -> None:
+    """The runner reads what it read before, so the entry keeps the signature someone wrote over it, as a plain one does."""
+    by_eye = {"params": ["sep: str"], "signature_source": "T1-low",
+              "extracted_signature": {"params": ["sep: Other"], "return_type": None}}
+    entries = [{**_entry(name, line, "class"), **by_eye} for name, line in (("ops.text.Splitter", 10), ("Plain", 30))]
+    today = [_read(name, line, "class", params=[_param("sep", "Other")]) for name, line in (("Splitter", 12), ("Plain", 32))]
+    _found, _manifest, new, _summary = _update(entries, today)
+    assert [(e["export_name"], e["params"], e["signature_source"]) for e in new["entries"]] == [
+        ("Splitter", ["sep: str"], "T1-low"), ("Plain", ["sep: str"], "T1-low")]
+
+
+def test_a_signature_the_runner_now_reads_otherwise_is_the_runners_again() -> None:
+    """What someone wrote over the runner's goes with it, here the parameters, so the source is the record's."""
+    by_eye = {"params": ["parts: list"], "return_type": "str", "signature_source": "T1-low",
+              "extracted_signature": {"params": None, "return_type": "Other"}}
+    entries = [{**_entry(name, line), **by_eye} for name, line in (("ops.text.join", 10), ("plain", 30))]
+    today = [_read(name, line, return_type="bytes") for name, line in (("join", 12), ("plain", 32))]
+    _found, _manifest, new, _summary = _update(entries, today)
+    assert [(e["export_name"], e.get("params"), e["return_type"], e["signature_source"]) for e in new["entries"]] == [
+        ("join", None, "bytes", "T1"), ("plain", None, "bytes", "T1")]
+
+
+# --------------------------------------------------------------------------
 # The citations (fix --moves)
 # --------------------------------------------------------------------------
 

@@ -201,7 +201,7 @@ In `{headless_mode}`, print the line as §5b says, with `status: "dry-run"` and 
 | Added (new exports) | {count} |
 | Removed (deleted exports) | {count} |
 | Moved (file relocated) | {count} |
-| Renamed (identifier changed) | {count} |
+| Renamed (identifier, or module path dropped) | {count} |
 
 {if `{provenance_spot_check_warnings}` is non-empty: **WARN, provenance entry left for a person to decide (write.md §3):** {each `export_name: outcome`}}
 
