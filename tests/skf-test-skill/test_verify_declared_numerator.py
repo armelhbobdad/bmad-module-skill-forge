@@ -485,15 +485,17 @@ def test_a_default_the_list_holds_as_create_foo_is_present_under_its_other_names
     assert main["absent"] == ([] if ("createFoo", "function") in entries else ["createFoo"])
 
 
-@pytest.mark.parametrize("declared, absent", [
+@pytest.mark.parametrize("declared, documented, absent", [
     # one name is left for two entries of the list: it is that of the `default`, and without one, of none
-    (["default", "createFoo"], ["createFoo"]), (["createFoo", "fooBar"], ["createFoo"]),
-    (["default", "createFoo", "fooBar"], ["createFoo", "default"])], ids=["its-default", "no-default", "all"])
-def test_two_declared_names_of_one_default_count_once(declared, absent):
+    (["default", "createFoo"], "fooBar", ["createFoo"]), (["createFoo", "fooBar"], "fooBar", ["createFoo"]),
+    (["createFoo", "fooBar"], "default", ["createFoo", "fooBar"]),
+    (["default", "createFoo", "fooBar"], "fooBar", ["createFoo", "default"])],
+    ids=["its-default", "no-default", "no-default-in-the-list", "all"])
+def test_two_declared_names_of_one_default_count_once(declared, documented, absent):
     inp = {"declaredNames": declared, "skillPackagePath": "x", "otherNames": _OTHER_NAMES,
-           "exports": [{"name": "fooBar", "kind": "function"}]}
-    out = verify(inp, doc_text="`fooBar()` only\n")
-    assert (out["absent"], out["verified"]) == (absent, 1)
+           "exports": [{"name": documented, "kind": "function"}]}
+    out = verify(inp, doc_text=f"`{documented}()` only\n")
+    assert (out["absent"], out["verified"]) == (absent, len(declared) - len(absent))
 
 
 def test_a_default_nobody_declares_is_not_added():
