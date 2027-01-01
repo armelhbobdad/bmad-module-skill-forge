@@ -262,6 +262,13 @@ class TestKept:
         world.write("docs/guide.md" if cites else "text.py", "# edited\n" + CODE, old=True)
         _kept(world, world.update(), "has edits in the folder that ")
 
+    def test_edits_git_cannot_rule_out(self, tmp_path, monkeypatch):
+        world = World(tmp_path, ("**/*.py",))
+        world.change({"README.md": "two\n"})
+        rules = classifier._beside("skf-verify-provenance-completeness")
+        monkeypatch.setattr(rules, "check_commit", lambda *_: ([], "skipped-git-cannot-read"))
+        _kept(world, world.update(), "has edits in the folder that ")
+
     def test_no_shared_history(self, tmp_path):
         world = World(tmp_path, ("**/*.py",))
         _git(world.project, "checkout", "-q", "--orphan", "fresh")
@@ -273,6 +280,13 @@ class TestKept:
         world = World(tmp_path, ("**/*.py",))
         for path in (world.metadata, world.map):
             world.edit(path, source_commit="0" * 39 + "1")
+        head = world.change({"README.md": "two\n"})
+        _kept(world, world.update(), f"git cannot compare it with {head[:8]} in the source folder")
+
+    def test_the_commit_of_the_map_alone_is_gone(self, tmp_path):
+        """Without git's list from the map's commit, a changed file can have gone unseen, so nothing is recorded."""
+        world = World(tmp_path, ("**/*.py",))
+        world.edit(world.map, source_commit="0" * 39 + "1")
         head = world.change({"README.md": "two\n"})
         _kept(world, world.update(), f"git cannot compare it with {head[:8]} in the source folder")
 
@@ -329,6 +343,17 @@ class TestKept:
         _git(inner, "commit", "-q", "-am", "two")
         world.commit()
         _kept(world, world.update(), "git does not hold the text of vendored/x.py, which the skill is made from")
+
+    @pytest.mark.parametrize("entries, name", [("entries", "text.py"), ("file_entries", "run.sh")])
+    def test_a_script_or_a_document_of_the_map_counts_as_well(self, tmp_path, entries, name):
+        """Category A lists no file of `file_entries`, which another category compares by its hash, against a file that
+        can have been edited after the commit it names."""
+        world = World(tmp_path, ("**/*.py",), files={"run.sh": "one\n"})
+        rows = {"entries": [], "file_entries": [], entries: [{"source_file": name, "file_type": "script"}]}
+        head = world.change({name: "another text\n"}, old=True)
+        world.edit(world.map, source_commit=head, **rows)
+        world.change({"README.md": "two\n"})
+        _kept(world, world.update(), f"{name}, which the skill is made from, is another one at ")
 
     def test_a_source_file_that_is_a_link(self, tmp_path):
         """The commit holds the link, which is the same, and not the file behind it, which is another."""
@@ -431,12 +456,23 @@ class TestGitSaysWhatChanged:
         world.edit(world.metadata, source_commit=head)
         assert world.update()["category_a"]["modified"] == ["text.py"]
 
-    @pytest.mark.parametrize("commit", [None, "local", "HEAD", "0" * 40, ["x"]])
+    @pytest.mark.parametrize("commit", [None, "local", "HEAD", "0" * 40, ["x"], "--output=listed.txt"])
     def test_without_gits_list_the_times_decide(self, tmp_path, commit):
+        """Only a commit's hash reaches git: another text could name something else, or be an option of git's."""
         world = World(tmp_path, ("**/*.py",))
         world.edit(world.map, source_commit=commit)
         world.change({"text.py": CODE + "\n"}, old=True)
         assert world.classify()["category_a"] == {"modified": [], "added": [], "deleted": []}
+        assert not (world.source / "listed.txt").exists()
+
+    def test_a_file_the_commit_gave_another_name(self, tmp_path):
+        """git would name a rename by its new name alone, while the folder can still hold the old file."""
+        world = World(tmp_path, ("text.py",))
+        world.write("more.py", CODE, old=True)
+        _git(world.project, "rm", "-q", "--cached", "lib/text.py")
+        _git(world.project, "add", "lib/more.py")
+        _git(world.project, "commit", "-q", "-m", "renamed")
+        assert world.update()["category_a"]["modified"] == ["text.py"]
 
     def test_a_folder_outside_git_is_read_as_before(self, tmp_path, monkeypatch):
         world = World(tmp_path, ("**/*.py",))
@@ -457,7 +493,8 @@ class TestFilesWithoutCode:
         assert not any(no_code(rel, {"a.py"}) for rel in (
             "b.py", "CMakeLists.txt", "Makefile", "schema.graphql", "page.mdx", "index.html", "linux.mod", "x.sh"))
         # the skill was made from a file of that kind
-        assert not no_code("b.json", {"schemas/a.json"}) and not no_code("b.JSON", {"a.json"})
+        assert not any(no_code(rel, {made}) for rel, made in (
+            ("b.json", "schemas/a.json"), ("b.JSON", "a.json"), ("b.json", "a.JSON")))
 
     @pytest.mark.parametrize("rel", KINDS)
     def test_it_does_not_count_and_the_commit_is_recorded(self, tmp_path, rel):
@@ -493,10 +530,13 @@ class TestFilesWithoutCode:
         assert world.classify()["category_a"] == world.classify(package=False)["category_a"]
         assert "README.md" in world.classify()["category_a"]["added"]
 
-    def test_a_deleted_source_file_beside_it(self, tmp_path):
+    @pytest.mark.parametrize("committed", [True, False])
+    def test_a_deleted_source_file_beside_it(self, tmp_path, committed):
         world = World(tmp_path)
         (world.source / "text.py").unlink()
-        world.change({"README.md": "two\n"})
+        world.write("README.md", "two\n")
+        if committed:
+            world.commit()
         out = world.classify()
         assert out["category_a"] == {"modified": [], "added": ["README.md"], "deleted": ["text.py"]}
 

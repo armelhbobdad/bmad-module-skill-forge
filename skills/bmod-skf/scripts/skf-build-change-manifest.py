@@ -4688,8 +4688,8 @@ def record_commit(manifest: Path, metadata: Path, provenance_map: Path | None,
                 text = path.read_bytes().decode("utf-8")
                 items = _json_items(text, text.index("{"))
                 value, start, end = next((item[1:] for item in items if item[0] == "source_commit"), (None, 0, 0))
-                if value is None or not os.access(path, os.W_OK):
-                    raise ValueError(f"{path.name} {'is read-only' if value else 'records no commit'}")
+                if value is None:
+                    raise ValueError(f"{path.name} records no commit")
                 if value != new:
                     edits.append((path, (text[:start] + json.dumps(new) + text[end:]).encode("utf-8")))
             for path, data in edits:
