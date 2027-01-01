@@ -3845,6 +3845,12 @@ def _unnamed_default(text: str) -> int | None:
     return _line_of(code, found.start()) if found else None
 
 
+def _listed_default(root: Path, file: str) -> bool:
+    """Whether a `default` of the JavaScript or TypeScript `file` is that of a .js file's export list, not its
+    `export default`."""
+    return _file_language(file) == "javascript" and not _unnamed_default(_read_text(root, file) or "")
+
+
 def _unnamed_warning(unnamed: list[tuple[str, int]]) -> list[str]:
     """One warning for the entry points, (file, line), whose `export default` has no name: none for none."""
     more = f" (the first of {len(unnamed)} such entry points)" if len(unnamed) > 1 else ""
@@ -4310,15 +4316,30 @@ def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict
             passed[file] = out
         return passed[file]
 
+    lists_default = functools.cache(lambda file: _listed_default(root, file))
+
     def resolve(file: str, name: str, chain: set[str]) -> tuple[str, str, int | None, dict | None]:
+        """What `follow` gives, but for another name of a .js file's listed default when a brief holds one of the two
+        files that list and define it, when it is a whole module, or when no file here defines it: that is a name of
+        the file that lists it, or the names a skill is measured by would move."""
+        met: dict[tuple[str, str], None] = {}
+        where, local, line, fact = follow(file, name, chain, met)
+        lists = next((f for f, n in met if n == "default" != name and lists_default(f)), None)
+        scope = surface.in_scope or set()
+        if lists is not None and ((fact is not None and fact["how"] in ("namespace", "re-export"))
+                                  or (lists in scope) != (where in scope)):
+            return lists, "default", None, None
+        return where, local, line, fact
+
+    def follow(file: str, name: str, chain: set[str],
+               visited: dict[tuple[str, str], None]) -> tuple[str, str, int | None, dict | None]:
         """(module, its name there, line, fact) of what `name`, as module
         `file` exports it, comes from: a declaration or a namespace export,
         or a re-export from a module no file here holds, where the trace
         stops. The fact and the line are None where no module exports it;
-        `chain` collects each name met."""
-        visited: set[tuple[str, str]] = set()
+        `chain` collects each name met, `visited` each (module, name)."""
         while (file, name) not in visited:
-            visited.add((file, name))
+            visited[file, name] = None
             chain.add(name)
             fact = facts(file)["names"].get(name)
             if fact is None:
@@ -4327,10 +4348,10 @@ def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict
                     return file, name, None, None
                 file = owner
                 continue
-            follow = target(fact["source"], file) if fact["how"] == "re-export" else None
-            if follow is None:
+            source = target(fact["source"], file) if fact["how"] == "re-export" else None
+            if source is None:
                 return file, fact["local"] or name, fact["line"], fact
-            file, name = follow, fact["local"]
+            file, name = source, fact["local"]
         return file, name, None, None
 
     reached: set[str] = set()
@@ -6766,7 +6787,7 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
 
         def listed(name: str, language: str | None, file: str) -> bool:
             """Whether `name`, found in `file`, is the default of a .js file's export list, not its `export default`."""
-            return (name, language) == ("default", "javascript") and not _unnamed_default(_read_text(root, file) or "")
+            return (name, language) == ("default", "javascript") and _listed_default(root, file)
 
         def bare() -> _Surface:
             """The JavaScript surface as if no export list held a default: what each entry point's default left goes too."""

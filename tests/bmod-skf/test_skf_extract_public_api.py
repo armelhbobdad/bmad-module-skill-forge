@@ -5911,12 +5911,14 @@ class TestADefaultInAnExportList:
         assert status == "barrel" or not [e for e in out["entry_points"]["files"] if "one_export" in e or "other_names" in e]
 
     @pytest.mark.parametrize("flags", [(), ("--commonjs",)], ids=["plain", "commonjs"])
-    def test_the_one_a_type_declaration_in_scope_gives_stays(self, tmp_path, capsys, flags) -> None:
+    @pytest.mark.parametrize("module", [_ES_DEFAULT, "export { default } from './src/core.js';\n"], ids=["its-own", "passed-on"])
+    def test_the_one_a_type_declaration_in_scope_gives_stays(self, tmp_path, capsys, module, flags) -> None:
         """The module comes first in path order and is out of scope; every release has read the declaration's."""
         code, out = _full(capsys, _tree(tmp_path, {
             "package.json": json.dumps({"name": "lib", "exports": {"types": "./types/index.d.ts", "import": "./index.mjs"}}),
-            "index.mjs": _ES_DEFAULT, "types/index.d.ts": "declare class Lib {}\nexport default Lib;\n",
-            "src/u.js": "export function h() {}\n"}), "--include", "types/**", "--include", "src/**", *flags)
+            "index.mjs": module, "types/index.d.ts": "declare class Lib {}\nexport default Lib;\n",
+            "src/core.js": "export default function make() {}\n", "src/u.js": "export function h() {}\n"}),
+            "--include", "types/**", "--include", "src/**", *flags)
         assert (code, out["entry_points"]["status"], sorted(_public(out))) == (0, "barrel", ["default"])
 
     @pytest.mark.parametrize("flags", [(), ("--commonjs",)], ids=["plain", "commonjs"])
@@ -5928,6 +5930,53 @@ class TestADefaultInAnExportList:
             "--include", "src/**", "--include", "index.cjs", *flags)
         assert (code, out["entry_points"]["status"], [e["export_name"] for e in out["exports"]]) == (0, "empty-barrel", ["h"])
         assert [w for w in out["warnings"] if "may export names" in w] == []
+
+    @pytest.mark.parametrize("scope, counted, place", [
+        (["b.js", "u.js"], 1, "b.js"), (["core.js", "u.js"], 0, "b.js"), (["*.js"], 1, "core.js"), (["u.js"], 0, "core.js"),
+        (["c.mjs", "u.js"], 0, "core.js")], ids=["its-list", "its-file", "both", "neither", "another-list"])
+    def test_passed_on_under_another_name_it_counts_where_it_did(self, tmp_path, capsys, scope, counted, place) -> None:
+        """lodash-es: in a brief of some files, `entries` is the name of the file that passes `toPairs` on, as ever."""
+        code, out = _full(capsys, _tree(tmp_path, {
+            "package.json": '{"name": "lib", "main": "./index.js"}', "u.js": "export function h() {}\n",
+            "index.js": "export { default as entries } from './b.js';\n", "b.js": "export { default } from './c.mjs';\n",
+            "c.mjs": "export { default } from './core.js';\n", "core.js": "export default function pairs() {}\n"}),
+            *(x for g in scope for x in ("--include", g)))
+        assert (code, out["counts"]["effective_denominator"], _public(out)["entries"][0]) == (0, counted, place)
+
+    @pytest.mark.parametrize("text", ["export { default } from 'elsewhere';\n",
+                                      "import * as all from './core.js';\nexport { all as default };\n"],
+                             ids=["another-library-s", "a-whole-module"])
+    @pytest.mark.parametrize("scope, counted", [(["b.js", "core.js"], ["entries"]), (["u.js"], []), (["*.js"], ["entries"])],
+                             ids=["its-list", "no-file-of-it", "all"])
+    def test_passed_on_from_no_file_or_as_a_module_it_counts_where_it_did(self, tmp_path, capsys, text, scope, counted) -> None:
+        """A name with no file counts in every brief, and a module gives its members in its place."""
+        code, out = _full(capsys, _tree(tmp_path, {
+            "package.json": '{"name": "lib", "main": "./index.js"}', "u.js": "export function h() {}\n",
+            "index.js": "export { default as entries } from './b.js';\n", "b.js": text,
+            "core.js": "export function pairs() {}\n"}), *(x for g in scope for x in ("--include", g)))
+        row = next(r for r in out["entry_point_diff"]["public"] if r["name"] == "entries")
+        assert (code, row["file"], row["local"], row["via"], "members" in row) == (0, "b.js", "default", "re-export", False)
+        assert (out["counts"]["effective_denominator"], out["entry_points"]["unresolved"]) == (len(counted), [])
+
+    def test_the_file_that_passes_it_on_under_many_names_is_not_read_for_each(self, tmp_path, capsys, monkeypatch) -> None:
+        """A barrel of thousands of names took a time that grew with the square of their number."""
+        asked: list[str] = []
+        listed = mod._listed_default
+        monkeypatch.setattr(mod, "_listed_default", lambda root, file: asked.append(file) or listed(root, file))
+        out = _full(capsys, _tree(tmp_path, {
+            "package.json": '{"name": "lib", "main": "./index.js"}', "core.js": "export default function pairs() {}\n",
+            "index.js": "".join(f"export {{ default as n{i} }} from './b.js';\n" for i in range(40)),
+            "b.js": "export { default } from './core.js';\n"}))[1]
+        assert len(_public(out)) == 40 and asked.count("b.js") < 5
+
+    @pytest.mark.parametrize("core, listed_in", [
+        ("export default function pairs() {}\n", "b.ts"), ("const pairs = 1;\nexport { pairs as default };\n", "b.ts")],
+        ids=["export-default", "list"])
+    def test_a_typescript_list_is_followed_as_ever(self, tmp_path, capsys, core, listed_in) -> None:
+        out = _full(capsys, _tree(tmp_path, {
+            "package.json": '{"name": "lib", "main": "./index.js"}', "core.js": core, listed_in: "export { default } from './core.js';\n",
+            "index.js": f"export {{ default as entries }} from './{listed_in}';\n"}), "--include", listed_in)[1]
+        assert _public(out)["entries"][0] == "core.js"
 
     def test_in_a_file_list_its_record_stays(self, tmp_path, capsys) -> None:
         """An audit names the files a skill cites: a default the skill holds is not gone from the source."""
