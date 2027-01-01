@@ -118,7 +118,9 @@ outside-scope SNAPSHOT
                                 entry: `path` | exports `name`, ... through
                                 `entry`, ... (no `through` part when the
                                 entry names no entry point)
-  and nothing when outside_scope is empty or absent (Quick tier). The table
+  then, when every row has `at_map_commit`, a sentence that nothing in it
+  is new since the skill was built (OWN_COMMIT_NOTE), and nothing at all
+  when outside_scope is empty or absent (Quick tier). The table
   is the shape skf-provenance-gap-dispatch.py parses back for
   update-skill's scope reconciliation, and never rolls up: the snapshot
   already groups the names by file.
@@ -1022,6 +1024,10 @@ def _strings(values) -> list[str]:
     return [v for v in values if isinstance(v, str) and v] if isinstance(values, list) else []
 
 
+OWN_COMMIT_NOTE = ("Nothing here is new since the skill was built: these are exports in files the skill does not cover, "
+                   "and Update Skill asks whether to bring in each file the skill brief has not decided on.")
+
+
 def render_outside_scope(snapshot) -> str:
     """The Out-of-Scope New Public API table of an extraction snapshot, or
     nothing when its outside_scope is empty or absent.
@@ -1034,7 +1040,7 @@ def render_outside_scope(snapshot) -> str:
             or not isinstance(snapshot.get("outside_scope", []), list):
         raise RenderError("not an extraction snapshot: expected an object with an exports list and, when present, "
                           "an outside_scope list (the output of skf-extraction-snapshot.py build)")
-    rows = []
+    rows, own = [], True
     for item in _records(snapshot, "outside_scope"):
         names = _strings(item.get("names"))
         if not isinstance(item.get("path"), str) or not item["path"] or not names:
@@ -1044,9 +1050,11 @@ def render_outside_scope(snapshot) -> str:
         if entries:
             evidence += " through " + ", ".join(code(e) for e in entries)
         rows.append([code(item["path"]), evidence])
+        own = own and item.get("at_map_commit") is True
     if not rows:
         return ""
-    return "### Out-of-Scope New Public API\n\n" + _table(("Path", "Evidence"), rows) + "\n"
+    return ("### Out-of-Scope New Public API\n\n" + _table(("Path", "Evidence"), rows) + "\n"
+            + (f"\n{OWN_COMMIT_NOTE}\n" if own else ""))
 
 
 # --------------------------------------------------------------------------
