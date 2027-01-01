@@ -588,13 +588,15 @@ class Skill:
 
 
 def _kind(rel: str) -> str:
-    """A file's extension; for a name without one that name, and "." for each dotfile.
+    """A file's extension; for a name without one that name, and "." for each dotfile. pathlib's `suffix` of a name that
+    ends in a dot is "." from Python 3.14 on, so it is not asked.
 
-    >>> [_kind(p) for p in ("a/b.JSON", "LICENSE", "home/.bashrc", ".eslintrc.js")]
-    ['.json', 'license', '.', '.js']
+    >>> [_kind(p) for p in ("a/b.JSON", "LICENSE", "home/.bashrc", ".eslintrc.js", "Makefile.")]
+    ['.json', 'license', '.', '.js', 'makefile.']
     """
-    path = PurePosixPath(rel)
-    return path.suffix.lower() or ("." if path.name.startswith(".") else path.name.lower())
+    name = PurePosixPath(rel).name.lower()
+    extension = os.path.splitext(name)[1]
+    return extension if len(extension) > 1 else "." if name.startswith(".") else name
 
 
 def holds_no_code(rel: str, made_from: set[str]) -> bool:
@@ -639,8 +641,9 @@ def _unlike_commit(source_root: Path, held: dict, commit: str, paths: set[str]) 
         parts = path.split("/")
         if any(held.get("/".join(parts[:end]), ("",))[0] in ("120000", "160000") for end in range(1, len(parts) + 1)):
             continue
-        if path not in held:
-            differ += [path] if os.path.isfile(source_root / path) else []
+        if path not in held:  # a cited one: commit_to_record has found each file of the map in the commit
+            if os.path.isfile(source_root / path):
+                return f"{path}, which the skill cites, is not in {commit[:8]}"
             continue
         try:
             data = (source_root / path).read_bytes()
@@ -648,7 +651,7 @@ def _unlike_commit(source_root: Path, held: dict, commit: str, paths: set[str]) 
             return f"{path} cannot be read ({exc.strerror})"
         if not rules._is_blob(data, held[path][1]):
             differ.append(path)
-    rewritten = rules._rewritten_at_checkout(source_root, [path for path in differ if path in held])
+    rewritten = rules._rewritten_at_checkout(source_root, differ)
     if rewritten is None:
         return f"git cannot say whether it rewrites {differ[0]} at checkout"
     for path in differ:

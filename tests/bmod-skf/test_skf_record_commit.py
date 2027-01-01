@@ -326,7 +326,21 @@ class TestKept:
         _kept(world, world.update(), "docs/guide.md cannot be read (No such file or directory)")
         head = world.change({"README.md": "three\n"})
         world.write("docs/guide.md", "one\n", old=True)
-        _kept(world, world.update(), f"docs/guide.md has edits in the folder that {head[:8]} does not hold")
+        _kept(world, world.update(), f"docs/guide.md, which the skill cites, is not in {head[:8]}")
+
+    def test_a_cited_file_that_git_ignores(self, tmp_path):
+        """A build output: there is no edit in it to commit or to undo."""
+        world = World(tmp_path, ("**/*.py",), "[SRC:dist/index.d.ts]", files={".gitignore": "dist/\n"})
+        world.write("dist/index.d.ts", "one\n", old=True)
+        head = world.change({"README.md": "two\n"})
+        _kept(world, world.update(), f"dist/index.d.ts, which the skill cites, is not in {head[:8]}")
+
+    def test_a_file_cited_in_another_letter_case(self, tmp_path):
+        world = World(tmp_path, ("**/*.py",), "[SRC:docs/Guide.md]", files={"docs/guide.md": "one\n"})
+        if not os.path.isfile(world.source / "docs" / "Guide.md"):
+            pytest.skip("this file system takes both names")
+        head = world.change({"README.md": "two\n"})
+        _kept(world, world.update(), f"docs/Guide.md, which the skill cites, is not in {head[:8]}")
 
     @pytest.mark.parametrize("attribute", ["ident", "filter=up", "working-tree-encoding=UTF-16"])
     def test_an_edit_in_a_file_git_rewrites_at_checkout(self, tmp_path, attribute):
@@ -632,10 +646,11 @@ class TestFilesWithoutCode:
             return classifier.holds_no_code(rel, {classifier._kind(path) for path in made_from})
 
         assert all(no_code(rel, {"a.py"}) for rel in [*self.KINDS, "go.mod", "Notice", "a/CHANGELOG", "x.JSON"])
-        # code, a build script, a kind the list does not know, and a module that only looks like go.mod
+        # code, a build script, a kind the list does not know, a module that only looks like go.mod, and a name that
+        # ends in a dot, whose suffix is "." from Python 3.14 on
         assert not any(no_code(rel, {"a.py"}) for rel in (
             "b.py", "CMakeLists.txt", "Makefile", "schema.graphql", "page.mdx", "index.html", "linux.mod", "x.sh",
-            ".eslintrc.js"))
+            ".eslintrc.js", "Makefile."))
         # the skill was made from a file of that kind
         assert not any(no_code(rel, {made}) for rel, made in (
             ("b.json", "schemas/a.json"), ("b.JSON", "a.json"), ("b.json", "a.JSON"), (".zshrc", "home/.bashrc"),

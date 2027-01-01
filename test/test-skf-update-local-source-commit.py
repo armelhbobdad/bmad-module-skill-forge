@@ -359,8 +359,17 @@ LOCAL_NO_CHANGE = (
 # workspace's HEAD: the report that is still unconsumed speaks of the old pin.
 AFTER_A_DRIFT_TEST = (
     "An unconsumed test report's recommendation and the gap-driven one stay as they are, except `pass-with-drift` when "
-    "`source_commit` is not null, since the workspace now holds the pinned commit: \"**Recommendation:** Run test-skill "
-    "without `--allow-workspace-drift`, then commit or publish the rewritten {each file it names}.\"")
+    "`source_commit` is not null: \"**Recommendation:** Run test-skill without `--allow-workspace-drift`, then commit or "
+    "publish the rewritten {each file it names}.\"")
+
+
+def _after_a_drift_pass(status: str | None) -> str:
+    """What report.md §1 says of an unconsumed `pass-with-drift` when it writes nothing, for a `{local_drift_status}`."""
+    said, rule = _slice(_read(REPORT), "- `pass-with-drift`: \"**Recommendation:** ", "\n").split("** ", 1)[1].split('"', 1)
+    until = "Once the workspace holds the pinned commit, "
+    assert rule == ' If `{local_drift_status}` is `ok`, it does, so leave out the "Once" clause.'
+    assert said.count(until) == 1
+    return said.replace(f"{until}re-run", "Re-run") if status == "ok" else said
 
 
 def test_the_report_names_the_local_commit():
@@ -479,13 +488,28 @@ def test_after_a_drift_test_the_update_records_what_that_test_read(tmp_path):
     code, out = _run(DRIFT, [str(folder), "--metadata", str(package / "metadata.json"), "--workflow", "test-skill"])
     assert (code, out["status"]) == (0, "ok")
 
+    # a second update before that test writes nothing, and §6b's call now gives `ok`
+    _, out = _no_change_run(tmp_path, repo, json.loads((package / "metadata.json").read_bytes())["source_commit"], made)
+    assert (out["files_written"], out["source_commit"], out["warnings"]) == ([], None, [])
+    assert unconsumed() == (0, "found", "pass-with-drift", True, False)
+    status = _run(DRIFT, _argv(DRIFT_CALL, "checkWorkspaceDriftHelper", {
+        "source_root": str(folder), "skill_package": str(package)}))[1]["status"]
+    start = ("The source has not changed, but test report `{its file name}` passed only under "
+             "`--allow-workspace-drift`: test-skill read a workspace HEAD other than the commit this skill recorded "
+             "then. ")
+    retest = "re-run test-skill without `--allow-workspace-drift` before exporting."
+    assert (status, _after_a_drift_pass(status)) == ("ok", f"{start}R{retest[1:]}")
+    # with the pin still to come, and for a remote skill, the workspace has to get there first
+    for other in ("overridden", None):
+        assert _after_a_drift_pass(other) == f"{start}Once the workspace holds the pinned commit, {retest}"
+
 
 def test_the_steps_that_name_a_normal_update_say_what_it_records():
     spot = " ".join(_read(GAP_SPOT_CHECK).split())
     assert ("which records the commit it reads as the new pin when it writes the skill, and for a local folder also "
-            "when nothing changed, then re-run test-skill.") in spot
+            "when nothing changed, unless its report says why the pin stays, then re-run test-skill.") in spot
     assert ("a normal update reads a fresh tree and records its commit when it writes, and for a local folder also "
-            "when nothing changed;") in _read(LOAD_BASELINE)
+            "when nothing changed, unless its report says why the pin stays;") in _read(LOAD_BASELINE)
     # Category A leaves a file with no code out of its lists
     assert "lists every changed in-scope file" not in _read(DETECT)
 
