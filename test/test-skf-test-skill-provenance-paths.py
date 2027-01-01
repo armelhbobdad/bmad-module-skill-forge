@@ -3738,7 +3738,7 @@ def test_the_prose_numerator_and_stack_count_only_the_inventorys_names(tmp_path)
     command both read the inventory: `legacy` is absent from the verified count and missing from the stack's."""
     skill = _write_tree(tmp_path / "skill", {
         "SKILL.md": "---\nname: demo-stack\ndescription: Demo. Use when testing.\n---\n# Demo stack\n\n"
-                    "`connect(url)` opens a session. `Client` wraps it.\n\n`legacy` is not covered here.\n",
+                    "`connect(url)` opens a session. `Client` wraps it. `Session` is one.\n\n`legacy` is not covered here.\n",
         "metadata.json": json.dumps({"skill_type": "stack",
                                      "stats": {"exports_documented": 3, "effective_denominator": 3}}),
     })
@@ -3752,6 +3752,7 @@ def test_the_prose_numerator_and_stack_count_only_the_inventorys_names(tmp_path)
         {"name": "connect", "kind": "function", "params": "url", "description": "Opens a session.",
          "at": "SKILL.md:7"},
         {"name": "Client", "kind": "class", "description": "Wraps it.", "at": "SKILL.md:7"},
+        {"name": "Session", "kind": "class", "description": "Is one.", "at": "SKILL.md:7"},
     ], "cross_check_mismatches": []}).encode("utf-8"))
     values = {"{run_dir}": run.as_posix(), "{resolved_skill_package}": skill.as_posix(),
               "{forge_provenance_map}": provenance.as_posix()}
@@ -3769,6 +3770,11 @@ def test_the_prose_numerator_and_stack_count_only_the_inventorys_names(tmp_path)
     assert json.loads((run / "numerator.json").read_bytes()) == numerator
     stack = _exec(_command(COVERAGE_BRANCHES, "--denominator-source stack"), values, tmp_path)
     assert (stack["branch"], stack["documented"], stack["denominator"], stack["missingCount"]) == ("stack", 2, 3, 1)
+    # The same command reads the surface of the run folder: `legacy` is there a default, which `Session` documents.
+    (run / "surface.json").write_bytes(json.dumps({"extraction": {"otherNames": {"default": ["legacy", "Session"]}}}).encode(
+        "utf-8"))
+    numerator = _exec(_command(COVERAGE, "uv run {numeratorVerifyScript}"), values, tmp_path)
+    assert (numerator["verified"], numerator["absent"]) == (3, [])
 
     assert ("A declared name is `verified` only when the validated inventory gives it an entry and the skill's text "
             "writes it: one the skill writes only where the inventory contract gives it none (such as a mention in "

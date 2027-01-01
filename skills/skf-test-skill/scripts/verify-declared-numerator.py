@@ -28,11 +28,14 @@ import alias or a name it says the source does not export, or only in a form
 marked removed or from an earlier version) is absent however often the text
 writes it. A name `moduleNames` holds (the provenance map types it `module` or
 `package`, which the inventory may list only as a `constant`, or not at all)
-counts when the text writes it. A declared `default` counts too when one of the
+counts when the text writes it. A module's default goes by `default` and by the
 other names the surface gives it (`otherNames`, `createFoo` for `export default
-function createFoo`) has an entry, a `command` or `tool` aside, and the text
-writes it, unless that name is declared itself. Without an inventory (no
---inventory and no `exports`) the text alone decides, as it did before.
+function createFoo`), and Create Skill stores it under one of them: the one that
+is declared counts too when another of them has an entry, a `method`, `command`
+or `tool` aside, and the text writes it. When two or more of them are declared,
+only `default` does, and only through a name that is not declared itself.
+Without an inventory (no --inventory and no `exports`) the text alone decides,
+as it did before.
 
 Distinct from reconcile-coverage.py (whose stack branch, and scalar branch
 when it counts no set, return only a residual missing *count*): this script
@@ -169,12 +172,14 @@ def verify(inp, doc_text=None):
         # #1068: a name the inventory gives no entry is not documented, whatever the text writes.
         candidates = _inventory().listed_names(declared_set, inp["exports"], inp.get("moduleNames"))
     present = _inventory().names_present(candidates, doc_text)
-    others = set((inp.get("otherNames") or {}).get("default") or []) - set(declared_set)
-    if "default" in set(declared_set) - set(present) and others:
-        # whoever imports a `default` names it: one documented under such a name is present
-        named = _inventory().counted_names(inp.get("exports"), {"default": others}, None)
-        if _inventory().names_present(sorted(n for n in others if named.get(n) == "default"), doc_text):
-            present = sorted([*present, "default"])
+    names = {"default", *((inp.get("otherNames") or {}).get("default") or [])}
+    held, others = names & set(declared_set), names - set(declared_set)
+    # whoever imports a `default` names it: the name the list holds is present when the skill uses another
+    name = next(iter(held)) if len(held) == 1 else "default"
+    if name in held - set(present) and others:
+        named = _inventory().counted_names(inp.get("exports"), {name: others}, None)
+        if _inventory().names_present(sorted(n for n in others if named.get(n) == name), doc_text):
+            present = sorted([*present, name])
     absent = sorted(set(declared_set) - set(present))
 
     return {
@@ -234,7 +239,7 @@ def _build_parser():
                         help="the validated inventory file (its `exports`): a declared name counts only when it "
                              "gives the name an entry; wins over the JSON `exports`")
     parser.add_argument("--surface", metavar="PATH",
-                        help="load-coverage-inputs.py surface output (with --inputs): the other names of a declared "
+                        help="load-coverage-inputs.py surface output (with --inputs): the other names of a module's "
                              "`default`")
     parser.add_argument("--output", metavar="PATH", help="write the result to this file and print only its summary")
     return parser
@@ -280,14 +285,16 @@ def _read_inventory(path):
 
 
 def _read_other_names(path):
-    """A surface's `extraction.otherNames`, None for one that has none or cannot be read: they only add to the count."""
+    """The names a surface's `extraction.otherNames` lists for `default`, None for one that lists none or cannot be read:
+    they only add to the count."""
     try:
         data = json.loads(Path(path).read_bytes().decode("utf-8-sig"))
     except (OSError, ValueError):
         return None
     extraction = data.get("extraction") if isinstance(data, dict) else None
     names = extraction.get("otherNames") if isinstance(extraction, dict) else None
-    return names if isinstance(names, dict) else None
+    listed = names.get("default") if isinstance(names, dict) else None
+    return {"default": [n for n in listed if isinstance(n, str)]} if isinstance(listed, list) else None
 
 
 def _resolve_input(args):

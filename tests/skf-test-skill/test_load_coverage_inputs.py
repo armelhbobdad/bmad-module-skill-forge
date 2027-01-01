@@ -45,6 +45,7 @@ from __future__ import annotations
 import importlib.util
 import itertools
 import json
+import os
 import subprocess
 import sys
 import time
@@ -1498,6 +1499,32 @@ def test_a_default_the_surface_does_not_count_has_no_other_name(tmp_path, row, m
     assert _default_surface(tmp_path, row, **more) == "none"
 
 
+def _stored_metadata(tmp_path: Path, extraction: Path, skill: Path, counts: dict) -> Path:
+    """The metadata.json Create Skill's own scripts write for an extraction, with a stored export count."""
+    home = EXTRACTOR.parent
+    inventory, provenance, stats = (tmp_path / n for n in ("create.json", "provenance-map.json", "stats.json"))
+    brief, meta = tmp_path / "skill-brief.yaml", skill / "metadata.json"
+    _write(brief, "name: foo\nversion: 1.0.0\nsource_repo: https://github.com/o/foo\nlanguage: typescript\ndescription: Foo.\n"
+                  "forge_tier: Forge\nscope:\n  type: specific-modules\n  include: []\n  exclude: []\n  notes: one module\n")
+    _write(skill / "SKILL.md", "---\nname: foo\ndescription: Foo.\n---\n")
+    writer = [sys.executable, str(home / "skf-extraction-inventory.py")]
+    header = {"source_repo": "https://github.com/o/foo", "source_commit": "0123456789abcdef"}
+    decided = {"version": "1.0.0", "language": "typescript", "source_root": "https://github.com/o/foo",
+               "source_commit": "0123456789abcdef", "source_ref": "v1.0.0", "qmd_version": None}
+    for args, stdin in (
+            ([*writer, "init", "--inventory", inventory, "--skill", "foo", "--mode", "source", "--tier", "Forge",
+              "--extraction", extraction], ""),
+            ([*writer, "provenance", "--inventory", inventory, "--target", provenance], json.dumps(header)),
+            ([sys.executable, home / "skf-render-metadata-stats.py", provenance, "--lists", inventory, "-o", stats],
+             json.dumps(counts)),
+            ([*writer, "metadata", "--inventory", inventory, "--brief", brief, "--stats", stats, "--skf-root",
+              tmp_path / "_bmad" / "skf", "--target", meta], json.dumps(decided))):
+        proc = subprocess.run([str(a) for a in args], input=stdin, capture_output=True, text=True, encoding="utf-8",
+                              env={**os.environ, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)})
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+    return meta
+
+
 _OTHER = "export function other(): void {}\n"
 _MAKE = "export default function createFoo(): void {}\n"
 
@@ -1544,12 +1571,14 @@ def test_a_default_documented_by_its_import_name_counts(tmp_path, name, files, d
 
 
 @pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
-@pytest.mark.parametrize("main, text", [
-    ("index.ts", _MAKE + _OTHER), ("index.ts", "function createFoo(): void {}\nexport { createFoo as default };\n" + _OTHER),
-    ("index.js", "function createFoo() {}\nexport default createFoo;\nexport function other() {}\n"),
+@pytest.mark.parametrize("main, text, stored", [
+    ("index.ts", _MAKE + _OTHER, "createFoo"),
+    ("index.ts", "function createFoo(): void {}\nexport { createFoo as default };\n" + _OTHER, "default"),
+    ("index.js", "export default function createFoo() {}\nexport function other() {}\n", "createFoo"),
 ], ids=["ts", "ts-list", "js"])
-def test_a_default_documented_by_its_import_name_counts_against_a_stored_count(tmp_path, main, text):
-    """The whole of §2 to §2c: the numerator check called the `createFoo` the coverage counts absent, a High gap."""
+def test_a_default_documented_by_its_import_name_counts_against_a_stored_count(tmp_path, main, text, stored):
+    """The whole of §2 to §2c, with the list Create Skill's own scripts write: the numerator check called a default
+    the coverage counts absent, a High gap."""
     source, run, skill = tmp_path / "src", tmp_path / "run", tmp_path / "skill"
     _write(source / "package.json", json.dumps({"name": "foo-bar", "main": f"./{main}"}))
     _write(source / main, text)
@@ -1561,8 +1590,11 @@ def test_a_default_documented_by_its_import_name_counts_against_a_stored_count(t
     if proc.returncode == 3:
         pytest.skip("the extractor found no ast-grep it can run")
     assert proc.returncode == 0, proc.stderr
-    meta = _write(skill / "metadata.json", {"skill_type": "single", "scope_type": "specific-modules", "exports": [
-        "default", "other"], "stats": {"exports_documented": 2, "effective_denominator": 2}})
+    counts = json.loads(extraction.read_text(encoding="utf-8"))["counts"]
+    meta = _stored_metadata(tmp_path, extraction, skill, {k: counts[k] for k in (
+        "exports_public_api", "exports_internal", "effective_denominator")})
+    written = json.loads(meta.read_text(encoding="utf-8"))
+    assert (sorted(written["exports"]), written["stats"]["effective_denominator"]) == (sorted([stored, "other"]), 2)
     for args in (("surface", "--extraction", str(extraction), "--metadata", str(meta), "--output", str(surface)),
                  ("metadata", "--metadata", str(meta), "--output", str(inputs))):
         proc = _run(*args)
