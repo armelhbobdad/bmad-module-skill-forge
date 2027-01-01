@@ -1681,8 +1681,7 @@ def _built_again(journal: dict, args) -> bool | None:
     day_alone = built == built.replace(hour=0, minute=0, second=0, microsecond=0)
     if seen - built < timedelta(days=day_alone):
         return True
-    stopped = parse_time(rebuild.get("stopped"))
-    return built != seen and stopped is not None and written > stopped.timestamp()
+    return built != seen and written > parse_time(rebuild["stopped"]).timestamp()
 
 
 def _stop_for_a_stack(journal: dict, args, gate=None, skill: str | None = None, result: dict | None = None) -> None:
