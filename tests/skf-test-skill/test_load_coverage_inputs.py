@@ -1543,6 +1543,29 @@ def test_a_default_documented_by_its_import_name_counts(tmp_path, name, files, d
     assert out["stale"] == ([] if counted or documented == "createFoo" else [documented])
 
 
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+@pytest.mark.parametrize("exclude, names", [
+    ([], ["createA", "createB", "fooBar", "theOther"]), (["packages/b/**"], ["createA", "fooBar"]),
+], ids=["both", "one-scoped-out"])
+def test_a_package_the_brief_scopes_out_gives_the_default_no_name(tmp_path, exclude, names):
+    """Two packages of one repository, each with a default: `theOther` is no name of foo-bar's."""
+    source, run = tmp_path / "src", tmp_path / "run"
+    for folder, name, text in (("a", "foo-bar", "createA"), ("b", "the-other", "createB")):
+        _write(source / "packages" / folder / "package.json", json.dumps({"name": name, "main": "./index.ts"}))
+        _write(source / "packages" / folder / "index.ts", f"export default function {text}(): void {{}}\n")
+    brief = tmp_path / "brief.yaml"
+    brief.write_text(json.dumps({"scope": {"type": "full-library", "include": ["packages/**"], "exclude": exclude}}),
+                     encoding="utf-8")
+    run.mkdir()
+    proc = subprocess.run([sys.executable, str(EXTRACTOR), "--mode", "full", "--source-root", str(source), "--brief", str(brief),
+                           "--head-cap", "0", "--output", str(run / "extract-full.json")], capture_output=True, text=True)
+    if proc.returncode == 3:
+        pytest.skip("the extractor found no ast-grep it can run")
+    assert proc.returncode == 0, proc.stderr
+    out = _surface(tmp_path, "--extraction", str(run / "extract-full.json"), "--brief", str(brief))
+    assert out["extraction"]["otherNames"] == {"default": names}
+
+
 def test_the_provenance_surface_is_the_same_with_the_runners_own_reading_beside_a_signature(tmp_path):
     """`extracted_signature` is for skf-structural-diff.py: State 2 reads the map's names, and the rule that points a
     judge at an entry's signature names its own params and return_type."""

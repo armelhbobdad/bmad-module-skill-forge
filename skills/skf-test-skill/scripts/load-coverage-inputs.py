@@ -2021,7 +2021,8 @@ def from_extraction(data: dict, language: str | None = None, brief: dict | None 
     default = [p for p in public if p["name"] == "default" and p.get("language") == "javascript"
                and ("default", p.get("file")) not in outside_keys and entry_points.get("commonjs") is not True]
     default_names = {n for p in default for n in (
-        p.get("local"), *(n for e in entry_files for n in e.get("other_names") or [])) if n}
+        p.get("local"), *(n for e in entry_files if e.get("in_scope") is not False for n in e.get("other_names") or []))
+        if n}
 
     # Every declaration exports[] records, a re-export row left out (it declares nothing): the other
     # declarations of a surface name come from these (#918).
