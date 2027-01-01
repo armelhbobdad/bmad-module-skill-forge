@@ -226,6 +226,8 @@ At activation the forger runs `pipeline-journal.py resume`, which reads the newe
 
 The `user_action` of `rebuild-stack` names the stack, with `mode=compose` after it for one that its provenance map, or without a map its metadata.json, says was composed from other skills, and after a `CRITICAL` audit it asks for the review of the drift report first. `step` and `reopen` look the skill up in the two folders they are given (by the name in the workflow's envelope line when the chain was given a path); a skill they cannot read there counts as no stack, and Update Skill then refuses it. The chain goes on only with another build of the stack: while its `metadata.json` is the one of `built`, `reopen` refuses with `not-built-again` and changes nothing. Once it is another one, the same version built again included, `resume` prints the offer with a null `user_action`, so a headless `resume` takes it too. When either one cannot be read, `reopen` goes on and Test Skill judges the stack. To go on with the stack as it is, start a new chain, such as `TS[<skill>] EX`.
 
+A repair never changes what a later step works on: a step without a bracket works on the skill it would have had if the halted step had gone through the first time. `SS TS[hono] EX` exports the stack, also after `hono` failed and was repaired, and `US[lib] TS[<stack>] EX` exports `lib`, also after the stack was built again. Only a chain that made several skills (AN with several briefs) and tests them in a step without a bracket goes on with the repaired one alone.
+
 A halt with no resume leaves no journal behind: `finish` deletes its run folder, as it does after a chain that succeeded, and its `route` is `no resume:` and the `user_action`.
 
 ## Anti-Patterns
