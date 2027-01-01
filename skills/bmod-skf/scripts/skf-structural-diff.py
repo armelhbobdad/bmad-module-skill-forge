@@ -239,7 +239,8 @@ Change detection:
   but no field holds it on both (a provenance map's params and return_type
   against a snapshot's signature text), that part is never compared, and
   the export is listed in signature_unverified[]: a change there cannot be
-  seen, so a diff that finds nothing does not pass for a verified one.
+  seen, so a diff that finds nothing does not pass for a verified one. One
+  that signature_differs[] holds (below) is not listed there.
 
   Declarations. The current inventory may carry `declared_then` and
   `declared_now`, what skf-extraction-snapshot.py build reads of each
@@ -248,15 +249,22 @@ Change detection:
   what they prove is a change: both must be read, the map must say what the
   first says, and skf-severity-classify.py's proven_change must name a
   category, which each changed[] row of the export carries as `proven`. Any
-  other difference goes to signature_differs[], with its `why`:
+  other difference goes to signature_differs[] (`baseline_value` and
+  `current_value`, and for lists `apart`: what one side alone holds, and
+  whether the rest is `reordered`), with its `why`:
     commit-not-read     the source at the map's commit could not be read
-    no-one-declaration  it is not one plain function declaration, now or then
+    no-one-declaration  it is not one plain function declaration, now or then:
+                        the `signature` row holds what its lines say
     map-otherwise       the map does not say what its own commit declares
-    decorated           a Python function with a decorator, now or then, which
-                        may give a parameter itself or take others
+    decorated           a Python function with a decorator or a Rust one with
+                        an attribute that is not inert, now or then, which may
+                        give a parameter itself or take others; or a Python
+                        one whose name the file binds again after it
     not-parsed          Python's parser reads no function there, now or then,
                         so it may be decorated
     nothing-proven      a caller may not notice the change
+  An entry that holds its `signature` as a text is compared by that text too,
+  and one that gives a changed[] row has no row in signature_differs[].
   With no such lists, as in update-skill, the parts are compared as above.
 
 Provenance labels:
@@ -779,7 +787,8 @@ def at_commit_from_data(data: object) -> set[str]:
 def declared_from_data(data: object, reexport_map: dict[str, str], legacy: bool) -> tuple[dict, dict] | None:
     """({key: declaration} at the map's commit, {key: declaration} in the source read) of a snapshot that carries
     `declared_then` and `declared_now`, None for any other inventory. A declaration is its params and return_type as
-    the diff compares them, and `text`, the item as the snapshot holds it; or its `unread` reason alone."""
+    the diff compares them, and `text`, the item as the snapshot holds it, or the `forms` of one that is not one plain
+    declaration, with params and return_type when one line gives them; or its `unread` reason alone."""
     if not isinstance(data, dict) or not all(isinstance(data.get(s), list) for s in ("declared_then", "declared_now")):
         return None
     sides: list[dict] = []
@@ -787,14 +796,28 @@ def declared_from_data(data: object, reexport_map: dict[str, str], legacy: bool)
         held = {}
         for item in data[side]:
             name, file = item["name"], item["file"]
-            if item.get("unread"):
-                parts = {"unread": item["unread"]}
-            else:
+            parts = {key: item[key] for key in ("unread", "forms") if key in item} or {"text": item}
+            if "params" in item:
                 params, return_type = signature_form(item["params"], item["return_type"], file, legacy)
-                parts = {"params": params, "return_type": return_type, "text": item}
+                parts.update(params=params, return_type=return_type)
             held[(reexport_map.get(name, name), _file_key(file))] = parts
         sides.append(held)
     return sides[0], sides[1]
+
+
+def declared_form(name: str, parts: dict, language: str | None) -> str:
+    """What one declaration says, on one line: `async f(a: int, b = 1) -> str`. Outside Python and Rust the return type
+    tells what `async` does."""
+    mark = "async " if parts.get("async") and language in ("python", "rust") else ""
+    returns = f" -> {parts['return_type']}" if parts.get("return_type") else ""
+    return f"{mark}{name}({', '.join(map(str, parts.get('params') or []))}){returns}"
+
+
+def _forms(said: dict, file: str) -> list[str]:
+    """What the lines that declare a function say: its `forms`, or the one of a plain declaration or a map entry."""
+    parts = said.get("text", said)
+    return said["forms"] if "forms" in said else [
+        declared_form(parts["name"], parts, _extractor()._file_language(file))]
 
 
 def _with_extracted(entry: dict) -> dict:
@@ -1145,30 +1168,59 @@ def _classifier():
     return _CLASSIFIER
 
 
-def _signature_rows(held: dict, shown: dict, then: dict | None, now: dict | None) -> tuple[str | None, list[tuple]]:
+def _apart(before: list, after: list, file: str) -> dict:
+    """{baseline, current, reordered} of two lists of parameters, or of a name's declarations: what one side alone
+    holds, and whether the others stand in another order."""
+    sides = [[(_classifier().parameter_key(item, file), item) for item in side] for side in (before, after)]
+    only, both = [], []
+    for side, other in (sides, reversed(sides)):
+        left = collections.Counter(key for key, _ in other)
+        only.append([])
+        both.append([])
+        for key, item in side:
+            (both if left[key] > 0 else only)[-1].append(key if left[key] > 0 else item)
+            left[key] -= 1
+    return {"baseline": only[0], "current": only[1], "reordered": both[0] != both[1]}
+
+
+def _signature_rows(held: dict, shown: dict, then: dict | None, now: dict | None, own: bool) \
+        -> tuple[str | None, list[tuple]]:
     """(category, rows) for a map entry (`held`) and the same export today (`shown`): the (field, map's value, today's
     value, why) of each part the two do not say alike, and the category its declarations prove, None when they prove
-    none. They can only when each was read, `then` at the map's commit and `now` today, and the map says what `then`
-    says. `why` tells what kept them from it. Spacing is no difference."""
-    both = then is not None and now is not None and "text" in then
-    quotes = _classifier()._quotes(shown["file"])
+    none. They can only when each is one plain declaration, `then` at the map's commit and `now` today, and the map
+    says what `then` says. `why` tells what kept them from it. Spacing is no difference, nor is a list default that is
+    now the tuple of its items. A function that is not one plain declaration has one `signature` row, with what the
+    lines that declare it say at the map's commit (where that could not be read, what the map says) and today; none at
+    the map's `own` commit, where they say the same."""
+    then, now, file = then or {}, now or {}, shown["file"]
+    both = "text" in then and "text" in now
 
     def same(one: object, other: object) -> bool:
-        return _classifier()._squash(one, quotes) == _classifier()._squash(other, quotes)
+        quotes, key = _classifier()._quotes(file), _classifier().parameter_key
+        return _classifier()._squash(one, quotes) == _classifier()._squash(other, quotes) or (
+            isinstance(one, list) and isinstance(other, list)
+            and [key(item, file) for item in one] == [key(item, file) for item in other])
 
     rows = []
     for part in ("params", "return_type"):
         before, after = held.get(part), shown.get(part)
-        # A part only one side states is a difference where `then` stated it, or left it out, as the map does: a map
-        # may hold a return type someone inferred, which no declaration ever stated.
-        if not same(before, after) and (None not in (before, after) or both and (then[part] is None) == (before is None)):
+        if same(before, after):
+            continue
+        # A part only one side states is a difference when the source's own changed: a map may hold a return type
+        # someone inferred, which no declaration ever stated. Where the older one could not be read, nothing says so.
+        if None not in (before, after) or both and not same(then[part], now[part]) \
+                or "unread" in then and "params" in now:
             rows.append((part, before, after))
     if not both:
-        why = (then or {}).get("unread") or "no-one-declaration"
+        why = then.get("unread") or "no-one-declaration"
+        if then and now and not own:
+            forms = _forms(held if "unread" in then else then, file), _forms(now, file)
+            if not same(*forms) and ("unread" not in then or len(forms[1]) != 1):
+                rows = [("signature", *forms)]
     elif not same(held.get("params"), then["params"]):
         why = "map-otherwise"
     else:
-        was, is_now, file = then["text"], now["text"], shown["file"]
+        was, is_now = then["text"], now["text"]
         if was["async"] != is_now["async"] and _extractor()._file_language(file) in ("python", "rust"):
             rows.append(("async", was["async"], is_now["async"]))
         category = _classifier().proven_change(was, is_now, file)
@@ -1350,7 +1402,7 @@ def _diff_records(
         if second or declared is not None:
             shown = _with_declared_parts(curr_rec, legacy, transform_counts)
         then, now_declared = (side.get(key) for side, key in zip(declared or ({}, {}), (base_key, curr_key)))
-        if now_declared is not None:  # the source's own text, whoever read the export
+        if now_declared is not None and "params" in now_declared:  # the source's own text, whoever read the export
             shown = {**shown, **{part: now_declared[part] for part in ("params", "return_type")}}
         compared += [(record, shown) for record in second]
         # An audit grades a signature part only where its declarations prove the change: see _signature_rows.
@@ -1359,13 +1411,14 @@ def _diff_records(
         for held, _ in compared if declared is not None else []:
             if held.get("params") is None and not second:
                 continue
-            category, parts = _signature_rows(held, shown, then, now_declared)
+            category, parts = _signature_rows(held, shown, then, now_declared, no_drift)
             if category is not None:
                 proven[id(held)] = category, {part: (before, after) for part, before, after, _ in parts}
                 continue
             listed = [(row["field"], row["baseline_value"]) for row in differs]
             differs += [{"name": curr_rec["name"], "field": part, "baseline_value": before, "current_value": after,
-                         "file": curr_rec["file"], "line": curr_rec["line"], "why": why}
+                         "file": curr_rec["file"], "line": curr_rec["line"], "why": why,
+                         **({"apart": _apart(before, after, curr_rec["file"])} if isinstance(before, list) else {})}
                         for part, before, after, why in parts if (part, before) not in listed]
         rows: list[tuple] = []
         changes: list[dict] = []
@@ -1405,12 +1458,13 @@ def _diff_records(
 
         if no_drift and (moves or changes or differs):
             read_exports += 1
-            changes += [{**{field: value for field, value in row.items() if field != "why"},
+            changes += [{**{field: value for field, value in row.items() if field not in ("why", "apart")},
                          "confidence": curr_rec["confidence"]} for row in differs]
             read_differently += [{"read_as": "moved", "type": base_rec["type"], **row} for row in moves]
             read_differently += [{"read_as": "changed", "type": base_rec["type"], **row} for row in changes]
         else:
-            signature_differs += differs
+            # an entry that holds its signature's text is compared by that text too: what it grades needs no note
+            signature_differs += [] if any(row["field"] == "signature" for row in changes) else differs
             moved += moves
             changed += changes
             if rows:
@@ -1424,10 +1478,11 @@ def _diff_records(
             label_changes.append(label_change)
 
         # A signature part the two sides hold in different fields was never
-        # compared: reported, so an empty diff does not read as verified.
+        # compared: reported, so an empty diff does not read as verified. One
+        # with a row above is, by name and with both readings.
         held, now = compared[0]
         read = declared is not None and None not in (held.get("params"), shown.get("params"))
-        unverified = None if read else _unverified_signature(held, now)
+        unverified = None if read or differs else _unverified_signature(held, now)
         if unverified is not None:
             signature_unverified.append(unverified)
 

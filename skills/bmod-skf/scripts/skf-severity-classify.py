@@ -945,6 +945,18 @@ def settle_changed(items, rec):
 
 # A return type that is, or may be, what an async function gives its caller without `async`.
 _AWAITED_RE = re.compile(r"Async|Await|Corout|Future|Promise|Task|Deferred|Stream")
+# What a Rust return type that names no type of its own holds.
+_UNNAMED_RE = re.compile(r"\b(?:impl|dyn)\b")
+
+
+def _may_be_awaited(told, python):
+    """True when a caller may await what a function of return type `told` gives, so its `async` tells nothing: a type
+    of that name, one that names none (Rust), or Any or object, alone or in a union (Python)."""
+    if _AWAITED_RE.search(told) or not python and _UNNAMED_RE.search(told):
+        return True
+    tree = _parsed(told, "eval") if python else None
+    return tree is not None and any(
+        ast.unparse(member).rsplit(".", 1)[-1] in ("Any", "object") for member in _members(tree.body))
 
 
 def _literal(text, python):
@@ -958,36 +970,65 @@ def _literal(text, python):
         value = ast.literal_eval(tree) if tree is not None else ...
     except (ValueError, TypeError, MemoryError, RecursionError):
         return None
-    return None if value is ... else [value]
+    return None if value is ... else [_tupled(value)]
+
+
+def _tupled(value):
+    """`value` with each list in it as the tuple of its items: a function takes one for the other."""
+    if isinstance(value, dict):
+        return {key: _tupled(item) for key, item in value.items()}
+    return tuple(map(_tupled, value)) if isinstance(value, (list, tuple)) else value
 
 
 def _other_value(before, after, python):
-    """True when two defaults are literals of other values. None and an empty container or string are not told apart:
-    each is the usual way to write "none given" for the other."""
+    """True when two defaults are literals of other values. None is the usual way to say "not given", which the
+    function may turn into the other value, and so is an empty container or string for another one."""
     base, curr = _literal(before, python), _literal(after, python)
-    if base is None or curr is None or base == curr:
+    if base is None or curr is None or base == curr or base[0] is None or curr[0] is None:
         return False
-    return not all(value[0] is None or value[0] in ("", (), [], {}, set()) for value in (base, curr))
+    return not all(value[0] in ("", (), {}, set()) for value in (base, curr))
+
+
+def parameter_key(text, file):
+    """What one typed parameter says: its text, spacing aside, and in Python a list default as the tuple of its
+    items."""
+    quotes = _quotes(file)
+    if _runner()._file_language(file) == "python":
+        for param in _typed_params([text]) or []:
+            value = _literal(param.get("default"), True)
+            if value is not None and isinstance(value[0], tuple):
+                return _squash(param.get("name"), quotes), _squash(param.get("type"), quotes), repr(value[0])
+    return _squash(text, quotes)
+
+
+def _rest(param):
+    """`*`, `**` or `...` of a parameter that takes any number of values, "" of any other (Go marks its type)."""
+    name = str(param.get("name"))
+    if name.startswith("*"):
+        return "**" if name.startswith("**") else "*"
+    return "..." if "..." in (name[:3], str(param.get("type") or "")[:3]) else ""
 
 
 def proven_change(before, after, file):
     """The category that two declarations of one function in `file` prove, None when they prove none: a caller may not
-    notice it, or a reader must judge. `before` and `after` are {params (the map's typed form), return_type, async,
-    doubt?}. A Python function that is decorated in either, or may be (`not-parsed`), proves none: its decorator may
-    give a parameter itself, or take others. Else the first that fits:
+    notice it, or a reader must judge. `before` and `after` are {name, params (the map's typed form), return_type,
+    async, doubt?}. A Python or Rust function that is decorated in either, or may be (`not-parsed`), proves none: its
+    decorator or attribute may give a parameter itself, or take others. Else the first that fits:
 
     signature           Python and Rust: `async` came or went, both sides state one return type, and neither that type
                         nor the function (a `generator`) may hide that the caller awaits as before
     kwargs_parameter    Python: each named parameter that is gone could be left out, and `**kwargs` still takes it
-    parameter_count     a named parameter is gone (outside Python, where a name binds no caller: there are fewer)
+    parameter_count     a named parameter is gone (outside Python, where a name binds no caller: there are fewer), and
+                        no rest parameter takes what a caller passed for it
     required_parameter  a new one must be given, or an old one no longer may be left out. Not in JavaScript, where a
                         caller may leave out any; outside Python a new one only after the others, which keep their names
     default_value       a default is a literal of another value
     optional_parameter  a new one may be left out, or an old one now may be
 
     A `*args` or `**kwargs` (`...rest`, Go's `...T`) that is gone proves nothing, since named parameters may have taken
-    its place; nor does an order that moved, a type in other words, a new destructured parameter, or a default that is
-    a name."""
+    its place, and neither does a Python parameter that is private by its name (`_x`), which no caller is to pass. Nor
+    does an order that moved, a type in other words, a new destructured parameter, the props a component that had none
+    takes, a Rust parameter that holds a block, or a default that is a name or None."""
     doubts = {before.get("doubt"), after.get("doubt")}
     if doubts & {"decorated", "not-parsed"}:
         return None
@@ -997,23 +1038,33 @@ def proven_change(before, after, file):
             for side in (before, after)]
     if language in ("python", "rust") and bool(before.get("async")) != bool(after.get("async")) \
             and "generator" not in doubts \
-            and told[0] and told[0] == told[1] and not _AWAITED_RE.search(told[0]):
+            and told[0] and told[0] == told[1] and not _may_be_awaited(told[0], python):
         return "signature"
     sides = [_marked(_typed_params(side.get("params"))) for side in (before, after)]
-    if None in sides:
+    if None in sides or language == "rust" and any("{" in text for side in (before, after) for text in side["params"]):
         return None
-    # Go's `opts ...Option` takes any number, none too
+    # Go's `opts ...Option` takes any number, none too, and a TypeScript call may leave out a last `void` one
     sides = [[{**param, "optional": True} if str(param.get("type") or "").startswith("...") else param
               for param in side] for side in sides]
+    for side in sides if language in ("typescript", "tsx") else []:
+        for index in range(len(side) - 1, -1, -1):
+            if side[index].get("type") != "void":
+                break
+            side[index] = {**side[index], "optional": True}
+    if not sides[0] and file.lower().endswith((".tsx", ".jsx")) and str(after.get("name") or "")[:1].isupper():
+        return None
     base, curr = (_keyed(side, python) for side in sides)
     if python:
         curr = _renamed(base, curr, *map(_listed_kinds, sides))
     gone = [param for key, param in base.items() if key not in curr]
-    named = [param for param in gone if not str(param.get("name")).startswith(("*", "..."))
-             and not str(param.get("type") or "").startswith("...")]
+    named = [param for param in gone if not _rest(param) and not (python and str(param.get("name")).startswith("_"))]
+    takes = {_rest(param) for param in curr.values()}
     if named:
-        taken = any(str(param.get("name")).startswith("**") for param in curr.values())
-        return "kwargs_parameter" if taken and all(
+        # every old call still fits: by position and by name in Python, by position elsewhere, where a rest one is last
+        if "..." in takes or {"*", "**"} <= takes or "*" in takes and all(
+                param.get("kind") == "positional" for param in named):
+            return None
+        return "kwargs_parameter" if "**" in takes and all(
             param.get("optional") and param.get("kind") != "positional" for param in named) else "parameter_count"
     if gone:
         return None

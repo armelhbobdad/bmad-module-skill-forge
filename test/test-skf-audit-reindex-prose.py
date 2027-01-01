@@ -742,6 +742,27 @@ def test_a_clean_audit_says_how_many_entries_it_could_not_confirm() -> None:
     assert "Without that proof an audit of any commit but the skill's own reports it as removed, also when" in docs
 
 
+def test_an_audit_that_lists_signatures_warns_with_their_count_and_says_what_to_run() -> None:
+    """Nothing of them is graded, so a CLEAN score alone would hide them from a run nobody reads the report of."""
+    step = _flow(_slice(_read(STRUCTURAL_DIFF), "When `summary.signature_differs` is above 0", "When `summary.no_source_file`"))
+    assert "the score leaves those exports out, so display the note and record that number as `{count}` too" in step
+    assert ('run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "signatures_not_graded: '
+            '{count}"`') in step
+    report = _read(AUDIT / "references" / "report.md")
+    assert ("{ Check what the skill says of the exports the **Signatures that differ, not graded** note names: if the "
+            "skill is wrong, run `@Ferris US {skill_name}`, when it has that note.}") in report
+    schema = json.loads((SRC / "bmod-skf" / "scripts" / "schemas" / "skf-audit-result-envelope.v1.json")
+                        .read_text(encoding="utf-8"))["properties"]["warnings"]["description"]
+    assert "signatures_not_graded (with their count) when exports have another signature than the provenance map" in schema
+    docs = (SRC.parent / "docs" / "workflows.md").read_text(encoding="utf-8")
+    assert "The run warns `signatures_not_graded` with the count. Compare those with what the skill says: if the skill " \
+        "is wrong, run `@Ferris US <name>`." in docs
+    assert "a Python one with a decorator or whose name its file binds again after it, or a Rust one with an attribute " \
+        "such as `#[tokio::main]`" in docs
+    for name in ("severity-rules.md", "severity-classify.md"):
+        assert "is still compared by that text" in _read(AUDIT / "references" / name), name
+
+
 def test_the_step_names_each_note_the_renderer_prints_from_a_set() -> None:
     """One left out of the list would read as a stray line of the report, and the step counts them."""
     renderer = _read(AUDIT / "scripts" / "render-drift-tables.py")

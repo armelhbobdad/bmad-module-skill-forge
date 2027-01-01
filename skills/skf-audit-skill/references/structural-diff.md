@@ -138,6 +138,8 @@ Append to {outputFile}, with `{provenance_age_from}` from its own frontmatter (i
 
 When `summary.read_differently` is above 0, the source is the commit the skill was built from and those exports of the map did not read as it says. The score leaves them out, so display the note and record that number as `{count}` for the envelope: from `{project-root}`, run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "map_entries_not_confirmed: {count}"`.
 
+When `summary.signature_differs` is above 0, nothing proves that a caller must change there and the score leaves those exports out, so display the note and record that number as `{count}` too: from `{project-root}`, run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "signatures_not_graded: {count}"`.
+
 When `summary.no_source_file` is above 0, the score leaves those entries out, so display the note and record them for the envelope: write `map_entries_without_source_file: {their names, comma-separated}` to `{run_dir}/warning.txt` with a file write (a name can hold `$`), then, from `{project-root}`, run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "$(cat "{run_dir}/warning.txt")"`.
 
 When §4b skipped its check and the printed tables hold no Script/Asset Drift heading, add its `### Script/Asset Drift: skipped ({the reason})` note after them. When the command exits non-zero, its JSON `error`, else its first stderr line, says what it could not read: write `Structural drift tables not rendered: {error}` in place of its output and go on, since step 5 classifies the saved diff, not these tables.

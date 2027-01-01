@@ -1724,8 +1724,9 @@ def test_the_report_states_each_rule_once():
     for gone in ("→", "CRITICAL or HIGH findings", "MEDIUM or LOW only", "--target-ref", "Export Skill"):
         assert gone not in summary, gone
     clean = _slice(report, "{IF CLEAN, with no `stack-citations.json`:}", "```")
+    assert "applies}.{ Check what the skill says of the exports the **Signatures that differ, not graded** note" in clean
     assert clean.rstrip().endswith(
-        "applies}.{ The skill is ready for `[EX] Export Skill`, when `upstream_moved` is not true.}"), clean
+        "{ The skill is ready for `[EX] Export Skill`, when `upstream_moved` is not true.}"), clean
     # when upstream moved, the recommendation §5 closes with is §2's Upstream moved line, whatever the score
     recommendation = _slice(report, "### Workflow Recommendation", "### 3.")
     assert ("{IF the frontmatter's `upstream_moved` is true:}\n**Upstream moved.** The skill is built from "

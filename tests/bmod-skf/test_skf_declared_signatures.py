@@ -50,11 +50,16 @@ CLONE = "repos/example.com/acme/lib"  # where SKF keeps its clone of it
 def _read(text: str, file: str, name: str = "f") -> dict | None:
     source = snapshot._Declarations(text, runner._file_language(file))
     read = source.read(name)
-    return read and {**read, **source.doubt(name)}
+    return read and {"name": name, **read, **source.doubt(name)}
+
+
+def _body(text: str) -> str:
+    return text.replace(": ...", ":\n    pass")
 
 
 def _proves(before: str, after: str, file: str) -> str | None:
-    sides = [_read(text.replace(": ...", ":\n    pass"), file) for text in (before, after)]
+    name = "Card" if "Card" in before else "f"
+    sides = [_read(_body(text), file, name) for text in (before, after)]
     assert None not in sides, sides
     return classifier.proven_change(*sides, file)
 
@@ -72,6 +77,11 @@ PY = [
     ("def f(a, b): ...", "def f(a, **kwargs): ...", "parameter_count"),
     ("def f(a, b, c=1): ...", "def f(a, **kwargs): ...", "parameter_count"),
     ("def f(a, b=1, /): ...", "def f(a, /, **kwargs): ...", "parameter_count"),
+    ("def f(a, b, /): ...", "def f(a, /): ...", "parameter_count"),
+    ("def f(a, /, b): ...", "def f(*args): ...", "parameter_count"),
+    ("def f(a, *args, b): ...", "def f(a, *args): ...", "parameter_count"),
+    ("def f(_a, b): ...", "def f(_a): ...", "parameter_count"),
+    ("def f(_a, b): ...", "def f(): ...", "parameter_count"),
     ("def f(a, *args): ...", "def f(a): ...", None),
     ("def f(a, **kwargs): ...", "def f(a): ...", None),
     ("def f(a, **kwargs): ...", "def f(a, b): ...", None),
@@ -90,7 +100,8 @@ PY = [
     # a default is compared by its value
     ("def f(a=1): ...", "def f(a=2): ...", "default_value"),
     ("def f(a='x'): ...", "def f(a='y'): ...", "default_value"),
-    ("def f(a=None): ...", "def f(a=False): ...", "default_value"),
+    ("def f(a=[1]): ...", "def f(a=(1, 2)): ...", "default_value"),
+    ("def f(a=[1, [2]]): ...", "def f(a=(1, (2,))): ...", None),
     ("def f(a=(1)): ...", "def f(a=(1,)): ...", "default_value"),
     ("def f(a='x'): ...", 'def f(a="x"): ...', None),
     ("def f(a=1000): ...", "def f(a=1_000): ...", None),
@@ -110,6 +121,8 @@ PY = [
     ("def f(a) -> AsyncIterator[int]: ...", "async def f(a) -> AsyncIterator[int]: ...", None),
     ("def f(a) -> Items: ...", "async def f(a) -> Items:\n    yield 1", None),
     ("def f(a) -> Items:\n    yield 1", "async def f(a) -> Items: ...", "signature"),
+    ("def f(a) -> list[Any]: ...", "async def f(a) -> list[Any]: ...", "signature"),
+    ("def f(a) -> AnyPath: ...", "async def f(a) -> AnyPath: ...", "signature"),
     ("def f(a) -> int: ...", "@tool\nasync def f(a) -> int: ...", None),
     ("@tool\nasync def f(a) -> int: ...", "def f(a) -> int: ...", None),
     ("def f(a) -> int: ...", "async def f(a) -> int: ...\n\nprint 'python 2'", None),
@@ -129,6 +142,10 @@ PY = [
     ("async def f(a, b):\n    yield 1", "async def f(a):\n    yield 1", "parameter_count"),
     ("def f(a, b): ...\n\nprint 'python 2'", "def f(a): ...", None),
     ("def f(a, b): ...", "def f(a): ...\n\nprint 'python 2'", None),
+    # its name bound again at the margin, after it: by nothing else
+    ("f = None\n\n\ndef f(a, b): ...", "f = None\n\n\ndef f(a): ...", "parameter_count"),
+    ("def f(a, b): ...\n\n\ng = wrap(f)", "def f(a): ...\n\n\ng = wrap(f)", "parameter_count"),
+    ("def f(a, b): ...\n\n\ndef g(): ...\n    f = 1", "def f(a): ...\n\n\ndef g(): ...\n    f = 1", "parameter_count"),
     ("""'''\ndef f(a, b): ...\n'''\nf = make()""", "def f(a): ...", None),  # the older one is an example in a text
     # no caller need notice
     ("def f(a: int): ...", "def f(a: str): ...", None),
@@ -160,6 +177,17 @@ TS = [
     ("export function f(a = null) {", "export function f(a = '') {", None),
     ("export function f(a: string): number {", "export async function f(a: string): number {", None),
     ("export function f(a: string): void {", "export function f(a: number): void {", None),
+    # a call may leave out a last one of type `void`
+    ("export function f(a: string) {", "export function f(a: string, b: void) {", "optional_parameter"),
+    ("export function f(a: string, b: void) {", "export function f(a: string, b: string) {", "required_parameter"),
+    ("export function f(a: string) {", "export function f(a: string, b: void, c: number) {", "required_parameter"),
+    ("export function f(a: string) {", "export function f(a: string, b: void | number) {", "required_parameter"),
+    ("export function Card() {", "export function Card(a: number) {", "required_parameter"),
+]
+TSX = [
+    ("export function f() {", "export function f(a: number) {", "required_parameter"),
+    ("export function Card(a: Props) {", "export function Card(a: Props, b: number) {", "required_parameter"),
+    ("export function Card(a: Props) {", "export function Card() {", "parameter_count"),
 ]
 JS = [
     ("export function f(a, b) {", "export function f(a) {", "parameter_count"),
@@ -174,6 +202,13 @@ RUST = [
     ("pub fn f(a: u8) {", "pub async fn f(a: u8) {", None),
     ("pub fn f(a: u8) -> BoxFuture<u8> {", "pub async fn f(a: u8) -> BoxFuture<u8> {", None),
     ("pub fn f(a: u8) {", "pub fn f(a: u16) {", None),
+    ("pub fn f(a: u8) -> Implied {", "pub async fn f(a: u8) -> Implied {", "signature"),
+    # an attribute that changes nothing of the call, and one on what stands before it
+    ('#[inline]\n#[doc = "#[tool]"]\n#[cfg(feature = "x")]\n/// It.\npub fn f(a: u8, b: u8) {',
+     "#[must_use]\n#[allow(\n    dead_code,\n)]\n\npub fn f(a: u8) {", "parameter_count"),
+    ("#[derive(Debug)]\npub struct A;\n\npub fn f(a: u8, b: u8) {", "pub fn f(a: u8) {", "parameter_count"),
+    ("pub fn f(a: u8, b: u8) {", "pub fn f(a: u8) {\n}\n\n#[test]\nfn g() {", "parameter_count"),
+    ("#[test] fn g(\n    a: u8,\n) {\n}\n\npub fn f(a: u8, b: u8) {", "pub fn f(a: u8) {", "parameter_count"),
 ]
 GO = [
     ("func f(a string) {", "func f(a string, b int) {", "required_parameter"),
@@ -182,11 +217,67 @@ GO = [
     ("func f(a string, opts ...Option) {", "func f(a string) {", None),
     ("func f(a string) {", "func f(b string) {", None),
 ]
+# What could be read as a caller's loss, and proves none: each is in the report, and none is graded.
+LISTED = [(file, *row) for file, rows in {
+    "a.py": [
+        # every old call still fits
+        ("def f(a, b, /): ...", "def f(*args): ..."),
+        ("def f(a, b, /): ...", "def f(a, /, *args): ..."),
+        ("def f(a, b): ...", "def f(*args, **kwargs): ..."),
+        ("def f(a, b=1): ...", "def f(*args, **kwargs): ..."),
+        ("def f(a, *, b): ...", "def f(a, *args, **kwargs): ..."),
+        # None says "not given", whatever the function makes of it
+        ("def f(a=True): ...", "def f(a=None): ..."),
+        ("def f(a=None): ...", "def f(a=False): ..."),
+        ("def f(a=None): ...", "def f(a=10): ..."),
+        # private by its name
+        ("def f(_): ...", "def f(a): ..."),
+        ("def f(a, _x): ...", "def f(a): ..."),
+        ("def f(a, _x): ...", "def f(a, x): ..."),
+        ("def f(a, _x=None): ...", "def f(a): ..."),
+        ("def f(a, *, _x=1): ...", "def f(a, **kwargs): ..."),
+        # a return type that says nothing of what a caller awaits
+        ("def f(a) -> Any: ...", "async def f(a) -> Any: ..."),
+        ("def f(a) -> typing.Any: ...", "async def f(a) -> typing.Any: ..."),
+        ("def f(a) -> object: ...", "async def f(a) -> object: ..."),
+        ("async def f(a) -> int | Any: ...", "def f(a) -> int | Any: ..."),
+        ("def f(a) -> Optional[Any]: ...", "async def f(a) -> Optional[Any]: ..."),
+        # its name bound again after it
+        ("def f(a, b): ...\n\n\nf = wrap(f)", "def f(a): ...\n\n\nf = wrap(f)"),
+        ("def f(a, b): ...", "def f(a): ...\n\n\nf: Tool = wrap(f)"),
+        ("def f(a, b): ...\n\n\nfrom fast import g as f", "def f(a): ..."),
+        ("def f(a, b): ...", "def f(a): ...\n\n\nclass f: ..."),
+    ],
+    "a.ts": [
+        ("export function f(a: string, b: string) {", "export function f(...all: string[]) {"),
+        ("export function f(a: string, b: number, c: number) {", "export function f(a: string, ...rest: number[]) {"),
+    ],
+    "a.js": [("export const f = (a, b, c) => a;", "export const f = (a, ...rest) => a;")],
+    "a.tsx": [
+        ("export function Card() {", "export function Card(props: Props) {"),
+        ("export function Card() {", "export function Card(props: Props, ref: Ref) {"),
+        ("export function Card() {", "export function Card(props: Props = {}) {"),
+    ],
+    "a.jsx": [("export const Card = () => null;", "export const Card = (props = {}) => null;")],
+    "a.rs": [
+        ("#[tauri::command]\npub fn f(a: u8) -> u8 {", "#[tauri::command]\npub fn f(a: u8, app: App) -> u8 {"),
+        ("pub fn f() -> Out {", "#[tokio::main]\npub async fn f() -> Out {"),
+        ("#[pyfunction]\n/// It.\n#[pyo3(\n    signature = (a, b=None),\n)]\npub fn f(a: u8, b: u8) {", "pub fn f(a: u8) {"),
+        ('#[cfg_attr(feature = "py", pyfunction)]\npub fn f(a: u8, b: u8) {', "#[inline]\npub fn f(a: u8) {"),
+        ("pub fn f(a: u8) -> impl Iterator<Item = u8> {", "pub async fn f(a: u8) -> impl Iterator<Item = u8> {"),
+        ("pub fn f(a: u8) -> Box<dyn Any> {", "pub async fn f(a: u8) -> Box<dyn Any> {"),
+        ("pub fn f(a: [u8; 3], b: u8) {", "pub fn f(a: [u8; { N > 3 } as usize], b: u8) {"),
+    ],
+    "a.go": [
+        ("func f(a string, b string) {", "func f(all ...string) {"),
+        ("func f(a string, b any, c any) {", "func f(a string, rest ...any) {"),
+    ]}.items() for row in rows]
 
 
 @pytest.mark.parametrize("before, after, category, file", [
-    (*row, file) for file, rows in (("a.py", PY), ("a.ts", TS), ("a.js", JS), ("a.rs", RUST), ("a.go", GO))
-    for row in rows], ids=lambda value: value if isinstance(value, str) else "listed")
+    *((*row, file) for file, rows in (
+        ("a.py", PY), ("a.ts", TS), ("a.tsx", TSX), ("a.js", JS), ("a.rs", RUST), ("a.go", GO)) for row in rows),
+    *((*row, None, file) for file, *row in LISTED)], ids=lambda value: value if isinstance(value, str) else "listed")
 def test_two_declarations_prove_what_a_caller_must_notice(before, after, category, file):
     assert _proves(before, after, file) == category
     assert category is None or any(category in rule["categories"] for rule in classifier.RULES)
@@ -246,15 +337,17 @@ def _commit(root: Path, files: dict[str, str]) -> str:
     return _git(root, "rev-parse", "HEAD")
 
 
-FUNCTION_RE = re.compile(r"(?:export |pub |async )*(?:def|function|fn|func) (\w+)")
+FUNCTION_RE = re.compile(r"(?:export |pub |async )*(?:def|function|fn|func|const) (\w+)")
 
 
 def _functions(files: dict[str, str]):
-    """(file, name, row) of each function at the margin of `files`."""
+    """(file, name, row) of each function at the margin of `files`, the last declaration of each."""
     for file, text in files.items():
+        found = {}
         for row, line in enumerate(text.split("\n")):
-            if found := FUNCTION_RE.match(line):
-                yield file, found[1], row
+            if declares := FUNCTION_RE.match(line):
+                found[declares[1]] = row
+        yield from ((file, name, row) for name, row in found.items())
 
 
 def _map(files: dict[str, str], **held) -> list[dict]:
@@ -285,7 +378,7 @@ def _exports(files: dict[str, str]) -> list[dict]:
     return out
 
 
-def _audit(tmp_path: Path, then, now, entries=None, clone=CLONE, commit=None, at_own=False, **header):
+def _audit(tmp_path: Path, then, now, entries=None, clone=CLONE, commit=None, at_own=False, exports=None, **header):
     """(snapshot, diff, graded findings) of an audit whose map was made of `then` and that reads `now`."""
     then, now = ({"api.py": side} if isinstance(side, str) else side for side in (then, now))
     root = tmp_path / clone
@@ -295,8 +388,8 @@ def _audit(tmp_path: Path, then, now, entries=None, clone=CLONE, commit=None, at
         _write(tree, now)
     provenance = {"source_repo": SOURCE_REPO, "source_commit": commit or sha, "signature_format": 2,
                   "entries": _map(then) if entries is None else entries, **header}
-    snap = snapshot.build(tree, "Forge", "t", provenance, {"status": "ok", "exports": _exports(now)}, [], [],
-                          recorded_root=root)
+    found = {"status": "ok", "exports": _exports(now) if exports is None else exports}
+    snap = snapshot.build(tree, "Forge", "t", provenance, found, [], [], recorded_root=root)
     return (snap, *_diffed(snap, provenance))
 
 
@@ -315,6 +408,34 @@ def _listed(diff: dict) -> list[tuple]:
 
 def _graded(result: dict) -> list[tuple]:
     return [(f["severity"], f["name"], f["category"]) for f in result["findings"]]
+
+
+def _notes(diff: dict) -> list[str]:
+    """The items of the note on the signatures that differ, outside any table."""
+    items = [line for line in render.render_structural(diff).split("\n") if line.startswith("- ")]
+    assert "\\|" not in "".join(items)
+    return items
+
+
+def test_what_proves_nothing_is_listed_and_never_dropped(tmp_path, monkeypatch):
+    """By the whole path, one file for each: no finding, a row in the diff and an item in the report."""
+    monkeypatch.setattr(render, "NAMED_IN_NOTE", len(LISTED))
+    sides = [{f"r{at:02}/{row[0]}": _body(row[side]) + "\n" for at, row in enumerate(LISTED)} for side in (1, 2)]
+    _, diff, result = _audit(tmp_path, *sides)
+    assert [f for f in result["findings"] if f["category"] != "location"] == [] and diff["moved"] == []
+    assert {row["file"] for row in diff["signature_differs"]} == set(sides[0])
+    assert diff["summary"]["signature_differs"] == len(_notes(diff)) == len(LISTED)
+    assert diff["signature_unverified"] == []
+
+
+def test_a_list_default_that_is_a_tuple_now_is_no_difference(tmp_path):
+    then = "def f(a: list = [1, 2], b=3):\n    pass\n"
+    _, diff, result = _audit(tmp_path, then, then.replace("[1, 2]", "(1, 2)"))
+    assert (diff["signature_differs"], diff["changed"], result["findings"]) == ([], [], [])
+    _, diff, _ = _audit(tmp_path / "other", then, then.replace("[1, 2]", "(1, 2)").replace("3", "None"))
+    assert _listed(diff) == [("f", "params", "nothing-proven")]
+    assert _notes(diff) == ["- `f` (`api.py:1`): parameter `b = 3` in the map, `b = None` in the source "
+                            "(a caller may not notice)"]
 
 
 def test_a_changed_signature_is_graded_and_its_neighbour_listed(tmp_path):
@@ -400,17 +521,121 @@ def test_a_map_that_does_not_say_what_its_commit_declares_is_listed(tmp_path):
     assert _listed(diff) == [("f", "return_type", "map-otherwise")]
 
 
+OVERLOADED = ("@overload\ndef f(a: int, b: int) -> int: ...\n@overload\ndef f(a: str) -> str: ...\n"
+              "def f(a, b=None):\n    pass\n")
+
+
+@pytest.mark.parametrize("file, then, now, older, newer", [
+    ("api.py", "def f(a, b):\n    pass\n", "def f(a): return a\n", ["f(a, b)"], ["f(a)"]),
+    ("api.py", OVERLOADED, OVERLOADED.replace(", b: int", ""),
+     ["f(a: int, b: int) -> int", "f(a: str) -> str", "f(a, b = None)"],
+     ["f(a: int) -> int", "f(a: str) -> str", "f(a, b = None)"]),
+    ("api.py", "def f(a: int, b: int) -> int:\n    pass\n", OVERLOADED, ["f(a: int, b: int) -> int"],
+     ["f(a: int, b: int) -> int", "f(a: str) -> str", "f(a, b = None)"]),
+    ("api.py", "if NEW:\n    def f(a):\n        pass\nelse:\n    def f(b):\n        pass\n\ndef g():\n    pass\n",
+     "if NEW:\n    def f(a, c):\n        pass\nelse:\n    def f(b):\n        pass\n\ndef g():\n    pass\n",
+     ["f(a)", "f(b)"], ["f(a, c)", "f(b)"]),
+    ("a.ts", "export function f(a: string): void;\nexport function f(a: string, b?: number): void {\n}\n",
+     "export function f(a: number): void;\nexport function f(a: string, b?: number): void {\n}\n",
+     ["f(a: string) -> void", "f(a: string, b?: number) -> void"],
+     ["f(a: number) -> void", "f(a: string, b?: number) -> void"]),
+    ("a.ts", "export const f: Handler = (a) => a;\n", "export const f: Handler<string> = (a) => a;\n",
+     ["export const f: Handler"], ["export const f: Handler<string>"]),
+    ("a.js", "function f(a, b) {\n}\nexport { f };\n", "function f(a) {\n}\nexport { f };\n", ["f(a, b)"], ["f(a)"]),
+], ids=["a-body-on-its-line", "an-overload", "overloads-now", "two-arms", "ts-overloads", "a-stated-type",
+        "an-export-list"])
+def test_one_that_is_not_one_plain_declaration_is_listed_when_its_lines_changed(tmp_path, file, then, now, older, newer):
+    """And at the map's commit, and where nothing changed, it counts as not compared, by name."""
+    held = {"export_name": "f", "export_type": "function", "source_file": file, "source_line": 1, "params": ["a", "b"],
+            "return_type": None, "confidence": "T1", "extraction_method": "ast-grep"}
+
+    def read(text: str) -> list[dict]:
+        at = next(at for at, line in enumerate(text.split("\n")) if line.startswith("export {") or " f" in line)
+        at = len(text.split("\n")) - 2 if "export {" in text else at
+        return [{"export_name": "f", "source_file": file, "source_line": at + 1, "export_type": "function",
+                 "signature_line": text.split("\n")[at], "signature": text.split("\n")[at], "confidence": "T1",
+                 "extraction_method": "ast-grep", "ast_node_type": "function_definition"}]
+
+    _, diff, result = _audit(tmp_path, {file: then}, {file: now}, entries=[held], exports=read(now))
+    assert [f for f in result["findings"] if f["category"] != "location"] == [] and diff["signature_unverified"] == []
+    assert [(row["field"], row["why"], row["baseline_value"], row["current_value"])
+            for row in diff["signature_differs"]] == [("signature", "no-one-declaration", older, newer)]
+    assert "at the map's commit, " in _notes(diff)[0]
+    assert _notes(diff)[0].endswith(" in the source (not one plain function declaration)")
+    for case, at_own in (("same", False), ("own", True)):
+        _, diff, _ = _audit(tmp_path / case, {file: then}, {file: then}, entries=[held], exports=read(then),
+                            at_own=at_own)
+        rows = [*diff["signature_differs"], *diff.get("read_differently", [])]
+        assert "signature" not in [row["field"] for row in rows], case
+
+
+def test_without_the_older_source_what_one_side_states_and_what_is_declared_twice_is_listed(tmp_path):
+    """Nothing is graded there, so nothing that differs from the map may be missing."""
+    then = ("def gone(a) -> int:\n    pass\n\ndef come(a):\n    pass\n\ndef same(a):\n    pass\n\n"
+            "def twice(a):\n    pass\n")
+    now = (then.replace("gone(a) -> int", "gone(a)").replace("come(a)", "come(a) -> int")
+           + "\n\ndef twice(a, b):\n    pass\n")
+    _, diff, result = _audit(tmp_path, then, now, commit="0" * 40)
+    assert [f for f in result["findings"] if f["category"] != "location"] == []
+    assert sorted((*row[:2], row[2]) for row in _listed(diff)) == [
+        ("come", "return_type", "commit-not-read"), ("gone", "return_type", "commit-not-read"),
+        ("twice", "signature", "commit-not-read")]
+    assert sorted(item.split("): ")[1] for item in _notes(diff)) == [
+        "declaration `twice(a, b)` only in the source", "return type `int` only in the map",
+        "return type `int` only in the source"]
+
+
 def test_a_function_this_audit_cannot_read_counts_as_not_compared(tmp_path):
-    """One whose body is on its own line, for which the runner gives no parameters, and one the map holds none for."""
-    entry = {**_map({"api.py": "def f(a) -> int:\n    pass\n"})[0], "params": None}
-    for case, then, now, entries in (
-            ("body", "def f(a, b):\n    pass\n", "def f(a): return a\n", None),
-            ("map", "def f(a) -> int:\n    pass\n", "def f(a) -> str:\n    pass\n", [entry])):
-        _, diff, result = _audit(tmp_path / case, then, now, entries=entries)
-        assert diff["summary"]["signature_unverified"] == 1, case
-        assert (diff["signature_differs"], result["findings"]) == ([], []), case
+    """One the map holds no parameters for: the note names it."""
+    then = "def f(a) -> int:\n    pass\n"
+    entry = {**_map({"api.py": then})[0], "params": None}
+    _, diff, result = _audit(tmp_path, then, then.replace("int", "str"), entries=[entry])
+    assert diff["summary"]["signature_unverified"] == 1
+    assert (diff["signature_differs"], result["findings"]) == ([], [])
     assert ("**Signatures not compared:** 1 matched exports have parameters or a return type this audit could not read "
-            "as one function's, so a change there cannot be seen.") in render.render_structural(diff)
+            "as one function's, so a change there cannot be seen: `f` (`api.py`).") in render.render_structural(diff)
+
+
+def test_an_entry_that_holds_its_signatures_text_is_graded_by_it_and_listed_no_second_time(tmp_path):
+    then, now = "def f(a, b=X):\n    pass\n", "def f(a, b=Y):\n    pass\n"
+    entries = [{**_map({"api.py": then})[0], "signature": "def f(a, b=X):"}]
+    _, diff, result = _audit(tmp_path, then, now, entries=entries)
+    assert [(row["field"], row["baseline_value"]) for row in diff["changed"]] == [("signature", "def f(a, b=X):")]
+    assert len(result["findings"]) == 1 and diff["signature_differs"] == []
+    _, diff, _ = _audit(tmp_path / "none", then, now)
+    assert _listed(diff) == [("f", "params", "nothing-proven")] and diff["changed"] == []
+
+
+@pytest.mark.parametrize("broken", ["", "print 'python 2'\n"], ids=["parsed", "not-parsed"])
+def test_a_file_is_parsed_and_walked_once_for_all_its_functions(tmp_path, monkeypatch, broken):
+    """Once for each commit, by `build` and by `relocate`."""
+    then = broken + "".join(f"def f{i}(a, b):\n    pass\n\n" for i in range(30))
+    now = then.replace(", b", "")
+    parsed, walked = [], []
+    parse, walk = snapshot.ast.parse, snapshot.ast.walk
+    monkeypatch.setattr(snapshot.ast, "parse", lambda text, *args, **given: (
+        parsed.append(text) if text.count("\n") > 9 else None) or parse(text, *args, **given))
+    monkeypatch.setattr(snapshot.ast, "walk", lambda node: (
+        walked.append(node) if len(getattr(node, "body", [])) > 9 else None) or walk(node))
+    _, diff, result = _audit(tmp_path, then, now)
+    assert len(diff["signature_differs"]) + len(result["findings"]) == 30
+    assert sorted(parsed) == sorted([then, now]) and len(walked) == (0 if broken else 2)
+    parsed.clear()
+    snap = {"exports": [], "declared_then": [{"name": f"f{i}"} for i in range(30)], "declared_now": []}
+    diff = {"removed": [{"name": f"f{i}", "file": "gone.py"} for i in range(30)], "added": []}
+    added = snapshot.relocate(snap, diff, {"status": "ok", "exports": _exports({"api.py": now})},
+                              source_root=tmp_path / "tree")
+    assert len(added) == len(snap["declared_now"]) == 30 and parsed == [now]
+
+
+def test_the_text_of_many_parameters_is_cut_from_the_signature_once(monkeypatch):
+    """ast.get_source_segment splits the whole signature for each one."""
+    monkeypatch.setattr(runner.ast, "get_source_segment", None)
+    params, returns = runner.signature_parts("def f(é: 'ü' = 'ö', /, b: int = 0x10, *args: str, c=(1)) -> 'ñ | x':",
+                                             "python", "f")
+    assert [(param["name"], param["type"], param["default"]) for param in params] == [
+        ("é", "'ü'", "'ö'"), ("/", None, None), ("b", "int", "0x10"), ("*args", "str", None), ("c", None, "1")]
+    assert returns == "'ñ | x'"
 
 
 def test_a_second_name_in_the_map_needs_the_same_proof(tmp_path):
@@ -452,21 +677,6 @@ def test_a_typescript_async_is_no_difference(tmp_path):
     assert (diff["signature_differs"], diff["changed"], result["findings"]) == ([], [], [])
 
 
-def test_a_function_declared_more_than_once_is_listed(tmp_path):
-    then = "if NEW:\n    def f(a):\n        pass\nelse:\n    def f(b):\n        pass\n"
-    entry = {"export_name": "f", "export_type": "function", "source_file": "api.py", "source_line": 2,
-             "params": ["a"], "return_type": None, "confidence": "T1", "extraction_method": "ast-grep"}
-    runner_row = {**_exports({"api.py": "def f(a, c):\n    pass\n"})[0], "source_line": 2}
-    root = tmp_path / CLONE
-    sha = _commit(root, {"api.py": then})
-    _write(tmp_path / "tree", {"api.py": then.replace("f(a)", "f(a, c)")})
-    provenance = {"source_repo": SOURCE_REPO, "source_commit": sha, "signature_format": 2, "entries": [entry]}
-    snap = snapshot.build(tmp_path / "tree", "Forge", "t", provenance, {"status": "ok", "exports": [runner_row]}, [],
-                          [], recorded_root=root)
-    diff, result = _diffed(snap, provenance)
-    assert _listed(diff) == [("f", "params", "no-one-declaration")] and result["findings"] == []
-
-
 def test_at_the_maps_own_commit_a_difference_is_the_maps_and_counts_once(tmp_path):
     """Nothing can have changed there: read_differently[] holds the entry, which the report and the warning count."""
     text = "def f(a, b) -> int:\n    pass\n\ndef g(a):\n    pass\n"
@@ -496,7 +706,7 @@ def test_a_decorated_function_is_listed_with_its_reason(tmp_path, before, after,
         assert _graded(result) == [("CRITICAL", "f", "parameter_count")] and diff["signature_differs"] == []
         return
     assert _listed(diff) == [("f", "params", why)] and result["findings"] == [] and result["drift_score"] == "CLEAN"
-    assert f"`(a)` in the source ({said})" in render.render_structural(diff)
+    assert _notes(diff)[0].endswith(f": parameter `b` only in the map ({said})")
 
 
 def test_a_moved_function_is_compared_with_the_declaration_it_had(tmp_path):
@@ -510,7 +720,7 @@ def test_a_moved_function_is_compared_with_the_declaration_it_had(tmp_path):
 @pytest.mark.parametrize("text, doubt", [("def f(x):\n    pass\n", {}),
                                          ("@tool\ndef f(x):\n    pass\n", {"doubt": "decorated"})])
 def test_relocate_reads_the_declaration_of_an_export_it_adds(tmp_path, text, doubt):
-    """By the command step 3 runs. `g`, whose older declaration nothing could read, has nothing to be compared with."""
+    """By the command step 3 runs. `g`, which was not one plain declaration, says what it said."""
     root = tmp_path / CLONE
     then = "def f(x, y):\n    pass\n"
     sha = _commit(root, {"a.py": then + "def g(x): return x\n"})
@@ -530,9 +740,11 @@ def test_relocate_reads_the_declaration_of_an_export_it_adds(tmp_path, text, dou
                           capture_output=True, text=True, encoding="utf-8", timeout=120, check=False)
     assert done.returncode == 0, done.stdout + done.stderr
     snap = json.loads(at["snap"].read_text(encoding="utf-8"))
-    assert snap["declared_now"] == [{"name": "f", "file": "c.py", "params": ["x"], "return_type": None, "async": False,
-                                     **doubt}]
-    _, result = _diffed(snap, provenance)
+    plain = {"file": "c.py", "params": ["x"], "return_type": None, "async": False}
+    assert sorted(snap["declared_now"], key=lambda row: row["name"]) == [{"name": "f", **plain, **doubt},
+                                                                         {"name": "g", **plain}]
+    diff, result = _diffed(snap, provenance)
+    assert "g" not in [row["name"] for row in diff["signature_differs"]]
     assert (("CRITICAL", "f", "parameter_count") in _graded(result)) == (not doubt)
 
 
@@ -627,24 +839,45 @@ def test_async_is_compared_and_shown_in_no_other_list():
 # --------------------------------------------------------------------------
 
 
-def test_the_note_lists_the_differences_and_says_a_missing_commit_once(tmp_path):
+def test_the_note_has_one_item_for_each_export_and_says_a_missing_commit_once(tmp_path):
     then = "".join(f"def f{i:02}(a: int):\n    pass\n\n" for i in range(12))
     _, diff, _ = _audit(tmp_path, then, then.replace("int", "str"))
     out = render.render_structural(diff)
     note = next(line for line in out.split("\n") if line.startswith("**Signatures that differ, not graded:**"))
     assert "12 exports have another signature than the provenance map records" in note
-    assert ("`f00` (`api.py:1`): parameters `(a: int)` in the map, `(a: str)` in the source (a caller may not notice)"
-            in note)
-    assert note.count("in the source (") == 10 and note.endswith("; and 2 more.")
-    assert "| **Total Drift Items** | 0 |" in out and "could not be read" not in note
-    then, now = "async def f(a: int):\n    pass\n", "def f(a: str):\n    pass\n"
-    _, diff, _ = _audit(tmp_path / "async", then, now)
-    assert len(diff["signature_differs"]) == 2 and diff["summary"]["signature_differs"] == 1  # two parts, one export
-    assert "async in the map, not async in the source (a caller may not notice)" in render.render_structural(diff)
-    then = "".join(f"def f{i:02}(a: int):\n    pass\n\n" for i in range(12))
+    assert note.endswith("if the skill is wrong, run `@Ferris US <name>`. The whole signatures are in "
+                         "`signature_differs[]` of `structural-diff.json`, in the Stage Data folder this report's "
+                         "Provenance table names.") and "could not be read" not in note
+    assert "| **Total Drift Items** | 0 |" in out
+    assert _notes(diff)[0] == "- `f00` (`api.py:1`): parameter `a: int` in the map, `a: str` in the source (a caller " \
+                              "may not notice)"
+    assert len(_notes(diff)) == 11 and _notes(diff)[-1] == "- and 2 more"
     _, diff, _ = _audit(tmp_path / "other", then, then.replace("int", "str"), commit="0" * 40)
-    note = render.render_structural(diff)
-    assert note.count("the source at the map's commit could not be read") == 1 and "a caller may not notice" not in note
+    out = render.render_structural(diff)
+    assert out.count("For all of them the source at the map's commit could not be read") == 1
+    assert "a caller may not notice" not in out
+    for row in diff["signature_differs"]:
+        row["source_library"] = "lib"
+    assert "build the stack again with `@Ferris SS`" in render.render_structural(diff)
+
+
+@pytest.mark.parametrize("then, now, said", [
+    ("async def f(a: int):", "def f(a: str):",
+     "parameter `a: int` in the map, `a: str` in the source; async in the map, not async in the source"),
+    ("def f(a: int | None, b: int, c):", "def f(c, a: int, b: str):",
+     "parameters `a: int | None`, `b: int` in the map, `a: int`, `b: str` in the source"),
+    ("def f(a, b, c: int):", "def f(b, a, c: str):",
+     "parameter `c: int` in the map, `c: str` in the source, the other parameters in another order"),
+    ("def f(a, b):", "def f(b, a):", "its parameters in another order"),
+    ("def f(a, *b: int, **c):", "def f(a):", "parameters `*b: int`, `**c` only in the map"),
+    ("def f(a) -> int | str:", "def f(a) -> int:", "return type `int | str` in the map, `int` in the source"),
+    ("def f(a) -> int:", "def f(a):", "return type `int` only in the map"),
+], ids=["two-parts", "what-differs", "and-an-order", "an-order", "gone", "a-return-type", "none"])
+def test_an_item_of_the_note_shows_only_what_differs(tmp_path, then, now, said):
+    """The whole lists are in the diff."""
+    _, diff, _ = _audit(tmp_path, then + "\n    pass\n", now + "\n    pass\n")
+    assert _notes(diff) == [f"- `f` (`api.py:1`): {said} (a caller may not notice)"]
+    assert diff["summary"]["signature_differs"] == 1  # one export, whatever number of its parts
 
 
 NEW = "".join(f"\n\ndef new{i}():\n    pass\n" for i in range(4))

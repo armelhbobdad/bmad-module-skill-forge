@@ -24,7 +24,8 @@ CLI:
       --diff <structural-diff.json> --source-root <dir> \\
       --scan-list <scan-files.json> [--ccc] -o <candidates.json>
   uv run skf-extraction-snapshot.py relocate <extraction-snapshot.json> \\
-      --diff <structural-diff.json> --extraction <runner.json>
+      --diff <structural-diff.json> --extraction <runner.json> \\
+      [--source-root <dir>] [--provenance-map <map>]
 
 scan-list
 
@@ -135,13 +136,17 @@ build
   may have moved. An entry of `declared_then` that git could not read has
   `unread` (`commit-not-read`) in place of its parts. A function that is not
   declared on exactly one line (at the margin, or else anywhere), or whose
-  declaration is on a line too long to keep, holds a block comment outside
-  Python, or is a JS/TS constant that states its type, is in neither list.
-  `doubt` marks a Python one whose declaration may not say what a caller
-  passes or gets: `decorated` (a decorator may give a parameter, or take
-  others), `not-parsed` (Python's parser reads no function there, so it may
-  be decorated) or `generator` (an `async def` nobody awaits). Both keys are
-  absent when a helper that reads a declaration cannot load.
+  declaration is on a line too long to keep, shares its line with the body
+  (Python), holds a block comment (elsewhere) or is a JS/TS constant that
+  states its type, has `forms`: what each line that declares it says, and
+  its parts only when one line does and the rules read it.
+  `doubt` marks a Python or Rust one whose declaration may not say what a
+  caller passes or gets: `decorated` (a decorator, or a Rust attribute that
+  is not inert, may give a parameter or take others, and so may a later line
+  at the margin that binds the function's name again), `not-parsed`
+  (Python's parser reads no function there, so it may be decorated) or
+  `generator` (an `async def` nobody awaits). Both keys are absent when a
+  helper that reads a declaration cannot load.
 
   Entries with no source file (with --provenance-map, when another entry
   names one). No file is read for such an entry, so nothing the snapshot
@@ -351,14 +356,15 @@ relocate
   name and the files, and no export joins. When the snapshot was read at
   the map's own commit, a file that commit holds (asked of --source-root,
   with the commit of --provenance-map) joins `files_at_map_commit`, and its
-  export is marked as build marks one. Prints {"status": "ok",
+  export is marked as build marks one. With --source-root, `declared_now`
+  gains the declaration of each that joins and `declared_then` holds. Prints {"status": "ok",
   "output", "added": N, "names": [...], "in_several_places": N}; with both
   counts 0 nothing changes.
 
 Exit codes: 0 the file was written (or relocate found nothing to add); 2
 an input that cannot be read or parsed, a helper beside this script that
-cannot be loaded (one that only `variants` or `same_declarations` needs
-proves nothing instead), a relocation search that cannot run or fails, or an
+cannot be loaded (one that only `variants`, `same_declarations`,
+`declared_then` or `declared_now` needs proves nothing instead), a relocation search that cannot run or fails, or an
 output that cannot be written ({"status": "error", "error"} on stdout),
 or a usage error (argparse, on stderr).
 """
@@ -375,7 +381,7 @@ import shutil
 import subprocess
 import sys
 import warnings
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from functools import lru_cache
 from pathlib import Path
@@ -1105,7 +1111,7 @@ class _Declarations:
 
     def __init__(self, text: str | None, language: str) -> None:
         self.language = language
-        self.tree: ast.Module | None = None
+        self._doubts: dict[int, str | None] | None = None
         self.rows = (text or "").removeprefix("\ufeff").split("\n")
         self.at: dict[str, list[int]] = {}
         for index, row in enumerate(self.rows):
@@ -1137,33 +1143,116 @@ class _Declarations:
         return {"params": _differ()._typed_params(params, self.language), "return_type": return_type,
                 "async": runner.signature_async(signature, self.language, name)}
 
+    def said(self, name: str) -> dict:
+        """{forms} of a function that is not one plain declaration (read): what each line that declares it says, of the
+        ones at the margin or else of all, [] for a name no line declares. One form also has its `params` and
+        `return_type` when the runner reads them."""
+        runner, at, forms, parts = _runner_rules(), self.at.get(name, []), [], {}
+        for index in [index for index in at if not self.rows[index][:1].isspace()] or at:
+            text, wide = runner._joined_declaration(self.rows, index, self.language)
+            if self.language == "python":
+                text = _header(text)
+            elif self.language in JS_LANGUAGES and STATED_TYPE_RE.match(text):
+                text = runner._split_top(text, "=")[0].strip()
+            params, return_type = runner.signature_parts(text, self.language, name)
+            if params is None:
+                forms.append(runner.cut_line(text, 0, wide))
+                continue
+            parts = {"params": _differ()._typed_params(params, self.language), "return_type": return_type,
+                     "async": runner.signature_async(text, self.language, name)}
+            forms.append(_differ().declared_form(name, parts, self.language))
+        return {"forms": forms, **(parts if len(forms) == 1 else {})}
+
     def doubt(self, name: str) -> dict:
-        """{doubt} for a Python function whose declaration may not tell what a caller passes or gets, by Python's own
-        parser: `decorated`, or `generator` for an `async def` that holds a `yield`, which nobody awaits. `not-parsed`
-        where it reads no function, in a file it cannot read or inside a string: nothing says whether it is decorated.
-        {} for any other."""
-        if self.language != "python":
-            return {}
-        if self.tree is None:
-            try:
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore")  # a string such as '\\d' makes the parser warn on stderr
-                    self.tree = ast.parse("\n".join(self.rows))
-            except (SyntaxError, ValueError, RecursionError, MemoryError):
-                return {"doubt": "not-parsed"}
-        line = self._line(name)
-        for node in ast.walk(self.tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.lineno == line:
-                if node.decorator_list:
-                    return {"doubt": "decorated"}
-                return {"doubt": "generator"} if isinstance(node, ast.AsyncFunctionDef) and any(
-                    isinstance(part, (ast.Yield, ast.YieldFrom)) for part in ast.walk(node)) else {}
-        return {"doubt": "not-parsed"}
+        """{doubt} for a Python or Rust function whose declaration may not tell what a caller passes or gets:
+        `decorated`, by a decorator, a later line at the margin that binds its name again, or a Rust attribute that is
+        not one of RUST_INERT; `generator`, an `async def` that holds a `yield`, which nobody awaits; `not-parsed`
+        where Python's parser reads no function, in a file it cannot read or inside a string: nothing says whether it
+        is decorated. {} for any other."""
+        if self._doubts is None:
+            read = {"python": _python_doubts, "rust": _rust_doubts}.get(self.language)
+            self._doubts = read(self.rows) if read else {}
+        found = self._doubts.get(self._line(name), "not-parsed" if self.language == "python" else None)
+        return {"doubt": found} if found else {}
+
+
+def _parsed(text: str) -> ast.Module | None:
+    """Python's parse of `text`, None when it cannot read it."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # a string such as '\\d' makes the parser warn on stderr
+            return ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+
+
+def _header(text: str) -> str:
+    """A Python declaration, which stands on one line, less the body that stands on it too (`def f(a): return a`)."""
+    tree = _parsed(text)
+    if tree is None or not tree.body or not isinstance(tree.body[0], (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return text
+    return text.encode("utf-8")[:tree.body[0].body[0].col_offset].decode("utf-8").rstrip()
+
+
+def _python_doubts(rows: list[str]) -> dict[int, str | None]:
+    """{line: its doubt} of each `def` of a file, by Python's own parser, from one parse and one walk; {} for a file it
+    cannot read."""
+    tree = _parsed("\n".join(rows))
+    if tree is None:
+        return {}
+    margin, functions, yields = {node.lineno for node in tree.body}, [], []
+    bound: dict[str, int] = {}
+    for node in ast.walk(tree):
+        names: list[str] = []
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            functions.append(node)
+        elif isinstance(node, (ast.Yield, ast.YieldFrom)):
+            yields.append(node.lineno)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            names = [node.id]
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            names = [(alias.asname or alias.name).split(".")[0] for alias in node.names]
+        elif isinstance(node, ast.ClassDef):
+            names = [node.name]
+        for name in names if names and node.lineno in margin else []:
+            bound[name] = max(bound.get(name, 0), node.lineno)
+    yields.sort()
+    doubts: dict[int, str | None] = {}
+    for node in functions:
+        held = bisect_left(yields, node.lineno) < bisect_right(yields, node.end_lineno)
+        doubts[node.lineno] = ("decorated" if node.decorator_list or bound.get(node.name, 0) > node.lineno else
+                               "generator" if held and isinstance(node, ast.AsyncFunctionDef) else None)
+    return doubts
+
+
+# The Rust attributes that change nothing of what a caller passes or gets.
+RUST_INERT = frozenset({"doc", "allow", "warn", "deny", "forbid", "expect", "must_use", "inline", "cold", "deprecated",
+                        "cfg", "track_caller"})
+_RUST_ATTRIBUTE_RE = re.compile(r"#\s*\[\s*([\w:]+)")
+_RUST_STRING_RE = re.compile(r'"(?:\\.|[^"\\])*"')
+
+
+def _rust_doubts(rows: list[str]) -> dict[int, str | None]:
+    """{line: `decorated`} of each `fn` with an attribute above it that is not one of RUST_INERT, such as
+    `#[tokio::main]` or `#[pyfunction]`: a macro may give a parameter itself, or make another function of it."""
+    code_end, doubts, above, depth = _runner_rules()._code_end, {}, set(), 0
+    for line, row in enumerate(rows, start=1):
+        text = _RUST_STRING_RE.sub("", row).strip()
+        if depth > 0 or text.startswith("#["):
+            above.update(_RUST_ATTRIBUTE_RE.findall(text))
+            depth, end = code_end(text, "rust", depth)
+            if depth > 0 or text[:end].rstrip().endswith("]"):
+                continue  # else what it marks stands on its line
+        if text and not text.startswith(("//", "/*", "*")):
+            if above - RUST_INERT and DECLARES_RE["rust"].match(row):
+                doubts[line] = "decorated"
+            above = set()
+    return doubts
 
 
 def _differ():
     """skf-structural-diff.py, for the form it compares a signature in."""
-    return _sibling("skf-structural-diff.py", "signature_form", "legacy_signatures", "_typed_params")
+    return _sibling("skf-structural-diff.py", "signature_form", "legacy_signatures", "declared_form", "_typed_params")
 
 
 def _declared(provenance: dict, pinned: _Pinned, source_root: Path, variants: list[dict], exports: list[dict],
@@ -1172,8 +1261,8 @@ def _declared(provenance: dict, pinned: _Pinned, source_root: Path, variants: li
     and in the source read, {name, file, params, return_type, async, doubt?} by its export's name, for step 3.
     Only the ones that differ, from each other or from what the map or the export says: for any other, the map's
     entry and the export's signature say it. One git cannot read at that commit has `unread` in place of its parts,
-    and one that is not one plain declaration (_Declarations.read) is in neither list. {} when a helper that reads a
-    declaration cannot load: step 3 then compares no signature."""
+    and one that is not one plain declaration (_Declarations.read) what _Declarations.said gives. {} when a helper
+    that reads a declaration cannot load: step 3 then compares no signature."""
     try:
         runner, form = _runner_rules(), _differ().signature_form
         legacy = _differ().legacy_signatures(provenance.get("signature_format"))
@@ -1194,7 +1283,9 @@ def _declared(provenance: dict, pinned: _Pinned, source_root: Path, variants: li
         return today[file]
 
     def row(key: tuple[str, str], parts: dict, read_in: _Declarations | None) -> dict:
-        return {"name": key[0], "file": key[1], **parts, **(read_in.doubt(key[0]) if read_in is not None else {})}
+        """One item: nothing proves what one that is not one plain declaration does, so it has no doubt of its own."""
+        plain = read_in is not None and "forms" not in parts
+        return {"name": key[0], "file": key[1], **parts, **(read_in.doubt(key[0]) if plain else {})}
 
     exported = {(e["name"], e["file"]): e for e in exports if runner._file_language(e["file"]) in DECLARES_RE}
     then_rows, now_rows, gone = [], [], set()
@@ -1205,8 +1296,14 @@ def _declared(provenance: dict, pinned: _Pinned, source_root: Path, variants: li
         then = before.read(name) if before is not None else {"unread": "commit-not-read"}
         if key not in exported:
             gone.add(name)
-        elif now is None:
-            continue
+            then = then or before.said(name)
+        elif now is None or then is None:
+            # one that is not one plain declaration, now or then: its lines are compared, and nothing proves a change
+            now = now or source(file).said(name)
+            if before is not None:
+                then = {**(then or {}), **before.said(name)}
+                if then["forms"] == source(file).said(name)["forms"]:
+                    continue
         elif now == then:
             shown = form(now["params"], now["return_type"], file, legacy)
             said = [form(entry["params"], entry.get("return_type"), file, legacy) for entry in entries]
@@ -1215,12 +1312,12 @@ def _declared(provenance: dict, pinned: _Pinned, source_root: Path, variants: li
                    for params, returned in said) \
                     and form(*parts, file, legacy) == shown:
                 continue
-        if then is not None:
-            then_rows.append(row(key, then, before))
+        then_rows.append(row(key, then, before))
         if now is not None:
             now_rows.append(row(key, now, source(file)))
     for key, export in exported.items():  # where one the map has in another file may have moved to
-        if key[0] in gone and key not in signed and (now := source(key[1]).read(key[0], export["line"])) is not None:
+        if key[0] in gone and key not in signed:
+            now = source(key[1]).read(key[0], export["line"]) or source(key[1]).said(key[0])
             now_rows.append(row(key, now, source(key[1])))
     return {"declared_then": then_rows, "declared_now": now_rows}
 
@@ -1605,12 +1702,15 @@ def relocate(snapshot: dict, diff: dict, runner: dict, at_commit: set[str] = fro
         snapshot["exports"] = _ordered(exports + added)
         snapshot["counts"] = _counts(snapshot["exports"])
         then = {row.get("name") for row in snapshot.get("declared_then") or []}
+        sources: dict[str, _Declarations] = {}
         for export in added if source_root is not None else []:
-            name, language = export["name"], _runner_rules()._file_language(export["file"])
+            name, file, language = export["name"], export["file"], _runner_rules()._file_language(export["file"])
             if name in then and language in DECLARES_RE:
-                source = _Declarations(_runner_rules()._read_text(source_root, export["file"]), language)
-                if (now := source.read(name, export["line"])) is not None:
-                    snapshot["declared_now"].append({"name": name, "file": export["file"], **now, **source.doubt(name)})
+                if file not in sources:
+                    sources[file] = _Declarations(_runner_rules()._read_text(source_root, file), language)
+                plain = sources[file].read(name, export["line"])
+                snapshot["declared_now"].append({"name": name, "file": file, **(
+                    {**plain, **sources[file].doubt(name)} if plain else sources[file].said(name))})
         snapshot["relocations"] = list(snapshot.get("relocations") or []) + [
             {"name": e["name"], "file": e["file"], "line": e["line"]} for e in added]
     return added

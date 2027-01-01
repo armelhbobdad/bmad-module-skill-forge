@@ -3158,11 +3158,15 @@ def _python_parts(signature: str) -> tuple[list[dict] | None, str | None]:
     a = node.args
     positional = a.posonlyargs + a.args
     defaults = [None] * (len(positional) - len(a.defaults)) + list(a.defaults)
-    params = []
+    params, encoded = [], source.encode("utf-8")
 
     def text(value):
         # the source's own text (`"x"`, `0x10`), never ast.unparse's normal form (`'x'`, `16`)
-        return (ast.get_source_segment(source, value) or ast.unparse(value)) if value is not None else None
+        if value is None:
+            return None
+        if value.end_lineno == 1:  # on the first line a place is its offset in the whole, which nothing has to split
+            return encoded[value.col_offset:value.end_col_offset].decode("utf-8")
+        return ast.get_source_segment(source, value) or ast.unparse(value)
 
     for place, (arg, default) in enumerate(zip(positional, defaults), start=1):
         params.append(_param(arg.arg, text(arg.annotation), text(default), default is not None))
