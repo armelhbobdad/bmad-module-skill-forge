@@ -445,7 +445,7 @@ _OTHER_NAMES = {"default": ["createFoo", "fooBar"], "other": ["its"]}
     ([("createFoo", "function")], "nothing", (), ["default"]),
     ([("fooBar", "command")], "`fooBar`", (), ["default"]),
     ([("fooBar", "tool")], "`fooBar`", (), ["default"]),
-    ([("run", "method")], "`run()`", (), ["default"]),
+    ([("createFoo", "method")], "`createFoo()`", (), ["default"]),
     ([("createFoo", "function")], "`createFoo()`", ("createFoo",), ["default"]),
     ([("its", "function")], "`its()`", ("its2",), ["default", "its2"]),
 ], ids=["its-file-s", "the-package-s", "default", "both", "default-and-its-file-s", "a-wrong-name", "no-entry", "not-in-the-text", "a-command", "a-tool",
@@ -463,6 +463,39 @@ def test_a_declared_default_is_present_under_its_import_name(entries, doc, decla
     for none in (None, {}, {"other": ["createFoo"]}):
         assert verify({**inp, "otherNames": none}, doc_text=text)["absent"] == (
             [] if ("default", "function") in entries else sorted({"default", *absent}))
+
+
+@pytest.mark.parametrize("entries, doc, absent", [
+    ([("createFoo", "function")], "`createFoo()`", []), ([("fooBar", "function")], "`fooBar()`", []),
+    ([("default", "function")], "its `default`", []), ([("makeIt", "function")], "`makeIt()`", ["createFoo"]),
+    ([("fooBar", "command")], "`fooBar`", ["createFoo"]), ([("fooBar", "tool")], "`fooBar`", ["createFoo"]),
+    ([("fooBar", "method")], "`fooBar()`", ["createFoo"]), ([], "`fooBar()`, its `default`", ["createFoo"]),
+    ([("fooBar", "function")], "nothing", ["createFoo"]), ([("its", "function")], "`its()`", ["createFoo"]),
+], ids=["its-own", "the-package-s", "default", "a-wrong-name", "a-command", "a-tool", "a-method", "no-entry", "not-in-the-text",
+        "another-export-s"])
+def test_a_default_the_list_holds_as_create_foo_is_present_under_its_other_names(entries, doc, absent):
+    """Create Skill stores `export default function createFoo` as `createFoo`."""
+    inp = {"declaredNames": ["createFoo", "other"], "skillPackagePath": "x", "otherNames": _OTHER_NAMES,
+           "exports": [{"name": "other", "kind": "function"}, *({"name": n, "kind": k} for n, k in entries)]}
+    text = f"`other()` is one. {doc} too.\n"
+    out = verify(inp, doc_text=text)
+    assert (out["absent"], out["verified"], out["declared"], out["inflated"]) == (absent, 2 - len(absent), 2, bool(absent))
+    assert out["present"] == sorted({"createFoo", "other"} - set(absent))
+    main = verify({**inp, "otherNames": None}, doc_text=text)
+    assert main["absent"] == ([] if ("createFoo", "function") in entries else ["createFoo"])
+
+
+@pytest.mark.parametrize("declared, documented, absent", [
+    # one name is left for two entries of the list: it is that of the `default`, and without one, of none
+    (["default", "createFoo"], "fooBar", ["createFoo"]), (["createFoo", "fooBar"], "fooBar", ["createFoo"]),
+    (["createFoo", "fooBar"], "default", ["createFoo", "fooBar"]),
+    (["default", "createFoo", "fooBar"], "fooBar", ["createFoo", "default"])],
+    ids=["its-default", "no-default", "no-default-in-the-list", "all"])
+def test_two_declared_names_of_one_default_count_once(declared, documented, absent):
+    inp = {"declaredNames": declared, "skillPackagePath": "x", "otherNames": _OTHER_NAMES,
+           "exports": [{"name": documented, "kind": "function"}]}
+    out = verify(inp, doc_text=f"`{documented}()` only\n")
+    assert (out["absent"], out["verified"]) == (absent, len(declared) - len(absent))
 
 
 def test_a_default_nobody_declares_is_not_added():
@@ -491,6 +524,10 @@ def test_cli_surface_gives_the_other_names(tmp_path):
     # one that says nothing stops no run
     for content in (None, "", "no json", "[]", '{"extraction": null}', '{"extraction": {"otherNames": []}}'):
         assert absent(content) == ["default"], content
+    # nor does a value that is no list, or an item that is no name
+    for value, left in ((5, ["default"]), (True, ["default"]), ("createFoo", ["default"]), ({"createFoo": 1}, ["default"]),
+                        ([["createFoo"], {"a": 1}, None], ["default"]), ([["x"], "createFoo"], [])):
+        assert absent(json.dumps({"extraction": {"otherNames": {"default": value}}})) == left, value
 
 
 def test_json_other_names_that_is_no_object_is_invalid():

@@ -226,7 +226,7 @@ def test_ceiling_holds_inside_an_enclosing_repository(tmp_path: Path) -> None:
 def test_cpu_growth_tells_one_pass_from_a_pass_for_each_part(cpu_growth) -> None:
     """The limit its callers use, 24, lies between the two, also for calls far shorter than a tick of the clock."""
     assert cpu_growth(lambda n: sum(range(n)), 500, 4_000) < 24
-    assert cpu_growth(lambda n: [sum(range(n)) for _ in range(n // 10)], 500, 4_000) > 24
+    assert cpu_growth(lambda n: [sum(range(n)) for _ in range(n // 10)], 500, 4_000, limit=1_000) > 24
 
 
 @pytest.fixture
@@ -268,13 +268,25 @@ def test_a_slow_window_does_not_hide_a_pass_for_each_part(measured, slow) -> Non
     assert measured(A_PASS_FOR_EACH_PART, slow)[0] >= 64
 
 
+def test_a_machine_slow_for_20_s_does_not_fail_work_of_one_pass(monkeypatch, cpu_growth) -> None:
+    """Slow from the end of the first small window on: that one stays the least, and nine rounds saw no fast large one."""
+    now = [0.0]
+
+    def call(size):
+        now[0] += size * (4 if 0.1 < now[0] < 20 else 1)
+
+    monkeypatch.setattr(time, "process_time", lambda: now[0])
+    assert cpu_growth(call, 1 / 64, 1 / 8) == 8
+    assert 20 < now[0] < 21
+
+
 @pytest.mark.parametrize("large, limit, rounds", [
     (ONE_PASS, 24, 3),
-    (ONE_PASS, 5, 9),
-    (3.0, 24, 9),
+    (ONE_PASS, 5, 27),
+    (3.0, 24, 10),
     (A_PASS_FOR_EACH_PART, 24, 4),
     (600.0, 24, 1),
-], ids=["under-the-limit", "over-a-limit-of-its-own", "at-the-limit", "30-s-used", "a-fault-of-minutes"])
+], ids=["under-the-limit", "over-a-limit-of-its-own", "at-the-limit", "a-fault", "a-fault-of-minutes"])
 def test_cpu_growth_measures_again_only_at_or_over_the_limit(measured, large, limit, rounds) -> None:
     growth, calls = measured(large, limit=limit)
     assert growth == large * 8

@@ -225,7 +225,7 @@ When categories are skipped, their combined weight is redistributed proportional
 
 ### A library's default export
 
-Whoever imports a default export gives it a name. At the Forge tier and above, with the source on disk, Export Coverage therefore counts it as documented under any of three: `default`, the name its file gives it (`createFoo` for `export default function createFoo`), or the package's own name in camel case (`fooBar` for `foo-bar`). A documented command of such a name does not count as the default export. At the Quick tier, or without the source, only the name the surface lists counts.
+Whoever imports a default export gives it a name. At the Forge tier and above, with the source on disk, Export Coverage therefore counts it as documented under any of three: `default`, the name its file gives it (`createFoo` for `export default function createFoo`), or the package's own name in camel case (`fooBar` for `foo-bar`). In an ES module library, a documented command of such a name does not count as the default export. At the Quick tier, or without the source, only the name the surface lists counts.
 
 ### Names that are not the library's
 
