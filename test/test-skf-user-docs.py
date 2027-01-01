@@ -1372,6 +1372,8 @@ def test_quick_skill_walkthrough_names_the_registry_lookup():
                   "(a language hint asks only that language's registry)", "When more than one registry answers and at least one gives a GitHub repository, an "
                   "interactive run lists every candidate",
                   "keeps the first registry's pick (npm, then PyPI, then crates.io)", "an `also_found_in` warning",
+                  "A registry that cannot be read may hold the name for another project, so an interactive run tells you which one it "
+                  "was, and a headless run stops when it comes before the pick or when none gave one.",
                   "For a Go module path such as `go.uber.org/zap`, he asks the path's own host and takes a GitHub repository only "
                   "when that host names it."):
         assert token in step, token
