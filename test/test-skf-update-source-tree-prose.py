@@ -3535,7 +3535,7 @@ def test_a_public_api_update_maps_and_documents_only_its_public_surface(tmp_path
                   "prints `marked_not_public`, the count of `public: false`", "In degraded mode the mark is not used"):
         assert token in four, token
     # merge, exports[] and apply keep and re-add the same names, and only a normal-mode update uses the mark
-    held = ("unless the provenance map holds the export (by name at its `old_path` for a MOVED file) or the old name "
+    held = ("unless the provenance map holds the export (by name, or under its module path, at its `old_path` for a MOVED file) or the old name "
             "it renames, or this update removes an entry of its name (a `DELETED_EXPORT`, a DELETED file's entry)")
     priority5 = _slice(_read(MERGE), "**Priority 5", "**Priority 6")
     for token in ("**A `public-api` skill's public surface (normal mode only):**",

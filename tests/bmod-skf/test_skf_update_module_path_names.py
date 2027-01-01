@@ -54,18 +54,19 @@ def _param(name: str, kind: str | None = None) -> dict:
     return {"name": name, "type": kind, "default": None, "optional": False}
 
 
-def _update(entries: list, exports: list, tier: str = "Forge") -> tuple[dict, dict, dict, dict]:
+def _update(entries: list, exports: list, tier: str = "Forge", *, moved: str | None = None) -> tuple[dict, dict, dict, dict]:
     """(rename-candidates' output, the manifest, the new map, apply's summary) of an update that read `exports` in
-    the files the map's entries and the exports name."""
+    the files the map's entries and the exports name, or found `TEXT` gone and the file `moved` new."""
     old = {"provenance_version": "2.0", "signature_format": 2, "skill_name": "lib", "skill_type": "single",
            "entries": entries}
     before, extraction = copy.deepcopy(old), {"exports": exports}
     files = sorted({record["source_file"] for record in (*entries, *exports)})
-    diff = diffs.diff_inventories(entries, exports, files=files, signature_format=2)
-    found = manifests.rename_candidates({"category_a": {"modified": files}}, diff, old, extraction, None, tier)
+    changed = {"category_a": {"deleted": [TEXT], "added": [moved]} if moved else {"modified": files}}
+    diff = diffs.diff_inventories(entries, exports, files=[] if moved else files, signature_format=2)
+    found = manifests.rename_candidates(changed, diff, old, extraction, None, tier)
     payload = {"category_c": found["category_c"]}
     manifest = manifests.build_manifest(manifests.assemble(
-        payload, category_a_doc={"category_a": {"modified": files}}, diff=diff))
+        payload, category_a_doc=changed, diff=diff))
     records, _ = manifests.build_records(extraction, None, files, [])
     new, summary = manifests.apply_update(
         update_type="incremental", provenance=old, skill_name="lib", manifest=manifest, categories=payload,
@@ -374,6 +375,85 @@ def test_nothing_looser_is_paired_in_a_moved_file(case: str, same: bool) -> None
     new, _summary = _file_moved(entries, today, same=same)
     assert [e.get("note") for e in sorted(new["entries"], key=lambda e: (e["export_name"] != "text", e["source_line"]))] \
         == notes
+
+
+def _numbered(count: int, dotted: int, at: str = TEXT, plus: int = 0) -> tuple[list, list]:
+    """(the map's entries, today's exports in `at`, each `plus` lines on) of f1, f2 and so on, each with a signature of
+    its own and a note; the map names the last `dotted` of them with the module path."""
+    numbers = range(1, count + 1)
+    return ([_entry(f"ops.text.f{n}" if n > count - dotted else f"f{n}", n, params=[f"a{n}: int"], note=f"n{n}")
+             for n in numbers],
+            [_read(f"f{n}", n + plus, path=at, params=[_param(f"a{n}", "int")]) for n in numbers])
+
+
+@pytest.mark.parametrize("tier", ["Quick", "Forge"])
+@pytest.mark.parametrize(("count", "dotted", "to"), [
+    (9, 1, "pkg/ops/cut.py"), (9, 2, "pkg/ops/cut.py"), (9, 9, "pkg/ops/cut.py"), (5, 4, "pkg/ops/text/__init__.py")])
+def test_a_moved_file_with_one_line_more_is_the_same_file(count: int, dotted: int, to: str, tier: str) -> None:
+    """Through the whole chain: the two files pair as they do for a map of plain names, and every note stays."""
+    entries, today = _numbered(count, dotted, to, plus=1)
+    found, manifest, new, summary = _update(entries, today, tier, moved=to)
+    assert found["category_c"]["renamed_files"] == [{"old_path": TEXT, "new_path": to}]
+    assert (found["evidence"]["files"][0]["similarity"], found["unpaired"]["deleted_files"]) == (1.0, [])
+    counts = manifest["counts"]
+    assert (counts["files_moved"], counts["files_deleted"], counts["files_added"]) == (1, 0, 0)
+    assert {(e["export_name"], e["source_file"], e["source_line"], e.get("note")) for e in new["entries"]} == {
+        (f"f{n}", to, n + 1, f"n{n}") for n in range(1, count + 1)}
+    assert summary["warnings"] == []
+
+
+FOUR = _numbered(4, 0)[0]
+TWO_FILES = {  # the map's entries of the deleted file, and the names the added one holds
+    "a-larger-file-that-holds-them-all": (_numbered(4, 4)[0], [f"f{n}" for n in range(1, 10)]),
+    "two-names-in-common": (_numbered(6, 6)[0], ["f1", "f2", "other", "more", "again", "last"]),
+    "an-entry-that-has-the-plain-name": ([*FOUR, _entry("ops.text.f4", 9, params=["a4: int"])], ["f1", "f2", "f3", "f4"]),
+    "two-entries-that-reach-it": ([*FOUR[:3], _entry("ops.text.f4", 4, params=["a4: int"]),
+                                   _entry("text.f4", 9, params=["a4: int"])], ["f1", "f2", "f3", "f4"]),
+    "two-forms-held": ([*FOUR, _entry("ops.text.f5", 5, params=["a5: int"])],
+                       ["f1", "f2", "f3", "f4", "text.f5", "f5"]),
+    "a-path-of-another-file": (_numbered(3, 0)[0] + [_entry(f"ops.cut.f{n}", n, params=[f"a{n}: int"]) for n in (4, 5)],
+                               ["f1", "f2", "f3", "f4", "f5"]),
+}
+
+
+@pytest.mark.parametrize("tier", ["Quick", "Forge"])
+@pytest.mark.parametrize("case", sorted(TWO_FILES))
+def test_two_files_with_too_little_in_common_stay_apart(case: str, tier: str) -> None:
+    entries, names = TWO_FILES[case]
+    today = [_read(name, 7, path="pkg/ops/cut.py", params=[_param(f"a{name[-1]}", "int")]) for name in names]
+    if case != "two-names-in-common" and tier == "Quick":  # 4 of 5 names are enough there, so one more that is new
+        today.append(_read("one_more", 90, path="pkg/ops/cut.py"))
+    found, _manifest, new, _summary = _update(entries, today, tier, moved="pkg/ops/cut.py")
+    assert (found["category_c"]["renamed_files"], found["unpaired"]["deleted_files"]) == ([], [TEXT])
+    assert not any(e.get("note") for e in new["entries"])
+
+
+@pytest.mark.parametrize(("source", "params", "after"), [
+    ("T1-low", None, "T1-low"), ("T2", None, "T2"), ("T1", None, "T1"), (None, None, "T1-low"),
+    ("T1-low", [_param("sep", "str")], "T1")])
+@pytest.mark.parametrize("same", [True, False], ids=["same-content", "changed-content"])
+def test_a_signature_no_record_reads_keeps_its_source_in_a_moved_file(
+        source: str | None, params: list | None, after: str, same: bool) -> None:
+    """The plain entry beside it is written as before this rule."""
+    entry = {**_entry("ops.text.Splitter", 10, "class", params=["sep: str"]), "signature_source": source}
+    plain = {**_entry("Cutter", 20, "class", params=["sep: str"]), "signature_source": "T2"}
+    today = [_read("Splitter", 10, "class", params=params), _read("Cutter", 20, "class")]
+    new, _summary = _file_moved([entry, plain], today, same=same)
+    held = {e["export_name"]: (e["params"], e["signature_source"]) for e in new["entries"]}
+    assert held == {"Splitter": (params or ["sep: str"], after), "Cutter": (["sep: str"], "T1")}
+
+
+def test_a_file_is_read_once_for_all_its_names(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / TEXT).parent.mkdir(parents=True)
+    (tmp_path / TEXT).write_text("".join(f"def f{n}(a{n}: int): ...\n" for n in range(1, 10)), encoding="utf-8")
+    entries, today = _numbered(9, 9)
+    verifier, made = manifests._verifier(), []
+    real = verifier.SourceCache
+    monkeypatch.setattr(verifier, "SourceCache", lambda: made.append(1) or real())
+    diff = diffs.diff_inventories(entries, today, files=[TEXT], signature_format=2)
+    found = manifests.rename_candidates({"category_a": {"modified": [TEXT]}}, diff, {"entries": entries},
+                                        {"exports": today}, None, "Forge", source_root=tmp_path)
+    assert (len(_paired(found)), len(made)) == (9, 1)
 
 
 def test_in_the_same_content_another_line_is_another_declaration() -> None:

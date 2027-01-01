@@ -262,7 +262,9 @@ Rename candidates (update-skill detect-changes Category C):
                         return_type, a parameter list or a return type
                         given) and the names differ
   A deleted file's exports come from the provenance map, an added file's
-  from --extraction and --export-details. When the map has no
+  from --extraction and --export-details. Between two files, an entry the
+  map names with its module path counts under the plain name the added file
+  holds, when no other entry of the file has or reaches it. When the map has no
   signature_format of 2 or more (one written before it), both sides'
   signatures compare in the older shape skf-structural-diff.py gives them
   (no bare `/` or `*` parameter, no one-line body in a return type), as
@@ -281,9 +283,9 @@ Rename candidates (update-skill detect-changes Category C):
   nothing looser does. No such pair is made when two entries of the file
   reach the plain name (an entry that has it included), for a module or a
   member of a class or object (`Foo.bar`), or when the word before the
-  plain name is another export of the file, or a name the file declares at
-  its top level under --source-root, exported or not, unless it is a Python
-  function, which owns nothing. A member is known by that word or by its
+  plain name is another export of the file, or a name that it declares
+  itself (in Python, JavaScript or TypeScript, under --source-root) at its
+  top level, other than a Python function. A member is known by that word or by its
   export_type alone: one typed `function` of an object no line names (an
   `export default {`) pairs. The structural diff pairs first: a plain name
   another file's entry had, gone from there, is a move of that export.
@@ -378,7 +380,8 @@ Apply (update-skill write.md §3):
 
   Public-api skills (incremental only): a NEW_EXPORT or MODIFIED_EXPORT
   the map does not hold, an ADDED file's record and a MOVED file's record
-  whose name no old entry carries become entries only when on the public
+  that no entry has at its old_path, by name or under its module path,
+  become entries only when on the public
   surface: the record's `public` mark (see "Records"), else, for a record
   --reextract-records does not mark, the same rule over --extraction (its
   scope.type). A name whose entry this run removes (a DELETED_EXPORT, a
@@ -1128,6 +1131,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
@@ -1786,12 +1790,10 @@ def _best_pairs(candidates: list[tuple]) -> list[tuple]:
 _MEMBER_TYPE_RE = re.compile(r"method|property|accessor|getter|setter|field|attribute|member|constructor")
 
 
-def _holds_members(source_root: Path | None, file: str, name: str) -> bool:
+def _holds_members(source_root: Path | None, file: str, name: str, cache) -> bool:
     """True when `file` declares `name` at its top level as anything but a Python function: the class or the object a
     default export names, say, which the recipe runner does not report under that name."""
-    verifier = _verifier()
-    cache = verifier.SourceCache()
-    line = verifier.declared_line(file, name, source_root, cache=cache, module_fallback=False) if source_root else None
+    line = _verifier().declared_line(file, name, source_root, cache=cache, module_fallback=False) if source_root else None
     return line is not None and not re.match(
         r"(?:async\s+)?def\s", cache.lines(source_root.joinpath(*file.split("/")))[line - 1])
 
@@ -1820,7 +1822,7 @@ def _module_path_pairs(removed: list[dict], added: list[dict], provenance: dict,
         if name and path and kind(entry) not in verifier.NO_DEFINITION_EXPORT_TYPES:
             for form in set(verifier.unprefixed(name, path)):
                 reached[(form, path)] = reached.get((form, path), 0) + 1
-    pairs = []
+    pairs, cache = [], verifier.SourceCache()
     for old in dotted:
         name, path = old["_key"]
         plain = [form for form in verifier.unprefixed(name, path)[1:] if (form, path) in fresh]
@@ -1832,10 +1834,19 @@ def _module_path_pairs(removed: list[dict], added: list[dict], provenance: dict,
         owns_nothing = verifier.NO_DEFINITION_EXPORT_TYPES | (
             {"function"} if Path(path).suffix in verifier.PYTHON_EXTENSIONS else set())
         if owner != plain[0] and (kind(today) not in owns_nothing if today is not None else
-                                  (owner, path) in reached or _holds_members(source_root, moved_to or path, owner)):
+                                  (owner, path) in reached or _holds_members(source_root, moved_to or path, owner, cache)):
             continue
         pairs.append((old, fresh[(plain[0], path)]))
     return pairs
+
+
+def _under_plain_names(entries: dict[str, dict], forms: dict[str, list[str]], today: dict[str, dict]) -> dict[str, dict]:
+    """A deleted file's entries by name, each under the one of its names (`forms`, the verifier's `unprefixed`) that
+    an added file holds, when no other entry has or reaches that one; any other entry under its own."""
+    held = {name: [form for form in forms[name] if form in today] for name in entries}
+    reached = Counter(form for names in held.values() for form in names)
+    return {held[name][0] if len(held[name]) == 1 and reached[held[name][0]] == 1 else name: entry
+            for name, entry in entries.items()}
 
 
 def _module_path_renames(pairs: list[tuple[dict, dict]], provenance: dict) -> list[dict]:
@@ -1886,11 +1897,13 @@ def rename_candidates(category_a_doc: dict, diff: dict | None, provenance: dict,
 
     file_candidates = []
     for old in deleted:
-        old_exports = old_by_file.get(old, {})
+        entries = old_by_file.get(old, {})
+        forms = {name: _verifier().unprefixed(name, old) for name in entries} if any("." in n for n in entries) else None
         for new in added:
             new_exports = new_by_file.get(new, {})
-            if not old_exports or not new_exports:
+            if not entries or not new_exports:
                 continue
+            old_exports = _under_plain_names(entries, forms, new_exports) if forms else entries
             if forge:
                 matched = sum(1 for name, e in old_exports.items()
                               if name in new_exports
@@ -2425,6 +2438,8 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
                     record = _unsigned(record)  # the by-eye signature stays, as SKILL.md's does
                 elif carried:
                     carried = _as_extracted(carried)
+                    if name in pairs.values():
+                        record = {**record, "signature_source": _signature_source(carried, record)}
                 entry = _rewrite(carried, _without_none(record, keep=("ast_node_type",)),
                                  fresh.async_drop(name, key_path)) if carried \
                     else _new_entry(record, pmap.library_for(key_path, name, old=old))
