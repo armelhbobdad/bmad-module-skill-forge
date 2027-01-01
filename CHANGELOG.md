@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file. The format 
 
 ## [Unreleased]
 
+## [14.6.6](https://github.com/armelhbobdad/bmad-module-skill-forge/compare/v14.6.5...v14.6.6) (2027-01-01)
+
+### Fixed
+
+- **skf-quick-skill, skf-create-skill, skf-update-skill, skf-create-stack-skill, skf-export-skill:** The security checks read the lines between the BEGIN and END markers of a private key better. A name and a value of another secret on a line there, such as `# PASSWORD=...` or `"secret=..."`, passed for a part of the key, and only the key was named. It is now a finding of its own. A very long value can still pass for a part of the key. No finding on a line between the two markers shows that line any more, whichever rule reports it, since a part of the key can stand on it: it gives the file, the line and what was found there. And a private key whose lines are split by invisible characters is now named as a private key. **What moves:** `security_result` goes from `pass` to `warn` for a skill that holds such a split key, when the character is one the checks do not report by itself. For every other skill with such lines it was and stays `warn`, and only the count of findings can change (`validation_issues.security`, the `security_rescan` warnings of Export Skill). No run stops for it and no score changes. You have nothing to do; if a finding names a real key or secret, take it out of the skill and replace it at its provider. ([#1547](https://github.com/armelhbobdad/bmad-module-skill-forge/pull/1547))
+- **skf-test-skill:** At the Forge tier and above, with the source on disk, Test Skill now counts a library's default export as documented when the skill calls it by its import name. For `export default function createFoo`, a skill that documented `createFoo` was told that `default` is missing and that `createFoo` is stale, and a skill of a library that exports nothing else failed with an Export Coverage of 0%. The default now counts under `default`, under the name its file gives it, or under the package's own name in camel case (`fooBar` for `foo-bar`), as it already did for a CommonJS package. The check of a stored export count reads these names too. This holds for JavaScript and TypeScript libraries; no score falls. You have nothing to do: test such a skill again and its score can rise. ([#1548](https://github.com/armelhbobdad/bmad-module-skill-forge/pull/1548))
+
 ## [14.6.5](https://github.com/armelhbobdad/bmad-module-skill-forge/compare/v14.6.4...v14.6.5) (2027-01-01)
 
 ### Fixed
