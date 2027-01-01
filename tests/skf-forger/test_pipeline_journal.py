@@ -2038,6 +2038,32 @@ def test_a_gate_that_cannot_load_records_nothing(chain, monkeypatch, tmp_path):
     assert chain.envelope("QS", envelope("QS"))["recorded"]["status"] == "completed"
 
 
+BROKEN = {"empty": "", "cut-off": "def (", "raises": "raise RuntimeError('half an install')"}
+
+
+@pytest.mark.parametrize("severity", ["CLEAN", "MINOR"])
+@pytest.mark.parametrize("how", BROKEN)
+@pytest.mark.parametrize("name", ["pipeline-gate.py", "forge-status.py"])
+def test_a_broken_gate_stops_the_chain_in_one_line(chain, monkeypatch, tmp_path, name, how, severity):
+    """After AS, `maintain` ended in a traceback. A forge-status.py Python cannot parse still costs its look-ups alone."""
+    scripts = tmp_path / "scripts"
+    shutil.copytree(SCRIPT.parent, scripts, ignore=shutil.ignore_patterns("__pycache__"))
+    (scripts / name).write_text(BROKEN[how], encoding="utf-8")
+    monkeypatch.setattr(mod, "GATE", scripts / "pipeline-gate.py")
+    chain.start("maintain hono")
+    before = chain.journal.read_bytes()
+    goes_on = (name, how) == ("forge-status.py", "cut-off")
+    out = chain.envelope("AS", envelope("AS", skill_name="hono", drift_score=severity, next_workflow=None),
+                         "--forge-data-folder", chain.forge, "--skills-output-folder", chain.skills,
+                         "--sidecar", chain.sidecar, rc=0 if goes_on else 1)
+    if goes_on:
+        assert out["recorded"]["status"] == "completed"
+        return
+    assert (out["status"], out["error"], out["retry"]) == ("error", "gate-missing", False)
+    assert name in out["message"] and str(scripts) in out["message"] and "\n" not in out["message"]
+    assert chain.journal.read_bytes() == before
+
+
 def test_the_journal_loads_the_gate_only_when_a_step_needs_it():
     """forge-status.py imports the journal: the gate loads in `step --envelope` for a gated code, and before a US to
     say whether its skill is a stack, never at import (a gate gone missing breaks no import and no other step, above)."""

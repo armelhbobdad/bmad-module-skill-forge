@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-forger
+# prs: [<pull request number>]
+summary: |
+  A pipeline that stopped for a stack skill went on, when you resumed it, after any change of the stack's `metadata.json`: an edit, an older version made active again, or a file that is no JSON counted as the new build it had asked for. It now goes on only when the `generation_date` in that file is later than the one it stopped on, and refuses with `not-built-again` until then. A file without a date still counts as a new build. To go on with the stack as it is, start a new chain, as the message says.

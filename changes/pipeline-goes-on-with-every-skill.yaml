@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-forger
+# prs: [<pull request number>]
+summary: |
+  A pipeline that made several skills from several briefs, as `AN[<path>] CS TS EX` can, went on with one of them alone after a failed test or a resume: the others were neither tested nor exported, and nothing said so. The repair it offered could be for a skill whose test had passed. Such a pipeline now tests each skill in a `TS` step of its own, one after the other, and `EX` exports them all, after a repair or a resume too. **What now stops:** it ends at the first skill that fails its test, also where it went on before because a later skill passed. The offer repairs that skill and names the tests left, such as `US a --from-test-report, then TS[a] TS[b] EX`. A `TS` with a bracket, and a pipeline that made one skill, are as before. You have nothing to do.
