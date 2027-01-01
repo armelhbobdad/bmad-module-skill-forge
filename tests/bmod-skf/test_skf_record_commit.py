@@ -645,7 +645,7 @@ class TestFilesWithoutCode:
         def no_code(rel, made_from):
             return classifier.holds_no_code(rel, {classifier._kind(path) for path in made_from})
 
-        assert all(no_code(rel, {"a.py"}) for rel in [*self.KINDS, "go.mod", "Notice", "a/CHANGELOG", "x.JSON"])
+        assert all(no_code(rel, {"a.py"}) for rel in [*self.KINDS, "go.mod", "Notice", "a/CHANGELOG", "x.JSON", "..keep"])
         # code, a build script, a kind the list does not know, a module that only looks like go.mod, and a name that
         # ends in a dot, whose suffix is "." from Python 3.14 on
         assert not any(no_code(rel, {"a.py"}) for rel in (
