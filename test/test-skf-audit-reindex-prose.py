@@ -483,6 +483,7 @@ def test_the_runner_call_starts_from_a_removed_json() -> None:
     assert call.startswith("uv run {extractPublicApiHelper} --mode full --source-root \"{source_root}\"")
     assert "--head-cap 0" in call and call.endswith('-o "{auditDataFolder}/extraction.json"')
     assert '--files-from "{auditDataFolder}/scan-files.json"' in call
+    assert '[--default-brief "{forge_data_folder}/{skill_name}/skill-brief.yaml"]' in call
     # #702: the scope type only, for a public-api skill; never the brief, whose globs would drop scan-list files
     assert " [--scope-type public-api] " in call and "--brief" not in call
     flow = _flow(section)

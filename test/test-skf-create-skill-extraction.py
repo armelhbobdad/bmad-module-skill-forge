@@ -605,7 +605,8 @@ def test_step_3d_writes_the_runner_json_step_3_seeds_from() -> None:
     assert call.endswith('-o "{extraction_json}"') and "--recipe-set component-library" in call, call
     _parses(RUNNER_MOD._build_parser(), _fill(call, {
         "extractPublicApiHelper": "runner.py", "source_root": "src", "scan_list": "files.txt", "tier": "Forge",
-        "extraction_json": "out.json"}))
+        "brief_file": "brief.yaml", "extraction_json": "out.json"}))
+    assert '--files-from "{scan_list}" --default-brief "{brief_file}"' in call
     text = _read(COMPONENT)
     assert "{component_scan}/extraction.json" not in text
     assert "Phase 4's runner JSON at `{extraction_json}`" in _slice(text, "## Rules", "## MANDATORY SEQUENCE")
@@ -1633,7 +1634,7 @@ def test_the_component_runner_json_seeds_the_inventory(tmp_path: Path) -> None:
     _rm(_call(phase_4, "rm -f "), {"extraction_json": out})
     words = _fill(_call(phase_4, RUNNER_CALL), {
         "extractPublicApiHelper": "runner.py", "source_root": root.as_posix(), "scan_list": scan_list.as_posix(),
-        "tier": "Forge", "extraction_json": out})
+        "brief_file": (tmp_path / "brief.yaml").as_posix(), "tier": "Forge", "extraction_json": out})
     result = _run(words, RUNNER, tmp_path)
     assert result.returncode == 0, result.stderr
     runner = json.loads(Path(out).read_text(encoding="utf-8"))
