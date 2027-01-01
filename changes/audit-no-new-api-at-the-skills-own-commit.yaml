@@ -1,4 +1,0 @@
-type: fixed
-scope: skf-audit-skill
-summary: |
-  An audit of the very commit a skill was built from no longer lists anything under **Out-of-Scope New Public API**. That table names public API in files the skill does not cover, and nothing in an unchanged source is new; Update Skill then asked about each of its files. The drift report now names these exports in the note **Not recorded by the skill**, with no grade. An audit of any other commit lists them as before. This holds for every language, and there is nothing to do.

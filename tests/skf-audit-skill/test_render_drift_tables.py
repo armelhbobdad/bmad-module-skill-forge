@@ -372,6 +372,23 @@ def test_exports_the_skill_never_recorded_are_a_note_not_added_rows(tmp_path):
     assert "old10" not in out and "**Off the public surface:**" not in out
 
 
+def test_exports_found_through_a_listed_default_have_a_note_of_their_own(tmp_path):
+    """Beside the note of those the map's own commit held, whose sentence would not be true of them."""
+    exports = [_export("keep", "pkg/a.js", 1), _export("old", "pkg/a.js", 3, exported_at_commit=True),
+               _export("default", "pkg/c.js", 2, listed_default=True), _export("make", "pkg/c.js", 1, listed_default=True)]
+    out = render.render_structural(_diff(tmp_path, [_entry("keep", "pkg/a.js", 1)], exports,
+                                         snapshot={"files_at_map_commit": ["pkg/a.js"]}))
+    assert ("was in the source already at the commit the skill was built from (`not_recorded[]` in the saved diff), so it is "
+            "not reported as added and is excluded from Total Drift Items: `old` (`pkg/a.js`).") in out
+    assert ("**Not recorded by the skill:** 2 exports the provenance map does not hold were found through the default export "
+            "a JavaScript file names in an export list, which earlier versions of Skill Forge did not read "
+            "(`not_recorded[]` in the saved diff), so they are not reported as added and are excluded from Total Drift "
+            "Items: `default` (`pkg/c.js`), `make` (`pkg/c.js`).") in out
+    assert out.count("**Not recorded by the skill:**") == 2 and "| **Total Drift Items** | 0 |" in out
+    out = render.render_structural(_diff(tmp_path, [_entry("keep", "pkg/a.js", 1)], [exports[0], exports[2]]))
+    assert out.count("**Not recorded by the skill:**") == 1 and " 1 export the provenance map does not hold was found " in out
+
+
 def test_one_export_the_skill_never_recorded_reads_in_the_singular(tmp_path):
     exports = [_export("keep", "pkg/a.py", 1), _export("old", "pkg/a.py", 3, exported_at_commit=True)]
     out = render.render_structural(_diff(tmp_path, [_entry("keep", "pkg/a.py", 1)], exports,
@@ -958,21 +975,6 @@ def test_outside_scope_skips_what_names_no_file_or_export():
         {"names": ["B"]}, "src/c.ts", {"path": "src/d.ts", "names": ["D", ""], "entries": [None, "d.ts"]}]}
     assert _rows(render.render_outside_scope(snapshot)) == [
         "| `src/a.ts` | exports `A` |", "| `src/d.ts` | exports `D` through `d.ts` |"]
-
-
-def test_outside_scope_has_no_row_for_what_the_map_s_commit_held(tmp_path):
-    """Update Skill asks about each row, and nothing in the commit a skill was built from is new: the note names it."""
-    snapshot = _snapshot(tmp_path, OUTSIDE)
-    snapshot["outside_scope"][1]["at_map_commit"] = True
-    assert _rows(render.render_outside_scope(snapshot)) == ["| `src/b.ts` | exports `Beta` through `beta.ts` |"]
-    snapshot["outside_scope"][0]["at_map_commit"] = True
-    assert render.render_outside_scope(snapshot) == ""
-    out = render.render_structural(_diff(tmp_path, [_entry("keep", "a.ts", 1)], [_export("keep", "a.ts", 1)], snapshot={
-        "files_at_map_commit": ["a.ts"], "outside_scope": snapshot["outside_scope"]}))
-    assert ("**Not recorded by the skill:** 3 exports the provenance map does not hold were in the source already at the "
-            "commit the skill was built from") in out
-    assert "Total Drift Items: `Beta` (`src/b.ts`), `Alpha` (`src/new/z.ts`), `Zed` (`src/new/z.ts`)." in out
-    assert "| **Total Drift Items** | 0 |" in out
 
 
 @pytest.mark.parametrize("outside,tier", [([], "Forge"), (None, "Quick")], ids=["nothing-outside", "quick-tier"])

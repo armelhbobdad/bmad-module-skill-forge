@@ -90,6 +90,16 @@ build
   null; only --scope-type public-api loads skf-extraction-inventory.py,
   from beside this script.
 
+  A default no earlier release read. The runner marks `listed_default` the
+  public name it gives the default export a .js file names in an export
+  list (`export { f as default }`). Each export the snapshot holds only
+  through it carries `listed_default: true`: its own record, one read by
+  eye for a gap it gave and, with --scope-type public-api, one that is
+  public through it alone (f's own, say). That the map lacks such an export
+  says nothing of the source, so step 3's diff lists it under
+  `not_recorded[]`, not `added[]`; one the map holds is compared as any
+  other. It makes no row of `outside_scope` either.
+
   Bookkeeping variants (with --provenance-map). An older map can hold one
   export twice, the second time under a variant of its name that no source
   declares: `X_def`, `X_exact` or `a11y_X` (the verifier's `fold_base`).
@@ -159,8 +169,6 @@ build
   link, a generated file or one git was told not to look at, is not listed.
   An entry of `extraction_gaps` or `unchecked` in such a file carries
   `at_map_commit: true`, since step 3 does not report it removed either.
-  So does an `outside_scope` entry whose file that commit holds: it is no
-  new API, and step 3's diff lists its names under `not_recorded[]`.
   At any other commit none of these is written. That a file declared a name
   at the map's commit does not say the name was public then: another file
   can make it so later.
@@ -216,13 +224,13 @@ build
       "truncated": bool,               # a recipe hit the runner's head cap
       "cap_hits": ["<recipe id>", ...],
       "outside_scope": [{"path": "<file>", "names": [...],
-                         "entries": [...], "at_map_commit"?}, ...],
+                         "entries": [...]}, ...],
       "counts": {"exports": N, "by_type": {"<type>": N, ...},
                  "t1": N, "t1_low": N},
       "exports": [{"name", "type", "signature", "file", "line",
                    "confidence", "extraction_method", "ast_node_type",
                    "declared"?, "source_library"?, "public"?,
-                   "exported_at_commit"?}, ...],
+                   "exported_at_commit"?, "listed_default"?}, ...],
       "public_surface": {"problem": "<why no surface was read>" | null,
                          "marked_not_public": N} | null,
       "relocations": [{"name", "file", "line"}, ...],   # relocate's
@@ -283,8 +291,7 @@ build
   `outside_scope` groups the runner's `entry_point_diff.outside_scope` by
   the file that defines each name: public API a package entry point exports
   from a file the skill does not cover, which the drift report lists under
-  Out-of-Scope New Public API for update-skill's scope reconciliation, but
-  for those marked `at_map_commit`.
+  Out-of-Scope New Public API for update-skill's scope reconciliation.
 
   Prints {"status": "ok", "output", "runner_status", "complete",
   "to_read": [{"file", "status", "issue"}, ...] (the `parse-failed` and
@@ -365,6 +372,7 @@ sys.dont_write_bytecode = True
 STATUSES = ("extracted", "read-by-eye", "hash-tracked", "missing", "parse-failed", "unread")
 TO_READ = ("parse-failed", "unread")
 RUNNER_READ = frozenset({"ok", "incomplete"})
+LISTED_RECIPE = "skf-listed-default"  # the runner's `ast_recipe` of a default a .js file names in an export list
 # The files whose provenance entries a baseline gap checks: the ones read.
 BASELINE_GAP_STATUSES = ("extracted", "read-by-eye")
 AST_GREP_UNAVAILABLE = "all files (ast-grep unavailable)"
@@ -505,6 +513,29 @@ def _mark_public(exports: list[dict], runner: dict, scope_type: str | None) -> d
     return {"problem": problem, "marked_not_public": marked_not_public}
 
 
+def _mark_listed_default(exports: list[dict], runner: dict, scope_type: str | None) -> None:
+    """Mark `listed_default` each export the snapshot holds only through the default a .js file names in an export list
+    (the runner's `listed_default` row), which no earlier release read: its own record, one read by eye for a gap it
+    gave and, for a public-api scope type, each export that is public through it alone."""
+    diff = _entry_point_diff(runner)
+    rows = {key: [row for row in diff.get(key) or [] if isinstance(row, dict)] for key in ("public", "extraction_gaps")}
+    if not any(row.get("listed_default") for row in rows["public"]):
+        return
+    marked = {(e.get("export_name"), _posix(str(e.get("source_file") or ""))) for e in runner.get("exports") or []
+              if isinstance(e, dict) and e.get("ast_recipe") == LISTED_RECIPE}
+    marked |= {(row.get("name"), _posix(str(row.get("file") or ""))) for row in rows["extraction_gaps"]
+               if row.get("listed_default")}
+    before = {key: [row for row in found if not row.get("listed_default")] for key, found in rows.items()}
+    surface = None
+    # with no other name at an entry point, every export was public before
+    if _public_api(scope_type) and any(row.get("language") == "javascript" for row in before["public"]):
+        surface, _ = _public_surface({**runner, "entry_point_diff": {**diff, **before}}, scope_type)
+    for record in exports:
+        if (record["name"], record["file"]) in marked or (
+                surface is not None and record.get("public") and surface.public(record["name"], record["file"]) is False):
+            record["listed_default"] = True
+
+
 def _posix(path: str) -> str:
     """A path as the scan list writes it: forward slashes, no leading `./`."""
     rel = path.strip().replace("\\", "/")
@@ -594,11 +625,11 @@ def _entry_point_diff(runner: dict) -> dict:
     return diff if isinstance(diff, dict) else {}
 
 
-def _outside_scope(runner: dict, held: set[str]) -> list[dict]:
-    """The names an entry point passes on from a file out of scope, by file: a `held` one is as the map's commit has it."""
+def _outside_scope(runner: dict) -> list[dict]:
     grouped: dict[str, dict] = {}
     for item in _entry_point_diff(runner).get("outside_scope") or []:
-        if not isinstance(item, dict) or not isinstance(item.get("file"), str) or not item.get("name"):
+        if not isinstance(item, dict) or not isinstance(item.get("file"), str) or not item.get("name") \
+                or item.get("listed_default"):  # no new API: no earlier release read that default
             continue
         group = grouped.setdefault(_posix(item["file"]), {"names": [], "entries": []})
         if item["name"] not in group["names"]:
@@ -606,8 +637,8 @@ def _outside_scope(runner: dict, held: set[str]) -> list[dict]:
         entry = item.get("entry")
         if isinstance(entry, str) and entry not in group["entries"]:
             group["entries"].append(entry)
-    return [{"path": path, "names": sorted(g["names"]), "entries": sorted(g["entries"]),
-             **({"at_map_commit": True} if path in held else {})} for path, g in sorted(grouped.items())]
+    return [{"path": path, "names": sorted(g["names"]), "entries": sorted(g["entries"])}
+            for path, g in sorted(grouped.items())]
 
 
 def _extraction_gaps(runner: dict, exports: list[dict]) -> list[dict]:
@@ -1220,6 +1251,8 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
                             f"neither declares nor proves gone), so step 3 may {may.format(them)}: "
                             + ", ".join(f"{u['name']} ({u['file']})" for u in part))
     surface_state = _mark_public(ordered, runner, scope_type)
+    if ran:
+        _mark_listed_default(ordered, runner, scope_type)
     if held:
         _mark_exported_then(ordered, provenance, held)
     at_commit = [f["file"] for f in files if f["file"] in held]
@@ -1247,7 +1280,7 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         "found_in_several": [],
         "truncated": bool(runner.get("truncated")) or bool(cap_hits),
         "cap_hits": cap_hits,
-        "outside_scope": _outside_scope(runner, held) if ran else [],
+        "outside_scope": _outside_scope(runner) if ran else [],
         "counts": _counts(ordered),
         "exports": ordered,
         "public_surface": surface_state,

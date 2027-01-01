@@ -281,7 +281,7 @@ recipes:
                   pattern: $NAME
               - not:
                   kind: string
-                pattern: $$NAME
+                pattern: $NAME
         - all:
             - not:
                 has:
@@ -295,7 +295,7 @@ recipes:
                       pattern: $NAME
                   - not:
                       kind: string
-                    pattern: $$NAME
+                    pattern: $NAME
   - id: js-namespace-reexports
     language: typescript
     metadata:
@@ -350,7 +350,7 @@ recipes:
                   pattern: $NAME
               - not:
                   kind: string
-                pattern: $$NAME
+                pattern: $NAME
         - all:
             - not:
                 has:

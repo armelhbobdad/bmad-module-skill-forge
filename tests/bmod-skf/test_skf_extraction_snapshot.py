@@ -2005,6 +2005,79 @@ def test_an_audit_reports_only_the_members_the_source_dropped(tmp_path):
     assert sorted(r["name"] for r in json.loads(diff.stdout)["removed"]) == ["App.stop", "Client.drain"]
 
 
+_CORE_JS = "export default function make() {}\nexport function internalHelper() {}\nexport function table() {}\n"
+_PASSES_CORE = "export { default } from './src/core.js';\n"
+_LIB_JS = {"package.json": '{"name": "lib", "main": "./index.js"}'}
+_IN_CORE = [("make", 1), ("internalHelper", 2), ("table", 3)]
+
+
+def _audit_js(tmp_path: Path, files: dict[str, str], held: list[tuple[str, str, int]], scope: str | None,
+              brief: str | None) -> tuple[dict, dict]:
+    """(the snapshot, the diff) of audit steps 2 and 3 over the source `files` of a skill whose map holds `held`."""
+    root = _tree(tmp_path / "src", files)
+    provenance = _write(tmp_path / "map.json", {"entries": [
+        {"export_name": name, "export_type": "function", "source_file": file, "source_line": line, "signature": None,
+         "confidence": "T1", "extraction_method": "ast-grep"} for name, file, line in held]})
+    flag = ["--scope-type", scope] if scope else []
+    given = ["--default-brief", str(tmp_path / "brief.yaml")] if brief is not None else []
+    (tmp_path / "brief.yaml").write_text(brief or "", encoding="utf-8")
+    assert _run("scan-list", str(provenance), "-o", str(tmp_path / "scan.json"))[0] == 0
+    runner = subprocess.run([sys.executable, str(RUNNER), "--mode", "full", "--source-root", str(root), "--files-from",
+                             str(tmp_path / "scan.json"), *given, "--head-cap", "0", *flag, "-o", str(tmp_path / "x.json")],
+                            capture_output=True, text=True, encoding="utf-8", timeout=300, check=False)
+    assert runner.returncode == 0, runner.stderr
+    snapshot = tmp_path / "snapshot.json"
+    assert _run("build", "--source-root", str(root), "--tier", "Forge", "--date", "t", "--provenance-map", str(provenance),
+                "--extraction", str(tmp_path / "x.json"), *flag, "-o", str(snapshot))[0] == 0
+    diff = subprocess.run([sys.executable, str(DIFF), str(provenance), str(snapshot)], capture_output=True, text=True,
+                          encoding="utf-8", timeout=120, check=False)
+    return json.loads(snapshot.read_bytes()), json.loads(diff.stdout)
+
+
+@pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
+@pytest.mark.parametrize("files, held, scope, brief, told", [
+    ({"index.js": _PASSES_CORE, "src/core.js": _CORE_JS}, _IN_CORE, "public-api", "name: lib\n", []),
+    ({"index.js": _PASSES_CORE, "src/core.js": _CORE_JS}, _IN_CORE, "public-api", "scope:\n  include: ['src/**']\n", []),
+    ({"index.js": "export { default, internalHelper, table } from './src/core.js';\n", "src/core.js": _CORE_JS}, _IN_CORE[1:],
+     "public-api", None, ["make"]),
+    ({"index.js": "import slug from './src/core.js';\nexport { slug as default };\n", "src/core.js": _CORE_JS}, _IN_CORE,
+     "public-api", "scope:\n  include: ['**']\n  exclude: ['index.js']\n", []),
+    ({"index.js": "export { default as entries } from './b.js';\n", "b.js": _PASSES_CORE, "src/core.js": _CORE_JS}, _IN_CORE,
+     None, None, []),
+    ({"index.js": _PASSES_CORE, "src/core.js": "const make = 1;\nexport { make as default };\nexport function internalHelper() {}\n"},
+     [("internalHelper", 3)], None, None, ["default"]),
+    ({"index.js": _PASSES_CORE, "src/core.js": "const make = 1;\nexport { make as default };\nexport function internalHelper() {}\n"},
+     [("internalHelper", 3)], None, "scope:\n  exclude: ['index.js']\n", []),
+    ({"index.js": _PASSES_CORE, "src/core.js": "const make = 1;\nexport { make as default };\nexport function internalHelper() {}\n"},
+     [("internalHelper", 3)], None, "scope: [\n", ["default"]),
+], ids=["alone", "its-list-left-out", "beside-names", "imported-left-out", "by-another-name", "its-own-record", "its-record-left-out",
+        "an-unreadable-brief"])
+def test_an_audit_never_grades_a_default_earlier_releases_did_not_read(tmp_path, files, held, scope, brief, told):
+    """A skill made by 14.6.6 and a source that did not change: the default a .js file names in an export list is no
+    added export and no out-of-scope API. The diff names it, and what is public through it alone. (A name that passes a
+    default on, `entries`, is at the file the .js reading stops at, so b.js is out of scope, as it was.)"""
+    snapshot, diff = _audit_js(tmp_path, {**_LIB_JS, **files}, [(name, "src/core.js", line) for name, line in held], scope, brief)
+    assert (diff["added"], diff["removed"], diff["moved"], diff["changed"]) == ([], [], [], [])
+    assert [(row["path"], row["names"]) for row in snapshot["outside_scope"]] == ([("b.js", ["entries"])] if "b.js" in files else [])
+    assert [(e["name"], e["listed_default"]) for e in diff.get("not_recorded", [])] == [(name, True) for name in told]
+    assert [e["name"] for e in snapshot["exports"] if e.get("listed_default")] == told
+
+
+@pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
+@pytest.mark.parametrize("brief, gaps", [(None, []), ("scope:\n  exclude: ['src/core.js']\n", ["default"])],
+                         ids=["the-same-brief", "left-out-since"])
+def test_an_audit_compares_a_default_the_skill_holds(tmp_path, brief, gaps):
+    """Once the map holds it: one the brief leaves out since is read by eye, as any export the map alone names, and one
+    the source dropped is removed."""
+    files = {**_LIB_JS, "index.js": _PASSES_CORE, "src/core.js": "const make = 1;\nexport { make as default };\nexport const a = 1;\n"}
+    held = [("default", "src/core.js", 2), ("a", "src/core.js", 3)]
+    snapshot, diff = _audit_js(tmp_path, files, held, None, brief)
+    assert [g["name"] for g in snapshot["extraction_gaps"]] == gaps
+    assert [r["name"] for r in diff["removed"]] == gaps and diff["added"] == []  # until the one read by eye is given
+    files["src/core.js"] = "export const a = 1;\n"
+    assert [r["name"] for r in _audit_js(tmp_path, files, held, None, brief)[1]["removed"]] == ["default"]
+
+
 @pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
 def test_a_public_api_audit_reports_no_internal_export_as_added(tmp_path):
     """#702 end to end: the runner and the build with --scope-type public-api, then the diff. An internal export
@@ -2082,29 +2155,6 @@ def test_every_export_is_marked_when_the_source_read_is_the_maps_commit(tmp_path
     snap, marked = _names_build(tmp_path / CLONE, sha[:8].upper() if short else sha, scope=scope)
     assert marked == [("old", "a.ts")] and snap["files_at_map_commit"] == ["a.ts"]
     assert [e["exported_at_commit"] for e in snap["exports"] if "exported_at_commit" in e] == [True]
-
-
-OUTSIDE = {"entry_point_diff": {"outside_scope": [
-    {"name": name, "language": "javascript", "entry": "index.ts", "file": file, "line": 1}
-    for name, file in (("B", "b.ts"), ("G", "gen.ts"), ("B2", "b.ts"))]}}
-
-
-@pytest.mark.parametrize("read, held", [("own", True), ("newer", False), ("edited", False)])
-def test_public_api_out_of_scope_is_marked_at_the_maps_commit(tmp_path, read, held):
-    """No API of the commit a skill was built from is new: the drift report listed it, and Update Skill asked about it. A
-    file git does not hold, and any other commit, are as before."""
-    clone = tmp_path / CLONE
-    sha = _committed(clone, {**ONE, "b.ts": "export const B = 1;\n", ".gitignore": "gen.ts\n"})
-    _write(clone / "gen.ts", "export const G = 1;\n")
-    if read == "newer":
-        _write(clone / "new.ts", "")
-        _git(clone, "add", "-A")
-        _git(clone, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "two")
-    elif read == "edited":
-        _write(clone / "b.ts", "export const B = 2;\n")
-    rows = _names_build(clone, sha, **OUTSIDE)[0]["outside_scope"]
-    assert rows == [{"path": "b.ts", "names": ["B", "B2"], "entries": ["index.ts"], **({"at_map_commit": True} if held else {})},
-                    {"path": "gen.ts", "names": ["G"], "entries": ["index.ts"]}]
 
 
 def test_a_name_the_map_holds_in_another_file_alone_is_marked(tmp_path):

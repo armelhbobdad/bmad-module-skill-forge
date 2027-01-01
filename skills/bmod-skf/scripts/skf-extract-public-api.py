@@ -242,9 +242,11 @@ caller chooses which manifest names the version, and reads it as
           one whose `name` is <name> or gives it as a skill name
           (skf-skill-inventory.py's _manifest_skill_name), whole or without
           its `@scope/` (`@acme/foo` matches `acme-foo` and `foo`), else
-          the root one when it is not private and states a version SKF can
-          use, else one with a `bin` field that is not private, else the
-          root one; a tie goes to the shallowest, then to path order
+          the first of these that states a version SKF can use: the root
+          one when it is not `private`, one with a `bin` field that is not
+          private, the root one, one with a `bin` field; when none does, one
+          with a `bin` field (one that is not private first), else the root
+          one. A tie goes to the shallowest, then to path order
 
 The output then also holds `manifest_file`, the file picked (relative to
 --source-root, with `/`), and `rule`: `name`, `bin` or `root`. With no file
@@ -444,7 +446,8 @@ Full mode
   --mode full --source-root <dir>
       [--brief <skill-brief.yaml>] [--include GLOB]... [--exclude GLOB]...
       [--tier-a-include GLOB]... [--scope-type TYPE] [--language LANG]...
-      [--files-from <file>] [--recipe-set standard|component-library]
+      [--files-from <file> [--default-brief <skill-brief.yaml>]]
+      [--recipe-set standard|component-library]
       [--units-file <units.json> --unit <name>]
       [--tier Quick|Forge|Forge+|Deep] [--head-cap N] [--recipes <file>]
       [--commonjs] [--timeout <seconds>] [-o <out.json>
@@ -461,7 +464,9 @@ ast-grep itself would walk. With --files-from (paths relative to
 --source-root: a JSON list when the whole file is one, else one path per
 line, so a first path such as `[slug]/page.tsx` is read as a path) only
 the files it names are read, and a named file that is missing, or whose
-language has no recipe, is listed in `file_issues`. A file is in scope when an include glob matches it (every
+language has no recipe, is listed in `file_issues`. Such a list is no
+brief: --default-brief gives the one whose scope says whether a listed
+default counts ("A listed default" below), and leaves out no file. A file is in scope when an include glob matches it (every
 file when there is none) and no exclude glob does, and when its language
 is one the recipes read (python, typescript, tsx, javascript, rust, go and
 .vue files) and --language allows it. Globs follow
@@ -645,21 +650,39 @@ one the reader cannot read (one that does not close, or a default
 holding a template literal over several lines), binds nothing here and
 no warning names it: read it by eye.
 
+A listed default. ast-grep's JavaScript grammar reads the word `default` in
+an export list (`export { f as default }`, `export { default } from
+'./f.js'`) as a keyword, so in a .js, .mjs, .cjs or .jsx file all of the
+above leaves that default out. It stays so, and one thing is added to it:
+when no entry point gives a `default`, the one an entry point names in its
+own list is public too, traced to the file that defines it. Every other
+name keeps the file, line and count it has without it, a default passed on
+by another name (`export { default as Button } from`) has no file, as
+before, and a list in any other file is not reported. The default is added
+only when the brief covers the file that lists it and the one that defines
+it, and its name counts there (in tier A, when one is given); for a whole
+module (`import * as all`, then `export { all as default }`) one of its
+names must count. With --files-from, --default-brief is that brief, and
+with none, or one that cannot be read (a warning), every file is covered.
+It gives way to CommonJS names: a run that finds nothing else adds it only
+when the CommonJS modules give no name, and with --commonjs when that
+found none. Where no entry point gives another name it is the only public
+one, in place of every export found. Its record's `ast_recipe` is
+`skf-listed-default`, and the rows it gives in `public`,
+`extraction_gaps` and `outside_scope` hold `listed_default: true`.
+
 CommonJS. The runner reads ES module exports. With --commonjs, a run
 that found no export at all (no entry point's name and no record, in any
 language, and no `errors` item) also reads the CommonJS modules of its
 JS/TS entry points, and `entry_points.commonjs` says whether it did; any
 other run with the flag, and every run without it, is the one the
 recipes and the entry points give, and nothing in it lists a name only a
-CommonJS module exports. It warns of them: each main entry point that is a
-CommonJS module, and no single function or class, is read beside it, and
-the names it alone may hold are named. The default of a .js file's export
-list (`export { f as default }`) counts as no export found while the
-CommonJS modules hold names: a run without the flag then leaves it out.
-Test Skill passes the flag, for a run it would
+CommonJS module exports. Test Skill passes the flag, for a run it would
 stop with no export, and so does the drift sentinel
 (skf-drift-sentinel.py), for two versions one of which gives no public
-name. In a package with no `exports` map the .js
+name. One warning apart: a run that gives public names and read no
+CommonJS module names up to five names that the CommonJS file of a
+package's main entry point gives and the public names lack. In a package with no `exports` map the .js
 entry point is then the file Node loads: `main`, with no extension or as
 a folder too, else index.js, before a conventional index file and
 `browser`. The reader runs the module's top-level statements in order,
@@ -838,13 +861,16 @@ Output JSON (stdout, or -o):
         "public": [{"name", "language", "entry", "via", "from", "local",
                     "file", "line",
                     "members": [{"name", "local", "file", "line"}, ...]
-                               | null}, ...],  # members: via namespace only
+                               | null,         # members: via namespace only
+                    "listed_default": true}, ...],  # a listed default only, as in the two below
         "other_definitions": [{"name", "language", "entry", "via", "from",
                                "local", "file", "line"}, ...],  # by name, then file
         "internal": [{"name", "language", "source_file", "source_line"}, ...],
-        "extraction_gaps": [{"name", "language", "entry", "file", "line"}, ...],
+        "extraction_gaps": [{"name", "language", "entry", "file", "line",
+                             "listed_default"}, ...],
         "outside_scope": [{"name", "language", "entry", "file", "line",
-                           "namespace"}, ...]},  # namespace: a member's row only
+                           "namespace",  # a member's row only
+                           "listed_default"}, ...]},
     "reexport_targets": [{"name", "language", "local", "from", "entry",
                           "file", "line", "via"}, ...],
     "counts": {"exports_public_api": N,  # (family, name, file) keys
@@ -3845,19 +3871,6 @@ def _unnamed_default(text: str) -> int | None:
     return _line_of(code, found.start()) if found else None
 
 
-def _listed_default(root: Path, file: str) -> bool:
-    """Whether a `default` of the JavaScript or TypeScript `file` is that of a .js file's export list, not its
-    `export default`."""
-    return _file_language(file) == "javascript" and not _unnamed_default(_read_text(root, file) or "")
-
-
-def _unnamed_warning(unnamed: list[tuple[str, int]]) -> list[str]:
-    """One warning for the entry points, (file, line), whose `export default` has no name: none for none."""
-    more = f" (the first of {len(unnamed)} such entry points)" if len(unnamed) > 1 else ""
-    return [f"{file} line {line}: `export default` exports a value with no name of its own{more}, which the public names "
-            "leave out: read it by eye" for file, line in unnamed[:1]]
-
-
 def resolve_js_module(spec: str | None, from_file: str, tree: set[str]) -> str | None:
     """The file a relative import or re-export names: the path, then with
     each JS/TS extension, then its index file, a `.js` specifier naming its
@@ -4155,7 +4168,6 @@ class _Surface:
         self.reachable_files: set[str] = set()
         self.unresolved: list[dict] = []
         self.opaque: set[tuple[str, str | None]] = set()
-        self.defaults: set[tuple[str, str | None]] = set()  # the (package, subpath) a CommonJS module gives a `default`
 
     def add(self, name: str, entry: str, via: str, file: str | None, line: int | None,
             source: str | None = None, local: str | None = None,
@@ -4252,7 +4264,7 @@ def _js_facts(matches: list[dict], text: str, forms: dict, barrel_ids: set[str])
 
 def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict,
                 barrel_ids: set[str], scan: Callable[[list[str]], dict[str, list[dict]]],
-                surface: _Surface, warnings: list[str]) -> list[tuple[str, int]]:
+                surface: _Surface, warnings: list[str]) -> None:
     """Add the names the JS/TS entry points export: those each declares,
     re-exports or exports as a namespace, and those its `export *`
     statements pass on through every module they chain to (a default
@@ -4261,7 +4273,7 @@ def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict
     cycle ends the trace); a namespace export makes reachable the names its
     module passes on, traced the same way, and those of the namespaces
     among them. The modules the exports lead to are scanned a level at a
-    time. Returns what its warning of a default with no name speaks of."""
+    time."""
     entry_files = sorted({e["file"] for e in entries})
     by_file = dict(scan(entry_files))
     cache: dict[str, dict] = {}
@@ -4316,30 +4328,15 @@ def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict
             passed[file] = out
         return passed[file]
 
-    lists_default = functools.cache(lambda file: _listed_default(root, file))
-
     def resolve(file: str, name: str, chain: set[str]) -> tuple[str, str, int | None, dict | None]:
-        """What `follow` gives, but for another name of a .js file's listed default when a brief holds one of the two
-        files that list and define it, when it is a whole module, or when no file here defines it: that is a name of
-        the file that lists it, or the names a skill is measured by would move."""
-        met: dict[tuple[str, str], None] = {}
-        where, local, line, fact = follow(file, name, chain, met)
-        lists = next((f for f, n in met if n == "default" != name and lists_default(f)), None)
-        scope = surface.in_scope or set()
-        if lists is not None and ((fact is not None and fact["how"] in ("namespace", "re-export"))
-                                  or (lists in scope) != (where in scope)):
-            return lists, "default", None, None
-        return where, local, line, fact
-
-    def follow(file: str, name: str, chain: set[str],
-               visited: dict[tuple[str, str], None]) -> tuple[str, str, int | None, dict | None]:
         """(module, its name there, line, fact) of what `name`, as module
         `file` exports it, comes from: a declaration or a namespace export,
         or a re-export from a module no file here holds, where the trace
         stops. The fact and the line are None where no module exports it;
-        `chain` collects each name met, `visited` each (module, name)."""
+        `chain` collects each name met."""
+        visited: set[tuple[str, str]] = set()
         while (file, name) not in visited:
-            visited[file, name] = None
+            visited.add((file, name))
             chain.add(name)
             fact = facts(file)["names"].get(name)
             if fact is None:
@@ -4348,10 +4345,10 @@ def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict
                     return file, name, None, None
                 file = owner
                 continue
-            source = target(fact["source"], file) if fact["how"] == "re-export" else None
-            if source is None:
+            follow = target(fact["source"], file) if fact["how"] == "re-export" else None
+            if follow is None:
                 return file, fact["local"] or name, fact["line"], fact
-            file, name = source, fact["local"]
+            file, name = follow, fact["local"]
         return file, name, None, None
 
     reached: set[str] = set()
@@ -4442,9 +4439,12 @@ def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict
         own = _own_name(root, e["package"]) if e["subpath"] == "." and (e["package"], ".") in named else ""
         if re.fullmatch(_CJS_NAME, own):
             e.update(one_export="default", other_names=[own])
-    unnamed = [(entry, line) for entry in entry_files if not subpaths[entry] & named
+    unnamed = [(entry, line) for entry in entry_files if subpaths[entry] - named
                and (line := _unnamed_default(_read_text(root, entry) or ""))]
-    warnings += _unnamed_warning(unnamed)
+    if unnamed:
+        more = f" (the first of {len(unnamed)} such entry points)" if len(unnamed) > 1 else ""
+        warnings.append(f"{unnamed[0][0]} line {unnamed[0][1]}: `export default` exports a value with no name of its "
+                        f"own{more}, which the public names leave out: read it by eye")
     for entry in entry_files:
         for source, _ in facts(entry)["stars"]:
             start = target(source, entry)
@@ -4457,7 +4457,6 @@ def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict
                 for inner, _ in facts(module)["stars"]:
                     if target(inner, module) is None:
                         surface.unresolve(entry, "*", inner, module)
-    return unnamed
 
 
 # --------------------------------------------------------------------------
@@ -5186,8 +5185,8 @@ def _node_main(root: Path, pkg: str, tree: set[str]) -> str | None:
 def _cjs_entries(root: Path, facts: dict) -> list[dict]:
     """The JS/TS entry points as a CommonJS run reads them: in a package with
     no `exports` map, the file Node loads in place of every other but the
-    declaration files. None says what the ES reading found of its default."""
-    entries = [{k: v for k, v in e.items() if k not in ("one_export", "other_names")} for e in facts["js_entries"]]
+    declaration files."""
+    entries = list(facts["js_entries"])
     files = [f for f in facts["in_scope"] if _file_language(f) in JS_FAMILY]
     for pkg in _owners(files, "package.json", facts["tree"]):
         label = pkg or "."
@@ -5391,8 +5390,6 @@ def _cjs_surface(root: Path, entries: list[dict], tree: set[str], surface: _Surf
     warnings[:] = dict.fromkeys(warnings)
     for entry in entries:
         key, read = (entry["package"], entry["subpath"]), module(entry["file"])
-        if read is not None and "default" in names(read):
-            surface.defaults.add(key)
         if key not in given and read is not None and "default" in names(read):
             # whoever imports a `default` names it, as they name a function or class that is the whole module
             given[key], end = "default", steps(names(read)["default"][0])[-1]
@@ -6650,13 +6647,19 @@ def _scope_record(args: argparse.Namespace, facts: dict) -> dict:
 
 
 def _denominator_counts(facts: dict, counted: set[tuple[str, str, str | None]], public_api: int, internal: int,
-                        incomplete: bool, warnings: list[str]) -> dict:
+                        incomplete: bool, warnings: list[str],
+                        chooses: set[tuple[str, str, str | None]] | None = None) -> dict:
     """The `counts` object: the two API counts, effective_denominator with its
     basis and files, whether those files are a curated subset, and the
-    decision whether to store the count."""
+    decision whether to store the count. With `chooses`, those keys pick the
+    files, as they do with no default of an export list added, and `counted`
+    is counted in them."""
+    wanted, counted = counted, counted if chooses is None else chooses
     count, basis, denominator_files, warning = denominator_count(
         counted, facts["tree"], facts["includes"], facts["excludes"], facts["tier_a"], facts["glob_match"],
         not incomplete)
+    if chooses is not None:
+        count = len({name for _, name, file in wanted if file in denominator_files})
     if warning:
         warnings.append(warning)
     curated = curated_subset(counted, basis, facts["tree"], facts["includes"], facts["excludes"], facts["tier_a"],
@@ -6671,6 +6674,132 @@ def _denominator_counts(facts: dict, counted: set[tuple[str, str, str | None]], 
         "effective_denominator_decision": effective_denominator_decision(
             facts["arms"], facts["scope_type"], basis, curated, count, incomplete),
     }
+
+
+# --------------------------------------------------------------------------
+# Entry points: the default export a .js file names in an export list
+# --------------------------------------------------------------------------
+
+LISTED_RULE = "skf-listed-default"  # the `ast_recipe` of its record
+_LISTED_FORM = {"rule": {"kind": "export_specifier"}, "metadata": {"export_type": "const"}}
+
+
+def _listed_rule() -> dict:
+    """The `default` of a .js file's export list (`export { f as default }`, `export { default } from './f.js'`), which
+    ast-grep's JavaScript grammar reads as a keyword, so that no recipe's `$NAME` captures it."""
+    word = {"regex": "^default$", "pattern": "$$NAME"}
+    return {"id": LISTED_RULE, "language": "javascript", "rule": {
+        "kind": "export_specifier",
+        "inside": {"kind": "export_clause", "inside": {
+            "kind": "export_statement", "inside": {"kind": "program"},
+            "any": [{"has": {"field": "source", "has": {"kind": "string_fragment", "pattern": "$SOURCE"}}},
+                    {"not": {"has": {"field": "source", "regex": "."}}}]}},
+        "any": [{"has": {"field": "alias", **word}},
+                {"all": [{"not": {"has": {"field": "alias", "regex": "."}}}, {"has": {"field": "name", **word}}]}]}}
+
+
+def _brief_files(args: argparse.Namespace, facts: dict) -> tuple[set[str], set[str]]:
+    """(the files the brief covers, those of them whose names count): what scope.include and scope.exclude keep of the
+    tree, and tier A's among them when it is given. --default-brief gives the globs in place of the run's own: with
+    --files-from these are none, and the list is no brief. No glob, or a brief that cannot be read, covers every file."""
+    globs = [facts["includes"], facts["excludes"], facts["tier_a"]]
+    if args.default_brief:
+        try:
+            brief = _read_brief(Path(args.default_brief))
+        except RunnerError as exc:
+            facts["warnings"].append(f"{exc}; the default export of a .js file's export list counts as in its scope")
+            brief = {}
+        globs = [[g for g in map(_norm, brief.get(key) or []) if g] for key in ("include", "exclude", "tier_a_include")]
+    include, exclude, tier_a = globs
+    covered, counted = (denominator_count(set(), facts["tree"], include, exclude, tier, facts["glob_match"], False)[2]
+                        for tier in ([], tier_a))
+    return covered, counted
+
+
+def _cjs_beside(root: Path, facts: dict) -> Iterator[tuple[dict, set[str]]]:
+    """(the entry point as the CommonJS reader left it, the names its module gives) of each JS/TS entry point, read from
+    its text alone."""
+    for entry in _cjs_entries(root, facts):
+        read, surface = {k: v for k, v in entry.items() if k not in ("one_export", "other_names")}, _Surface("javascript")
+        _cjs_surface(root, [read], facts["tree_set"], surface, set(), lambda files, names: [], [])
+        yield read, set(surface.names)
+
+
+def _listed_default(root: Path, args: argparse.Namespace, facts: dict, forms: dict, barrel_ids: set[str],
+                    scan: Callable[[list[str]], dict[str, list[dict]]], nothing_found: bool) -> _Surface | None:
+    """A surface that holds one name, the `default` an entry point names in its own export list, for a run whose
+    surface has no `default`: every other name stays as that run found it. None when nothing is added: the brief
+    leaves out the file that lists it or the one that defines it, or tier A the latter (for a whole module, the files
+    of all its names); no file here defines it; or the run found nothing at all (`nothing_found`) and the CommonJS
+    modules give names, which a run with --commonjs then reads. A file list can hold no export where the brief's
+    files do, so there the brief's files say whether nothing was found."""
+    listing = scan(sorted({e["file"] for e in facts["js_entries"]}))
+    entries = [e for e in facts["js_entries"] if any(m["rule"] == LISTED_RULE for m in listing[e["file"]])]
+    if not entries:
+        return None
+    covered, counted = _brief_files(args, facts)
+    entries = [e for e in entries if e["file"] in covered]
+    surface, read, warnings = _Surface("javascript", counted), [dict(e) for e in entries], []
+    _js_surface(root, read, facts["tree_set"], {**forms, (LISTED_RULE, "javascript"): _LISTED_FORM},
+                barrel_ids | {LISTED_RULE}, scan, surface, warnings)
+
+    def counts(info: dict) -> bool:
+        files = {member["file"] for member in info["members"]} if _has_members(info) else {info["file"]}
+        return info["file"] in covered and bool(files & counted)
+
+    given = [info for info in (*surface.names.values(), *surface.others.get("default", ())) if info["name"] == "default"]
+    info = next(filter(counts, given), None)
+    if info is None:
+        return None
+    if nothing_found and not args.commonjs and any(names for _, names in _cjs_beside(root, facts)):
+        modules = scan([f for f in sorted(covered) if _file_language(f) in JS_FAMILY]) if args.files_from else {}
+        if not any(m["rule"] in barrel_ids and m["name"] for rows in modules.values() for m in rows):
+            return None
+    surface.names, surface.others = {"default": {**info, "listed_default": True}}, {}
+    for entry, own in zip(entries, read):
+        entry.update(own)
+    facts["warnings"] += [w for w in warnings if w not in facts["warnings"]]
+    return surface
+
+
+def _with_default(default: _Surface, diff: tuple, exports: list[dict], entries: list[dict], in_scope: set[str]) -> tuple:
+    """entry_point_diff's result `diff` with the one name of `default` (_listed_default) added: the public name, the
+    rows it or its members give, each marked `listed_default`, and no internal record of what it stands for. Where no
+    JS/TS entry point gave a name, it is the only public one in place of every export found."""
+    statuses, public, internal, gaps, outside, others = diff
+    info, family = default.names["default"], default.family
+    _, own, its_internal, *rows, _ = entry_point_diff(
+        [e for e in exports if FAMILY_OF[e["language"]] == family], {family: default},
+        [e for e in entries if FAMILY_OF[e["language"]] == family], in_scope)
+    if statuses.get(family) == "barrel":
+        its = {(name, at["file"]) for at in (info["members"] if _has_members(info) else [info])
+               for name in (at["name"], at["local"])}
+        internal = [e for e in internal if (e["export_name"], e["source_file"]) not in its]
+    else:
+        public = {key: row for key, row in public.items() if key[0] != family}
+        internal = [e for e in internal if FAMILY_OF[e["language"]] != family] + its_internal
+    given = {(name, file) for _, name, file in _public_keys(public)}
+    gaps, outside = (found + [(family, {**row, "listed_default": True}) for _, row in new
+                              if (row["name"], row["file"]) not in given] for found, new in zip((gaps, outside), rows))
+    return {**statuses, family: "barrel"}, {**public, **own}, internal, gaps, outside, others
+
+
+def _mark(row: dict) -> dict:
+    return {"listed_default": True} if row.get("listed_default") else {}
+
+
+def _commonjs_only(root: Path, facts: dict, names: set[str]) -> list[str]:
+    """A warning for each main entry point that is a CommonJS module and may hold names `names`, the public ones, lack."""
+    said = []
+    for entry, held in _cjs_beside(root, facts):
+        more = sorted(held - names - {"default"})  # a default with no name has a warning of its own
+        # a function or class that is the whole module is no list of names; names beside a `default` are
+        if (more and entry["subpath"] == "." and entry["in_scope"] and entry.get("one_export", "default") == "default"
+                and not _JS_DECLARATION_FILE_RE.search(entry["file"])):
+            said.append(f"{entry['file']} may export names Skill Forge did not find in the ES modules and type "
+                        f"declarations of the package, which the public names leave out: {', '.join(more[:5])}"
+                        f"{f' and {len(more) - 5} more' if len(more) > 5 else ''}; read it by eye")
+    return said
 
 
 def run_full(args: argparse.Namespace) -> tuple[dict, int]:
@@ -6767,97 +6896,56 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
             langs = {lang for f in todo for lang in _rule_languages(_file_language(f) or "")}
             barrel_rules = _recipe_rules(barrel_recipes, langs)
             barrel_rules += [r for lang in sorted(langs & set(RECIPE_LANGUAGES)) for r in _trace_rules(lang)]
+            barrel_rules += [_listed_rule()] if "javascript" in langs else []
             for f in todo:
                 scanned[f] = []
             for m in _scan(exe, root, folder, barrel_rules, todo, errors, clock):
                 scanned.setdefault(m["file"], []).append(m)
             return {f: scanned.get(f, []) for f in files}
 
-        unnamed: list[tuple[str, int]] = []
         if js_entries:
-            unnamed = _js_surface(root, js_entries, tree_set, forms, barrel_ids, scan_barrels, surfaces["javascript"], warnings)
+            _js_surface(root, js_entries, tree_set, forms, barrel_ids, scan_barrels, surfaces["javascript"], warnings)
         _py_surface(root, py_entries, tree_set, surfaces["python"], warnings)
         _rust_surface(root, rust_entries, tree_set, surfaces["rust"], warnings)
 
-        # CommonJS fills a gap, it never changes a surface: it is read only when nothing else gave an export. The default
-        # of a .js file's export list is no such export when the CommonJS modules hold names: without --commonjs the run
-        # then finds none, so that Test Skill asks once more with it.
+        # CommonJS fills a gap, it never changes a surface: it is read only when nothing else gave an export.
         commonjs: list[dict] = []
-        js = surfaces["javascript"]
-
-        def listed(name: str, language: str | None, file: str) -> bool:
-            """Whether `name`, found in `file`, is the default of a .js file's export list, not its `export default`."""
-            return (name, language) == ("default", "javascript") and _listed_default(root, file)
-
-        def bare() -> _Surface:
-            """The JavaScript surface as if no export list held a default: what each entry point's default left goes too."""
-            surface = _Surface("javascript", js.in_scope)
-            surface.unresolved = [u for u in js.unresolved if u["name"] != "default"]
-            return surface
-
-        def give_way() -> _Surface:
-            """That surface, for good: no entry point says what such a default goes by."""
-            for entry in js_entries:
-                entry.pop("one_export", None), entry.pop("other_names", None)
-            return bare()
-
-        def counts(info: dict) -> bool:
-            """Whether a default leaves a name to count: its two files are in scope, and a name of a whole module too."""
-            return {info["entry"], info["file"] or info["entry"]} <= in_scope_set and (not _has_members(info) or any(
-                member["file"] is None or member["file"] in in_scope_set for member in info["members"]))
-
-        # A skill of a part of a library: a brief that leaves out the file which gives such a default, or lists it, has
-        # the other exports in scope counted, as when no entry point gives a name. So has a default that is a whole
-        # module with no name to count. A file list names what a skill cites: it keeps its records.
-        if js.names and all(listed(info["name"], _file_language(info["entry"]), info["entry"]) and not counts(info)
-                            for info in (*js.names.values(), *(other for rows in js.others.values() for other in rows))):
-            js = surfaces["javascript"] = give_way()
-            if not args.files_from:
-                exports = [e for e in exports if not listed(e["export_name"], e["language"], e["source_file"])]
-
-        if not errors and (args.commonjs or exports or js.names) and all(
-                listed(e["export_name"], e["language"], e["source_file"]) for e in exports) and all(
-                listed(info["name"], _file_language(info["entry"]), info["entry"]) for s in surfaces.values()
-                for info in (*s.names.values(), *(other for rows in s.others.values() for other in rows))):
-            modules, default, said = _cjs_entries(root, facts), js.names, []
-            given = surfaces["javascript"] = bare()
+        if args.commonjs and not (exports or errors or any(s.names for s in surfaces.values())):
+            commonjs = _cjs_entries(root, facts)
 
             def scan_commonjs(files: list[str], names: list[str]) -> list[dict]:
                 langs = sorted({_file_language(f) for f in files})
                 return _scan(exe, root, folder, [r for lang in langs for r in _cjs_rules(lang, names)], files,
                              errors, clock)
 
-            found = _cjs_surface(root, modules, tree_set, given, in_scope_set, scan_commonjs, said)
-            if args.commonjs and (given.names or not (default or exports)):
-                commonjs, exports, entries = modules, found, modules + [e for e in entries if e not in js_entries]
-                warnings += said
-                left = [(file, line) for file, line in unnamed if not given.defaults & {
-                    (e["package"], e["subpath"]) for e in js_entries if e["file"] == file}]
-                if left != unnamed:
-                    at = warnings.index(*_unnamed_warning(unnamed))
-                    warnings[at:at + 1] = _unnamed_warning(left)
-            else:
-                surfaces["javascript"] = js
-                if given.names:
-                    exports, surfaces["javascript"] = [], give_way()
-        elif js.names:
-            # A main entry point that is a CommonJS module can hold names the ES modules or the .d.ts files do not give.
-            for entry in _cjs_entries(root, facts):
-                if entry["subpath"] != "." or not entry["in_scope"] or _JS_DECLARATION_FILE_RE.search(entry["file"]):
-                    continue
-                read, beside = dict(entry), _Surface("javascript")
-                _cjs_surface(root, [read], tree_set, beside, set(), lambda files, names: [], [])
-                more = sorted(beside.names.keys() - js.names.keys() - {"default"})  # an unnamed default has its own warning
-                # a function or class that is the whole module is no list of names; names beside a `default` are
-                if more and read.get("one_export", "default") == "default":
-                    warnings.append(f"{entry['file']} may export names Skill Forge did not find in the ES modules and type "
-                                    f"declarations of the package, which the public names leave out: {', '.join(more[:5])}"
-                                    f"{f' and {len(more) - 5} more' if len(more) > 5 else ''}; read it by eye")
+            exports = _cjs_surface(root, commonjs, tree_set, surfaces["javascript"], in_scope_set, scan_commonjs,
+                                   warnings)
+            entries = commonjs + [e for e in entries if e not in js_entries]
+
+        # What the run found stays as it is; a `default` a .js file names in an export list joins it when it has none.
+        js, default, listed = surfaces["javascript"], None, []
+        if js_entries and not errors and "default" not in js.names and not (commonjs and js.names):
+            default = _listed_default(root, args, facts, forms, barrel_ids, scan_barrels,
+                                      not (exports or any(s.names for s in surfaces.values())))
+        if default is not None:
+            commonjs, entries, info = [], facts["entries"], default.names["default"]
+            listed = [m for m in scan_barrels([info["file"]])[info["file"]]
+                      if m["rule"] == LISTED_RULE and m["line"] == info["line"] and m["file"] in in_scope_set][:1]
+            records = [_export_record(m, _LISTED_FORM) for m in listed]
+            _type_list_items(exe, root, folder, listed, records, errors, clock)
+            listed = records
+        if not commonjs and (js.names or default is not None):
+            warnings += _commonjs_only(root, facts, js.names.keys() | ({"default"} if default is not None else set()))
 
     for record in exports:
         if record["from"] and not record["from_file"] and record["language"] in JS_FAMILY:
             record["from_file"] = resolve_js_module(record["from"], record["source_file"], tree_set)
-    statuses, public, internal, gaps, outside, others = entry_point_diff(exports, surfaces, entries, in_scope_set)
+    diff, counted_first = entry_point_diff(exports, surfaces, entries, in_scope_set), None
+    if default is not None:
+        counted_first = _public_keys(diff[1]) | _other_keys(diff[5])
+        exports = sorted(exports + listed, key=lambda e: (e["source_file"], e["source_line"], e["export_name"]))
+        diff = _with_default(default, diff, exports, entries, in_scope_set)
+    statuses, public, internal, gaps, outside, others = diff
     if "barrel" in statuses.values():
         status = "barrel"
     else:
@@ -6870,7 +6958,7 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
     # Each other in-scope definition of a public name counts its name where any of its files is counted (#830).
     public_keys = _public_keys(public)
     counted = public_keys | _other_keys(others)
-    counts = _denominator_counts(facts, counted, len(public_keys), len(internal), bool(errors), warnings)
+    counts = _denominator_counts(facts, counted, len(public_keys), len(internal), bool(errors), warnings, counted_first)
 
     by_type: Counter = Counter(e["export_type"] for e in exports)
     ordered = sorted(public.items(), key=lambda item: (item[0][1], item[0][0]))
@@ -6891,13 +6979,13 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
             "internal": [{"name": e["export_name"], "language": FAMILY_OF[e["language"]],
                           "source_file": e["source_file"], "source_line": e["source_line"]} for e in internal],
             "extraction_gaps": [{"name": info["name"], "language": family, "entry": info["entry"],
-                                 "file": info["file"], "line": info["line"]}
+                                 "file": info["file"], "line": info["line"], **_mark(info)}
                                 for family, info in sorted(gaps, key=lambda g: (g[1]["name"], g[0]))],
             # a namespace's member names its namespace (#969); a declared name's row keeps five keys
             "outside_scope": [{"name": info["name"], "language": family, "entry": info["entry"],
                                "file": info["file"], "line": info["line"],
                                **({"namespace": info["namespace"]} if isinstance(info.get("namespace"), str)
-                                  and info["namespace"] else {})}
+                                  and info["namespace"] else {}), **_mark(info)}
                               for family, info in sorted(outside, key=lambda g: (g[1]["name"], g[0]))],
         },
         "reexport_targets": [
@@ -7446,9 +7534,8 @@ def _build_parser() -> argparse.ArgumentParser:
                        help="with --resolve-version and --source-root, in place of --manifest-file: pick the "
                             "version file under --source-root (Python pyproject.toml, setup.py, setup.cfg; Rust "
                             "Cargo.toml; JS/TS the package.json named NAME, whole or without its @scope/, as given "
-                            "or as a skill name, else the root one when it is public and states a version, else a "
-                            "public one with a bin field, else the root one) and report it as "
-                            "manifest_file, with the rule that chose it")
+                            "or as a skill name, else the root one or one with a bin field that states a version, a "
+                            "private one last) and report it as manifest_file, with the rule that chose it")
     quick.add_argument("--repo", metavar="OWNER/REPO",
                        help="with --follow: fetch each module from this GitHub repository into --source-root "
                             "first (skf-github-fetch.py); with --resolve-version: the repository whose tags "
@@ -7500,6 +7587,10 @@ def _build_parser() -> argparse.ArgumentParser:
                            "mode: the files' language, once")
     full.add_argument("--files-from", metavar="FILE",
                       help="read only these files: one path per line, or a JSON list")
+    full.add_argument("--default-brief", metavar="FILE",
+                      help="with --files-from: the skill brief whose scope says whether the default export a .js file "
+                           "names in an export list counts; it leaves out no file, and one that cannot be read stops "
+                           "no run (default: it counts)")
     full.add_argument("--recipe-set", choices=RECIPE_SETS,
                       help="the recipe set to run (default: from the scope type)")
     full.add_argument("--recipes", metavar="FILE", help="the recipe file (default: the module's data file)")
@@ -7532,7 +7623,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 FULL_MODE_FLAGS = ("source_root", "brief", "include", "exclude", "tier_a_include", "scope_type", "language",
-                   "files_from", "recipe_set", "recipes", "tier", "head_cap", "commonjs", "timeout", "output",
+                   "files_from", "default_brief", "recipe_set", "recipes", "tier", "head_cap", "commonjs", "timeout", "output",
                    "print")
 # The full mode flags quick mode takes with its file inputs, and entries mode always.
 QUICK_FILE_FLAGS = ("source_root", "language")
@@ -7918,12 +8009,13 @@ def select_version_file(language: str, root: Path, package_name: str) -> tuple[s
     Rust: the root Cargo.toml; JavaScript or TypeScript: among the
     package.json files find_manifests lists, the one whose `name` is
     `package_name` or gives it as a skill name, whole or without its
-    `@scope/` (`@acme/foo` matches `acme-foo` and `foo`), else the root one
-    when it is not private and states a version SKF can use, else one with a
-    `bin` field that is not private (a repository's private script package
-    has a version of its own, which counts only when the root one states
-    none), else the root one, the shallowest then the first by path winning
-    a tie. Raises QuickInputError."""
+    `@scope/` (`@acme/foo` matches `acme-foo` and `foo`), else the first of
+    these that states a version SKF can use: the root one when it is not
+    private, one with a `bin` field that is not private, the root one, one
+    with a `bin` field (a repository's private script package has a version
+    of its own); with none, one with a `bin` field, not private when there
+    is such a one, else the root one. The shallowest, then the first by path,
+    wins a tie. Raises QuickInputError."""
     language = language.lower()
     if language == "python":
         return next(((name, "root") for name in PY_VERSION_FILES if (root / name).is_file()), (None, None))
@@ -7951,14 +8043,15 @@ def select_version_file(language: str, root: Path, package_name: str) -> tuple[s
     for rel, data in facts.items():
         if isinstance(data.get("name"), str) and package_name in names(data["name"].strip()):
             return rel, "name"
-    at_root = facts.get("package.json", {})
-    stated = _literal_version(at_root.get("version"), [])  # a blank one states none
-    if at_root.get("private") or not stated:
-        bins = [rel for rel, data in facts.items() if data.get("bin")]
-        public = [rel for rel in bins if not facts[rel].get("private")]
-        if public or (bins and not stated):
-            return (public or bins)[0], "bin"
-    return ("package.json", "root") if "package.json" in facts else (None, None)
+    at_root = [rel for rel in packages if rel == "package.json"]
+    with_bin = [rel for rel, data in facts.items() if data.get("bin")]
+    public = [rel for rel in with_bin if not facts[rel].get("private")]
+    for rel in [*(r for r in at_root if not facts[r].get("private")), *public, *at_root, *with_bin]:
+        if _literal_version(facts[rel].get("version"), []):
+            return rel, "root" if rel in at_root else "bin"
+    if with_bin:
+        return (public or with_bin)[0], "bin"
+    return ("package.json", "root") if at_root else (None, None)
 
 
 def resolve_version(args: argparse.Namespace, result: dict, payload: dict) -> None:

@@ -1638,7 +1638,24 @@ _LISTS_IT = {**_MAIN_JS, "index.js": "import make from './src/core.js';\nexport 
     (_PART_OF, ["--include", "src/utils/**"], ["h1", "h2", "h3"], ["h1", "h2", "h3"]),
     (_PART_OF, ["--include", "**", "--exclude", "src/core.js"], ["h1", "h2", "h3"], ["h1", "h2", "h3"]),
     (_LISTS_IT, ["--include", "src/**"], ["createFoo", "h1", "h2", "h3"], ["createFoo", "h1", "h2", "h3"]),
-], ids=["beside-a-type-declaration", "a-part", "its-file-left-out", "its-list-left-out"])
+    # an entry point's own default through a list its brief leaves out: the name is at the file the .js reading stops at
+    ({**_MAIN_JS, "index.js": "import foo from './src/foo.js';\nexport default foo;\n",
+      "src/foo.js": "export { default } from './impl/foo.js';\n", "src/impl/foo.js": "export default function foo() {}\n"},
+     ["--include", "**", "--exclude", "src/impl/**"], ["default"], ["default"]),
+    ({"package.json": json.dumps({"name": "foo-bar", "exports": {
+        "types": "./types/index.d.ts", "import": "./index.mjs", "require": "./src/core.js"}}),
+      "types/index.d.ts": "declare const lib: { a: number };\nexport default lib;\n", "src/core.js": "exports.a = 1;\n",
+      "index.mjs": "import * as all from './src/core.js';\nexport { all as default };\n"}, [], ["default"], ["default"]),
+    # the files of each component count by its index.js, whatever its default is traced to
+    ({"package.json": '{"name": "foo-bar", "main": "./src/index.js"}',
+      "src/index.js": "".join(f"export {{ default as {n} }} from './components/{n}';\n" for n in ("Button", "Card")),
+      **{f"src/components/{n}/index.js": f"export {{ default }} from './{n}.js';\n" for n in ("Button", "Card")},
+      **{f"src/components/{n}/{n}.js": f"export default function {n}() {{}}\nexport function use{n}() {{}}\n"
+         for n in ("Button", "Card")}},
+     ["--scope-type", "specific-modules", "--include", "src/**", "--tier-a-include", "src/components/*/index.js"],
+     ["Button", "Card"], ["Button", "Card"]),
+], ids=["beside-a-type-declaration", "a-part", "its-file-left-out", "its-list-left-out", "through-a-list-left-out",
+        "a-whole-commonjs-module", "components-by-their-index"])
 def test_a_skill_that_had_a_score_keeps_one(tmp_path, files, flags, documented, surface):
     """What 14.6.5 scored at 100: a surface with no name makes Test Skill stop with no score (indeterminate-surface)."""
     source, run = tmp_path / "src", tmp_path / "run"

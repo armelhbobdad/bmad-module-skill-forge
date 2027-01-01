@@ -69,7 +69,7 @@ Rows of step 3's **Provenance label differences (not drift)** table are not find
 uv run {renderDriftTablesScript} outside-scope "{forge_version}/extraction-snapshot.json"
 ```
 
-Paste its output unchanged under Remediation Suggestions, where the template below shows it (nothing when it prints nothing: `outside_scope` is empty, as at Quick tier, or the source read is the very commit the skill was built from, where no API is new and step 3's note **Not recorded by the skill** names it). update-skill's scope reconciliation (`skf-provenance-gap-dispatch.py`) reads that subsection from the newest finished drift report and asks whether to bring each path into scope. A compose-mode stack, a code-mode stack (`{auditDataFolder}/stack-citations.json` exists) and a docs-only skill have no snapshot: skip the command. When the command exits non-zero, its JSON `error`, else its first stderr line, says what it could not read: write `Out-of-Scope New Public API not rendered: {error}` in place of its output and go on.
+Paste its output unchanged under Remediation Suggestions, where the template below shows it (nothing when it prints nothing: `outside_scope` is empty, as at Quick tier). update-skill's scope reconciliation (`skf-provenance-gap-dispatch.py`) reads that subsection from the newest finished drift report and asks whether to bring each path into scope. A compose-mode stack, a code-mode stack (`{auditDataFolder}/stack-citations.json` exists) and a docs-only skill have no snapshot: skip the command. When the command exits non-zero, its JSON `error`, else its first stderr line, says what it could not read: write `Out-of-Scope New Public API not rendered: {error}` in place of its output and go on.
 
 Append to {outputFile}:
 

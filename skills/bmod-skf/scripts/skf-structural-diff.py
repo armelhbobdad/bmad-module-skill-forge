@@ -122,9 +122,7 @@ A current inventory read at the baseline's own commit:
   in them can have been added, removed, changed or moved since, so a
   difference there is one between two readings. An entry the baseline does
   not record, marked `exported_at_commit: true`, goes to not_recorded[],
-  not added[] (or to not_public[], off the public surface). So does each
-  name of an `outside_scope` entry marked `at_map_commit: true`, public API
-  of a file the skill does not cover, unless the list has the name. A row of
+  not added[] (or to not_public[], off the public surface). A row of
   removed[], changed[] or moved[] stands in read_differently[] instead: a
   move needs both its files on the list, and an entry that names no file is
   held by the commit as a whole. A name in ambiguous_names[] is no move to
@@ -286,16 +284,21 @@ Output:
                         public-api skill's public surface, left out of
                         added[]. Not drift, never in the exit code
     not_recorded:       list of current entries marked `exported_at_commit`
-                        that pair with no baseline entry, then { name, file,
-                        outside_scope: true } for each public name of a file
-                        the skill does not cover
+                        that pair with no baseline entry, and of those marked
+                        `listed_default`, which keep that mark: exports
+                        skf-extraction-snapshot.py build found only through
+                        the default export a .js file names in an export
+                        list, which no earlier release of SKF read, so that
+                        the baseline lacks them says nothing of the source.
+                        An ambiguous name stays in added[]
     read_differently:   list of the removed, changed and moved rows of files
                         that are what the baseline's commit holds, each with
                         read_as, the name of its list, and type, the
                         baseline's; the summary counts
-                        their exports. Both only for an inventory read at
-                        the baseline's own commit (see there). Not drift,
-                        never in the exit code
+                        their exports. Only for an inventory read at the
+                        baseline's own commit (see there), as not_recorded
+                        is but for its `listed_default` entries. Neither is
+                        drift, nor in the exit code
     no_source_file:     list of baseline entries that name no file, pair
                         with no current entry and are proven not dropped
                         (see Matching), each with held_at_commit: the map
@@ -732,20 +735,6 @@ def at_commit_from_data(data: object) -> set[str]:
     return {key for key in map(_file_key, listed) if key} if isinstance(listed, list) else set()
 
 
-def uncovered_from_data(data: object) -> list[dict]:
-    """The not_recorded[] entries of an extraction snapshot's `outside_scope` names that the map's commit holds.
-
-    >>> uncovered_from_data({"exports": [], "outside_scope": [
-    ...     {"path": "./b.ts", "names": ["B"], "at_map_commit": True}, {"path": "c.ts", "names": ["C"]}]})
-    [{'name': 'B', 'file': 'b.ts', 'outside_scope': True}]
-    """
-    listed = data.get("outside_scope") if isinstance(data, dict) else None
-    return [{"name": name, "file": _file_key(item.get("path")), "outside_scope": True}
-            for item in (listed if isinstance(listed, list) else [])
-            if isinstance(item, dict) and item.get("at_map_commit") is True and isinstance(item.get("names"), list)
-            for name in item["names"] if isinstance(name, str) and name]
-
-
 # --------------------------------------------------------------------------
 # Re-export map
 # --------------------------------------------------------------------------
@@ -923,6 +912,8 @@ def _normalize_entries(
             record["public"] = entry["public"]
         if entry.get("exported_at_commit") is True:
             record["exported_at_commit"] = True
+        if entry.get("listed_default") is True:
+            record["listed_default"] = True
         if entry.get("unread"):
             record["unread"] = entry["unread"]
         if isinstance(entry.get("declared"), dict):  # the snapshot's, beside a signature that was cut
@@ -1072,7 +1063,7 @@ def _unverified_signature(base_rec: dict, curr_rec: dict) -> dict | None:
 
 LISTS = ["added", "removed", "changed", "moved", "ambiguous_names", "label_changes", "signature_unverified",
          "not_public", "not_recorded", "read_differently", "no_source_file", "folded_variants"]
-# The two that only an inventory with files_at_map_commit gets.
+# The two that only an inventory with files_at_map_commit gets (or, for the first, one with a `listed_default` mark).
 COMMIT_LISTS = ("not_recorded", "read_differently")
 
 
@@ -1185,7 +1176,8 @@ def _diff_records(
         rec = {field: value for field, value in current[key].items() if field not in ("declared", "exported_at_commit")}
         if rec.get("public") is False and (rec["name"] not in ambiguous or unchanged_files(key[1])):
             not_public.append(rec)
-        elif at_commit and current[key].get("exported_at_commit"):
+        elif (at_commit and current[key].get("exported_at_commit")) or (
+                rec.get("listed_default") and rec["name"] not in ambiguous):
             not_recorded.append(rec)
         else:
             added.append(rec)
@@ -1350,7 +1342,6 @@ def diff_inventories(
     same: set[tuple] | frozenset = frozenset(),
     unsourced: tuple[dict[str, bool], dict[str, list[str]], dict[str, dict]] | None = None,
     at_commit: set[str] | frozenset = frozenset(),
-    uncovered: list[dict] | tuple = (),
 ) -> dict:
     """Compute the structural diff between two export inventories.
 
@@ -1364,8 +1355,8 @@ def diff_inventories(
     baseline map's (the CLI reads it from the baseline's header): below
     SIGNATURE_FORMAT, or None, both sides' signatures take the older shape
     (see the module docstring). variants is variants_from_data of the current
-    inventory, same its same_from_data, unsourced its unsourced_from_data,
-    at_commit its at_commit_from_data and uncovered its uncovered_from_data.
+    inventory, same its same_from_data, unsourced its unsourced_from_data and
+    at_commit its at_commit_from_data.
 
     Raises ValueError when group_by is set and one side has entries but
     none with a group_by value while the other side has some; the message
@@ -1395,7 +1386,8 @@ def diff_inventories(
         curr_groups[_group_of(entry, group_by) if group_by else None].append(entry)
     values = sorted(set(base_groups) | set(curr_groups), key=lambda v: (v is None, v or ""))
 
-    lists = [name for name in LISTS if at_commit or uncovered or name not in COMMIT_LISTS]
+    listed = any(isinstance(entry, dict) and entry.get("listed_default") for entry in current_entries)
+    lists = [name for name in LISTS if at_commit or name not in COMMIT_LISTS or (listed and name == "not_recorded")]
     total: dict = {name: [] for name in LISTS}
     total.update(unchanged_count=0, changed_exports=0, read_exports=0)
     groups: list[dict] = []
@@ -1438,9 +1430,6 @@ def diff_inventories(
             total[name].extend(part[name])
         for count in ("unchanged_count", "changed_exports", "read_exports"):
             total[count] += part[count]
-
-    noted = {item["name"] for item in total["not_recorded"]}
-    total["not_recorded"] += [item for item in uncovered if item["name"] not in noted]
 
     applied_transforms = [
         {"transform": name, "count": transform_counts[name]}
@@ -1592,7 +1581,6 @@ def main(argv: list[str] | None = None) -> int:
             same=same_from_data(current_data),
             unsourced=unsourced_from_data(current_data),
             at_commit=at_commit_from_data(current_data),
-            uncovered=uncovered_from_data(current_data),
         )
     except ValueError as exc:
         return _fail(str(exc))
