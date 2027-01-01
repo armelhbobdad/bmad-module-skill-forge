@@ -2084,6 +2084,25 @@ def test_every_export_is_marked_when_the_source_read_is_the_maps_commit(tmp_path
     assert [e["exported_at_commit"] for e in snap["exports"] if "exported_at_commit" in e] == [True]
 
 
+def test_public_api_outside_the_scope_is_marked_file_by_file(tmp_path):
+    """Nothing in a file the map's own commit holds is new. A generated file, which git does not hold, takes no mark,
+    and neither does any file of a newer commit or of a clone with an edit."""
+    clone = tmp_path / CLONE
+    sha = _committed(clone, {**ONE, "src/b.ts": "export const b = 1;\n"})
+    (clone / "src" / "gen.ts").write_text("export const g = 1;\n", encoding="utf-8")
+    outside = [{"name": name, "entry": "a.ts", "file": file} for name, file in (("b", "src/b.ts"), ("g", "src/gen.ts"))]
+
+    def marks() -> list[tuple]:
+        snap, _ = _names_build(clone, sha, entry_point_diff={"outside_scope": outside})
+        return [(row["path"], json.dumps(row.get("at_map_commit"))) for row in snap["outside_scope"]]
+
+    assert marks() == [("src/b.ts", "true"), ("src/gen.ts", "null")]
+    (clone / "a.ts").write_text("export const kept = 2;\n", encoding="utf-8")
+    assert marks() == [("src/b.ts", "null"), ("src/gen.ts", "null")]
+    _committed(clone, {"a.ts": "export const kept = 3;\n"})
+    assert marks() == [("src/b.ts", "null"), ("src/gen.ts", "null")]
+
+
 def test_a_name_the_map_holds_in_another_file_alone_is_marked(tmp_path):
     """storybook declares `Props` in many files, and a map can hold one of them."""
     clone = tmp_path / CLONE
