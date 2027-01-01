@@ -1,0 +1,388 @@
+#!/usr/bin/env python3
+"""An update of a skill whose provenance map names exports with their module path (`ops.text.Splitter`).
+
+The recipe runner gives such an export its plain name (`Splitter`), so the structural diff reads the entry as removed
+and the plain name as added. skf-build-change-manifest.py's rename-candidates pairs the two, by the verifier's
+`unprefixed` alone; these tests run the update's own chain on it: the diff, rename-candidates, build, apply, and the
+verifier's `fix --moves` for the citations.
+"""
+
+from __future__ import annotations
+
+import copy
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SCRIPTS = Path(__file__).parents[2] / "skills" / "bmod-skf" / "scripts"
+
+
+def _load(name: str):
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_") + "_module_paths", SCRIPTS / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+manifests = _load("skf-build-change-manifest")
+diffs = _load("skf-structural-diff")
+
+TEXT = "pkg/ops/text.py"
+BLOCK = {"generation_date": "2026-10-01T10:00:00Z", "confidence_tier": "Forge", "manual_sections_preserved": 0}
+
+
+def _entry(name: str, line: int, kind: str = "function", path: str = TEXT, **extra) -> dict:
+    return {"export_name": name, "export_type": kind, "source_library": "lib", "source_file": path,
+            "source_line": line, "confidence": "T1", "extraction_method": "ast-grep", "signature_source": "T1",
+            "ast_node_type": "class_definition" if kind == "class" else "function_definition", **extra}
+
+
+def _read(name: str, line: int, kind: str = "function", path: str = TEXT, **extra) -> dict:
+    """One export as the recipe runner records it: a class without its parameters, which no recipe reads."""
+    return {"export_name": name, "export_type": kind, "source_file": path, "source_line": line, "language": "python",
+            "params": None, "return_type": None, "confidence": "T1", "extraction_method": "ast-grep",
+            "ast_node_type": "class_definition" if kind == "class" else "function_definition",
+            "signature": f"class {name}:" if kind == "class" else None, **extra}
+
+
+def _param(name: str, kind: str | None = None) -> dict:
+    return {"name": name, "type": kind, "default": None, "optional": False}
+
+
+def _update(entries: list, exports: list, tier: str = "Forge") -> tuple[dict, dict, dict, dict]:
+    """(rename-candidates' output, the manifest, the new map, apply's summary) of an update that read `exports` in
+    the files the map's entries and the exports name."""
+    old = {"provenance_version": "2.0", "signature_format": 2, "skill_name": "lib", "skill_type": "single",
+           "entries": entries}
+    before, extraction = copy.deepcopy(old), {"exports": exports}
+    files = sorted({record["source_file"] for record in (*entries, *exports)})
+    diff = diffs.diff_inventories(entries, exports, files=files, signature_format=2)
+    found = manifests.rename_candidates({"category_a": {"modified": files}}, diff, old, extraction, None, tier)
+    payload = {"category_c": found["category_c"]}
+    manifest = manifests.build_manifest(manifests.assemble(
+        payload, category_a_doc={"category_a": {"modified": files}}, diff=diff))
+    records, _ = manifests.build_records(extraction, None, files, [])
+    new, summary = manifests.apply_update(
+        update_type="incremental", provenance=old, skill_name="lib", manifest=manifest, categories=payload,
+        extraction=extraction, records=records, test_report_run_id=None, **BLOCK)
+    assert old == before, "the map the update started from is read, never changed"
+    return found, manifest, new, summary
+
+
+def _paired(found: dict) -> list[tuple[str, str]]:
+    return [(e["old_name"], e["new_name"]) for e in found["evidence"]["exports"] if e["rule"] == "module-path"]
+
+
+def _by_name(new: dict) -> dict:
+    assert len({(e["export_name"], e["source_file"]) for e in new["entries"]}) == len(new["entries"])
+    return {(e["export_name"], e["source_file"]): e for e in new["entries"]}
+
+
+HAND = {"note": "written by hand", "deprecated": "use Cutter", "confidence": "T2"}
+MAP = [_entry("ops.text.Splitter", 10, "class", params=["sep: str"], **HAND),
+       _entry("ops.text.detect", 30, params=["name: str"], return_type="str | None", note="by extension"),
+       _entry("ops.text.chunk", 40, params=["text: str"], return_type="list", note="slow", **{"async": True}),
+       _entry("join", 60, params=["parts: list"], return_type="str")]
+TODAY = [_read("Splitter", 12, "class"),
+         _read("detect", 33, params=[_param("name", "str")], return_type="str | None"),
+         _read("chunk", 44, params=[_param("text", "str"), _param("size", "int")], return_type="list"),
+         _read("join", 64, params=[_param("parts", "list")], return_type="str")]
+
+
+@pytest.mark.parametrize("tier", ["Quick", "Forge", "Forge+", "Deep"])
+def test_an_entry_named_with_its_module_path_keeps_what_a_person_wrote(tier: str) -> None:
+    found, manifest, new, summary = _update(copy.deepcopy(MAP), TODAY, tier)
+    assert _paired(found) == [("ops.text.Splitter", "Splitter"), ("ops.text.chunk", "chunk"),
+                              ("ops.text.detect", "detect")]
+    assert found["unpaired"]["removed_exports"] == found["unpaired"]["added_exports"] == []
+    counts = manifest["counts"]
+    assert (counts["exports_renamed"], counts["exports_deleted"], counts["exports_new"], counts["exports_moved"],
+            counts["exports_modified"], manifest["total_export_changes"]) == (3, 0, 0, 1, 0, 4)
+    entries = _by_name(new)
+    assert [name for name, _path in entries] == ["Splitter", "detect", "chunk", "join"]  # each at its entry's place
+    splitter, detect, chunk = (entries[(name, TEXT)] for name in ("Splitter", "detect", "chunk"))
+    # what a person wrote stays; the tier is the tool's, as for any entry an update rewrites
+    assert (splitter["note"], splitter["deprecated"], splitter["confidence"]) == ("written by hand", "use Cutter", "T1")
+    assert (detect["note"], chunk["note"]) == ("by extension", "slow")
+    # a signature the runner does not read stays, and one it reads is today's
+    assert splitter["params"] == ["sep: str"] and detect["return_type"] == "str | None"
+    assert (chunk["params"], chunk["return_type"]) == (["text: str", "size: int"], "list")
+    assert "async" not in chunk, "the function is async no more"
+    assert [entries[(name, TEXT)]["source_line"] for name in ("Splitter", "detect", "chunk")] == [12, 33, 44]
+    assert summary["entries"]["removed"] == [] and summary["warnings"] == []
+
+
+def test_the_manifest_says_which_of_them_also_changed() -> None:
+    """The rule is Category B's: a signature, a type word or an `async` that differs, and never the line alone."""
+    found, manifest, _new, _summary = _update(copy.deepcopy(MAP), TODAY)
+    [item] = manifest["per_file"]
+    renamed = {c["name"]: c for c in item["exports_affected"] if c["change_type"] == "RENAMED_EXPORT"}
+    assert renamed == {
+        name: {"name": name, "change_type": "RENAMED_EXPORT", "old_line": old, "new_line": line,
+               "old_name": f"ops.text.{name}", "modified": modified}
+        for name, old, line, modified in (("Splitter", 10, 12, True), ("detect", 30, 33, False),
+                                          ("chunk", 40, 44, True))}
+    assert found["category_c"]["renamed_exports"][2] == {
+        "old_name": "ops.text.detect", "new_name": "detect", "file": TEXT, "old_line": 30, "new_line": 33,
+        "modified": False}
+    # the diff of the same three under their plain names says the same of each
+    plain = [{**e, "export_name": e["export_name"].rsplit(".", 1)[-1]} for e in MAP]
+    listed = manifests.category_b_from_diff(diffs.diff_inventories(plain, TODAY, signature_format=2))
+    assert {e["name"] for e in listed["modified_exports"]} == {n for n, c in renamed.items() if c["modified"]}
+
+
+def test_an_ordinary_rename_is_written_as_before() -> None:
+    """A source that renames an export gives no line and no manifest item, and keeps a stale `async`, as before."""
+    found, manifest, new, _summary = _update(
+        [_entry("search", 5, params=["q: str"], return_type="list", note="fast", **{"async": True})],
+        [_read("find", 7, params=[_param("q", "str")], return_type="list")])
+    assert found["category_c"]["renamed_exports"] == [{"old_name": "search", "new_name": "find", "file": TEXT}]
+    assert found["evidence"]["exports"][0]["rule"] == "signature-equal"
+    assert manifest["counts"]["exports_renamed"] == 1 and manifest["per_file"][0]["exports_affected"] == []
+    assert (new["entries"][0]["export_name"], new["entries"][0]["async"]) == ("find", True)
+
+
+METHOD, CLASS = "method", "class"
+NEVER = {
+    # a method, and a new function of its name in a file that has the class's name: the class is not exported
+    "method": ([_entry("Foo.bar", 5, METHOD, "pkg/Foo.py")], [_read("bar", 9, path="pkg/Foo.py")]),
+    "property": ([_entry("Foo.bar", 5, "property", "pkg/Foo.py")], [_read("bar", 9, path="pkg/Foo.py")]),
+    # a component that hangs on another one, which the map or today's source exports
+    "owner-in-the-map": ([_entry("Card", 1, path="ui/Card.tsx"), _entry("Card.Header", 5, path="ui/Card.tsx")],
+                         [_read("Header", 9, path="ui/Card.tsx")]),
+    "a-class-beside-it": ([_entry("Foo.bar", 5, path="pkg/Foo.py")],
+                          [_read("Foo", 1, CLASS, "pkg/Foo.py"), _read("bar", 9, path="pkg/Foo.py")]),
+    "a-class-that-went": ([_entry("Foo", 1, CLASS, "pkg/Foo.py"), _entry("Foo.bar", 5, path="pkg/Foo.py")],
+                          [_read("bar", 9, path="pkg/Foo.py")]),
+    "owner-after-a-folder": ([_entry("ui.Card.Header", 5, path="ui/Card.tsx")],
+                             [_read("Card", 1, path="ui/Card.tsx"), _read("Header", 9, path="ui/Card.tsx")]),
+    "owner-today": ([_entry("Card.Header", 5, path="ui/Card.tsx")],
+                    [_read("Card", 1, path="ui/Card.tsx"), _read("Header", 9, path="ui/Card.tsx")]),
+    # the module itself, and a new function that has its name
+    "module": ([_entry("ops.text", 1, "module")], [_read("text", 9)]),
+    "package": ([_entry("ops.text", 1, "Package")], [_read("text", 9)]),
+    "another-path": ([_entry("text.Splitter", 5, CLASS, "pkg/other.py")],
+                     [_read("Splitter", 9, CLASS, "pkg/other.py")]),
+    "another-order": ([_entry("text.ops.Splitter", 5, CLASS)], [_read("Splitter", 9, CLASS)]),
+    "another-case": ([_entry("Text.Splitter", 5, CLASS)], [_read("Splitter", 9, CLASS)]),
+    "another-file-today": ([_entry("ops.text.Splitter", 5, CLASS)], [_read("Splitter", 9, CLASS, "pkg/ops/cut.py")]),
+    "two-entries": ([_entry("ops.text.Splitter", 5, CLASS, note="one"), _entry("text.Splitter", 5, CLASS, note="two")],
+                    [_read("Splitter", 9, CLASS)]),
+    "two-names-today": ([_entry("ops.text.Splitter", 5, CLASS)],
+                        [_read("Splitter", 9, CLASS), _read("text.Splitter", 20, CLASS)]),
+}
+
+
+@pytest.mark.parametrize("tier", ["Quick", "Forge"])
+@pytest.mark.parametrize("case", sorted(NEVER))
+def test_nothing_looser_is_paired(case: str, tier: str) -> None:
+    entries, exports = copy.deepcopy(NEVER[case])
+    found, manifest, new, _summary = _update(entries, exports, tier)
+    assert _paired(found) == [] and not any("modified" in r for r in found["category_c"]["renamed_exports"])
+    # as before: the old names go and today's come, each without what the other held
+    assert {(e["export_name"], e["source_file"]) for e in new["entries"]} == {
+        (e["export_name"], e["source_file"]) for e in exports}
+    assert not any("note" in e for e in new["entries"])
+    assert not any(c["change_type"] == "RENAMED_EXPORT" for f in manifest["per_file"] for c in f["exports_affected"])
+
+
+def test_an_entry_the_map_holds_twice_is_not_paired() -> None:
+    found, _manifest, _new, _summary = _update(
+        [_entry("ops.text.Splitter", 5, CLASS), _entry("ops.text.Splitter", 7, CLASS)], [_read("Splitter", 9, CLASS)])
+    assert found["category_c"]["renamed_exports"] == []
+
+
+@pytest.mark.parametrize("broken", [{"export_name": "Cutter"}, {"source_file": TEXT}, {"export_name": None}])
+def test_an_entry_without_a_name_or_a_file_stops_nothing(broken: dict) -> None:
+    entries, exports = [_entry("ops.text.Splitter", 5, CLASS)], [_read("Splitter", 9, CLASS)]
+    diff = diffs.diff_inventories(entries, exports, files=[TEXT], signature_format=2)
+    found = manifests.rename_candidates({"category_a": {"modified": [TEXT]}}, diff, {"entries": [broken, *entries]},
+                                        {"exports": exports}, None, "Forge")
+    assert _paired(found) == [("ops.text.Splitter", "Splitter")]
+
+
+def test_the_entry_that_has_the_plain_name_keeps_its_own_note() -> None:
+    """Two entries of one export, `Splitter` and `ops.text.Splitter`: the first keeps its note, and the second goes
+    with its own, as before, for a person to merge."""
+    found, manifest, new, summary = _update(
+        [_entry("Splitter", 10, "class", note="the first"), _entry("ops.text.Splitter", 10, "class", note="the second")],
+        [_read("Splitter", 12, "class")])
+    assert found["category_c"]["renamed_exports"] == []
+    assert [(e["export_name"], e["note"]) for e in new["entries"]] == [("Splitter", "the first")]
+    assert summary["entries"]["removed"] == ["ops.text.Splitter"] and manifest["counts"]["exports_deleted"] == 1
+
+
+ALSO = {
+    # the plain name belongs to another file as well, which keeps its own entry
+    "another-file-holds-it": ([_entry("Splitter", 3, "class", "pkg/old.py", note="the old one")],
+                              [_read("Splitter", 3, "class", "pkg/old.py")], "ops.text.Splitter"),
+    # the module has an entry of its own, and is no owner
+    "module-entry": ([_entry("ops.text", 1, "module")], [_read("text", 1, "module")], "ops.text.Splitter"),
+    "module-entry-alone": ([_entry("ops.text", 1, "module")], [], "ops.text.Splitter"),
+    "shorter-path": ([], [], "text.Splitter"),
+    "folder-alone": ([], [], "ops.Splitter"),
+    # two new exports that read alike: the tier's rules alone would tie
+    "a-twin": ([], [_read("Cutter", 40, "class")], "ops.text.Splitter"),
+}
+
+
+@pytest.mark.parametrize("tier", ["Quick", "Forge"])
+@pytest.mark.parametrize("case", sorted(ALSO))
+def test_what_stands_beside_it_changes_nothing(case: str, tier: str) -> None:
+    beside, today, name = copy.deepcopy(ALSO[case])
+    found, _manifest, new, _summary = _update(
+        [*beside, _entry(name, 10, "class", params=["sep: str"], note="mine")],
+        [*today, _read("Splitter", 12, "class", params=["sep: str"])], tier)
+    assert _paired(found) == [(name, "Splitter")]
+    entries = _by_name(new)
+    assert entries[("Splitter", TEXT)]["note"] == "mine" and (name, TEXT) not in entries
+    if case == "another-file-holds-it":
+        assert entries[("Splitter", "pkg/old.py")] == beside[0]
+
+
+def test_a_function_that_has_its_modules_name_owns_nothing() -> None:
+    """A module `cli` with its command group `def cli()`: `cli.cli` is that function, and `cli.drop` is `drop`."""
+    path = "pkg/cli.py"
+    for beside in ("cli.cli", "cli"):
+        found, _manifest, new, _summary = _update(
+            [_entry(beside, 4, "click.Group", path, note="all"), _entry("cli.drop", 9, "click.Command", path, note="mine")],
+            [_read("cli", 6, path=path), _read("drop", 12, path=path)])
+        assert [pair for pair in _paired(found) if pair[0] != beside] == [("cli.drop", "drop")]
+        assert {e["export_name"]: e["note"] for e in new["entries"]} == {"cli": "all", "drop": "mine"}
+
+
+def test_an_export_that_has_its_files_name_is_paired() -> None:
+    """A component `Card` in `Card.tsx`, named `Card.Card`, is no member of itself; and beside the module's own entry,
+    `ops.text`, the function `text` takes the plain name from its own entry, never from the module's."""
+    found, _manifest, new, _summary = _update([_entry("ui.Card.Card", 3, "component", "ui/Card.tsx", note="mine")],
+                                              [_read("Card", 4, "component", "ui/Card.tsx")])
+    assert _paired(found) == [("ui.Card.Card", "Card")] and new["entries"][0]["note"] == "mine"
+    found, _manifest, new, _summary = _update(
+        [_entry("ops.text", 1, "module", note="the module"), _entry("ops.text.text", 5, note="the function")],
+        [_read("text", 9)])
+    assert _paired(found) == [("ops.text.text", "text")]
+    assert [(e["export_name"], e["note"]) for e in new["entries"]] == [("text", "the function")]
+
+
+def test_an_export_that_became_async_has_changed() -> None:
+    found, _manifest, new, _summary = _update(
+        [_entry("ops.text.detect", 30, params=["name: str"], note="mine")],
+        [_read("detect", 33, params=[_param("name", "str")], **{"async": True})])
+    assert found["category_c"]["renamed_exports"][0]["modified"] is True
+    assert (new["entries"][0]["async"], new["entries"][0]["note"]) == (True, "mine")
+
+
+def test_the_tier_rules_see_neither_side_of_a_pair() -> None:
+    """`ops.text.detect` is `detect`, so its equal signature pairs it with no other name, and the twin it leaves is
+    free for the export that was renamed in the source."""
+    found, _manifest, new, _summary = _update(
+        [_entry("ops.text.detect", 30, params=["name: str"], return_type="str", note="mine"),
+         _entry("guess", 50, params=["name: str"], return_type="str", note="other")],
+        [_read("detect", 33, params=[_param("name", "str")], return_type="str"),
+         _read("sniff", 55, params=[_param("name", "str")], return_type="str")])
+    assert [(r["old_name"], r["new_name"]) for r in found["category_c"]["renamed_exports"]] == [
+        ("ops.text.detect", "detect"), ("guess", "sniff")]
+    assert [(e["export_name"], e["note"]) for e in new["entries"]] == [("detect", "mine"), ("sniff", "other")]
+
+
+def test_the_next_update_and_an_audit_find_nothing_to_do() -> None:
+    """The written map holds the plain names, so the next diff lists nothing, and the same update run again from the
+    map it started from (one that stopped before its write) gives the same result."""
+    first = _update(copy.deepcopy(MAP), TODAY)
+    again = _update(copy.deepcopy(MAP), TODAY)
+    assert json.dumps(again) == json.dumps(first)
+    written = first[2]
+    # with its files named, as an update asks, and whole, as an audit does
+    for files in ([TEXT], None):
+        diff = diffs.diff_inventories(written["entries"], TODAY, files=files, signature_format=2)
+        assert diff["added"] == diff["removed"] == diff["changed"] == diff["moved"] == []
+    found, manifest, new, _summary = _update(copy.deepcopy(written["entries"]), TODAY)
+    assert found["category_c"]["renamed_exports"] == [] and new["entries"] == written["entries"]
+    # in a file an update touches again, a class whose parameters no recipe reads counts as modified, whatever its name
+    assert {name: count for name, count in manifest["counts"].items() if count} == {"files_changed": 1,
+                                                                                    "exports_modified": 1}
+
+
+def test_the_exports_list_takes_the_plain_name_in_the_same_place() -> None:
+    old = {"provenance_version": "2.0", "signature_format": 2, "entries": copy.deepcopy(MAP)}
+    found, manifest, _new, _summary = _update(copy.deepcopy(MAP), TODAY)
+    _map, summary = manifests.apply_update(
+        update_type="incremental", provenance=old, skill_name="lib", manifest=manifest, extraction={"exports": TODAY},
+        categories={"category_c": found["category_c"]}, test_report_run_id=None,
+        metadata={"exports": ["ops.text.chunk", "join", "ops.text.Splitter", "ops.text.detect"]}, **BLOCK)
+    assert summary["lists"]["exports"] == ["chunk", "join", "Splitter", "detect"]
+
+
+# --------------------------------------------------------------------------
+# The citations (fix --moves)
+# --------------------------------------------------------------------------
+
+
+SKILL_MD = f"""# lib
+
+- `Splitter` cuts a text [AST:{TEXT}:L10]. My own words stay, [SRC:./{TEXT}:L10-14] too.
+- `detect` [AST:{TEXT}:L30], `join` [AST:{TEXT}:L60], `chunk` [AST:{TEXT}:L44]
+- A tip on `chunk` [AST:{TEXT}:L40]
+
+<!-- [MANUAL:mine] -->
+See [AST:{TEXT}:L30].
+<!-- [/MANUAL:mine] -->
+"""
+
+
+def _moved(tmp_path: Path, manifest: dict, entries: list, skill_md: str) -> tuple[str, dict]:
+    skill = tmp_path / "skill"
+    (skill / "references").mkdir(parents=True)
+    (skill / "SKILL.md").write_bytes(skill_md.encode("utf-8"))
+    (skill / "references" / "api.md").write_bytes(f"- [SRC:{TEXT}:L30]\n".encode())
+    for name, value in (("manifest.json", manifest), ("map.json", {"entries": entries})):
+        (tmp_path / name).write_bytes(json.dumps(value).encode("utf-8"))
+    done = subprocess.run([sys.executable, str(SCRIPTS / "skf-verify-provenance-completeness.py"), "fix", "--moves",
+                           str(tmp_path / "manifest.json"), "--provenance", str(tmp_path / "map.json"), "--skill-dir",
+                           str(skill)], capture_output=True, text=True, encoding="utf-8", check=False)
+    assert done.returncode in (0, 1), done.stderr
+    return (skill / "SKILL.md").read_bytes().decode("utf-8"), json.loads(done.stdout)
+
+
+def test_the_citations_follow_to_the_new_lines(tmp_path: Path) -> None:
+    """Each citation of a renamed entry's old line takes its new one, as a moved export's does (`join`), in every
+    file, and the words around it stay. Merge wrote `chunk`, which changed, anew at line 44, and that one stays."""
+    _found, manifest, _new, _summary = _update(copy.deepcopy(MAP), TODAY)
+    text, out = _moved(tmp_path, manifest, MAP, SKILL_MD)
+    assert text == SKILL_MD.replace("L10-14", "L12-16").replace("L10]", "L12]").replace(
+        f"`detect` [AST:{TEXT}:L30]", f"`detect` [AST:{TEXT}:L33]").replace("L60]", "L64]").replace("L40]", "L44]")
+    assert (tmp_path / "skill" / "references" / "api.md").read_bytes() == f"- [SRC:{TEXT}:L33]\n".encode()
+    # the one inside a [MANUAL] block is the person's, and a warning names it
+    assert [(left["why"], left["export_names"]) for left in out["left_as_warn"]] == [
+        ("inside-manual-block", ["ops.text.detect"])]
+    assert out["summary"]["citations_moved"] == 6
+
+
+@pytest.mark.parametrize(("modified", "moves"), [(True, False), (False, True)])
+def test_a_line_merge_wrote_anew_is_no_old_line(tmp_path: Path, modified: bool, moves: bool) -> None:
+    """`first` goes from 6 to 7 and `second` from 7 to 8. When `first` changed as well, merge wrote it at line 7, so a
+    citation of line 7 may be its new one and stays, with a warning; when it did not, line 7 is `second`'s alone."""
+    manifest = {"per_file": [{"file_path": TEXT, "exports_affected": [
+        {"name": "first", "old_name": "ops.text.first", "change_type": "RENAMED_EXPORT", "old_line": 6, "new_line": 7,
+         "modified": modified},
+        {"name": "second", "change_type": "MOVED_EXPORT", "old_line": 7, "new_line": 8}]}]}
+    text, out = _moved(tmp_path, manifest, [_entry("ops.text.first", 6), _entry("second", 7)],
+                       f"[AST:{TEXT}:L6] [AST:{TEXT}:L7]\n")
+    assert text == f"[AST:{TEXT}:L7] [AST:{TEXT}:L{8 if moves else 7}]\n"
+    assert [left["why"] for left in out["left_as_warn"]] == ([] if moves else ["shared-line"])
+
+
+def test_a_citation_another_entry_shares_stays(tmp_path: Path) -> None:
+    _found, manifest, _new, _summary = _update(copy.deepcopy(MAP), TODAY)
+    text, out = _moved(tmp_path, manifest, [*MAP, _entry("other", 30)], f"[AST:{TEXT}:L30]\n")
+    assert text == f"[AST:{TEXT}:L30]\n"
+    assert {left["why"] for left in out["left_as_warn"]} == {"shared-line"}
+
+
+if __name__ == "__main__":
+    sys.exit(pytest.main([__file__, "-q"]))

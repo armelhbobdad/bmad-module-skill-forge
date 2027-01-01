@@ -83,6 +83,7 @@ Apply merge in the following priority order.
 - Replace old identifier with new identifier in generated content
 - Check if [MANUAL] blocks reference old identifier name
 - If referenced: flag as STALE_REFERENCE conflict
+- **A `RENAMED_EXPORT` of the change manifest** is an export the map named with its module path (`old_name` `ops.text.Splitter`, `name` `Splitter`): the source renamed nothing, so that path is still right in code. Replace the old name only where generated content names the export by it (a heading, a table row, a list item), never in code or inside a longer path (`pkg.ops.text.Splitter`). With `modified: true` the export changed as well: process it as Priority 4 does, under its new name. merge-write.md §6b moves its citations by script, as it does for Priority 2.
 
 **Priority 4: Process MODIFIED exports:**
 - Replace generated content for the export with fresh extraction

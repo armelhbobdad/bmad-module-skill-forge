@@ -488,7 +488,10 @@ Subcommands:
     `new_line`), or gap-records' output (`mode` `gap-driven`), each of
     whose `verification[]` records that is `moved` and `in_map` moves from
     its `provenance_citation` to its `new_location`; any other JSON exits
-    2. A manifest's `per_file[]` item with `same_content: true` (a file that
+    2. A `RENAMED_EXPORT` (an entry the map named with its module path, under
+    its `old_name`) moves the same way within its file, and one that is
+    `modified` also claims its `new_line`, as merge wrote its content anew.
+    A manifest's `per_file[]` item with `same_content: true` (a file that
     only moved) also takes every citation of its `old_path` to its
     `file_path`, at the citation's own line, whether an export stands there
     or not, and a citation with no line (`[SRC:src/a.ts]`) too; an item
@@ -3836,7 +3839,7 @@ def _on_path(parts: tuple[str, ...], prefix: list[str]) -> bool:
 def unprefixed(name: str, file: str) -> list[str]:
     """`name` as written, then less each longer prefix that names folders or the module on the file's path:
     `ops.text.Splitter`, `text.Splitter` and `Splitter` in `pkg/ops/text.py`. The last item is "" for a name that
-    is all prefix (`ops.text`). For skf-build-change-manifest.py's `apply`."""
+    is all prefix (`ops.text`). For skf-build-change-manifest.py's `apply` and `rename-candidates`."""
     parts, segments = tuple(file.split("/")), name.split(".")
     return [".".join(segments[skipped:]) for skipped in range(len(segments) + 1)
             if _on_path(parts, segments[:skipped])]
@@ -6920,7 +6923,9 @@ def load_moves(doc: dict) -> tuple[list[dict], list[dict]]:
     `per_file[].exports_affected[]` MOVED_EXPORT, from its `old_file` (else
     the item's `file_path`) and `old_line` to the item's `file_path` and
     its `new_line`, and a claim per NEW_EXPORT and MODIFIED_EXPORT at the
-    item's `file_path` and its `new_line`. An item with `same_content` gives
+    item's `file_path` and its `new_line`. A RENAMED_EXPORT (an entry the map
+    named with its module path) gives a move under its `old_name`, and a
+    claim too when it is `modified`. An item with `same_content` gives
     the move of the whole file as well: no name, from its `old_path` to its
     `file_path`, with None for both lines. Gap-records' output (`mode`
     `gap-driven`) gives a move per `verification[]` record that is `moved`
@@ -6948,6 +6953,12 @@ def load_moves(doc: dict) -> tuple[list[dict], list[dict]]:
                     continue
                 if kind in ("NEW_EXPORT", "MODIFIED_EXPORT"):
                     claims.append({"name": name, "at": (path, new)})
+                elif kind == "RENAMED_EXPORT":
+                    old = _line_number(change.get("old_line"))
+                    if old is not None:  # the map has the entry at its old line under its old name
+                        moves.append({"name": change.get("old_name"), "from": (path, old), "to": (path, new)})
+                    if change.get("modified") is True:  # merge wrote its content anew, citations included
+                        claims.append({"name": name, "at": (path, new)})
                 elif kind == "MOVED_EXPORT":
                     old_file = change.get("old_file")
                     old_path = old_file if isinstance(old_file, str) and old_file.strip() else path

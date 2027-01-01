@@ -189,7 +189,7 @@ Input JSON shape (object on stdin or in --input file):
     },
     "category_c": {
       "renamed_files":   [{old_path, new_path}, ...],
-      "renamed_exports": [{old_name, new_name, file}, ...]
+      "renamed_exports": [{old_name, new_name, file, old_file?, old_line?, new_line?, modified?}, ...]
     },
     "category_d": {
       "scripts_modified": ["path", ...], "scripts_added": [...], "scripts_deleted": [...],
@@ -214,7 +214,10 @@ Manifest (build's output):
 
   Each per_file item's exports_affected holds {name, change_type,
   old_line, new_line}, and old_file for an export that moved across files
-  (a MOVED_EXPORT, or a MODIFIED_EXPORT that also changed). A MOVED item
+  (a MOVED_EXPORT, or a MODIFIED_EXPORT that also changed). A
+  RENAMED_EXPORT is an entry the map named with its module path, now under
+  its plain `name` (see "Rename candidates"): it holds old_name and
+  modified as well. Any other rename is in the counts alone. A MOVED item
   has `same_content: true` when it is one of classify's moved_files, whose
   content is as it was, and lacks the key when Category C paired its files.
 
@@ -270,6 +273,19 @@ Rename candidates (update-skill detect-changes Category C):
   with old_file only when it differs from file. evidence lists each pair
   with its rule and similarity, and unpaired the deleted and added files
   and the removed and added exports left over, for the judgment step.
+
+  Before these rules, at every tier, an entry the map names with its module
+  path (`ops.text.Splitter`) pairs with the plain name (`Splitter`) its own
+  file exports today, by the evidence rule `module-path`:
+  skf-verify-provenance-completeness.py's `unprefixed` gives the names, and
+  nothing looser does. No such pair is made when two entries of the file
+  reach the plain name (an entry that has it included), for a module or a
+  member of a class or object (`Foo.bar`), or when the word before the
+  plain name is another export of the file, unless it is a Python function,
+  which owns nothing. The pair's renamed_exports item also holds old_line,
+  new_line and modified: whether the export changed by Category B's rule
+  (any field but the line), so merge renews its content as it does a
+  MODIFIED_EXPORT's.
 
 Apply (update-skill write.md §3):
 
@@ -1323,6 +1339,7 @@ def build_manifest(payload: dict) -> dict:
         a_added=a_added,
         a_deleted=a_deleted,
         c_renamed_files=c_renamed_files,
+        c_renamed_exports=c_renamed_exports,
         b_modified=b_modified,
         b_new=b_new,
         b_deleted=b_deleted,
@@ -1404,6 +1421,7 @@ def _build_per_file(
     a_added: list,
     a_deleted: list,
     c_renamed_files: list,
+    c_renamed_exports: list,
     b_modified: list,
     b_new: list,
     b_deleted: list,
@@ -1426,6 +1444,8 @@ def _build_per_file(
         }
         if entry.get("old_file"):
             change["old_file"] = entry["old_file"]  # a move across files: a MOVED_EXPORT, or a MODIFIED_EXPORT
+        if change_type == "RENAMED_EXPORT":
+            change.update(old_name=entry.get("old_name"), modified=entry["modified"] is True)
         exports_by_file.setdefault(path, []).append(change)
 
     for e in b_modified:
@@ -1436,6 +1456,9 @@ def _build_per_file(
         _record(e, "DELETED_EXPORT")
     for e in b_moved:
         _record(e, "MOVED_EXPORT")
+    for e in c_renamed_exports:
+        if isinstance(e, dict) and "modified" in e:  # a module path pair, which alone gives its lines
+            _record({**e, "name": e.get("new_name")}, "RENAMED_EXPORT")
 
     out: list[dict] = []
 
@@ -1749,6 +1772,65 @@ def _best_pairs(candidates: list[tuple]) -> list[tuple]:
     return out
 
 
+# the export_type words of what a class or an object holds: its dotted name gives the owner, never a module path
+_MEMBER_TYPE_RE = re.compile(r"method|property|accessor|getter|setter|field|attribute|member|constructor")
+
+
+def _module_path_pairs(removed: list[dict], added: list[dict], provenance: dict,
+                       new_by_file: dict[str, dict[str, dict]]) -> list[tuple[dict, dict]]:
+    """(removed, added) for each entry the map names with its module path (`ops.text.Splitter`) whose file the run
+    reads it in under its plain name (`Splitter`): one export, so a rename at every tier. The names are the ones the
+    verifier's `unprefixed` gives, in the same file, and nothing looser pairs here. No pair when two entries of the
+    file reach the plain name, when the entry is a module or a member (`Foo.bar`, a method), or when the name before
+    the plain one is another export of the file, which may own it (a class `Foo` in `Foo.ts`). A Python function owns
+    nothing: `cli.drop` is `drop` beside a `def cli()` in `cli.py`."""
+    dotted = [old for old in removed if "." in old["_key"][0]]
+    verifier = _verifier() if dotted and added else None
+    if verifier is None:
+        return []
+
+    def kind(record: dict) -> str:
+        return str(record.get("export_type", record.get("type"))).strip().lower()
+
+    fresh = {new["_key"]: new for new in added}
+    reached: dict[tuple, int] = {}  # (name, file) -> how many entries of the file have that name, in full or less a path
+    for entry in _entries_of(provenance):
+        name, path = _name_of(entry), _file_of(entry)
+        if name and path and kind(entry) not in verifier.NO_DEFINITION_EXPORT_TYPES:
+            for form in set(verifier.unprefixed(name, path)):
+                reached[(form, path)] = reached.get((form, path), 0) + 1
+    pairs = []
+    for old in dotted:
+        name, path = old["_key"]
+        plain = [form for form in verifier.unprefixed(name, path)[1:] if (form, path) in fresh]
+        if len(plain) != 1 or reached.get((plain[0], path)) != 1 \
+                or kind(old) in verifier.NO_DEFINITION_EXPORT_TYPES or _MEMBER_TYPE_RE.search(kind(old)):
+            continue
+        owner = name[:-len(plain[0]) - 1].rsplit(".", 1)[-1]
+        today = new_by_file.get(path, {}).get(owner)
+        owns_nothing = verifier.NO_DEFINITION_EXPORT_TYPES | (
+            {"function"} if Path(path).suffix in verifier.PYTHON_EXTENSIONS else set())
+        if owner != plain[0] and ((owner, path) in reached if today is None else kind(today) not in owns_nothing):
+            continue
+        pairs.append((old, fresh[(plain[0], path)]))
+    return pairs
+
+
+def _module_path_renames(pairs: list[tuple[dict, dict]], provenance: dict) -> list[dict]:
+    """The renamed_exports items of _module_path_pairs' pairs, each with its two lines and whether the export changed
+    as well, by the rule Category B has for any other export: skf-structural-diff.py over the two under one name."""
+    old_side = [{**{k: v for k, v in old.items() if k not in ("_key", "name")}, "export_name": new["_key"][0]}
+                for old, new in pairs]
+    compared = category_b_from_diff(_structural_diff().diff_inventories(
+        old_side, [{k: v for k, v in new.items() if k != "_key"} for _old, new in pairs],
+        signature_format=provenance.get("signature_format"))) if pairs else {"modified_exports": []}
+    modified = {(item["name"], item["file"]) for item in compared["modified_exports"]}
+    return [{"old_name": old["_key"][0], "new_name": new["_key"][0], "file": new["_key"][1],
+             "old_line": _line_of(old.get("line", old.get("source_line"))),
+             "new_line": _line_of(new.get("line", new.get("source_line"))),
+             "modified": new["_key"] in modified} for old, new in pairs]
+
+
 def rename_candidates(category_a_doc: dict, diff: dict | None, provenance: dict, extraction: dict | None,
                       details: dict | None, tier: str, *, source_root: Path | None = None,
                       sizes_commit: str | None = None) -> dict:
@@ -1827,6 +1909,8 @@ def rename_candidates(category_a_doc: dict, diff: dict | None, provenance: dict,
             name, path = _name_of(item), _file_of(item)
             candidates_new.append({**new_by_file.get(path, {}).get(name, {}),
                                    **{k: v for k, v in item.items() if v is not None}, "_key": (name, path)})
+    by_path = _module_path_pairs(removed, candidates_new, provenance, new_by_file)
+    taken_old, taken_new = ({pair[side]["_key"] for pair in by_path} for side in (0, 1))
     seen_new = {c["_key"] for c in candidates_new}
     for path in added:
         if path in paired_new:
@@ -1837,9 +1921,11 @@ def rename_candidates(category_a_doc: dict, diff: dict | None, provenance: dict,
 
     export_candidates = []
     for old in removed:
+        if old["_key"] in taken_old:
+            continue
         old_sig = _signature(old, legacy)
         for new in candidates_new:
-            if old["_key"][0] == new["_key"][0]:
+            if old["_key"][0] == new["_key"][0] or new["_key"] in taken_new:
                 continue
             new_sig = _signature(new, legacy)
             if forge:
@@ -1855,12 +1941,13 @@ def rename_candidates(category_a_doc: dict, diff: dict | None, provenance: dict,
                 export_candidates.append((round(ratio, 4), old["_key"], new["_key"], "name-similarity"))
     export_pairs = _best_pairs(export_candidates)
 
-    renamed_exports = []
+    renamed_exports = _module_path_renames(by_path, provenance)
     for _score, (old_name, old_file), (new_name, new_file), _rule in export_pairs:
         item = {"old_name": old_name, "new_name": new_name, "file": new_file}
         if old_file != new_file:
             item["old_file"] = old_file
         renamed_exports.append(item)
+    export_pairs = [(1.0, old["_key"], new["_key"], "module-path") for old, new in by_path] + export_pairs
     paired_removed = {p[1] for p in export_pairs}
     paired_added = {p[2] for p in export_pairs}
     return {
@@ -2359,7 +2446,9 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
         stays = fresh.still_reads(pmap.doc["entries"][index], new_name, path)
         if record is not None:
             fields.update(_without_none(_unsigned(record) if stays else record, keep=("ast_node_type",)))
-        pmap.update(index, fields, signed=record is not None and not stays)
+        # a module path pair is one export under one more name, so its `async` follows the source as a refresh's does
+        drop = fresh.async_drop(new_name, path) if "modified" in rename else ()
+        pmap.update(index, fields, drop=drop, signed=record is not None and not stays)
     files = len(per_file)
     total = manifest.get("total_export_changes") if isinstance(manifest, dict) else None
     return files, total if isinstance(total, int) else 0
