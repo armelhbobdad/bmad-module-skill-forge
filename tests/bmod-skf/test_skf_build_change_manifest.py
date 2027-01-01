@@ -1835,6 +1835,13 @@ class TestApplyNamesTheNotesItDrops:
             f"provenance: 1 dropped entry held fields SKF does not write: {odd} in pkg/{odd}.py ({odd}){said}"]
         assert json.loads((tmp_path / out).read_bytes())["entries"] == []
 
+    def test_a_full_rebuild_with_no_earlier_map_names_none(self, tmp_path: Path) -> None:
+        (tmp_path / "extraction.json").write_text(json.dumps({"exports": [self.SEARCH]}), encoding="utf-8")
+        result = _run_cli("apply", "--update-type", "full", "--extraction", str(tmp_path / "extraction.json"),
+                          "--skill-name", "lib", "--generation-date", "2026-10-01T10:00:00Z", "--confidence-tier", "Forge",
+                          "--manual-sections-preserved", "0", "-o", str(tmp_path / "map.json"))
+        assert result.returncode == 0 and self._said(json.loads(result.stdout)) == [], result.stderr
+
 
 class TestAnEntryMergeReadFromTheSource:
     """The map entry of storybook 11.0.7's `onMockCall` after a repair that read its signature from the source: it
