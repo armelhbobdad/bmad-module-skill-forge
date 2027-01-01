@@ -1,0 +1,5 @@
+type: changed
+scope: skf-forger
+prs: [1545]
+summary: |
+  A pipeline now stops before Update Skill on a stack skill, which Update Skill refuses, and asks you to run Create Stack Skill first. In `maintain <stack>` after a `MINOR` or `SIGNIFICANT` audit, and at each `US` step that follows another step and whose stack the chain knows by its name or by the path that step was given, `status` stays, but the `halt_reason` in `pipeline-result-latest.json` is `user-action-required: run SS <name> ...` in place of `blocked: stack-skill: ...`, and with `--split-sessions` the chain ends there. After a refused `US`, an audit with no baseline, a `CRITICAL` audit with `US` next, or a failed test (unless its repairs ended for the score alone), both stay, but the offer names `SS`. All these offers have the new `repair` value `rebuild-stack`. Once the stack is built again, `@Ferris resume` goes on with Test Skill, headless too; until then it refuses. `TS[<name>] EX` goes on without a new build. Chains of other skills go on as before; for every skill, the offer after `pass-with-drift` or `workspace-drift` now adds what to do for a stack.

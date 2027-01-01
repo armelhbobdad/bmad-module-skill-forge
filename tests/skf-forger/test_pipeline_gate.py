@@ -584,6 +584,8 @@ def _stack(folders: dict, *, composed: bool = False) -> str:
     pytest.param("MINOR", {}, id="minor"),
     pytest.param("CLEAN", {"next_workflow": "update-skill", "upstream_moved": True, "upstream_ref": "v2.0.0"},
                  id="upstream-moved"),
+    pytest.param("CLEAN", {"next_workflow": "create-stack-skill", "upstream_moved": True, "upstream_ref": "v2.0.0"},
+                 id="upstream-moved-stack-route"),
 ])
 def test_an_audit_of_a_stack_names_create_stack_skill(tmp_path, severity, fields, composed):
     """The message alone changes: the decision, reason, skip and handoff are those of any other skill."""
