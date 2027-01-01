@@ -171,6 +171,20 @@ class TestTheResultFiles:
             assert record["outputs"] == [{"type": "report", "path": relative}]
         assert len(list(version.glob("skf-test-skill-result-*.json"))) == 2
 
+    def test_both_report_paths_stay_absolute_for_a_forge_folder_outside_the_project(self, tmp_path):
+        """The schema of Test Skill's line promises it, also where that folder lies under the home folder."""
+        machine = Machine(tmp_path)
+        shared = machine.home / "shared" / "forge" / "zod"
+        report = (shared / "test-report-zod-1.md").as_posix()
+        payload = {"status": "success", "skill_name": "zod", "verdict": "PASS", "score": 92, "threshold": 80,
+                   "report_path": report, "next_workflow": "export-skill", "exit_code": 0, "halt_reason": None}
+        payload["result_contract"] = {"skill": "skf-test-skill", **payload, "outputs": [{"type": "report", "path": report}],
+                                      "summary": {"score": 92, "report": report}}
+        line, saved = machine.emit("skf-test-skill", payload, shared)
+        assert saved["report_path"] == saved["report_relative_path"] == line["report_path"] == report
+        assert line["report_relative_path"] == report
+        assert saved["summary"]["report"] == "~/shared/forge/zod/test-report-zod-1.md", "any other field is shortened"
+
     def _quick_payload(self, package: Path) -> dict:
         finalize = _read(REPO / "skills" / "skf-quick-skill" / "references" / "finalize.md")
         block = re.search(r"cat > \"\{run_dir\}/result-context\.json\" <<'SKF_JSON'\n(.*?)\nSKF_JSON", finalize,
@@ -606,7 +620,7 @@ class TestTheStepsWriteAndReadBothForms:
     def test_the_texts_say_what_a_saved_result_file_holds(self):
         """Who reads one learns the short form, that the printed line has the full one, and Ferris's exception."""
         contract = _read(SCRIPTS / "shared" / "references" / "output-contract-schema.md")
-        for said in ("Every other text of that record except `report_path`",
+        for said in ("Every text of that record outside `outputs[]`, except `report_path` and `report_relative_path` (",
                      "there this goes for the whole record, `skill_package`, `outputs`, `error` and `result_path` included",
                      "The printed line keeps the absolute paths in both cases.",
                      "One kind of result file keeps the absolute paths: Ferris's `pipeline-result-*.json`",

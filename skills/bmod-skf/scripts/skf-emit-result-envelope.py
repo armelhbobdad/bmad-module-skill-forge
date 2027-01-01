@@ -273,9 +273,9 @@ absolute, and an item with no `path` string is kept as it is. A
 `report_path` the record holds keeps its absolute value and gains
 `report_relative_path`, its relative form, right after it; the envelope
 line gains it too when the workflow's schema declares it.
-  Every other text of the record (`warnings`, `headless_decisions`,
-`summary` and any key a workflow adds) loses the two folders that name a
-machine: a path alone reads relative to the project root, or `~/...`
+  Every text of the record outside `outputs[]`, except those two
+(`warnings`, `headless_decisions`, `summary` and any key a workflow adds),
+loses the two folders that name a machine: a path alone reads relative to the project root, or `~/...`
 elsewhere under the home folder; inside a sentence the project root reads
 `.` (`./forge-data/...`) and the home folder `~`. The record of a run
 without a result contract, such as one that stopped, is the envelope, and
@@ -2577,11 +2577,11 @@ def _without_logins(value, address=None):
 def _without_folders(record: dict, root: Path | None, contract: bool) -> tuple[dict, str | None]:
     """`record`, a result file's content, with each path under the project or the home folder in its short form ("Paths
     in the result files" in the module docstring), and None; or as it is, and why, when skf-source-root.py cannot be
-    used: the file is written all the same. With `contract`, a result contract's record, `outputs` and `report_path`
-    stay as _result_record wrote them."""
+    used: the file is written all the same. With `contract`, a result contract's record, `outputs`, `report_path` and
+    `report_relative_path` stay as _result_record wrote them."""
     try:
         rules = _source_rules()
-        kept = ("outputs", "report_path") if contract else ()
+        kept = ("outputs", "report_path", "report_relative_path") if contract else ()
         return {key: item if key in kept else _each_text(item, lambda text: rules.in_file(text, root))
                 for key, item in record.items()}, None
     except Exception as exc:  # noqa: BLE001 - see above

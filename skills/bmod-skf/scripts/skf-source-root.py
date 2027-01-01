@@ -466,6 +466,11 @@ def resolve(value, project_root=None, pathmod=os.path):
     return value if base is None else _slashes(pathmod.normpath(pathmod.join(base, rest)), pathmod)
 
 
+def _told_apart(inside: str) -> str:
+    """A path inside the project, with `./` before one that reads as a home path, a URL or an absolute path."""
+    return f"./{inside}" if inside.split("/", 1)[0] == "~" or is_url(inside) or _absolute(inside) else inside
+
+
 def record(value, project_root=None, pathmod=os.path, page=None):
     """The form metadata.json and the snapshot record for a source root, and for a file URL (see the module
     docstring). Blanks around it go, and a `~/` one stays as it is where no home folder can turn it back. `page` is that
@@ -487,8 +492,7 @@ def record(value, project_root=None, pathmod=os.path, page=None):
     if project_root is not None:
         inside = _inside(path, pathmod.abspath(str(project_root)), pathmod)
         if inside is not None:
-            first = inside.split("/", 1)[0]
-            return f"./{inside}" if first == "~" or is_url(inside) or _absolute(inside) else inside
+            return _told_apart(inside)
     if home is not None:
         inside = _inside(path, home, pathmod)
         if inside is not None:
@@ -619,13 +623,22 @@ def without_folders(text: str, project_root=None, pathmod=os.path) -> str:
     return text
 
 
+LONGEST_PATH = 4096  # characters: Linux takes no longer path, and asking the disk about each folder of one takes long
+
+
 def in_file(text: str, project_root=None, pathmod=os.path) -> str:
     """`text`, one value of a file the user commits, with no path of the project or the home folder in full: one
-    absolute path alone as `record` writes it, which finds the folder behind any link, and every other text, a path
-    with a blank in it too, by without_folders. A lone path outside both stays as it is."""
+    absolute path alone in the form `record` writes, and every other text, a path with a blank in it or a text over
+    LONGEST_PATH too, by without_folders. That one finds the folder by its name, so a path that is itself a link keeps
+    its own; `record`, which follows links, is asked where it finds none, or where a `..` leaves the folder it names.
+    A lone path outside both stays as it is."""
     short = without_folders(text, project_root, pathmod)
-    if not pathmod.isabs(text) or re.search(r"\s", short):
+    if not pathmod.isabs(text) or len(text) > LONGEST_PATH or re.search(r"\s", short):
         return short
+    known = _slashes(short, pathmod)
+    if not _absolute(known) and ".." not in known.split("/"):
+        path = PurePosixPath(known).as_posix()
+        return _told_apart(path) if known.startswith("./") else path
     try:
         form = record(text, project_root, pathmod)
     except (OSError, ValueError):  # a text the system refuses as a path, such as one with a NUL in it

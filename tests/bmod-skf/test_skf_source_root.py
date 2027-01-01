@@ -468,6 +468,8 @@ def _as(monkeypatch, pathmod, home: str) -> None:
     ("/home/jane/work/app/a,/home/jane/b", "a,~/b"), ("/home/jane/work/app/a.ts:12", "a.ts:12"),
     ("/home/jane/my notes/a.md", "~/my notes/a.md"), ("/home/jane/work/app/my notes/a.md", "./my notes/a.md"),
     ("could not write /home/jane/work/app/skills/zod/SKILL.md", "could not write ./skills/zod/SKILL.md"),
+    ("/home/jane/work/app/a\n/home/jane/b", "./a\n~/b"), ("/home/jane/work/app//skills/", "skills"),
+    ("/home/jane/work/app/skills/../a", "a"), ("/home/jane/work/app/../b", "~/work/b"),
     *((text, text) for text in ("https://h.io/home/jane/x", "/home/janet/x", "/home/janet", "/srv//skills/", "/srv/skills", "*/app",
                                 "~/x", "~/x/../y", "skills/zod", "skills/zod/", "./a/../b", "", "/"))])
 def test_a_value_of_a_saved_file_reads_as_an_output_path_does(monkeypatch, text, short):
@@ -506,10 +508,49 @@ def test_a_blank_in_the_folder_s_own_name_does_not_make_a_path_a_sentence(monkey
         "skills/zod", "~/.skf/lib", "no ./skills"]
 
 
-def test_a_text_the_system_refuses_as_a_path_stays_a_text(tmp_path, monkeypatch):
+@pytest.mark.parametrize("error", [ValueError("embedded null byte"), OSError(36, "File name too long")])
+def test_a_text_the_system_refuses_as_a_path_stays_a_text(tmp_path, monkeypatch, error):
+    """Which text it refuses, and with which error, is the system's own matter: Windows takes a NUL here."""
     _home(monkeypatch, tmp_path / "jane")
-    outside, inside = f"{tmp_path / 'srv'}\0b", f"{tmp_path / 'jane' / 'a'}\0b"
-    assert [mod.in_file(text, tmp_path / "app") for text in (outside, inside)] == [outside, f"~{os.sep}a\0b"]
+    asked = []
+
+    def refuse(text, *_args):
+        asked.append(text)
+        raise error
+
+    monkeypatch.setattr(mod, "record", refuse)
+    outside, inside = str(tmp_path / "srv"), os.path.join(tmp_path, "jane", "a", "..", "b")
+    assert [mod.in_file(text, tmp_path / "app") for text in (outside, inside)] == [outside, os.path.join("~", "a", "..", "b")]
+    assert asked == [outside, inside]
+
+
+def test_a_path_that_is_a_link_keeps_its_own_name(tmp_path, monkeypatch):
+    """Skill Forge's `active` names a version folder by a link. The project is opened through a link here, and the value
+    is given by the folder's own path, as a helper that resolves the project root prints it."""
+    _home(monkeypatch, tmp_path / "jane")
+    version = tmp_path / "disk" / "app" / "skills" / "zod" / "1.0.0"
+    version.mkdir(parents=True)
+    (tmp_path / "jane").mkdir()
+    try:
+        (tmp_path / "opened").symlink_to(tmp_path / "disk" / "app", target_is_directory=True)
+        (version.parent / "active").symlink_to(version, target_is_directory=True)
+        (tmp_path / "jane" / "zod").symlink_to(version, target_is_directory=True)
+    except OSError:
+        pytest.skip("no link can be made here")
+    project, own = tmp_path / "opened", os.path.realpath(version.parent)
+    for text in (os.path.join(own, "active"), str(project / "skills" / "zod" / "active")):
+        assert mod.in_file(text, project) == "skills/zod/active"
+    assert mod.in_file(str(tmp_path / "jane" / "zod"), project) == "~/zod"
+
+
+def test_a_text_longer_than_any_path_is_not_looked_up_on_the_disk(monkeypatch, cpu_growth):
+    """A dump of data can start with `/`: each of its thousands of folders would be looked for."""
+    assert cpu_growth(lambda length: mod.in_file("/a" * (length // 2), "/srv/app"), 5_000, 40_000) < 24
+    monkeypatch.setattr(mod, "record", lambda *_args: "asked")
+    _as(monkeypatch, posixpath, "/home/jane")
+    at, over = "/" + "a" * 4095, "/" + "a" * 4096
+    assert [mod.in_file(text, "/home/jane/work/app", posixpath) for text in (at, over)] == ["asked", over]
+    assert mod.in_file("/home/jane/work/app" + over, "/home/jane/work/app", posixpath) == "." + over
 
 
 def test_without_a_project_only_the_home_folder_is_shortened(monkeypatch):
