@@ -28,8 +28,11 @@ import alias or a name it says the source does not export, or only in a form
 marked removed or from an earlier version) is absent however often the text
 writes it. A name `moduleNames` holds (the provenance map types it `module` or
 `package`, which the inventory may list only as a `constant`, or not at all)
-counts when the text writes it. Without an inventory (no --inventory and no `exports`) the text alone
-decides, as it did before.
+counts when the text writes it. A declared `default` counts too when one of the
+other names the surface gives it (`otherNames`, `createFoo` for `export default
+function createFoo`) has an entry, a `command` or `tool` aside, and the text
+writes it, unless that name is declared itself. Without an inventory (no
+--inventory and no `exports`) the text alone decides, as it did before.
 
 Distinct from reconcile-coverage.py (whose stack branch, and scalar branch
 when it counts no set, return only a residual missing *count*): this script
@@ -49,13 +52,17 @@ Input schema (one JSON object):
     "declaredNames": ["foo", "Bar::baz", ...],  # metadata.exports[] / provenance declared set
     "skillPackagePath": "/path/to/skill",       # SKILL.md ∪ references/*.md
     "exports": [{"name": "foo", ...}, ...],     # optional: the validated inventory's entries
-    "moduleNames": ["connectors.localfs", ...]  # optional: names the provenance map types module or package
+    "moduleNames": ["connectors.localfs", ...], # optional: names the provenance map types module or package
+    "otherNames": {"default": ["createFoo"]}    # optional: the surface's `extraction.otherNames`; `default` is read
   }
 
 or the files: --inputs <coverage-inputs.json> --skill-dir <skill package>.
 --inventory <inventory.json>, with any input, sets `exports` from the
 validated inventory validate-inventory.py wrote with --output (or its whole
 result, `inventory.exports`) and wins over the JSON field.
+--surface <surface.json>, with --inputs, sets `otherNames` from
+load-coverage-inputs.py surface's output. They only add to the count, so a
+surface that is missing, cannot be read or has none changes nothing.
 --inputs reads load-coverage-inputs.py metadata's output: its `declaredNames`,
 `moduleNames` and `inflationSignature`. Without the signature there is
 nothing to verify, so the result is `skipped` and `inflated` is false; a
@@ -80,7 +87,8 @@ its summary: each field as the file gives it, a list as its length, and
 either way and removes a file left there earlier.
 
 CLI usage (mirrors reconcile-coverage.py):
-  uv run verify-declared-numerator.py --inputs <file> --skill-dir <dir> [--inventory <file>] [--output <file>]
+  uv run verify-declared-numerator.py --inputs <file> --skill-dir <dir> [--inventory <file>] [--surface <file>]
+                                      [--output <file>]
   uv run verify-declared-numerator.py '<JSON>'                  # positional
   uv run verify-declared-numerator.py --json-input '<JSON>'     # explicit flag
   cat input.json | uv run verify-declared-numerator.py --stdin  # piped input
@@ -141,6 +149,8 @@ def _validate(inp):
         return "exports must be a list (the validated inventory's entries) when present"
     if inp.get("moduleNames") is not None and not isinstance(inp["moduleNames"], list):
         return "moduleNames must be a list (the names the provenance map types module or package) when present"
+    if inp.get("otherNames") is not None and not isinstance(inp["otherNames"], dict):
+        return "otherNames must be an object (each name's other names) when present"
     return None
 
 
@@ -159,6 +169,12 @@ def verify(inp, doc_text=None):
         # #1068: a name the inventory gives no entry is not documented, whatever the text writes.
         candidates = _inventory().listed_names(declared_set, inp["exports"], inp.get("moduleNames"))
     present = _inventory().names_present(candidates, doc_text)
+    others = set((inp.get("otherNames") or {}).get("default") or []) - set(declared_set)
+    if "default" in set(declared_set) - set(present) and others:
+        # whoever imports a `default` names it: one documented under such a name is present
+        named = _inventory().counted_names(inp.get("exports"), {"default": others}, None)
+        if _inventory().names_present(sorted(n for n in others if named.get(n) == "default"), doc_text):
+            present = sorted([*present, "default"])
     absent = sorted(set(declared_set) - set(present))
 
     return {
@@ -217,13 +233,16 @@ def _build_parser():
     parser.add_argument("--inventory", metavar="PATH",
                         help="the validated inventory file (its `exports`): a declared name counts only when it "
                              "gives the name an entry; wins over the JSON `exports`")
+    parser.add_argument("--surface", metavar="PATH",
+                        help="load-coverage-inputs.py surface output (with --inputs): the other names of a declared "
+                             "`default`")
     parser.add_argument("--output", metavar="PATH", help="write the result to this file and print only its summary")
     return parser
 
 
-def verify_from_inputs(inputs, skill_dir, doc_text=None, exports=None):
+def verify_from_inputs(inputs, skill_dir, doc_text=None, exports=None, other_names=None):
     """Verify the declared set of a load-coverage-inputs.py metadata result, against the validated inventory's
-    `exports` when given."""
+    `exports` when given, and a surface's `other_names`."""
     if not isinstance(inputs, dict):
         return make_error("--inputs must hold a JSON object")
     names = inputs.get("declaredNames")
@@ -231,7 +250,8 @@ def verify_from_inputs(inputs, skill_dir, doc_text=None, exports=None):
         declared = len({n for n in names if isinstance(n, str) and n}) if isinstance(names, list) else 0
         return {"skipped": True, "declared": declared, "verified": None, "present": [], "absent": [],
                 "inflated": False}
-    inp = {"declaredNames": names, "skillPackagePath": skill_dir, "moduleNames": inputs.get("moduleNames")}
+    inp = {"declaredNames": names, "skillPackagePath": skill_dir, "moduleNames": inputs.get("moduleNames"),
+           "otherNames": other_names}
     if exports is not None:
         inp["exports"] = exports
     result = verify(inp, doc_text=doc_text)
@@ -257,6 +277,17 @@ def _read_inventory(path):
     if not isinstance(data, dict) or not isinstance(data.get("exports"), list):
         raise InputFileError(f"--inventory {path} holds no `exports` list")
     return data["exports"]
+
+
+def _read_other_names(path):
+    """A surface's `extraction.otherNames`, None for one that has none or cannot be read: they only add to the count."""
+    try:
+        data = json.loads(Path(path).read_bytes().decode("utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    extraction = data.get("extraction") if isinstance(data, dict) else None
+    names = extraction.get("otherNames") if isinstance(extraction, dict) else None
+    return names if isinstance(names, dict) else None
 
 
 def _resolve_input(args):
@@ -303,7 +334,8 @@ def main(argv=None):
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             print(f"error: cannot read --inputs {args.inputs}: {exc}", file=sys.stderr)
             return 1
-        result = verify_from_inputs(inputs, args.skill_dir, exports=exports)
+        result = verify_from_inputs(inputs, args.skill_dir, exports=exports,
+                                    other_names=_read_other_names(args.surface) if args.surface else None)
     else:
         raw = _resolve_input(args)
         if not raw.strip():

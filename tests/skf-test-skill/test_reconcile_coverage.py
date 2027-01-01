@@ -1363,6 +1363,25 @@ def test_an_es_default_counts_under_its_import_name(tmp_path):
     assert (out["numeratorSource"], out["documented"], out["stale"]) == ("lookup", 2, [])
 
 
+@pytest.mark.parametrize("kind", ["command", "tool"])
+@pytest.mark.parametrize("name", ["fooBar", "createFoo"], ids=["the-package", "its-file"])
+def test_a_command_named_like_an_es_default_is_not_it(name, kind):
+    """json5: a command of the package's name was the library's default, and a skill of the command alone passed."""
+    def count(*entries: tuple[str, str], names: tuple[str, ...] = ("default", "other"), **more) -> list:
+        out = mod.reconcile({"denominatorSource": "barrel", "barrelSet": list(names), "allSet": list(names),
+                             "exports": [{"name": n, "kind": k} for n, k in entries],
+                             "otherNames": {"default": ["createFoo", "fooBar"]}, **more})
+        return [out.get(key) for key in ("exportCoverage", "missing", "stale", "countedAs")]
+    other, command, function = ("other", "function"), (name, kind), (name, "function")
+    assert count(command, names=("default",)) == [0.0, ["default"], [], None]
+    assert count(command, other) == count(other) == [50.0, ["default"], [], None]
+    # the default documented as a function too, in either order
+    assert count(command, function, other) == count(function, command, other) == [100.0, [], [], {name: "default"}]
+    assert count((name, "constant"), other)[0] == 100.0
+    # a CommonJS surface, which gives `members`, counts it as before
+    assert count(command, other, members=[])[0] == 100.0
+
+
 def test_the_lookup_counts_each_name_of_an_es_default_the_text_writes(tmp_path):
     """As before it had other names: a skill that documents both must not count one less against a stored count."""
     surface = {"exports": [{"name": name, "kind": "function", "file": "index.js", "line": 1} for name in ("default", "on")],

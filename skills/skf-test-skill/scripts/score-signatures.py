@@ -867,11 +867,11 @@ def load_inventory(path: str) -> list[dict]:
     return [e for e in data["exports"] if isinstance(e, dict)]
 
 
-def load_other_names(path: str) -> tuple[dict[str, list[str]] | None, list[str]]:
-    """A surface's `extraction.otherNames` and its `members`, None and none for one that gives neither."""
+def load_other_names(path: str) -> tuple[dict[str, list[str]] | None, list[str] | None]:
+    """A surface's `extraction.otherNames` and its `members`, None for each one it does not give."""
     extraction = _read_json(path, "--surface").get("extraction")
     extraction = extraction if isinstance(extraction, dict) else {}
-    return extraction.get("otherNames"), extraction.get("members") or []
+    return extraction.get("otherNames"), extraction.get("members")
 
 
 def load_surface(path: str, surface_set: str) -> tuple[list[str], list[dict], list[str]]:
@@ -3209,7 +3209,7 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
           bound: dict[str, dict[int, dict]] | None = None, not_compared: set[str] | None = None,
           internal: list[dict] | None = None, doc_places: dict[str, set[tuple[str, int]]] | None = None,
           over_surface: bool = False, declarations: list[dict] | None = None,
-          other_names: tuple[dict[str, list[str]] | None, list[str]] = (None, []),
+          other_names: tuple[dict[str, list[str]] | None, list[str] | None] = (None, None),
           places: list[dict] | None = None, cited_files: dict[str, list[str]] | None = None) -> dict:
     """The two categories: Signature Accuracy over the signature universe of
     `names` (the `all` set), `exports` and `internal` (the surface's

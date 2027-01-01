@@ -431,6 +431,72 @@ def test_inputs_pass_the_loaders_module_names(tmp_path):
     assert (out["verified"], out["absent"], out["inflated"]) == (2, [], False)
 
 
+_OTHER_NAMES = {"default": ["createFoo", "fooBar"], "other": ["its"]}
+
+
+@pytest.mark.parametrize("entries, doc, declared, absent", [
+    ([("createFoo", "function")], "`createFoo()`", (), []),
+    ([("fooBar", "function")], "`fooBar()`", (), []),
+    ([("default", "function")], "its `default`", (), []),
+    ([("createFoo", "function"), ("fooBar", "function")], "`createFoo()`, `fooBar()`", (), []),
+    ([("makeIt", "function")], "`makeIt()`", (), ["default"]),
+    ([], "`createFoo()`", (), ["default"]),
+    ([("createFoo", "function")], "nothing", (), ["default"]),
+    ([("fooBar", "command")], "`fooBar`", (), ["default"]),
+    ([("fooBar", "tool")], "`fooBar`", (), ["default"]),
+    ([("run", "method")], "`run()`", (), ["default"]),
+    ([("createFoo", "function")], "`createFoo()`", ("createFoo",), ["default"]),
+    ([("its", "function")], "`its()`", ("its2",), ["default", "its2"]),
+], ids=["its-file-s", "the-package-s", "default", "both", "a-wrong-name", "no-entry", "not-in-the-text", "a-command", "a-tool",
+        "a-method", "declared-itself", "another-export-s"])
+def test_a_declared_default_is_present_under_its_import_name(entries, doc, declared, absent):
+    """A default documented as `createFoo` counted in Export Coverage and failed the skill here."""
+    exports = [{"name": "other", "kind": "function"}, *({"name": n, "kind": k} for n, k in entries)]
+    inp = {"declaredNames": ["other", "default", *declared], "skillPackagePath": "x", "exports": exports,
+           "otherNames": _OTHER_NAMES}
+    text = f"`other()` is one. {doc} too.\n"
+    out = verify(inp, doc_text=text)
+    assert (out["absent"], out["verified"], out["inflated"]) == (absent, 2 + len(declared) - len(absent), bool(absent))
+    assert out["present"] == sorted({"other", "default", *declared} - set(absent))
+    # the names only add: without them each row but `default` is absent, as before
+    for none in (None, {}, {"other": ["createFoo"]}):
+        assert verify({**inp, "otherNames": none}, doc_text=text)["absent"] == (
+            [] if entries == [("default", "function")] else sorted({"default", *absent}))
+
+
+def test_a_default_nobody_declares_is_not_added():
+    out = verify({"declaredNames": ["other"], "skillPackagePath": "x", "otherNames": _OTHER_NAMES,
+                  "exports": [{"name": "other"}, {"name": "createFoo"}]}, doc_text="`other()` `createFoo()`\n")
+    assert (out["declared"], out["present"], out["inflated"]) == (1, ["other"], False)
+    # without an inventory the text alone decides, and it writes no `default`
+    out = verify({"declaredNames": ["default"], "skillPackagePath": "x", "otherNames": _OTHER_NAMES}, doc_text="`createFoo()`\n")
+    assert out["absent"] == ["default"]
+
+
+def test_cli_surface_gives_the_other_names(tmp_path):
+    inputs, skill = _inputs(tmp_path, True, ["default"])
+    Path(skill, "SKILL.md").write_bytes(b"`createFoo()` only\n")
+    inventory, surface = tmp_path / "inventory.json", tmp_path / "surface.json"
+    inventory.write_bytes(json.dumps({"exports": [{"name": "createFoo", "kind": "function"}]}).encode("utf-8"))
+
+    def absent(content: str | None) -> list:
+        surface.unlink(missing_ok=True)
+        if content is not None:
+            surface.write_bytes(content.encode("utf-8"))
+        res = _run_cli(["--inputs", inputs, "--skill-dir", skill, "--inventory", str(inventory), "--surface", str(surface)])
+        assert res.returncode == 0, res.stderr
+        return json.loads(res.stdout)["absent"]
+    assert absent(json.dumps({"extraction": {"otherNames": _OTHER_NAMES}})) == []
+    # one that says nothing stops no run
+    for content in (None, "", "no json", "[]", '{"extraction": null}', '{"extraction": {"otherNames": []}}'):
+        assert absent(content) == ["default"], content
+
+
+def test_json_other_names_that_is_no_object_is_invalid():
+    out = verify({"declaredNames": ["foo"], "skillPackagePath": "x", "otherNames": ["foo"]}, doc_text="foo")
+    assert out["code"] == "INVALID_INPUT" and "otherNames" in out["error"]
+
+
 def test_json_module_names_that_is_no_list_is_invalid():
     out = verify({"declaredNames": ["foo"], "skillPackagePath": "x", "exports": [], "moduleNames": "foo"},
                  doc_text="foo")

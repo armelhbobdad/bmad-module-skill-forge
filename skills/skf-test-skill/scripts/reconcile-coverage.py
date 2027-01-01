@@ -399,7 +399,7 @@ def build_stale_candidates(exports):
 def _counted_names(inp, whole, counted):
     """(validate-inventory.py's counted_names over the surface `whole`, the stale candidates among them as the surface
     names them, and {name: the source's name} of each one the set `counted` counts under another, as `countedAs`)."""
-    names = _inventory().counted_names(inp.get("exports"), inp.get("otherNames"), inp.get("members") or (), whole)
+    names = _inventory().counted_names(inp.get("exports"), inp.get("otherNames"), inp.get("members"), whole)
     candidates = {names[name] for name in build_stale_candidates(inp.get("exports"))}
     other = {name: source for name, source in sorted(names.items()) if source != name and source in counted}
     return names, candidates, {"countedAs": other} if other else {}
