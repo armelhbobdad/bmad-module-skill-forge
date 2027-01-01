@@ -661,8 +661,8 @@ by another name (`export { default as Button } from`) keeps the file that
 lists it, with no line, as before, and a list in any other file is not
 reported. The default is added only when the brief covers the file that
 lists it and the one that defines it, and its name counts there (in tier A,
-when one is given); of several entry points the first such one gives it.
-None is added for a whole module (`import * as all`, then `export { all as
+when one is given); the first such entry point gives it, and the others' are its `other_definitions`.
+None is added when an entry point gives a whole module (`import * as all`, then `export { all as
 default }`), which is many names, nor for a component library (by recipe
 set or scope type). With --files-from, --default-brief is that brief, and
 with none, or one that cannot be read (a warning), every file is covered.
@@ -672,7 +672,7 @@ when the CommonJS modules give no name, and with --commonjs when that
 found none. Where no entry point gives another name it is the only public
 one, in place of every export found. Its record's `ast_recipe` is
 `skf-listed-default`, and the rows it gives in `public`,
-`extraction_gaps` and `outside_scope` hold `listed_default: true`.
+`other_definitions`, `extraction_gaps` and `outside_scope` hold `listed_default: true`.
 
 CommonJS. The runner reads ES module exports. With --commonjs, a run
 that found no export at all (no entry point's name and no record, in any
@@ -866,9 +866,9 @@ Output JSON (stdout, or -o):
                     "file", "line",
                     "members": [{"name", "local", "file", "line"}, ...]
                                | null,         # members: via namespace only
-                    "listed_default": true}, ...],  # a listed default only, as in the two below
+                    "listed_default": true}, ...],  # a listed default only, as in the three below
         "other_definitions": [{"name", "language", "entry", "via", "from",
-                               "local", "file", "line"}, ...],  # by name, then file
+                               "local", "file", "line", "listed_default"}, ...],  # by name, then file
         "internal": [{"name", "language", "source_file", "source_line"}, ...],
         "extraction_gaps": [{"name", "language", "entry", "file", "line",
                              "listed_default"}, ...],
@@ -6746,11 +6746,16 @@ class _Defaults(_Surface):
             self.given.append(_Surface(self.family).add(name, *traced, **more))
 
 
+def _definitions(default: _Surface) -> list[dict]:
+    return [default.names["default"], *default.others.get("default", [])]
+
+
 def _listed_default(root: Path, args: argparse.Namespace, facts: dict, forms: dict, barrel_ids: set[str],
                     scan: Callable[[list[str]], dict[str, list[dict]]], nothing_found: bool) -> _Surface | None:
     """A surface that holds one name, the `default` an entry point names in its own export list, for a run whose
     surface has no `default`: the first whose two files, the one that lists it and the one that defines it, the brief
-    covers, the second in tier A when one is given. None when there is none (`facts["default_left_out"]` then says
+    covers, the second in tier A when one is given; `others` holds the other entry points' the brief covers. None when
+    one is a whole module, when there is none (`facts["default_left_out"]` then says
     that the brief alone left one out), or when the run found nothing at all (`nothing_found`) and the CommonJS modules
     give names, which a run with --commonjs then reads. A file list can hold no export where the brief's files do, so
     there the brief's files say whether nothing was found."""
@@ -6763,8 +6768,11 @@ def _listed_default(root: Path, args: argparse.Namespace, facts: dict, forms: di
     _js_surface(root, read, facts["tree_set"], {**forms, (LISTED_RULE, "javascript"): _LISTED_FORM},
                 barrel_ids | {LISTED_RULE}, scan, surface, warnings)
     # a whole module (`import * as all`, then `export { all as default }`) is no one name
-    given = [info for info in surface.given if info["via"] != "namespace" and info["file"] is not None]
-    counting = [info for info in given if info["entry"] in covered and info["file"] in counted]
+    if any(info["via"] == "namespace" for info in surface.given):
+        return None
+    given = [info for info in surface.given if info["file"] is not None]
+    held = [info for info in given if info["entry"] in covered and info["file"] in covered]
+    counting = [info for info in held if info["file"] in counted]
     if not counting:
         facts["default_left_out"] = bool(given)
         return None
@@ -6772,12 +6780,17 @@ def _listed_default(root: Path, args: argparse.Namespace, facts: dict, forms: di
         modules = scan([f for f in sorted(covered) if _file_language(f) in JS_FAMILY]) if args.files_from else {}
         if not any(m["rule"] in barrel_ids and m["name"] for rows in modules.values() for m in rows):
             return None
-    surface.names = {"default": {**counting[0], "listed_default": True}}
+    default = _Surface(surface.family, surface.in_scope)
+    for info in [counting[0], *held]:
+        default.add("default", *(info[key] for key in ("entry", "via", "file", "line", "from", "local")))
+    for info in _definitions(default):
+        info["listed_default"] = True
     for entry, own in zip(entries, read):
-        if entry["file"] in {info["entry"] for info in counting}:
+        if entry["file"] in {info["entry"] for info in held}:
             entry.update(own)
-    facts["warnings"] += [w for w in warnings if w.startswith(f"{counting[0]['file']}: ") and w not in facts["warnings"]]
-    return surface
+    its_file = f"{default.names['default']['file']}: "
+    facts["warnings"] += [w for w in warnings if w.startswith(its_file) and w not in facts["warnings"]]
+    return default
 
 
 def _with_default(default: _Surface, diff: tuple, exports: list[dict], entries: list[dict], in_scope: set[str]) -> tuple:
@@ -6786,7 +6799,7 @@ def _with_default(default: _Surface, diff: tuple, exports: list[dict], entries: 
     public one in place of every export found."""
     statuses, public, internal, gaps, outside, others = diff
     info, family = default.names["default"], default.family
-    _, own, its_internal, gap, out, _ = entry_point_diff(
+    _, own, its_internal, gap, out, more = entry_point_diff(
         [e for e in exports if FAMILY_OF[e["language"]] == family], {family: default},
         [e for e in entries if FAMILY_OF[e["language"]] == family], in_scope)
     if statuses.get(family) == "barrel":
@@ -6795,7 +6808,7 @@ def _with_default(default: _Surface, diff: tuple, exports: list[dict], entries: 
     else:
         public = {key: row for key, row in public.items() if key[0] != family}
         internal = [e for e in internal if FAMILY_OF[e["language"]] != family] + its_internal
-    return {**statuses, family: "barrel"}, {**public, **own}, internal, gaps + gap, outside + out, others
+    return {**statuses, family: "barrel"}, {**public, **own}, internal, gaps + gap, outside + out, others + more
 
 
 def _mark(row: dict) -> dict:
@@ -6945,9 +6958,10 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
             default = _listed_default(root, args, facts, forms, barrel_ids, scan_barrels,
                                       not (exports or any(s.names for s in surfaces.values())))
         if default is not None:
-            commonjs, entries, info = [], facts["entries"], default.names["default"]
-            listed = [m for m in scan_barrels([info["file"]])[info["file"]]
-                      if m["rule"] == LISTED_RULE and m["line"] == info["line"] and m["file"] in in_scope_set][:1]
+            commonjs, entries = [], facts["entries"]
+            for info in _definitions(default):
+                listed += [m for m in scan_barrels([info["file"]])[info["file"]]
+                           if m["rule"] == LISTED_RULE and m["line"] == info["line"] and m["file"] in in_scope_set][:1]
             records = [_export_record(m, _LISTED_FORM) for m in listed]
             _type_list_items(exe, root, folder, listed, records, errors, clock)
             listed = records

@@ -5825,6 +5825,8 @@ _TREES = {
     "two-list-one": {"package.json": _TWO_POINTS, "index.js": "export { default } from './x.js';\nexport const z = 1;\n",
                      "x.js": "export default function x() {}\n", "b.js": "export { default } from './y.js';\n",
                      "y.js": "export default function y() {}\n"},
+    "two-list-one-by-name": {"package.json": _TWO_POINTS, "index.js": "export { x as default } from './x.js';\nexport const z = 1;\n",
+                             "x.js": "export function x() {}\n", "b.js": "function b() {}\nexport { b as default };\n"},
     "a-file-with-a-list-of-its-own": {**_LIB, "index.js": "export { make as default } from './x.js';\n",
                                       "x.js": "export const make = 1;\nconst other = 2;\nexport { other as default };\n"},
     "a-namesake-in-another-file": {**_LIB, "index.js": _PASSES_CORE + "export const z = 1;\n", "src/core.js": _CORE,
@@ -5835,6 +5837,9 @@ _TREES = {
     "a-whole-module-s-default": {**_LIB, "index.js": "export { default } from './ns.js';\nexport const z = 1;\n",
                                  "ns.js": "import * as all from './src/all.js';\nexport default all;\n", "src/all.js": "export const a = 1;\n"},
     "a-whole-module-then-one-name": {"package.json": _TWO_POINTS.replace("b", "x"), "x.js": "export { default } from './y.js';\n",
+                                     "index.js": "import * as all from './src/all.js';\nexport { all as default };\nexport const z = 1;\n",
+                                     "src/all.js": "export const a = 1;\n", "y.js": "export default function y() {}\n"},
+    "one-name-then-a-whole-module": {"package.json": _TWO_POINTS.replace("b", "a"), "a.js": "export { default } from './y.js';\n",
                                      "index.js": "import * as all from './src/all.js';\nexport { all as default };\nexport const z = 1;\n",
                                      "src/all.js": "export const a = 1;\n", "y.js": "export default function y() {}\n"},
     "comments-in-the-list": {**_LIB, "q.js": "export default function q() {}\n", "index.js": (
@@ -5879,7 +5884,10 @@ _RUNS = [
     ("a-whole-module", ("--tier-a-include", "src/deep.js"), None, 1),
     ("a-whole-module-through-a-file", (), None, 1),
     ("a-whole-module-s-default", (), None, 1),
-    ("a-whole-module-then-one-name", (), ("x.js", "y.js", 1, "y"), 2),
+    # also when another entry point gives one name, before it or after it
+    ("a-whole-module-then-one-name", (), None, 1),
+    ("a-whole-module-then-one-name", ("--exclude", "index.js"), None, 0),
+    ("one-name-then-a-whole-module", (), None, 1),
     ("comments-in-the-list", (), ("index.js", "q.js", 1, "q"), 2),
     ("comments-in-the-list", ("--exclude", "q.js"), None, 1),
     ("a-quoted-name", (), ("index.js", "q.js", 2, "q"), 2),
@@ -5902,8 +5910,10 @@ _RUNS = [
     ("a-name-with-no-record", (), ("index.mjs", "index.mjs", 2, "make"), 2),
     ("passed-on-beside-it", (), _MADE, 2),
     ("a-default-elsewhere", (), None, 1),
+    ("two-list-one", (), ("b.js", "y.js", 1, "y"), 2),
     ("two-list-one", ("--exclude", "x.js"), ("b.js", "y.js", 1, "y"), 2),
     ("two-list-one", ("--tier-a-include", "y.js"), ("b.js", "y.js", 1, "y"), 2),
+    ("two-list-one-by-name", (), ("b.js", "b.js", 2, "b"), 2),
     ("a-file-with-a-list-of-its-own", (), ("index.js", "x.js", 1, "make"), 1),
     ("a-namesake-in-another-file", (), _MADE, 2),
 ]
@@ -5960,17 +5970,18 @@ class TestADefaultInAnExportList:
             assert (gone, come) == ([], [])
             return
         alone = not any(x.startswith("public ") and "entry=" in x for x in before)
-        assert {x.split()[0] for x in come} <= {"run", "export", "entry", "public", "extraction_gaps", "outside_scope", "target",
-                                                "counts", *(["internal"] if alone else [])}
+        assert {x.split()[0] for x in come} <= {"run", "export", "entry", "public", "other_definitions", "extraction_gaps",
+                                                "outside_scope", "target", "counts", *(["internal"] if alone else [])}
         assert [x for x in come if x.startswith("export ")] == (
             [x for x in come if "export_name=default" in x and "ast_recipe=skf-listed-default" in x])
         assert len([x for x in come if x.startswith("public ")]) == 1
         assert out["entry_points"]["by_language"]["javascript"] == out["entry_points"]["status"] == "barrel"
         place = [(e["source_file"], e["source_line"], e["export_name"]) for e in out["exports"]]
         assert place == sorted(place) and len(now) == len(set(now))
-        assert {at[:2] for at in place if at[2] == "default"} <= {(r["file"], r["line"]) for r in rows} | {
+        others = [r for r in out["entry_point_diff"]["other_definitions"] if r["name"] == "default"]
+        assert {at[:2] for at in place if at[2] == "default"} <= {(r["file"], r["line"]) for r in rows + others} | {
             at[:2] for at in place if f"export export_name=default source_file={at[0]} source_line={at[1]} " in "\n".join(before)}
-        assert all("listed_default=True" in x for x in come if x.startswith(("extraction_gaps ", "outside_scope ")))
+        assert all("listed_default=True" in x for x in come if x.startswith(("other_definitions ", "extraction_gaps ", "outside_scope ")))
         # what the default stands for is no longer internal, and with no other name the folders' exports are not public
         its = {(n, rows[0]["file"]) for n in (rows[0]["name"], rows[0]["local"])}
         was = [(e["export_name"], e["language"], e["source_file"]) for e in out["exports"]] if alone else [
@@ -6079,17 +6090,58 @@ class TestADefaultInAnExportList:
         points = _full(capsys, _tree(tmp_path, _TREES[tree]), *flags)[1]["entry_points"]
         assert points.get("default_left_out", False) is left_out and ("default_left_out" in points) is left_out
 
-    @pytest.mark.parametrize("flags, file, told", [
-        ((), "b.js", ["index.js"]), (("--exclude", "a.js"), "b.js", []), (("--exclude", "b.js"), "a.js", ["index.js"]),
-        (("--tier-a-include", "b.js"), "b.js", [])], ids=["both", "not-the-main-file-s", "the-main-file-s", "not-the-main-file-s-in-tier-a"])
-    def test_the_first_entry_point_whose_default_counts_gives_it(self, tmp_path, capsys, flags, file, told) -> None:
+    @pytest.mark.parametrize("flags, file, others, told", [
+        ((), "b.js", ["a.js"], ["index.js"]), (("--exclude", "a.js"), "b.js", [], []), (("--exclude", "b.js"), "a.js", [], ["index.js"]),
+        (("--tier-a-include", "b.js"), "b.js", ["a.js"], ["index.js"]), (("--tier-a-include", "a.js"), "a.js", ["b.js"], ["index.js"])],
+        ids=["both", "not-the-main-file-s", "the-main-file-s", "not-the-main-file-s-in-tier-a", "the-main-file-s-in-tier-a"])
+    def test_the_first_entry_point_whose_default_counts_gives_it(self, tmp_path, capsys, flags, file, others, told) -> None:
         """In the order a TypeScript library's are read. The package's name stands for the default of its main file, unless
         the brief leaves that default out."""
         out = _full(capsys, _tree(tmp_path, {
             "package.json": _TWO_POINTS, "index.js": "export { default } from './a.js';\nexport const z = 1;\n", "a.js": "export default function a() {}\n",
             "b.js": "function b() {}\nexport { b as default };\n"}), *flags)[1]
-        assert next(row["file"] for row in out["entry_point_diff"]["public"] if row["name"] == "default") == file
+        diff = out["entry_point_diff"]
+        assert next(row["file"] for row in diff["public"] if row["name"] == "default") == file
+        assert [(row["name"], row["file"], row["listed_default"]) for row in diff["other_definitions"]] == [
+            ("default", other, True) for other in others]
         assert [e["file"] for e in out["entry_points"]["files"] if e.get("one_export") == "default"] == told
+
+    @pytest.mark.parametrize("second", ["client", "node"], ids=["before-the-main-file", "after-it"])
+    @pytest.mark.parametrize("made", [
+        ("import {0} from './src/{0}.js';\nexport {{ {0} as default }};\n", "export default function {0}(a) {{}}\n"),
+        ("export {{ default }} from './src/{0}.js';\n", "function {0}(a) {{}}\nexport {{ {0} as default }};\n"),
+        ("export {{ {0} as default }} from './src/{0}.js';\n", "export function {0}(a) {{}}\n"),
+        ("function {0}(a) {{}}\nexport {{ {0} as default }};\n", ""),
+    ], ids=["imported", "passed-on", "by-its-name", "its-own"])
+    def test_two_entry_points_give_what_their_typescript_twins_do(self, tmp_path, capsys, second, made) -> None:
+        """The names, where each is defined, the package's name and the counts."""
+        files = {"package.json": json.dumps({"name": "foo-bar", "exports": {".": "./index.js", f"./{second}": f"./{second}.js"}}),
+                 "src/one.js": "export function one(a) {}\n"}
+        for entry, name in (("index", "createFoo"), (second, "createClient")):
+            files |= {f"{entry}.js": made[0].format(name), **({f"src/{name}.js": made[1].format(name)} if made[1] else {})}
+        files["index.js"] += "export { one } from './src/one.js';\n"
+        read = []
+        for ext in ("js", "ts"):
+            out = _full(capsys, _tree(tmp_path / ext, {f.replace(".js", f".{ext}") if f != "package.json" else f: t.replace(".js'", f".{ext}'").replace(
+                '.js"', f'.{ext}"') for f, t in files.items()}))[1]
+            read.append(json.loads(json.dumps([
+                [{k: v for k, v in row.items() if k != "listed_default"} for row in out["entry_point_diff"][key]]
+                for key in ("public", "other_definitions", "extraction_gaps", "outside_scope")]
+                + [out["entry_points"]["files"], out["counts"]["exports_public_api"], out["counts"]["effective_denominator"],
+                   out["warnings"]]).replace(f".{ext}", "").replace("typescript", "javascript")))
+        assert read[0] == read[1] and [row["local"] for row in read[0][1]] == ["createFoo" if second == "client" else "createClient"]
+
+    def test_each_has_the_record_of_its_own_file(self, tmp_path, capsys) -> None:
+        """None when a run cannot read that file."""
+        root = _tree(tmp_path, {"package.json": _TWO_POINTS, "index.js": "export { default } from './latin.js';\nexport const z = 1;\n",
+                                "b.js": "class B {}\nexport { B as default };\n", "c.js": "const c = 1;\nexport { c as default };\n"})
+        (root / "latin.js").write_bytes("const l = 'é';\nexport { l as default };\n".encode("latin-1"))
+        out = _full(capsys, root)[1]
+        assert [(e["source_file"], e["source_line"], e["export_type"]) for e in out["exports"] if e["export_name"] == "default"] == [
+            ("b.js", 2, "class")]
+        (root / "latin.js").write_text("const l = 1;\nexport { l as default };\n", encoding="utf-8")
+        assert [(e["source_file"], e["source_line"], e["export_type"]) for e in _full(capsys, root)[1]["exports"]
+                if e["export_name"] == "default"] == [("b.js", 2, "class"), ("latin.js", 2, "const")]
 
     @pytest.mark.parametrize("listed, gaps, outside", [(None, ["q.js"], []), (["index.js"], [], ["q.js"])], ids=["a-gap", "out-of-the-list"])
     def test_a_definition_no_recipe_read_is_told_with_its_mark(self, tmp_path, capsys, listed, gaps, outside) -> None:

@@ -501,7 +501,6 @@ def _mark_public(exports: list[dict], runner: dict, scope_type: str | None) -> d
     if not _public_api(scope_type):
         return None
     surface, problem = _public_surface(runner, scope_type)
-    marked_not_public = 0
     if surface is not None:
         languages = {(e.get("export_name"), _posix(str(e.get("source_file") or ""))): e.get("language")
                      for e in runner.get("exports") or [] if isinstance(e, dict)}
@@ -509,9 +508,7 @@ def _mark_public(exports: list[dict], runner: dict, scope_type: str | None) -> d
             mark = surface.public(record["name"], record["file"], languages.get((record["name"], record["file"])))
             if mark is not None:
                 record["public"] = mark
-                if mark is False:
-                    marked_not_public += 1
-    return {"problem": problem, "marked_not_public": marked_not_public}
+    return {"problem": problem}
 
 
 def _mark_listed_default(exports: list[dict], runner: dict, scope_type: str | None) -> None:
@@ -520,7 +517,8 @@ def _mark_listed_default(exports: list[dict], runner: dict, scope_type: str | No
     gave and, for a public-api scope type, each export that is public through it alone, whose `public` is then the
     false it was."""
     diff = _entry_point_diff(runner)
-    rows = {key: [row for row in diff.get(key) or [] if isinstance(row, dict)] for key in ("public", "extraction_gaps")}
+    rows = {key: [row for row in diff.get(key) or [] if isinstance(row, dict)]
+            for key in ("public", "other_definitions", "extraction_gaps")}
     if not any(row.get("listed_default") for row in rows["public"]):
         return
     marked = {(e.get("export_name"), _posix(str(e.get("source_file") or ""))) for e in runner.get("exports") or []
@@ -1290,7 +1288,8 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         "outside_scope": _outside_scope(runner, provenance) if ran else [],
         "counts": _counts(ordered),
         "exports": ordered,
-        "public_surface": surface_state,
+        "public_surface": surface_state and {
+            **surface_state, "marked_not_public": sum(e.get("public") is False for e in ordered)},
         "relocations": [],
         "warnings": warnings,
     }
@@ -1425,6 +1424,10 @@ def relocate(snapshot: dict, diff: dict, runner: dict, at_commit: set[str] = fro
             if not isinstance(export, dict) or export.get("export_name") not in removed:
                 continue
             record = _runner_export(export)
+            if export.get("ast_recipe") == LISTED_RECIPE:
+                if record["name"] not in located:  # an entry with no file may be another file's default
+                    continue
+                record["listed_default"] = True
             if record["file"] not in scope and (record["name"], record["file"]) not in held:
                 found.setdefault(record["name"], {}).setdefault(record["file"], record)
     added, several = [], []

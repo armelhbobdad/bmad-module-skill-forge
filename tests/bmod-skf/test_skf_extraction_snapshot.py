@@ -2056,8 +2056,14 @@ def _audit_js(tmp_path: Path, files: dict[str, str], held: list[tuple[str, str, 
       "src/other.js": "export default function other() {}\n"}, _IN_CORE, None, None, []),
     ({"index.js": _PASSES_CORE, "src/core.js": _CORE_JS, "pkg/__init__.py": "from .client import connect\n",
       "pkg/client.py": "def connect():\n    pass\n"}, [*_IN_CORE, ("connect", 1, "pkg/client.py")], "public-api", None, []),
+    # two entry points each list one: what is public through the second alone is told too
+    ({"package.json": '{"name": "lib", "exports": {".": "./index.js", "./c": "./c.js"}}', "index.js": _PASSES_CORE +
+      "export { table, used } from './src/all.js';\n", "c.js": "export { default } from './src/other.js';\n", "src/core.js": _CORE_JS,
+      "src/all.js": "export { table } from './core.js';\nexport { used } from './other.js';\n",
+      "src/other.js": "export default function other() {}\nexport function used() {}\n"},
+     [("table", 3), ("used", 2, "src/other.js")], "public-api", None, ["make", "other"]),
 ], ids=["alone", "its-list-left-out", "beside-names", "imported-left-out", "by-another-name", "its-own-record", "its-record-left-out",
-        "an-unreadable-brief", "beside-an-internal-export", "in-a-file-the-map-lacks", "beside-another-language"])
+        "an-unreadable-brief", "beside-an-internal-export", "in-a-file-the-map-lacks", "beside-another-language", "two-entry-points"])
 def test_an_audit_never_grades_a_default_earlier_releases_did_not_read(tmp_path, files, held, scope, brief, told):
     """A skill made by 14.6.6 and a source that did not change: the default a .js file names in an export list is no
     added export and no out-of-scope API. The diff names it, and what is public through it alone. (A name that passes a
@@ -2068,6 +2074,48 @@ def test_an_audit_never_grades_a_default_earlier_releases_did_not_read(tmp_path,
     assert [(row["path"], row["names"]) for row in snapshot["outside_scope"]] == ([("b.js", ["entries"])] if "b.js" in files else [])
     assert [(e["name"], e["listed_default"]) for e in diff.get("not_recorded", [])] == [(name, True) for name in told]
     assert [e["name"] for e in snapshot["exports"] if e.get("listed_default")] == told
+    assert snapshot["public_surface"] == ({"problem": None, "marked_not_public": len([
+        e for e in snapshot["exports"] if e.get("public") is False])} if scope else None)
+
+
+def _audit_js_relocated(tmp_path: Path, files: dict[str, str], held: list[tuple[str, str | None, int | None]]) -> tuple[dict, dict]:
+    """`_audit_js` with step 1b: the files that hold a removed name are read too, and the diff runs again."""
+    _audit_js(tmp_path, files, held, None, None)
+    _git_tree(tmp_path / "src", {})
+    at = {name: str(tmp_path / f"{name}.json") for name in ("map", "snapshot", "scan", "diff", "candidates", "found")}
+    root = str(tmp_path / "src")
+
+    def diff() -> dict:
+        assert subprocess.run([sys.executable, str(DIFF), at["map"], at["snapshot"], "-o", at["diff"]], capture_output=True,
+                              text=True, encoding="utf-8", timeout=120, check=False).returncode in (0, 1)
+        return json.loads(Path(at["diff"]).read_bytes())
+    assert [r["name"] for r in diff()["removed"]] == ["default"]
+    assert _run("relocation-candidates", "--diff", at["diff"], "--source-root", root, "--scan-list", at["scan"], "-o",
+                at["candidates"])[0] == 0
+    assert subprocess.run([sys.executable, str(RUNNER), "--mode", "full", "--source-root", root, "--files-from", at["candidates"],
+                           "--head-cap", "0", "-o", at["found"]], capture_output=True, timeout=300, check=False).returncode == 0
+    assert _run("relocate", at["snapshot"], "--diff", at["diff"], "--extraction", at["found"])[0] == 0
+    return json.loads(Path(at["snapshot"]).read_bytes()), diff()
+
+
+_LISTS_ITS_OWN = {**_LIB_JS, "index.js": "const make = 1;\nexport { make as default };\n", "src/x.ts": "export function one() {}\n"}
+_IN_ANOTHER = {**_LISTS_ITS_OWN, "src/y.ts": "function y() {}\nexport { y as default };\n"}
+
+
+@pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
+@pytest.mark.parametrize("files, at, removed, moved, told", [
+    (_LISTS_ITS_OWN, ("src/x.ts", 2), ["default"], [], ["index.js"]),
+    (_IN_ANOTHER, ("src/x.ts", 2), [], ["src/y.ts"], ["index.js"]),
+    (_LISTS_ITS_OWN, (None, None), ["default"], [], []),
+    (_IN_ANOTHER, (None, None), [], [], []),
+], ids=["nowhere-else", "in-another-file", "nowhere-else-and-no-file-in-the-map", "in-another-file-and-no-file-in-the-map"])
+def test_a_default_gone_from_its_file_never_moves_to_a_list_no_release_read(tmp_path, files, at, removed, moved, told):
+    """src/x.ts gave a default and no longer does; index.js, which the map does not name, has listed its own all along.
+    Step 1b reads index.js too, and the removal keeps its grade. An entry that names no file is never that default."""
+    snapshot, diff = _audit_js_relocated(tmp_path, files, [("default", *at), ("one", "src/x.ts", 1)])
+    assert ([r["name"] for r in diff["removed"]], [m["current_file"] for m in diff["moved"]]) == (removed, moved)
+    assert [(e["name"], e["file"], e["listed_default"]) for e in diff.get("not_recorded", [])] == [("default", f, True) for f in told]
+    assert (diff["added"], diff["changed"], snapshot["found_in_several"]) == ([], [], [])
 
 
 def test_a_listed_default_read_by_eye_is_marked_as_one():

@@ -1620,6 +1620,38 @@ def test_a_default_documented_by_its_import_name_counts_against_a_stored_count(t
     assert [count("makeIt"), count("other"), count("fooBar", "command")] == [padded] * 3
 
 
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+@pytest.mark.parametrize("ext", ["js", "ts"])
+@pytest.mark.parametrize("second", ["client", "node"], ids=["second-read-first", "second-read-last"])
+def test_each_entry_points_default_counts_by_its_own_name(tmp_path, second, ext):
+    """Two entry points each list a default. A skill that documents either, or the package's name, has the one public
+    `default`, whichever file is read first."""
+    source, run = tmp_path / "src", tmp_path / "run"
+    _write(source / "package.json", json.dumps({"name": "foo-bar", "exports": {
+        ".": f"./index.{ext}", f"./{second}": f"./{second}.{ext}"}}))
+    for entry, name, more in (("index", "createFoo", "export const one = 1;\n"), (second, "createClient", "")):
+        _write(source / f"{entry}.{ext}", f"import {name} from './src/{name}.{ext}';\nexport {{ {name} as default }};\n{more}")
+        _write(source / "src" / f"{name}.{ext}", f"export default function {name}() {{}}\n")
+    run.mkdir()
+    extraction, read, inventory = run / "extract-full.json", run / "surface.json", run / "inventory.json"
+    proc = subprocess.run([sys.executable, str(EXTRACTOR), "--mode", "full", "--source-root", str(source), "--head-cap", "0",
+                           "--output", str(extraction)], capture_output=True, text=True)
+    if proc.returncode == 3:
+        pytest.skip("the extractor found no ast-grep it can run")
+    assert proc.returncode == 0, proc.stderr
+    meta = _write(run / "metadata.json", {"skill_type": "single", "exports": ["default", "one"]})
+    proc = _run("surface", "--extraction", str(extraction), "--metadata", str(meta), "--output", str(read))
+    assert proc.returncode == 0, proc.stderr
+
+    def coverage(*names: str) -> float:
+        _write(inventory, {"exports": [{"name": name, "kind": "function"} for name in names]})
+        proc = subprocess.run([sys.executable, str(SCRIPT.with_name("reconcile-coverage.py")), "--denominator-source", "barrel",
+                               "--inventory", str(inventory), "--surface", str(read)], capture_output=True, text=True)
+        return json.loads(proc.stdout)["exportCoverage"]
+    assert [coverage("one", name) for name in ("createFoo", "createClient", "fooBar", "default")] == [100] * 4
+    assert [coverage("one"), coverage("one", "makeIt")] == [50] * 2
+
+
 _CORE, _UTILS = "export default function createFoo() {}\n", "".join(f"export function h{i}() {{}}\n" for i in (1, 2, 3))
 _MAIN_JS = {"package.json": '{"name": "foo-bar", "main": "./index.js"}'}
 _PART_OF = {**_MAIN_JS, "index.js": "export { default } from './src/core.js';\n", "src/core.js": _CORE, "src/utils/u.js": _UTILS}

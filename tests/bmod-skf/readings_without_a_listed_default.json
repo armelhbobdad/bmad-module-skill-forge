@@ -384,6 +384,31 @@
     "internal name=y language=javascript source_file=y.js source_line=1",
     "counts exports_public_api=1 exports_internal=2 effective_denominator=1 effective_denominator_basis=all-files denominator_files=5 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
   ],
+  "a-whole-module-then-one-name --exclude index.js": [
+    "run status=ok surface=barrel javascript=barrel const=1 function=1",
+    "export export_name=a source_file=src/all.js source_line=1 export_type=const ast_recipe=js-exported-constants",
+    "export export_name=y source_file=y.js source_line=1 export_type=function ast_recipe=js-exported-functions",
+    "entry language=javascript file=index.js package=. subpath=. resolution=file in_scope=False",
+    "entry language=javascript file=x.js package=. subpath=./x resolution=file in_scope=True",
+    "public name=z entry=index.js via=declaration file=index.js line=3 language=javascript",
+    "internal name=a language=javascript source_file=src/all.js source_line=1",
+    "internal name=y language=javascript source_file=y.js source_line=1",
+    "outside_scope name=z language=javascript entry=index.js file=index.js line=3",
+    "counts exports_public_api=1 exports_internal=2 effective_denominator=0 effective_denominator_basis=all-files denominator_files=4 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}",
+    "warning public entry point index.js (subpath '.' of package .) is outside the files in scope: widen scope.include to document the names it exports (entry_point_diff.outside_scope), which effective_denominator leaves out"
+  ],
+  "one-name-then-a-whole-module": [
+    "run status=ok surface=barrel javascript=barrel const=2 function=1",
+    "export export_name=z source_file=index.js source_line=3 export_type=const ast_recipe=js-exported-constants",
+    "export export_name=a source_file=src/all.js source_line=1 export_type=const ast_recipe=js-exported-constants",
+    "export export_name=y source_file=y.js source_line=1 export_type=function ast_recipe=js-exported-functions",
+    "entry language=javascript file=index.js package=. subpath=. resolution=file in_scope=True",
+    "entry language=javascript file=a.js package=. subpath=./a resolution=file in_scope=True",
+    "public name=z entry=index.js via=declaration file=index.js line=3 language=javascript",
+    "internal name=a language=javascript source_file=src/all.js source_line=1",
+    "internal name=y language=javascript source_file=y.js source_line=1",
+    "counts exports_public_api=1 exports_internal=2 effective_denominator=1 effective_denominator_basis=all-files denominator_files=5 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
+  ],
   "comments-in-the-list": [
     "run status=ok surface=barrel javascript=barrel const=1 function=1",
     "export export_name=z source_file=index.js source_line=2 export_type=const ast_recipe=js-exported-constants",
@@ -562,6 +587,18 @@
     "internal name=TABLE language=javascript source_file=src/core.js source_line=3",
     "counts exports_public_api=1 exports_internal=3 effective_denominator=1 effective_denominator_basis=all-files denominator_files=4 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
   ],
+  "two-list-one": [
+    "run status=ok surface=barrel javascript=barrel const=1 function=2",
+    "export export_name=z source_file=index.js source_line=2 export_type=const ast_recipe=js-exported-constants",
+    "export export_name=x source_file=x.js source_line=1 export_type=function ast_recipe=js-exported-functions",
+    "export export_name=y source_file=y.js source_line=1 export_type=function ast_recipe=js-exported-functions",
+    "entry language=javascript file=index.js package=. subpath=. resolution=file in_scope=True",
+    "entry language=javascript file=b.js package=. subpath=./b resolution=file in_scope=True",
+    "public name=z entry=index.js via=declaration file=index.js line=2 language=javascript",
+    "internal name=x language=javascript source_file=x.js source_line=1",
+    "internal name=y language=javascript source_file=y.js source_line=1",
+    "counts exports_public_api=1 exports_internal=2 effective_denominator=1 effective_denominator_basis=all-files denominator_files=5 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
+  ],
   "two-list-one --exclude x.js": [
     "run status=ok surface=barrel javascript=barrel const=1 function=1",
     "export export_name=z source_file=index.js source_line=2 export_type=const ast_recipe=js-exported-constants",
@@ -584,6 +621,16 @@
     "internal name=y language=javascript source_file=y.js source_line=1",
     "counts exports_public_api=1 exports_internal=2 effective_denominator=1 effective_denominator_basis=all-files denominator_files=5 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}",
     "warning scope.tier_a_include counts no public name: effective_denominator counts every file"
+  ],
+  "two-list-one-by-name": [
+    "run status=ok surface=barrel javascript=barrel const=1 function=1",
+    "export export_name=z source_file=index.js source_line=2 export_type=const ast_recipe=js-exported-constants",
+    "export export_name=x source_file=x.js source_line=1 export_type=function ast_recipe=js-exported-functions",
+    "entry language=javascript file=index.js package=. subpath=. resolution=file in_scope=True",
+    "entry language=javascript file=b.js package=. subpath=./b resolution=file in_scope=True",
+    "public name=z entry=index.js via=declaration file=index.js line=2 language=javascript",
+    "internal name=x language=javascript source_file=x.js source_line=1",
+    "counts exports_public_api=1 exports_internal=1 effective_denominator=1 effective_denominator_basis=all-files denominator_files=4 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
   ],
   "a-file-with-a-list-of-its-own": [
     "run status=ok surface=empty-barrel javascript=empty-barrel const=1",
