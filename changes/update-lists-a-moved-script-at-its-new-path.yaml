@@ -1,0 +1,6 @@
+type: fixed
+scope: skf-update-skill
+summary: |
+  When upstream moved a script or an asset and kept its file name, `skf-update-skill` recorded the new path in the provenance map, but the file's row in `scripts[]` or `assets[]` of metadata.json kept the old `source_file`. The row now takes the new path and keeps its purpose. The next update also corrects a row that an earlier one left at the old path.
+
+prs: [1539]

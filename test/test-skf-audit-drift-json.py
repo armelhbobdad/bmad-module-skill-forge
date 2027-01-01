@@ -316,14 +316,14 @@ class Audit:
     a compose-mode stack) and this run's stage data folder, driven through
     the prose's own commands."""
 
-    def __init__(self, tmp_path: Path, entries: list, exports: list | None, **provenance):
+    def __init__(self, tmp_path: Path, entries: list, exports: list | None, at_commit: tuple = (), **provenance):
         self.forge_version = tmp_path / "forge" / "demo" / "1.0.0"
         self.data = self.forge_version / ".skf-audit" / TIMESTAMP
         self.provenance = _write_json(self.forge_version / "provenance-map.json",
                                       {"entries": entries, **provenance})
         self.snapshot = self.forge_version / "extraction-snapshot.json"
         if exports is not None:
-            _write_json(self.snapshot, {"exports": exports})
+            _write_json(self.snapshot, {"exports": exports, **({"files_at_map_commit": at_commit} if at_commit else {})})
         self.data.mkdir(parents=True)
         self.values = {
             "{provenanceMap}": str(self.provenance),
@@ -430,14 +430,15 @@ def test_step_3_names_only_the_diff_fields_it_reads_itself(tmp_path):
     helper saves (BMad Builder leanness)."""
     section = _flow(_slice(_read(STRUCTURAL), "The saved diff holds every set §5 renders.", "### 1b."))
     assert ("§1b the names in `removed[]` (an export in the provenance map but not in the snapshot) and in "
-            "`no_source_file[]`, with both counts in `summary`; §5 the names in `no_source_file[]`; and §6 records "
-            "`applied_transforms`") in section
-    audit = Audit(tmp_path, [_entry("a", "a.py", 1)], [_export("b", "b.py", 2)])
+            "`no_source_file[]`, with both counts in `summary`; §5 those names and the count of `read_differently`; and "
+            "§6 records `applied_transforms`") in section
+    audit = Audit(tmp_path, [_entry("a", "a.py", 1)], [_export("b", "b.py", 2)], ("held.py",))
     saved = audit.diff()
     assert saved["summary"]["removed"] == 1 and saved["removed"][0]["name"] == "a"
     assert isinstance(saved["applied_transforms"], list)
     quiet = re.findall(r"`(\w+)\[\]`", section.split(" are no drift")[0])
-    assert quiet == ["label_changes", "signature_unverified", "not_public", "no_source_file", "folded_variants"]
+    assert quiet == ["label_changes", "signature_unverified", "not_public", "not_recorded", "read_differently",
+                     "no_source_file", "folded_variants"]
     assert all(saved[field] == [] and saved["summary"][field] == 0 for field in quiet)
     structural = _read(STRUCTURAL)
     for gone in ("Read the saved diff from the file:", "An `<entry>` in `added[]` or `removed[]` holds",
@@ -772,6 +773,49 @@ def test_fifteen_added_exports_grade_high_however_they_render(tmp_path):
     assert "| **Total** | 15 |" in tables
 
 
+def test_an_audit_of_the_skills_own_commit_is_clean_and_says_what_it_could_not_confirm(tmp_path):
+    """The same two readings grade CRITICAL one commit later. At the map's own commit nothing is graded, the score is
+    CLEAN and no update follows; the note and the step's warning keep the count in sight."""
+    entries = [_entry("gone", "a.py", 1), _entry("kept", "a.py", 5), _entry("went", "a.py", 9)]
+    exports = [_export("kept", "a.py", 6), _export("went", "b.py", 2)]
+    scores = {}
+    for name, files in (("own", ("a.py", "b.py")), ("newer", ())):
+        audit = Audit(tmp_path / name, entries, exports, files)
+        saved = audit.diff()
+        findings, tables = audit.project(), audit.render(STRUCTURAL)
+        result = audit.classify()
+        scores[name] = (saved["summary"].get("read_differently"), len(findings), result["drift_score"],
+                        _next_workflow(result))
+        assert ("**Read differently from the map:** 3 exports" in tables) is (name == "own")
+    assert scores == {"own": (3, 0, "CLEAN", None), "newer": (None, 3, "CRITICAL", "update-skill")}
+
+
+def test_exports_the_source_had_at_the_maps_commit_grade_nothing(tmp_path):
+    """An export the map left out is no addition when the source read is the map's own commit: the skill is clean. One
+    of a file that commit does not hold, as a generated one, is graded by its own number: four are HIGH each, as
+    before, and three are MEDIUM, also among twenty the map only left out."""
+    entries = [_entry("keep", "pkg/a.py", 1)]
+    old = [_export(f"old{i}", "pkg/a.py", i + 9, exported_at_commit=True) for i in range(20)]
+    new = [_export(f"new{i}", "pkg/gen.py", i + 90) for i in range(4)]
+    kept = [_export("keep", "pkg/a.py", 1)]
+    none = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}
+    for name, exports, grades, score in (
+            ("clean", old, none, "CLEAN"), ("four", old + new, {**none, "HIGH": 4}, "SIGNIFICANT"),
+            ("three", old + new[:3], {**none, "MEDIUM": 3}, "SIGNIFICANT")):
+        audit = Audit(tmp_path / name, entries, kept + exports, ("pkg/a.py",))
+        saved = audit.diff()
+        assert (saved["summary"]["added"], saved["summary"]["not_recorded"]) == (len(exports) - 20, 20)
+        assert "**Not recorded by the skill:** 20 exports" in audit.render(STRUCTURAL)
+        assert [f["name"] for f in audit.project()] == [e["name"] for e in exports[20:]]
+        result = audit.classify()
+        assert (result["by_severity"], result["drift_score"]) == (grades, score), name
+    unmarked = [{k: v for k, v in e.items() if k != "exported_at_commit"} for e in old]
+    audit = Audit(tmp_path / "unmarked", entries, kept + unmarked)
+    audit.diff()
+    audit.project()
+    assert audit.classify()["by_severity"] == {**none, "HIGH": 20}
+
+
 def test_exports_off_the_public_surface_grade_nothing(tmp_path):
     """#702: a public-api snapshot marks its internal exports `public: false`. The fifteen the map lacks leave
     added[] for not_public[], so step 5 has no finding for them and step 3's tables note them; the one new public
@@ -858,6 +902,8 @@ def test_a_relocated_export_becomes_a_move(tmp_path):
         {"export_name": "unrelated", "source_file": "pkg/util/parsing.py", "source_line": 9}]})
     (relocate,) = [line.strip() for line in section.splitlines() if line.strip().startswith(
         "uv run {extractionSnapshotHelper} relocate ")]
+    # what tells it, at the skill's own commit, whether that commit holds the file too
+    assert relocate.endswith('--source-root "{source_root}" --provenance-map "{provenanceMap}"')
     result = _run_prose(relocate, audit.values)
     assert (result.returncode, json.loads(result.stdout)["added"]) == (0, 1), result.stdout + result.stderr
     second = audit.diff()
