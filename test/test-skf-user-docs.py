@@ -1373,7 +1373,8 @@ def test_quick_skill_walkthrough_names_the_registry_lookup():
                   "interactive run lists every candidate",
                   "keeps the first registry's pick (npm, then PyPI, then crates.io)", "an `also_found_in` warning",
                   "A registry that cannot be read may hold the name for another project, so an interactive run tells you which one it "
-                  "was, and a headless run stops when it comes before the pick or when none gave one.",
+                  "was, and when none gave a pick it asks before it searches the web. A headless run stops when that registry comes "
+                  "before the pick or when none gave one.",
                   "For a Go module path such as `go.uber.org/zap`, he asks the path's own host and takes a GitHub repository only "
                   "when that host names it."):
         assert token in step, token
@@ -2023,7 +2024,8 @@ def test_quick_skill_documents_the_registry_lookup_and_the_hints():
                   "keeps the first registry's pick (npm, then PyPI, then crates.io)", "`also_found_in` warning",
                   "a project on another host; a skill of that one takes Brief Skill on a local clone",
                   "A registry that refuses or drops the connection, or answers with an error, is asked once more.",
-                  "An interactive run says so and asks, except about one that only did not answer in time and comes after the pick.",
+                  "An interactive run says so and asks, except about one that only did not answer in time and comes after the pick. "
+                  "When none gave a pick, it searches the web only if you tell it to.",
                   "A headless run stops with exit code `3` and builds nothing when that registry comes before the pick, or when none "
                   "gave a pick: run it again later, or name the project yourself.",
                   "When the registry comes after the pick, the run goes on and names it in its `also_found_in` or "

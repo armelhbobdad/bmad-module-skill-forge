@@ -1565,6 +1565,25 @@ def test_an_ambiguous_name_offers_every_candidate_and_headless_keeps_the_pick():
         assert f"  {field}:" in doc, field
 
 
+def test_an_interactive_run_asks_before_it_searches_for_what_an_unread_registry_may_hold():
+    """No registry gives a repository and one could not be read: the docs promise a question, and the step waits for it."""
+    registry = _step("### 3. Registry Resolution", "### 3a. ")
+    [fallthrough] = [line for line in registry.splitlines() if line.startswith('- **On `status: "fallthrough"`**')]
+    assert "in interactive mode ask the unread-registry question below it and wait" in fallthrough[:fallthrough.index("search the web for")]
+    question = registry[registry.index("**Unread-registry question**"):registry.index("**Ambiguous-name gate**")]
+    assert question == (
+        "**Unread-registry question** (in interactive mode, when no registry gives a GitHub URL, `other_host` is not set and "
+        "`halts_headless` names a registry). Under the line that names it, show this and wait: make no web search before the answer.\n\n"
+        '"Select: [R] Ask the registries again · [S] Search the web instead · [X] Cancel and exit, or paste the project\'s GitHub URL or '
+        'its registry page\'s URL"\n\n'
+        "- **IF R**: run the resolver again with the same command, and go on by the `status` it gives now.\n"
+        "- **IF a URL**: take it as the target and go back to §1b.\n"
+        "- **IF S**: go on with the web search above.\n"
+        "- **IF X**: cancel as the ambiguous-name gate's **IF X** below does.\n\n")
+    [gates] = [line for line in _read(INVOCATION_CONTRACT).splitlines() if line.startswith("| **Gates** |")]
+    assert ("unread registry [R/S/X] (if one could not be read and none gives a pick; headless halts with exit 3)") in gates
+
+
 def _unread_halt() -> dict:
     """What a headless run stages when a registry could not be read."""
     staged = re.search(r'Stage `(\{[^`]*"cause": "registry-not-read", "registries"[^`]*\})` as `\{run_dir\}/halt\.json`',
@@ -1606,8 +1625,11 @@ def test_a_headless_run_builds_nothing_in_place_of_a_registry_it_could_not_read(
         "resolution-failure", {"cause": "registry-not-read", "registries": [], "other_project": None})
     [without] = [line for line in registry.splitlines() if line.startswith('- **On `status: "fallthrough"`**')]
     # A project on another host is shown first, and stops a headless run by itself.
-    assert ("run §2's GATE. Otherwise, in headless mode, when `halts_headless` names a registry, run the headless stop below. "
-            'Otherwise search the web for `"{package_name} github repository"`') in without
+    assert ("run §2's GATE. Otherwise, when `halts_headless` names a registry, run the headless stop below in headless mode, and in "
+            "interactive mode ask the unread-registry question below it and wait. Otherwise search the web for "
+            '`"{package_name} github repository"`') in without
+    assert ("When `registries_tried` holds one registry, end with \"Try again later, or pass the project's GitHub URL.\" instead: "
+            "the other ways ask that registry again. Stage") in stop
     [asked] = [line for line in registry.splitlines() if line.startswith('- **On `status: "ambiguous"`**')]
     assert "or one before `registry_used` in the chain did not answer in time" in asked
     assert "  halts_headless:" in _resolver().__doc__
@@ -1726,7 +1748,7 @@ def test_the_new_step_1_halts_name_their_codes():
     [headless] = [line for line in gate.splitlines() if line.startswith("- **GATE [default: C]**")]
     assert "HARD HALT" not in headless, "another registry that answered stops no headless run"
     [gates] = [line for line in _read(INVOCATION_CONTRACT).splitlines() if line.startswith("| **Gates** |")]
-    assert "ambiguous package name [C/n/U/X]" in gates and (
+    assert ("ambiguous package name [C/n/U/X] (if another registry also holds the name, or one before the pick could not be read; "
         "headless keeps the first registry's pick, and halts with exit 3 when a registry before it, or any of them when none "
         "gives a pick, could not be read") in gates
 

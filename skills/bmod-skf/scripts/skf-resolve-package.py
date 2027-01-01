@@ -18,9 +18,9 @@ The first registry in that order that gives a GitHub repository is the
 pick; every other registry that holds the name is listed beside it, so a
 bare name such as `numpy`, which npm and PyPI both hold, never resolves to
 one project without the other being named. Per-call timeout (default
-10s). A registry that gives an error is asked once more, one that times
-out is not. Either may hold the name too: the `warning` names it when
-another registry gives the pick. Web-search
+10s). A registry that gives an error in less than that is asked once
+more, one that times out is not. Either may hold the name too: the
+`warning` names it when another registry gives the pick. Web-search
 fallback is intentionally NOT in this helper: registries are
 deterministic; web search is judgment, and stays in the LLM step
 (`skills/skf-quick-skill/references/resolve-target.md` §3).
@@ -718,7 +718,7 @@ def _parse_shape(text: str, local_first: bool = False) -> dict:
 
 
 def _http_get_json(url: str, timeout: float) -> tuple[Optional[dict], str]:
-    """Fetch JSON, once more after an error. Returns (payload_or_None, outcome).
+    """Fetch JSON, once more after an error that came within `timeout` seconds. Returns (payload_or_None, outcome).
 
     Outcome values:
       "ok"       valid JSON object returned
@@ -726,8 +726,9 @@ def _http_get_json(url: str, timeout: float) -> tuple[Optional[dict], str]:
       "timeout"  socket / urlopen timed out
       "error"    any other transport / parse error
     """
+    began = time.monotonic()
     payload, outcome = _ask_once(url, timeout)
-    if outcome == "error":
+    if outcome == "error" and time.monotonic() - began < timeout:  # a silent host can end in another address's error
         time.sleep(SECOND_TRY_SECONDS)
         payload, outcome = _ask_once(url, timeout)
     return payload, outcome
@@ -749,7 +750,7 @@ def _ask_once(url: str, timeout: float) -> tuple[Optional[dict], str]:
         return None, "error"
     except (TimeoutError, socket.timeout):
         return None, "timeout"
-    except (OSError, ValueError, http.client.HTTPException):
+    except (OSError, ValueError, RecursionError, http.client.HTTPException):
         return None, "error"
 
 
@@ -893,6 +894,8 @@ def try_pypi(package_name: str, timeout: float) -> tuple[Found, str]:
     if payload is None:
         return None, outcome
     info = payload.get("info") or {}
+    if not isinstance(info, dict):
+        return None, "error"
     candidates: list[tuple[str, bool]] = []  # (url, repository field)
     project_urls = info.get("project_urls") or {}
     labels: dict[str, str] = {}  # normalized label -> the first URL under it
@@ -924,6 +927,8 @@ def try_crates(package_name: str, timeout: float) -> tuple[Found, str]:
     if payload is None:
         return None, outcome
     crate = payload.get("crate") or {}
+    if not isinstance(crate, dict):
+        return None, "error"
     for key in ("repository", "homepage"):
         v = crate.get(key)
         if isinstance(v, str):

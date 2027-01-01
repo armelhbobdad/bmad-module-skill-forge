@@ -36,6 +36,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 import urllib.parse
 from pathlib import Path
 
@@ -1320,6 +1321,46 @@ class TestADroppedConnection:
         monkeypatch.setattr(mod.time, "sleep", pauses.append)
         assert mod._http_get_json("https://registry.npmjs.org/r", 60) == (None, result)
         assert (len(tries) - len(left), pauses) == (asked, [mod.SECOND_TRY_SECONDS] * (asked - 1))
+
+    @pytest.mark.parametrize("takes,asked", [(59.9, 2), (60, 1), (240, 1)])
+    def test_an_error_that_took_the_whole_wait_is_not_waited_for_again(self, monkeypatch, takes, asked):
+        """Several silent addresses and one that cannot be reached: the last one's error comes after every wait."""
+        clock, tries = [1000.0], []
+
+        def urlopen(*_args, **_kwargs):
+            tries.append(1)
+            clock[0] += takes
+            raise urllib.error.URLError(OSError(101, "Network is unreachable"))
+
+        monkeypatch.setattr(mod.urllib.request, "urlopen", urlopen)
+        monkeypatch.setattr(mod, "time", types.SimpleNamespace(monotonic=lambda: clock[0], sleep=lambda _seconds: None))
+        assert mod._http_get_json("https://registry.npmjs.org/r", 60) == (None, "error")
+        assert len(tries) == asked
+
+    @pytest.mark.parametrize("value", ["x", ["x"], 7, True])
+    @pytest.mark.parametrize("registry,part", [("pypi", "info"), ("crates", "crate")])
+    def test_json_of_another_shape_is_an_answer_that_could_not_be_read(self, registries, registry, part, value):
+        body = json.dumps({part: value}).encode()
+        registries["/npm"] = _whole("npm")
+        registries[f"/{registry}"] = b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body)
+        result = mod.resolve_package("r", timeout=60)
+        assert (result["status"], result["registry_used"], result["halts_headless"]) == ("ambiguous", "npm", [])
+        assert result["registry_outcomes"] == {"npm": "ok", "pypi": "404", "crates": "404", registry: "error"}
+
+    @pytest.mark.parametrize("registry,part", [("pypi", "info"), ("crates", "crate")])
+    @pytest.mark.parametrize("value", [{}, None])
+    def test_an_entry_that_names_nothing_is_still_read(self, registries, registry, part, value):
+        body = json.dumps({part: value}).encode()
+        registries[f"/{registry}"] = b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body)
+        result = mod.resolve_package("r", timeout=60)
+        assert (result["status"], result["halts_headless"]) == ("fallthrough", [])
+        assert result["registry_outcomes"][registry] == "no-github-link"
+
+    def test_json_nested_without_end_is_one_too(self, monkeypatch):
+        body = b'{"info":' * 200_000
+        monkeypatch.setattr(mod.urllib.request, "urlopen", lambda *_a, **_k: io.BytesIO(body))
+        monkeypatch.setattr(mod, "SECOND_TRY_SECONDS", 0)
+        assert mod._http_get_json("https://pypi.org/pypi/r/json", 60) == (None, "error")
 
     @pytest.mark.parametrize("how", DROPPED)
     def test_a_redirect_that_ends_in_one_is_the_same(self, registries, how):
