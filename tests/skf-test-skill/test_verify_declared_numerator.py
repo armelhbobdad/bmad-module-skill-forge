@@ -439,6 +439,7 @@ _OTHER_NAMES = {"default": ["createFoo", "fooBar"], "other": ["its"]}
     ([("fooBar", "function")], "`fooBar()`", (), []),
     ([("default", "function")], "its `default`", (), []),
     ([("createFoo", "function"), ("fooBar", "function")], "`createFoo()`, `fooBar()`", (), []),
+    ([("default", "function"), ("createFoo", "function")], "its `default`, `createFoo()`", (), []),
     ([("makeIt", "function")], "`makeIt()`", (), ["default"]),
     ([], "`createFoo()`", (), ["default"]),
     ([("createFoo", "function")], "nothing", (), ["default"]),
@@ -447,7 +448,7 @@ _OTHER_NAMES = {"default": ["createFoo", "fooBar"], "other": ["its"]}
     ([("run", "method")], "`run()`", (), ["default"]),
     ([("createFoo", "function")], "`createFoo()`", ("createFoo",), ["default"]),
     ([("its", "function")], "`its()`", ("its2",), ["default", "its2"]),
-], ids=["its-file-s", "the-package-s", "default", "both", "a-wrong-name", "no-entry", "not-in-the-text", "a-command", "a-tool",
+], ids=["its-file-s", "the-package-s", "default", "both", "default-and-its-file-s", "a-wrong-name", "no-entry", "not-in-the-text", "a-command", "a-tool",
         "a-method", "declared-itself", "another-export-s"])
 def test_a_declared_default_is_present_under_its_import_name(entries, doc, declared, absent):
     """A default documented as `createFoo` counted in Export Coverage and failed the skill here."""
@@ -461,7 +462,7 @@ def test_a_declared_default_is_present_under_its_import_name(entries, doc, decla
     # the names only add: without them each row but `default` is absent, as before
     for none in (None, {}, {"other": ["createFoo"]}):
         assert verify({**inp, "otherNames": none}, doc_text=text)["absent"] == (
-            [] if entries == [("default", "function")] else sorted({"default", *absent}))
+            [] if ("default", "function") in entries else sorted({"default", *absent}))
 
 
 def test_a_default_nobody_declares_is_not_added():

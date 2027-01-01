@@ -1378,6 +1378,8 @@ def test_a_command_named_like_an_es_default_is_not_it(name, kind):
     # the default documented as a function too, in either order
     assert count(command, function, other) == count(function, command, other) == [100.0, [], [], {name: "default"}]
     assert count((name, "constant"), other)[0] == 100.0
+    # a command of an export's own name counts as that export, as before
+    assert count(("other", kind)) == [50.0, ["default"], [], None]
     # a CommonJS surface, which gives `members`, counts it as before
     assert count(command, other, members=[])[0] == 100.0
 
