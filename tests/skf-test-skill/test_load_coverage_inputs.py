@@ -45,6 +45,7 @@ from __future__ import annotations
 import importlib.util
 import itertools
 import json
+import os
 import subprocess
 import sys
 import time
@@ -1456,6 +1457,193 @@ def test_a_surface_gives_the_other_names_of_the_one_value_a_module_exports(tmp_p
         assert out["extraction"].get("classMembers") == (["run.a2", "run.b2", "theTool.a2"] if read else None)
 
 
+def _default_surface(tmp_path: Path, row: dict, *args: str, diff: dict | None = None, **points) -> object:
+    """`extraction.otherNames` of EXTRACTION with a `default` row; `diff` and `points` add to its diff and entry points."""
+    data = json.loads(json.dumps(EXTRACTION))
+    at = {"name": "default", "entry": "src/index.ts", "file": "src/index.ts", "via": "declaration", "from": None, "line": 9,
+          "language": "javascript"}
+    data["entry_point_diff"]["public"].append({**at, **row})
+    for key, rows in (diff or {}).items():
+        data["entry_point_diff"][key] = [*(data["entry_point_diff"].get(key) or []), *({**at, **r} for r in rows)]
+    data["entry_points"]["files"][0].update(one_export="default", other_names=["theTool"])
+    data["entry_points"].update(points)
+    out = _surface(tmp_path, "--extraction", _write(tmp_path / "extract-full.json", data), *args)
+    return out["extraction"].get("otherNames", "none")
+
+
+def test_a_surface_gives_the_names_an_es_default_goes_by(tmp_path):
+    """createFoo: whoever imports a `default` names it, as its file does or as the package."""
+    both = {"default": ["createFoo", "theTool"]}
+    assert _default_surface(tmp_path, {"local": "createFoo"}) == both
+    assert _default_surface(tmp_path, {"local": None}) == {"default": ["theTool"]}
+    # the second entry point's default is the same name of the surface
+    assert _default_surface(tmp_path, {"local": "createFoo"}, diff={"other_definitions": [
+        {"local": "createB", "file": "src/b.ts"}]}) == {"default": ["createB", "createFoo", "theTool"]}
+    # a name another export has is that export's, `fetchData` in scope and `gone` out of it
+    assert _default_surface(tmp_path, {"local": "fetchData"}) == {"default": ["theTool"]}
+    assert _default_surface(tmp_path, {"local": "gone"}, diff={"public": [
+        {"name": "gone", "file": "gen/x.ts"}], "outside_scope": [{"name": "gone", "file": "gen/x.ts"}]}) == {
+            "default": ["theTool"]}
+    # one a per-file scan or a reader by eye adds is an export of its own too
+    assert _default_surface(tmp_path, {"local": "createFoo"}, "--name", "createFoo") == {"default": ["theTool"]}
+    assert _default_surface(tmp_path, {"local": "createFoo"}, "--name", "createFoo", "--name", "theTool") == "none"
+
+
+@pytest.mark.parametrize("row, more", [
+    ({"local": "createFoo", "file": "gen/make.ts"}, {"diff": {"outside_scope": [{"file": "gen/make.ts"}]}}),
+    ({"local": "make", "file": "pkg/a.py", "language": "python"}, {}),
+    ({"name": "other", "local": "createFoo"}, {}),
+], ids=["out-of-scope", "python", "no-default"])
+def test_a_default_the_surface_does_not_count_has_no_other_name(tmp_path, row, more):
+    """Its stale name would read `default`, which no provenance map holds; and Python's `default` is a name like any."""
+    assert _default_surface(tmp_path, row, **more) == "none"
+
+
+def _stored_metadata(tmp_path: Path, extraction: Path, skill: Path, counts: dict) -> Path:
+    """The metadata.json Create Skill's own scripts write for an extraction, with a stored export count."""
+    home = EXTRACTOR.parent
+    inventory, provenance, stats = (tmp_path / n for n in ("create.json", "provenance-map.json", "stats.json"))
+    brief, meta = tmp_path / "skill-brief.yaml", skill / "metadata.json"
+    _write(brief, "name: foo\nversion: 1.0.0\nsource_repo: https://github.com/o/foo\nlanguage: typescript\ndescription: Foo.\n"
+                  "forge_tier: Forge\nscope:\n  type: specific-modules\n  include: []\n  exclude: []\n  notes: one module\n")
+    _write(skill / "SKILL.md", "---\nname: foo\ndescription: Foo.\n---\n")
+    writer = [sys.executable, str(home / "skf-extraction-inventory.py")]
+    header = {"source_repo": "https://github.com/o/foo", "source_commit": "0123456789abcdef"}
+    decided = {"version": "1.0.0", "language": "typescript", "source_root": "https://github.com/o/foo",
+               "source_commit": "0123456789abcdef", "source_ref": "v1.0.0", "qmd_version": None}
+    for args, stdin in (
+            ([*writer, "init", "--inventory", inventory, "--skill", "foo", "--mode", "source", "--tier", "Forge",
+              "--extraction", extraction], ""),
+            ([*writer, "provenance", "--inventory", inventory, "--target", provenance], json.dumps(header)),
+            ([sys.executable, home / "skf-render-metadata-stats.py", provenance, "--lists", inventory, "-o", stats],
+             json.dumps(counts)),
+            ([*writer, "metadata", "--inventory", inventory, "--brief", brief, "--stats", stats, "--skf-root",
+              tmp_path / "_bmad" / "skf", "--target", meta], json.dumps(decided))):
+        proc = subprocess.run([str(a) for a in args], input=stdin, capture_output=True, text=True, encoding="utf-8",
+                              env={**os.environ, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)})
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+    return meta
+
+
+_OTHER = "export function other(): void {}\n"
+_MAKE = "export default function createFoo(): void {}\n"
+
+
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+@pytest.mark.parametrize("name, files, documented, counted", [
+    ("foo-bar", {"index.ts": _MAKE}, "createFoo", True),
+    ("foo-bar", {"index.js": "function createFoo(a) {}\nexport default createFoo;\n"}, "createFoo", True),
+    ("foo-bar", {"index.ts": "function createFoo(): void {}\nexport { createFoo as default };\n"}, "createFoo", True),
+    ("foo-bar", {"index.ts": "export { default } from './make';\n", "make.ts": _MAKE}, "createFoo", True),
+    ("foo-bar", {"index.ts": "export default class Maker { run(): void {} }\n"}, "Maker", True),
+    ("foo-bar", {"index.ts": "export { default } from './make';\n", "make.ts": "export default (a: string) => a;\n"},
+     "fooBar", True),
+    ("@acme/foo-bar", {"index.ts": _MAKE}, "fooBar", True),
+    ("foo-bar", {"index.ts": "export function createFoo(): void {}\nexport default createFoo;\n"}, "createFoo", False),
+    ("foo-bar", {"index.ts": _MAKE}, "makeIt", False),
+    ("foo-bar", {"index.ts": _MAKE, "b.ts": "export default function createB(): void {}\n"}, "createB", True),
+    ("foo-bar", {"index.ts": "", "b.ts": _MAKE}, "fooBar", False),
+], ids=["function", "identifier", "list", "re-export", "class", "anonymous", "scoped-package", "public-too", "neither",
+        "two-entry-points", "only-a-subpath"])
+def test_a_default_documented_by_its_import_name_counts(tmp_path, name, files, documented, counted):
+    """The runner, the surface and the coverage together: it was missing, and its import name stale."""
+    source, run = tmp_path / "src", tmp_path / "run"
+    main = next(iter(files))
+    exports = {".": f"./{main}", **({"./b": "./b.ts"} if "b.ts" in files else {})}
+    for rel, text in {"package.json": json.dumps({"name": name, "exports": exports}), **files}.items():
+        _write(source / rel, text + (_OTHER.replace(": void", "") if rel == "index.js" else _OTHER if rel == main else ""))
+    run.mkdir()
+    extraction, inventory = run / "extract-full.json", run / "inventory.json"
+    proc = subprocess.run([sys.executable, str(EXTRACTOR), "--mode", "full", "--source-root", str(source), "--head-cap", "0",
+                           "--output", str(extraction)], capture_output=True, text=True)
+    if proc.returncode == 3:
+        pytest.skip("the extractor found no ast-grep it can run")
+    assert proc.returncode == 0, proc.stderr
+    surface = _write(run / "surface.json", _surface(tmp_path, "--extraction", str(extraction)))
+    _write(inventory, {"exports": [{"name": n, "kind": "function"} for n in ("other", documented)]})
+    proc = subprocess.run([sys.executable, str(SCRIPT.with_name("reconcile-coverage.py")), "--denominator-source", "barrel",
+                           "--surface", str(surface), "--inventory", str(inventory)], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out = json.loads(proc.stdout)
+    assert ("default" in out["documentedNames"]) is counted is ("default" not in out["missing"])
+    assert out.get("countedAs") == ({documented: "default"} if counted else None)
+    assert out["stale"] == ([] if counted or documented == "createFoo" else [documented])
+
+
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+@pytest.mark.parametrize("main, text, stored", [
+    ("index.ts", _MAKE + _OTHER, "createFoo"),
+    ("index.ts", "function createFoo(): void {}\nexport { createFoo as default };\n" + _OTHER, "default"),
+    ("index.js", "export default function createFoo() {}\nexport function other() {}\n", "createFoo"),
+], ids=["ts", "ts-list", "js"])
+def test_a_default_documented_by_its_import_name_counts_against_a_stored_count(tmp_path, main, text, stored):
+    """The whole of §2 to §2c, with the list Create Skill's own scripts write: the numerator check called a default
+    the coverage counts absent, a High gap."""
+    source, run, skill = tmp_path / "src", tmp_path / "run", tmp_path / "skill"
+    _write(source / "package.json", json.dumps({"name": "foo-bar", "main": f"./{main}"}))
+    _write(source / main, text)
+    run.mkdir()
+    extraction, surface, inputs = run / "extract-full.json", run / "surface.json", run / "coverage-inputs.json"
+    numerator, inventory = run / "numerator.json", run / "inventory.json"
+    proc = subprocess.run([sys.executable, str(EXTRACTOR), "--mode", "full", "--source-root", str(source), "--head-cap", "0",
+                           "--output", str(extraction)], capture_output=True, text=True)
+    if proc.returncode == 3:
+        pytest.skip("the extractor found no ast-grep it can run")
+    assert proc.returncode == 0, proc.stderr
+    counts = json.loads(extraction.read_text(encoding="utf-8"))["counts"]
+    meta = _stored_metadata(tmp_path, extraction, skill, {k: counts[k] for k in (
+        "exports_public_api", "exports_internal", "effective_denominator")})
+    written = json.loads(meta.read_text(encoding="utf-8"))
+    assert (sorted(written["exports"]), written["stats"]["effective_denominator"]) == (sorted([stored, "other"]), 2)
+    for args in (("surface", "--extraction", str(extraction), "--metadata", str(meta), "--output", str(surface)),
+                 ("metadata", "--metadata", str(meta), "--output", str(inputs))):
+        proc = _run(*args)
+        assert proc.returncode == 0, proc.stderr
+    assert json.loads(inputs.read_text(encoding="utf-8"))["inflationSignature"] is True
+
+    def count(documented: str, kind: str = "function") -> tuple:
+        _write(skill / "SKILL.md", f"`other()` is one. `{documented}()` is another.\n")
+        _write(inventory, {"exports": [{"name": "other", "kind": "function"}, {"name": documented, "kind": kind}]})
+        for args in (
+                [str(NUMERATOR), "--inputs", str(inputs), "--skill-dir", str(skill), "--surface", str(surface),
+                 "--inventory", str(inventory), "--output", str(numerator)],
+                [str(SCRIPT.with_name("reconcile-coverage.py")), "--denominator-source", "scalar", "--coverage-inputs",
+                 str(inputs), "--inventory", str(inventory), "--surface", str(surface), "--surface-set", "all",
+                 "--skill-dir", str(skill), "--verified", str(numerator)]):
+            proc = subprocess.run([sys.executable, *args], capture_output=True, text=True, encoding="utf-8")
+            assert proc.returncode == 0, proc.stdout + proc.stderr
+        gaps = gap_ledger.from_numerator(json.loads(numerator.read_text(encoding="utf-8")), "skill/metadata.json")
+        return json.loads(proc.stdout)["documented"], [gap["category"] for gap in gaps]
+    assert [count(name) for name in ("createFoo", "fooBar", "default")] == [(2, [])] * 3
+    padded = (1, ["numerator-inflation"])
+    assert [count("makeIt"), count("other"), count("fooBar", "command")] == [padded] * 3
+
+
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+@pytest.mark.parametrize("exclude, names", [
+    ([], ["createA", "createB", "fooBar", "theOther"]), (["packages/b/**"], ["createA", "fooBar"]),
+    (["packages/b/index.ts"], ["createA", "fooBar"]),  # the package is still read, and its entry point is named
+], ids=["both", "one-scoped-out", "its-entry-point-scoped-out"])
+def test_a_package_the_brief_scopes_out_gives_the_default_no_name(tmp_path, exclude, names):
+    """Two packages of one repository, each with a default: `theOther` is no name of foo-bar's."""
+    source, run = tmp_path / "src", tmp_path / "run"
+    for folder, name, text in (("a", "foo-bar", "createA"), ("b", "the-other", "createB")):
+        _write(source / "packages" / folder / "package.json", json.dumps({"name": name, "main": "./index.ts"}))
+        _write(source / "packages" / folder / "index.ts", f"export default function {text}(): void {{}}\n")
+        _write(source / "packages" / folder / "util.ts", "export const used = 1;\n")
+    brief = tmp_path / "brief.yaml"
+    brief.write_text(json.dumps({"scope": {"type": "full-library", "include": ["packages/**"], "exclude": exclude}}),
+                     encoding="utf-8")
+    run.mkdir()
+    proc = subprocess.run([sys.executable, str(EXTRACTOR), "--mode", "full", "--source-root", str(source), "--brief", str(brief),
+                           "--head-cap", "0", "--output", str(run / "extract-full.json")], capture_output=True, text=True)
+    if proc.returncode == 3:
+        pytest.skip("the extractor found no ast-grep it can run")
+    assert proc.returncode == 0, proc.stderr
+    out = _surface(tmp_path, "--extraction", str(run / "extract-full.json"), "--brief", str(brief))
+    assert out["extraction"]["otherNames"] == {"default": names}
+
+
 def test_the_provenance_surface_is_the_same_with_the_runners_own_reading_beside_a_signature(tmp_path):
     """`extracted_signature` is for skf-structural-diff.py: State 2 reads the map's names, and the rule that points a
     judge at an entry's signature names its own params and return_type."""
@@ -1469,6 +1657,24 @@ def test_the_provenance_surface_is_the_same_with_the_runners_own_reading_beside_
     protocol = (REPO_ROOT / "skills/bmod-skf/scripts/shared/references/source-access-protocol.md").read_text("utf-8")
     assert ("Its `params[]` and `return_type` are its signature: never read SKILL.md against an `extracted_signature` "
             "beside them") in protocol
+
+
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+def test_a_commonjs_default_keeps_the_other_names_of_its_neighbours(tmp_path):
+    """The names of an ES default do not replace those of a CommonJS surface, whose own rule gives every package's."""
+    source, run = tmp_path / "src", tmp_path / "run"
+    for name, text in (("foo-bar", "function run() {}\nexports.default = run;\nexports.b = 1;\n"),
+                       ("the-other", "module.exports = function build(a) {};\n")):
+        _write(source / "packages" / name / "package.json", json.dumps({"name": name, "main": "./index.js"}))
+        _write(source / "packages" / name / "index.js", text)
+    run.mkdir()
+    proc = subprocess.run([sys.executable, str(EXTRACTOR), "--mode", "full", "--commonjs", "--source-root", str(source),
+                           "--head-cap", "0", "--output", str(run / "extract-full.json")], capture_output=True, text=True)
+    if proc.returncode == 3:
+        pytest.skip("the extractor found no ast-grep it can run")
+    assert proc.returncode == 0, proc.stderr
+    assert _surface(tmp_path, "--extraction", str(run / "extract-full.json"))["extraction"]["otherNames"] == {
+        "build": ["theOther"], "default": ["fooBar", "run"]}
 
 
 def test_a_value_out_of_the_brief_s_scope_keeps_its_other_names(tmp_path):
