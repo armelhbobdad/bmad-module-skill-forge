@@ -316,7 +316,7 @@ def test_ambiguous_names_unverified_signatures_and_labels(tmp_path):
     assert _rows(_section(out, "### Ambiguous Names (1)")) == [
         "| `GET` | `routes/a.ts:1`, `routes/b.ts:1` | `routes/c.ts:1`, `routes/d.ts:1` |"]
     assert ("**Signatures not compared:** 1 matched exports hold their signature in different fields on the two "
-            "sides, so a change there cannot be seen.") in out
+            "sides, so a change there cannot be seen: `parse` (`p.py`).") in out
     labels = _section(out, "### Provenance label differences (not drift) (10)")
     assert "they are excluded from Total Drift Items and are not findings" in labels
     # Ten rows with one baseline and one current label read as one row.

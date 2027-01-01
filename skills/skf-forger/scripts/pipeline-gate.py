@@ -33,7 +33,8 @@ The rules mirror the Circuit Breakers table in
       `warnings`). The message of a CLEAN skip says so when the audit
       did not check upstream (`upstream_moved` null), and how many exports
       of the provenance map it could not confirm
-      (`map_entries_not_confirmed` in `warnings`). A CLEAN skip with
+      (`map_entries_not_confirmed` in `warnings`) or has another
+      signature for (`signatures_not_graded` there). A CLEAN skip with
       no upstream move (`upstream_moved` not true) also passes over TS
       and EX when the skill is current: given --forge-data-folder,
       --skills-output-folder, --sidecar and --skill,
@@ -175,8 +176,10 @@ UPDATE_ROUTES = ("update-skill", "create-stack-skill")
 UPSTREAM_NOT_CHECKED = "The audit did not check whether upstream moved."
 # Added to the drift of an audit that could not read the skill's own commit.
 NOT_ITS_COMMIT = "The drift was measured against another commit than the one the skill was built from."
-# The audit's warning that a CLEAN score leaves exports of the map out, with their count.
-NOT_CONFIRMED_RE = re.compile(r"map_entries_not_confirmed(?:: ([0-9]+)\b)?")
+# What a CLEAN score leaves out, by the audit's warning with its count, and the sentence a skip adds for it.
+LEFT_OUT = tuple((re.compile(rf"\b{code}(?:: ([0-9]+)\b)?"), sentence) for code, sentence in (
+    ("map_entries_not_confirmed", "The audit could not confirm {exports} of the provenance map."),
+    ("signatures_not_graded", "The audit read another signature for {exports} and graded none: see the drift report.")))
 # Why a message names SS and not US.
 STACK_NOTE = "a stack skill, which Update Skill refuses and Create Stack Skill builds again"
 # Create Stack Skill reads none of them from the published stack.
@@ -444,13 +447,14 @@ def _to_update(message: str, next_code: str | None, folders: dict) -> str:
     return f"{message} {folders['skill']} is {STACK_NOTE}: run {rebuild} in place of US, {STACK_INPUTS}."
 
 
-def _not_confirmed(result: dict) -> str:
-    """The sentence a CLEAN skip adds for that warning, else "". A count that is no number still gets one."""
-    said = NOT_CONFIRMED_RE.search(str(result.get("warnings")))
-    if said is None:
-        return ""
-    exports = "1 export" if said[1] == "1" else f"{said[1] or 'some'} exports"
-    return f" The audit could not confirm {exports} of the provenance map."
+def _left_out(result: dict) -> str:
+    """The sentence a CLEAN skip adds for each warning of LEFT_OUT. A count that is no number still gets one."""
+    sentences = []
+    for warned, sentence in LEFT_OUT:
+        if said := warned.search(str(result.get("warnings"))):
+            exports = "1 export" if said[1] == "1" else f"{said[1] or 'some'} exports"
+            sentences.append(" " + sentence.format(exports=exports))
+    return "".join(sentences)
 
 
 def _gate_as(result: dict, next_code: str | None, folders: dict | None = None) -> dict:
@@ -479,7 +483,7 @@ def _gate_as(result: dict, next_code: str | None, folders: dict | None = None) -
             where = f" to {ref.strip()}" if isinstance(ref, str) and ref.strip() else ""
             message = _to_update(f"AS found no drift, but upstream moved{where}: updating.", next_code, audited)
             return _go("AS", message, handoff)
-        added = _not_confirmed(result) + unasked
+        added = _left_out(result) + unasked
         entry = None if moved else current_skill(**(folders or {}))
         if entry is not None:
             name, version = entry["name"], entry["active_version"]
