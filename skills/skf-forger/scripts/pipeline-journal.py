@@ -47,10 +47,10 @@ Subcommands:
            line of a CS (BATCHED), which prints one per brief of a `--batch`
            run, counts: the step completes only when every brief did, else it
            halts with the first halted brief's reason, and it hands on each
-           brief's skill. When a CS handed on several, a TS with no bracket
-           that comes next becomes one TS step for each, in their order, here
-           and at a `reopen`. A byte-order mark is dropped; an empty stdin
-           halts the step `no-result`, only other workflows' lines `wrong-result`, and text
+           brief's skill. When a CS handed on several, a TS that comes next
+           and whose bracket names no skill becomes one TS step for each, in
+           their order, here and at a `reopen`. A byte-order mark is dropped;
+           an empty stdin halts the step `no-result`, only other workflows' lines `wrong-result`, and text
            it cannot read `result-unreadable`. After AN, TS, AS or VS it runs
            pipeline-gate.py's rules in process, with the next plan code and
            AN's plan `min`, and records the decision as --gate does. After
@@ -236,7 +236,8 @@ manifest's time moves with any skill's export; --run-id resumes it all the
 same. Each entry of `parked` and `chains` holds the chain's `run_id`,
 `journal`, `invocation`, `skill_name`, `offer`, `kind`, `route`,
 `user_action`, `halted_on`, `resume_at`, `updated_at` and the `prompt` that
-resumes it.
+resumes it. Where a chain made several skills, an offer's `skill_name` is the
+one the step it picks up at works on.
 
 A headless pick that named no run id passes --newest to `reopen`. When other
 chains wait parked, the call then leaves one warning, `resume_took_newest`,
@@ -269,7 +270,8 @@ in the write that records the step, so a session that ends here loses nothing:
              Any other answer leaves what the envelope recorded.
 
 `finish` adds the `line` to the pipeline result's `warnings`, and the
-fix-by-hand offer quotes it in its `user_action`.
+fix-by-hand offer quotes it in its `user_action`. In a chain that made several
+skills it leaves out the line of an earlier one when a test did not pass.
 
 An open loop goes on where it was when `reopen` picks the chain up. One that
 is over and has a test ahead starts anew only after an offer with a
@@ -319,8 +321,10 @@ leads to US on a stack skill, which Update Skill refuses; its `user_action`
 is null, and nothing is left to ask, once the stack was built again. A TS
 FAIL in a chain that made several skills, in a journal of an earlier version
 that does not say which one failed, gets the offer `resume`: each is tested
-again. Where a chain made several, the route names the skill of each step that
-has a bracket:
+again. Where such a version wrote the first skill's name into the TS or EX it
+picked up at, `reopen` takes it out again, and a test of each skill that TS left
+out comes next. Where a chain made several, the route names the skill of each
+step that has a bracket:
 
   halted on  reason                        repair                   picks up at
   TS         FAIL                          update-from-test-report  TS, after
@@ -679,9 +683,9 @@ def parse_time(value) -> datetime | None:
         if m:
             return datetime.strptime(m.group(1), RUN_ID_FORMAT).replace(tzinfo=timezone.utc)
         t = datetime.fromisoformat(text)
-    except ValueError:
+        return t.replace(tzinfo=timezone.utc) if t.tzinfo is None else t.astimezone(timezone.utc)
+    except (ValueError, OverflowError):  # the second for a day that UTC puts outside the calendar
         return None
-    return t.replace(tzinfo=timezone.utc) if t.tzinfo is None else t.astimezone(timezone.utc)
 
 
 def _read_json(path: Path):
@@ -899,12 +903,27 @@ def _several(journal: dict) -> list[str]:
 
 
 def _test_each(journal: dict) -> None:
-    """Give a TS with no bracket that comes next one step for each skill the chain made: a Test Skill run tests one, and
-    each test has its own verdict, repair and resume. The caller saves the journal."""
+    """Give a TS that comes next and names no skill one step for each skill the chain made: a Test Skill run tests one,
+    and each test has its own verdict, repair and resume. The caller saves the journal."""
     steps, skills = journal["steps"], _several(journal)
     at = _first(steps, "pending")
     if skills and at is not None and steps[at]["code"] == "TS" and not steps[at].get("target"):
         steps[at:at + 1] = [{**steps[at], "target": skill} for skill in skills]
+
+
+def _as_typed(journal: dict, at: int, plan: list) -> None:
+    """Take out the name an earlier version wrote into the TS or EX it picked up at, where `plan`, as the user typed it,
+    has none. When that TS has run, each skill it left out is tested next, at `at`. The caller saves the journal."""
+    made, steps = _several(journal), journal["steps"]
+    typed = [s for s in steps if "--from-test-report" not in s["flags"]]  # without a repair that joined the plan
+    if not made or [s["code"] for s in typed] != [p["code"] for p in plan]:
+        return  # also a chain that has a test for each skill by now
+    for step, entry in zip(typed, plan):
+        if step["code"] in ("TS", "EX") and step["target"] and not entry["target"]:
+            if step["status"] == "pending":
+                step["target"] = None
+            elif step["code"] == "TS":
+                steps[at:at] = [_step_entry("TS", step["min"], target=name) for name in made if name != step["target"]]
 
 
 def _worked_on(journal: dict, index: int) -> str | None:
@@ -917,6 +936,11 @@ def _to_repair(journal: dict, index: int) -> str | None:
     """The skill the step at `index` was given, which its repair is for: for a path of the journal's skill, its name."""
     given, known = _worked_on(journal, index), _skill_name(journal)
     return known if given and Path(given).name == known else given
+
+
+def _offered_skill(journal: dict, action: dict) -> str | None:
+    """The skill whose row in WS shows the offer's route: of several, the one the step it picks up at works on."""
+    return _to_repair(journal, action["resume_at"]["index"]) if _several(journal) else _skill_name(journal)
 
 
 def _takes(code: str) -> list[str]:
@@ -1926,10 +1950,11 @@ def cmd_finish(args) -> dict:
         return _finish_with_no_step(result_dir, run_id or new_run_id(now), now, halt_reason or "journal-unreadable",
                                     lost, kept)
     warnings: list = list(journal["warnings"])
-    line = (_loop_of(journal) or {}).get("line")
-    if line:
-        warnings.append(line)
     steps = journal["steps"]
+    line = (_loop_of(journal) or {}).get("line")
+    stopped = next((s["code"] for s in steps if s["status"] in ("halted", "pending")), None)
+    if line and not (stopped == "TS" and _several(journal)):  # an earlier skill's line, and this test has no pass
+        warnings.append(line)
     if _first(steps, "halted") is None and (pending := _first(steps, "pending")) is not None:
         if halt_reason is None:
             raise JournalError("unfinished", f"Step {pending + 1} ({steps[pending]['code']}) is still pending and no "
@@ -1994,7 +2019,7 @@ def _chain(path: Path, journal: dict) -> dict:
     """A chain as `parked` and `chains` list it: what it is, its next action, and the prompt that resumes it."""
     action = next_action(journal)
     return {"run_id": journal["run_id"], "journal": str(path), "invocation": journal.get("invocation"),
-            "skill_name": _skill_name(journal),
+            "skill_name": _offered_skill(journal, action),
             **{key: action[key] for key in ("offer", "kind", "route", "user_action", "halted_on", "resume_at")},
             "updated_at": journal.get("updated_at"), "prompt": resume_prompt(journal)}
 
@@ -2013,7 +2038,7 @@ def _offer(path: Path, journal: dict, parked: list, warnings: list, line: str | 
         "updated_at": journal.get("updated_at"),
         "invocation": journal.get("invocation"),
         "alias": journal.get("alias"),
-        "skill_name": _skill_name(journal),
+        "skill_name": _offered_skill(journal, action),
         "remaining": [_indexed(steps, i) for i in range(at, len(steps))],
         "args": journal["args"],
         "data": journal["data"],
@@ -2043,7 +2068,7 @@ def _choose(found: list, warnings: list) -> dict:
     """Several parked chains and no run id: which one to resume is the user's to say."""
     chains = [_chain(*chain) for chain in found]
     parked = [journal["run_id"] for _, journal in found if is_parked(journal)]  # what made cmd_resume call this
-    each = "; ".join(f"{c['run_id']} ({_label(journal)}, {_stopped(c)}: {c['route']})"
+    each = "; ".join(f"{c['run_id']} ({c['skill_name'] or _label(journal)}, {_stopped(c)}: {c['route']})"
                      for c, (_, journal) in zip(chains, found))
     result = {"status": "choose",
               "message": f"{len(parked)} parked chains wait to be resumed.",
@@ -2180,7 +2205,8 @@ def cmd_reopen(args) -> dict:
                                               "the stack as it is, or with a new build that kept its old "
                                               f"`generation_date`, start a new chain, such as `TS[{skill}] EX`.")
     rebuild = journal.pop("rebuild", None)
-    skills = _load_parser().SKILLS  # before anything changes: a reopen that fails leaves the offer as it was
+    parser = _load_parser()  # before anything changes: a reopen that fails leaves the offer as it was
+    skills = parser.SKILLS
     steps = journal["steps"]
     now = _stamp(_now())
     halted, at = offer["halted_on"], offer["resume_at"]
@@ -2219,6 +2245,7 @@ def cmd_reopen(args) -> dict:
     if (first["code"] in SKILL_TARGET_CODES and first["target"] is None and skill and offer["kind"] != "handoff"
             and not _several(journal)):
         first["target"] = skill  # no step before it hands the skill on in this run
+    _as_typed(journal, at, parser.parse_pipeline(str(journal.get("invocation")))["plan"])
     _test_each(journal)
     journal["status"] = "running"
     journal["updated_at"] = now

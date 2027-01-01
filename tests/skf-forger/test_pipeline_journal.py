@@ -1179,6 +1179,8 @@ def _test_record(forge: Path, skill: str, version: str | None, **fields) -> None
                  id="run-id-wins"),
     pytest.param("1.0.0", {"runId": "20261001T120330Z-1a2b3c4d"}, True, id="the-chains-own-test"),
     pytest.param("1.0.0", {"summary": {"result": "PASS"}}, True, id="no-time"),
+    pytest.param("1.0.0", {"timestamp": "0001-01-01T00:00:00+05:00"}, True, id="a-time-before-the-first-in-utc"),
+    pytest.param("1.0.0", {"timestamp": "9999-12-31T23:59:59-05:00"}, True, id="a-time-after-the-last-in-utc"),
 ])
 def test_a_test_after_the_journal_drops_the_offer(chain, version, fields, offered):
     _halt_forge_auto_at_ts(chain, "FAIL")  # the halt is recorded at 12:04:00

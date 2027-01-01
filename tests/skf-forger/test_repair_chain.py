@@ -996,6 +996,33 @@ def test_a_chain_that_made_several_skills_repairs_none(run):
     assert result["printed"]["route"] == "US demo --from-test-report, then TS[demo] EX"
 
 
+@pytest.mark.parametrize("second,reason", [
+    ({"verdict": "INCONCLUSIVE", "next_workflow": "update-skill"}, "INCONCLUSIVE"),
+    ({"verdict": "pass-with-drift"}, "pass-with-drift"),
+    (None, "no-result"), ("aborted", "the session ended"), ("", "locked")],
+    ids=["inconclusive", "drift", "no-line", "no-step", "passed"])
+def test_a_test_with_no_pass_takes_the_line_of_an_earlier_skill_away(run, second, reason):
+    """`converged` says that the last test found no blocking gap, and a test without a verdict leaves no line. The export
+    of a chain whose tests all passed keeps it, whatever it ends with."""
+    chain = run("", second)
+    out = chain.start("AN[proj] CS TS EX --repair=gaps")
+    out = chain.record(out["next"], journal.envelope("AN", brief_paths=["aa/skill-brief.yaml", "demo/skill-brief.yaml"]))
+    out = chain.record(out["next"], "\n".join(journal.envelope("CS", summary={"skill_name": name})
+                                              for name in ("aa", "demo")))
+    out = chain.record(out["next"], chain.play(out["next"]))
+    assert out["repair_line"].startswith("repair: converged") and out["next"]["target"] == "demo"
+    given = ["--halt-reason", reason] if second == "aborted" else []
+    if not given:
+        out = chain.record(out["next"], chain.play(out["next"]))
+    if second == "":
+        chain.chain.step("EX", "halted", reason=reason)
+    printed = chain.chain.finish(*given)
+    record = json.loads((chain.chain.sidecar / "pipeline-result-latest.json").read_text(encoding="utf-8"))
+    assert (record["status"], record["summary"]["halt_reason"]) == ("partial", reason)
+    assert [text.split(" after")[0] for text in record["warnings"]] == ["repair: converged"] * (second == "")
+    assert printed["warnings"] == record["warnings"] if "warnings" in printed else record["warnings"] == []
+
+
 @pytest.mark.parametrize("how", ["halted", "cut-off"])
 def test_a_loop_that_ended_keeps_its_line_when_the_chain_tests_no_more(run, how):
     chain = run("a", "")

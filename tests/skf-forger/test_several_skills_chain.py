@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Tests for a chain that made several skills, from the several briefs AN wrote: pipeline-journal.py goes on with each.
 
-  - a TS with no bracket that comes next becomes one TS step for each skill, in their order, with the plan's threshold,
-    and EX gets every name
+  - a TS that comes next and whose bracket names no skill becomes one TS step for each skill, in their order, with the
+    plan's threshold, and EX gets every name
   - a failed test stops the chain, also when a later skill would pass; its repair works on the skill that failed, and the
     tests left and the export follow, whatever halted and however the chain was picked up again
-  - a journal of an earlier version, where one TS stood for all, tests each skill anew: nothing says which one failed
+  - a journal of an earlier version, where one TS stood for all, tests each skill anew: nothing says which one failed;
+    a name that version wrote into a TS or EX when it resumed goes out again, and each skill its TS left out is tested
+  - an offer names the skill of the step it picks up at
   - an offer goes only when each skill was tested, or exported, by hand
-  - a TS with a bracket, a chain on one skill, and a skill a later step made are as before
+  - a TS whose bracket names a skill, a chain on one skill, and a skill a later step made are as before
 """
 
 from __future__ import annotations
@@ -58,13 +60,24 @@ class Chain(journal.Chain):
         return [(step["code"], step["target"]) for step in self.data()["steps"]]
 
     def older(self, **step) -> None:
-        """The journal as an earlier version left it: one TS, with no bracket, for every skill."""
+        """The journal as an earlier version left it: one TS for every skill, with a name once it was resumed there."""
         data = self.data()
         at = next(i for i, each in enumerate(data["steps"]) if each["code"] == "TS")
         end = next(i for i, each in enumerate(data["steps"]) if each["code"] == "EX")
         data["steps"][at:end] = [{**data["steps"][at], "target": None, **step}]
         data["status"] = "halted" if step.get("status") == "halted" else data["status"]
         self.journal.write_text(json.dumps(data), encoding="utf-8")
+
+    def holds(self, code: str, **step) -> None:
+        """The chain's last step of `code` holds the fields `step`."""
+        data = self.data()
+        next(each for each in reversed(data["steps"]) if each["code"] == code).update(step)
+        data["status"] = "halted" if step.get("status") == "halted" else data["status"]
+        self.journal.write_text(json.dumps(data), encoding="utf-8")
+
+    def reopen(self, code: int = 0) -> dict:
+        self.reopened = super().reopen(code)
+        return self.reopened
 
     def goes_on(self, out: dict, left: list, skills=("aa", "bb", "cc")) -> None:
         """Each test left passes, the export gets every skill, and the chain ends in success."""
@@ -146,6 +159,89 @@ def test_an_earlier_versions_journal_at_the_export_exports_each(chain):
     chain.goes_on(chain.reopen(), [])
 
 
+TEST, EXPORT = {"target": "aa", "status": "completed"}, {"status": "halted", "reason": "no-result"}
+
+
+@pytest.mark.parametrize("plan", ["AN[/repo] CS TS EX", "AN[/repo] CS TS[min:90] EX"], ids=["plain", "threshold"])
+@pytest.mark.parametrize("test,export,left", [
+    pytest.param({**TEST, **EXPORT}, {}, SKILLS, id="test-halted"),
+    pytest.param({**TEST, "status": "pending"}, {}, SKILLS, id="test-cut-off"),
+    pytest.param(TEST, EXPORT, ["bb", "cc"], id="export-halted"),
+    pytest.param(TEST, {**EXPORT, "target": "aa"}, ["bb", "cc"], id="export-halted-twice"),
+    pytest.param(TEST, {"target": "aa"}, ["bb", "cc"], id="export-cut-off"),
+    pytest.param({"status": "completed"}, {**EXPORT, "target": "aa"}, [], id="export-alone"),
+])
+def test_a_name_an_earlier_version_wrote_goes_out_again(chain, plan, test, export, left):
+    """Its resume wrote the first skill's name into the step it picked up at, so the others got no test or no export."""
+    chain.made(plan=plan)
+    chain.older(**test)
+    chain.holds("EX", **export)
+    out = chain.reopen()
+    assert [(step["target"], step["min"]) for step in out["run"]] == [
+        *((name, 90 if "min" in plan else None) for name in left), (None, None)]
+    chain.goes_on(out, left)
+
+
+@pytest.mark.parametrize("repair", ["offered", "halted"])
+def test_a_repair_after_an_earlier_versions_resume_goes_on_with_every_skill(chain, repair):
+    chain.made()
+    chain.older(target="aa", status="halted", reason="FAIL")
+    assert chain.resume()["route"] == "US aa --from-test-report, then TS[aa] EX"
+    if repair == "halted":  # that version made the repair's step, and its Update Skill halted
+        data = chain.data()
+        at = next(i for i, step in enumerate(data["steps"]) if step["code"] == "TS")
+        data["steps"][at].update(status="pending", reason=None)
+        data["steps"].insert(at, {**mod._step_entry("US", target="aa", flags=["--from-test-report"]),
+                                  "status": "halted", "reason": "no-result"})
+        chain.journal.write_text(json.dumps(data), encoding="utf-8")
+    out = chain.reopen()
+    assert (out["next"]["code"], out["next"]["inputs"]) == ("US", {"target": "aa", "flags": ["--from-test-report"]})
+    chain.goes_on(chain.ends("US", skf_update={"status": "success", "skill_name": "aa"}), SKILLS)
+
+
+@pytest.mark.parametrize("plan,skills,steps", [
+    ("AN[/repo] CS TS[aa] EX", SKILLS, [("TS", "aa"), ("EX", None)]),
+    ("AN[/repo] CS TS[bb] EX[cc]", SKILLS, [("TS", "bb"), ("EX", "cc")]),
+    ("AN[/repo] CS TS EX", ["aa"], [("TS", "aa"), ("EX", None)])], ids=["first", "others", "one-skill"])
+@pytest.mark.parametrize("halted", ["TS", "EX"])
+def test_a_name_the_user_typed_stays(chain, plan, skills, steps, halted):
+    """A chain on one skill keeps the name its resume writes, too."""
+    chain.made(skills, plan)
+    chain.envelope("TS", "")
+    chain.reopen()
+    if halted == "EX":
+        chain.tested(steps[0][1])
+        chain.envelope("EX", "")
+        chain.reopen()
+        steps = [steps[0], ("EX", steps[1][1] or ("aa" if len(skills) == 1 else None))]
+    assert chain.plan()[2:] == steps
+
+
+@pytest.mark.parametrize("verdict", ["FAIL", "INCONCLUSIVE", "no-result", "cut-off"])
+def test_an_offer_names_the_skill_it_picks_up_at(chain, verdict):
+    """WS shows the route in the row of that skill: the repair of `bb` stood in the row of `aa`."""
+    chain.made()
+    assert chain.resume()["skill_name"] == "aa"
+    chain.tested("aa")
+    if verdict != "cut-off":
+        chain.envelope("TS", "") if verdict == "no-result" else chain.tested("bb", verdict)
+        chain.finish()
+    offer = chain.resume()
+    assert offer["skill_name"] == "bb" and "TS[bb] TS[cc] EX" in offer["route"]
+    chain.goes_on(chain.ends("US", skf_update={"status": "success", "skill_name": "bb"})
+                  if chain.reopen()["next"]["code"] == "US" else chain.reopened, ["bb", "cc"])
+
+
+def test_each_parked_chain_names_the_skill_it_picks_up_at(chain):
+    for _ in range(2):
+        chain.picked_up(chain.made(plan="AN[/repo] CS TS EX --split-sessions"))
+        chain.picked_up(chain.tested("aa"))
+        chain.tested("bb")
+    offer = chain.resume()
+    assert [row["skill_name"] for row in offer["chains"]] == ["cc", "cc"]
+    assert offer["user_action"].count("(cc, parked: resume at TS: TS[cc] EX)") == 2
+
+
 @pytest.mark.parametrize("plan,skills,names", [
     ("AN[/repo] CS TS EX", ["aa"], "aa"), ("AN[/repo] CS TS EX", ["aa", "aa"], "aa")], ids=["one-brief", "one-name"])
 def test_a_chain_on_one_skill_keeps_one_test(chain, plan, skills, names):
@@ -204,14 +300,19 @@ def test_an_offer_goes_when_each_skill_was_done_by_hand(chain, by_hand):
 
 def test_the_documents_say_it():
     contracts, mode = journal._read(journal.CONTRACTS), journal._read(journal.PIPELINE_MODE)
-    for token in ("a TS with no bracket becomes one TS step for each skill, in the order of the briefs",
-                  "goes on with all of them: after `US a --from-test-report` it tests `a` again, then each skill it has not "
+    for token in ("a TS whose bracket names no skill (`TS`, `TS[min:90]`) becomes one TS step for each skill, in the order "
+                  "of the briefs",
+                  "goes on with all of their skills: after `US a --from-test-report` it tests `a` again, then each skill it has not "
                   "tested yet, and EX without a bracket exports them all",
                   "(`US a --from-test-report, then TS[a] TS[b] EX`)", "the names of several, which EX exports in one run",
-                  "or each of them when the chain made several"):
+                  "or each of them when the chain made several",
+                  "its `skill_name` is the one the step it picks up at works on"):
         assert token in contracts, token
-    assert ("A TS with no bracket after it becomes one TS step for each of those skills, so run each `next` entry on the one "
-            "skill it names, and count the steps it added in `{total}`") in journal._step_d()
+    assert ("A TS after it whose bracket names no skill (`TS`, `TS[min:90]`) becomes one TS step for each of those skills, so "
+            "run each `next` entry on the one skill it names, and count the steps it added in `{total}`") in journal._step_d()
     assert "goes on with the repaired one alone" not in contracts + mode
     docs = journal._read(journal.REPO / "docs" / "workflows.md")
-    assert "A resume then repairs that skill, tests the ones left and exports them all" in docs
+    for sentence in ("A resume then repairs that skill, tests the ones left and exports them all.",
+                     "`CS[a] CS[b] TS EX`, or a chain with US between CS and TS, goes on with one skill.",
+                     "A chain that made several skills goes off offer once each of them was tested, or exported, later."):
+        assert sentence in docs, sentence
