@@ -1546,13 +1546,15 @@ def test_a_default_documented_by_its_import_name_counts(tmp_path, name, files, d
 @pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 @pytest.mark.parametrize("exclude, names", [
     ([], ["createA", "createB", "fooBar", "theOther"]), (["packages/b/**"], ["createA", "fooBar"]),
-], ids=["both", "one-scoped-out"])
+    (["packages/b/index.ts"], ["createA", "fooBar"]),  # the package is still read, and its entry point is named
+], ids=["both", "one-scoped-out", "its-entry-point-scoped-out"])
 def test_a_package_the_brief_scopes_out_gives_the_default_no_name(tmp_path, exclude, names):
     """Two packages of one repository, each with a default: `theOther` is no name of foo-bar's."""
     source, run = tmp_path / "src", tmp_path / "run"
     for folder, name, text in (("a", "foo-bar", "createA"), ("b", "the-other", "createB")):
         _write(source / "packages" / folder / "package.json", json.dumps({"name": name, "main": "./index.ts"}))
         _write(source / "packages" / folder / "index.ts", f"export default function {text}(): void {{}}\n")
+        _write(source / "packages" / folder / "util.ts", "export const used = 1;\n")
     brief = tmp_path / "brief.yaml"
     brief.write_text(json.dumps({"scope": {"type": "full-library", "include": ["packages/**"], "exclude": exclude}}),
                      encoding="utf-8")
@@ -1579,6 +1581,24 @@ def test_the_provenance_surface_is_the_same_with_the_runners_own_reading_beside_
     protocol = (REPO_ROOT / "skills/bmod-skf/scripts/shared/references/source-access-protocol.md").read_text("utf-8")
     assert ("Its `params[]` and `return_type` are its signature: never read SKILL.md against an `extracted_signature` "
             "beside them") in protocol
+
+
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+def test_a_commonjs_default_keeps_the_other_names_of_its_neighbours(tmp_path):
+    """The names of an ES default do not replace those of a CommonJS surface, whose own rule gives every package's."""
+    source, run = tmp_path / "src", tmp_path / "run"
+    for name, text in (("foo-bar", "function run() {}\nexports.default = run;\nexports.b = 1;\n"),
+                       ("the-other", "module.exports = function build(a) {};\n")):
+        _write(source / "packages" / name / "package.json", json.dumps({"name": name, "main": "./index.js"}))
+        _write(source / "packages" / name / "index.js", text)
+    run.mkdir()
+    proc = subprocess.run([sys.executable, str(EXTRACTOR), "--mode", "full", "--commonjs", "--source-root", str(source),
+                           "--head-cap", "0", "--output", str(run / "extract-full.json")], capture_output=True, text=True)
+    if proc.returncode == 3:
+        pytest.skip("the extractor found no ast-grep it can run")
+    assert proc.returncode == 0, proc.stderr
+    assert _surface(tmp_path, "--extraction", str(run / "extract-full.json"))["extraction"]["otherNames"] == {
+        "build": ["theOther"], "default": ["fooBar", "run"]}
 
 
 def test_a_value_out_of_the_brief_s_scope_keeps_its_other_names(tmp_path):
