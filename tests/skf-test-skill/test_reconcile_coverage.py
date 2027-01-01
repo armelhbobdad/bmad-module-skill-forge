@@ -1363,6 +1363,23 @@ def test_an_es_default_counts_under_its_import_name(tmp_path):
     assert (out["numeratorSource"], out["documented"], out["stale"]) == ("lookup", 2, [])
 
 
+def test_the_lookup_counts_each_name_of_an_es_default_the_text_writes(tmp_path):
+    """As before it had other names: a skill that documents both must not count one less against a stored count."""
+    surface = {"exports": [{"name": name, "kind": "function", "file": "index.js", "line": 1} for name in ("default", "on")],
+               "sets": {"all": ["default", "on"], "root": ["default", "on"]}, "guards": {"deflation": {"applicable": True}},
+               "denominator": {"branch": "scalar", "surfaceSet": "root", "setCounted": False, "clause": "specific-modules"},
+               "extraction": {"otherNames": {"default": ["createFoo"]}}}
+    skill = tmp_path / "skill"
+    skill.mkdir()
+    (skill / "SKILL.md").write_bytes(b"`createFoo()` is the `default`.\n")
+    proc = _run_cli(["--denominator-source", "scalar", "--denominator-value", "3", "--surface-set", "root", "--skill-dir",
+                     str(skill), "--surface", _write(tmp_path / "surface.json", surface), "--inventory", _write(
+                         tmp_path / "inventory.json", {"exports": [{"name": n, "kind": "function"} for n in ("createFoo", "default")]})])
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out = json.loads(proc.stdout)
+    assert (out["numeratorSource"], out["documented"], out["stale"]) == ("lookup", 2, [])
+
+
 @pytest.mark.parametrize("counted", [True, False], ids=["its-set", "looked-up"])
 def test_another_name_counts_on_the_scalar_branch_too(tmp_path, counted):
     """verdicts-2: split2, fillRange and fastDeepEqual ended at 0 of 1 under a `specific-modules` brief."""
