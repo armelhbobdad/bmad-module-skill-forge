@@ -379,7 +379,7 @@ class TestLabelChanges:
 
     def test_confidence_is_not_a_diff_field(self):
         assert "confidence" not in mod.DIFF_FIELDS
-        assert mod.DIFF_FIELDS == ["type", "signature", "params", "return_type", "line"]
+        assert mod.DIFF_FIELDS == ["type", "signature", "params", "return_type", "async", "line"]
 
     def test_relabel_only_is_a_label_change_not_drift(self):
         r = diff_inventories([_prov_entry()], [_snap_export()])

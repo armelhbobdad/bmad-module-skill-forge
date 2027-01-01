@@ -38,8 +38,18 @@ structural DIFF [--file-drift FILE]
                                 own commit, where nothing was removed)
     ### Summary                 Added, Removed, Moved, Changed and
                                 **Total Drift Items**, their sum
+    **Signatures that differ, not graded:** (only when
+                                summary.signature_differs is above 0: the
+                                exports whose signature is not the map's,
+                                with nothing that proves a caller must
+                                change, so they are no drift item; how many
+                                lack the source at the map's commit, where
+                                the whole signatures are, then the first ten
+                                as a list, each with what differs and why it
+                                is not graded)
     **Signatures not compared:** (only when summary.signature_unverified
-                                is above 0)
+                                is above 0: how many, and the first ten as
+                                `name` (`file`))
     **Off the public surface:** (only when summary.not_public is above 0:
                                 the exports of a public-api skill the
                                 diff left out of Added Exports, which are
@@ -337,11 +347,12 @@ def text(value) -> str:
     return "".join("\\" + ch if ch in _MARKDOWN else ch for ch in _flat(value))
 
 
-def code(value) -> str:
+def code(value, table=True) -> str:
     """A code span holding the value as written, `(none)` for no value.
 
-    A pipe is escaped, which a GFM table needs even inside a code span, and
-    the fence is longer than any run of backticks in the value.
+    A pipe is escaped, which a GFM table needs even inside a code span (and
+    nothing else does: `table` False), and the fence is longer than any run
+    of backticks in the value.
 
     >>> code("a | b")
     '`a \\\\| b`'
@@ -352,7 +363,7 @@ def code(value) -> str:
     """
     if value is None or value == "":
         return NONE
-    flat = _flat(value).replace("|", "\\|")
+    flat = _flat(value).replace("|", "\\|" if table else "|")
     longest = run = 0
     for ch in flat:
         run = run + 1 if ch == "`" else 0
@@ -612,6 +623,65 @@ def _readings(diff: dict, count: int) -> str:
     return "; ".join(named) + (f"; and {count - len(named)} more" if count > len(named) else "")
 
 
+# Why a signature that differs is not graded, by the diff's `why`; a commit that was not read is said once for all.
+NOT_GRADED = {"nothing-proven": "a caller may not notice",
+              "decorated": "a decorator, a macro or a later line of the file may change it",
+              "not-parsed": "Python's parser reads no function there, so it may be decorated",
+              "map-otherwise": "the map does not say what its own commit declares",
+              "no-one-declaration": "not one plain function declaration"}
+
+
+def _signature_difference(r: dict) -> str:
+    """One row of `signature_differs[]`: what the map says and what the source does, of parameters only the ones that
+    differ."""
+    field = r.get("field")
+    if field == "async":
+        return (f"{'' if r.get('baseline_value') else 'not '}async in the map, "
+                f"{'' if r.get('current_value') else 'not '}async in the source")
+    sides = [side if isinstance(side, list) else [] if side is None else [side]
+             for side in (r.get("baseline_value"), r.get("current_value"))]
+    part = {"params": "parameter", "signature": "declaration"}.get(field, "return type")
+    older = "at the map's commit" if field == "signature" else "in the map"
+    apart = r.get("apart") or {}
+    if apart:
+        sides = [apart.get("baseline") or [], apart.get("current") or []]
+    shown = [(", ".join(code(item, table=False) for item in side), at) for side, at in zip(sides, (older, "in the source"))
+             if side]
+    many = "s" if max(map(len, sides)) > 1 else ""
+    says = [f"{part}{many} " + (", ".join(f"{side} {at}" for side, at in shown) if len(shown) > 1 else
+                                f"{shown[0][0]} only {shown[0][1]}")] if shown else []
+    if apart.get("reordered"):
+        says.append(f"{'the other' if says else 'its'} {part}s in another order")
+    return ", ".join(says)
+
+
+def _signature_differences(diff: dict, count: int) -> str:
+    """The note on `signature_differs[]`, after its title: what it means, and one item for each of the first exports,
+    with why it is not graded."""
+    exports: dict[tuple, list[dict]] = {}
+    for r in _records(diff, "signature_differs"):
+        exports.setdefault((r.get("source_library"), r.get("name"), r.get("file")), []).append(r)
+    items = []
+    for rows in list(exports.values())[:NAMED_IN_NOTE]:
+        reason = NOT_GRADED.get(rows[0].get("why"))
+        items.append(f"- {export_cell(rows[0])} ({where(rows[0].get('file'), rows[0].get('line'))}): "
+                     + "; ".join(map(_signature_difference, rows)) + (f" ({reason})" if reason else ""))
+    if count > len(items):
+        items.append(f"- and {count - len(items)} more")
+    one = count == 1
+    unread = sum(any(r.get("why") == "commit-not-read" for r in rows) for rows in exports.values())
+    missing = (f" For {'it' if unread == count == 1 else unread if unread < count else 'all of them'} the source at "
+               "the map's commit could not be read, and without it no changed signature is graded.") if unread else ""
+    # Update Skill takes no stack.
+    again = "build the stack again with `@Ferris SS`" if any(key[0] for key in exports) else "run `@Ferris US <name>`"
+    return (f"{count} {'export has' if one else 'exports have'} another signature than the provenance map records. "
+            f"Nothing proves that a caller must change, so {'it is' if one else 'they are'} excluded from Total Drift "
+            f"Items and from the score.{missing} Check what the skill says of {'it' if one else 'each'}: if the skill "
+            f"is wrong, {again}. The whole signatures are in `signature_differs[]` of "
+            "`structural-diff.json`, in the Stage Data folder this report's Provenance table names.\n\n"
+            + "\n".join(items))
+
+
 def _shape(rec: dict):
     """An export's signature: its signature, else its params and return type."""
     if rec.get("signature"):
@@ -759,10 +829,15 @@ def render_structural(diff, file_drift=None, file_drift_skipped=None) -> str:
               (("Added", "added"), ("Removed", "removed"), ("Moved", "moved"), ("Changed", "changed"))]
     rows = [[label, str(n)] for label, n in counts] + [["**Total Drift Items**", str(sum(n for _, n in counts))]]
     block = "### Summary\n\n" + _table(("Category", "Count"), rows)
+    ungraded = _count(summary, "signature_differs")
+    if ungraded:
+        block += "\n\n**Signatures that differ, not graded:** " + _signature_differences(diff, ungraded)
     unverified = _count(summary, "signature_unverified")
     if unverified:
-        block += (f"\n\n**Signatures not compared:** {unverified} matched exports hold their signature in "
-                  "different fields on the two sides, so a change there cannot be seen.")
+        why = ("have parameters or a return type this audit could not read as one function's"
+               if "signature_differs" in diff else "hold their signature in different fields on the two sides")
+        block += (f"\n\n**Signatures not compared:** {unverified} matched exports {why}, so a change there cannot "
+                  f"be seen{_first_ones(diff, 'signature_unverified', unverified)}.")
     not_public = _count(summary, "not_public")
     if not_public:
         one = not_public == 1

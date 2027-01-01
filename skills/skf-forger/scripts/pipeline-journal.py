@@ -600,9 +600,9 @@ USER_ACTIONS = {
     "retest-at-pinned-commit": ("put the source back at the commit the skill pins, fetched first if git does not "
                                 "have it (for a skill built from a folder of your project, that checkout moves the "
                                 "whole repository and takes a skill committed after the pin off the disk) or, for "
-                                "such a folder, run US <skill>, which records the folder's commit when it writes (one "
-                                "that finds no change keeps the pin); for a stack skill, which US refuses, run SS "
-                                "with the inputs the stack was built with"),
+                                "such a folder, run US <skill>, which records the folder's commit (its report says why "
+                                "when the pin has to stay); for a stack skill, which US refuses, run SS with the "
+                                "inputs the stack was built with"),
     "review-drift-report": "review the drift report",
     REBUILD: "run SS <skill>, with the inputs the stack was built with",
     "create-missing-skills": "create skills for the architecture's technologies (for example forge-quick <package>)",

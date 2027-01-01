@@ -339,10 +339,11 @@ class TestCheckoutTarget:
                 "\n"
                 '  git -C {typed_root} checkout -\n'
                 "\n"
-                "Or run update-skill, then re-run test-skill. An update that writes\n"
-                "records the folder's current commit; one that finds no change keeps\n"
-                "this pin, and then only `--allow-workspace-drift` below or checking out\n"
-                "the pin gets past this halt.",
+                "Or run update-skill, then re-run test-skill. The update records the\n"
+                "folder's current commit, also when it finds no change; when this pin\n"
+                "has to stay, its report says why, and then only\n"
+                "`--allow-workspace-drift` below or checking out the pin gets past this\n"
+                "halt.",
             ),
             (
                 "update-skill",
@@ -353,18 +354,19 @@ class TestCheckoutTarget:
                 '  git -C {typed_root} checkout -\n'
                 "\n"
                 "Or run update-skill without `--from-test-report`, then re-run test-skill.\n"
-                "An update that writes records the folder's current commit; one that\n"
-                "finds no change keeps this pin, and then only `--allow-workspace-drift`\n"
-                "below or checking out the pin gets past this halt.",
+                "It records the folder's current commit, also when it finds no change;\n"
+                "when this pin has to stay, its report says why, and then only\n"
+                "`--allow-workspace-drift` below or checking out the pin gets past this\n"
+                "halt.",
             ),
         ],
     )
     def test_a_local_folder_is_told_how_to_record_its_commit(
         self, tmp_path: Path, workflow, hint
     ) -> None:
-        """An update records the folder's commit only when it writes: one that
-        finds no change keeps the pin, so the hint names the ways past the halt
-        that still work then (#1344 review K1), the flag first. The checkout of
+        """An update that finds no change can have to keep the pin, so the hint
+        names the ways past the halt that still work then (#1344 review K1),
+        the flag first. The checkout of
         a folder in the user's own project moves that whole repository, so the
         hint says what it does to a skill committed there (#1344 round 1 RC2),
         that the workflow cannot find it then, and how to get back (#1351

@@ -5424,8 +5424,8 @@ class TestSkillSeekersShapes:
                               text=True, timeout=60, check=False)
         assert done.returncode == 1
         assert sorted((c["name"], c["field"]) for c in json.loads(done.stdout)["changed"]) == [
-            ("One", "return_type"), ("fetch", "params"), ("noop", "return_type"), ("one", "return_type"),
-            ("shape", "return_type"), ("split", "params")]
+            ("One", "return_type"), ("fetch", "async"), ("fetch", "params"), ("noop", "return_type"),
+            ("one", "return_type"), ("shape", "return_type"), ("split", "params")]
 
     def test_more_defaults_than_plain_positional_parameters(self, tmp_path, capsys) -> None:
         code, out = _full(capsys, _tree(tmp_path, PARAM_KINDS))

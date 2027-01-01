@@ -160,7 +160,7 @@ With provenance tracking:
 - Selective re-extraction: only changed entries are re-processed
 - Provenance timestamps show when each entry was last verified
 - The merge preserves \[MANUAL\] section provenance (author: "manual", no source location)
-- `source_commit` always names the commit the citations were read from
+- `source_commit` names the commit the citations were read from. For a skill built from a local folder, an update that finds no change moves it to the folder's current commit when git shows that every file the map names is the same at both commits
 
 ### File-Level Provenance (file_entries)
 

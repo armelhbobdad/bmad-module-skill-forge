@@ -19,6 +19,8 @@ Subcommand:
            [--tree-status <status>] [--diff-status <status>]
            [--changed-files <changed-files.json>] [--exclude <path>]...
            [--exclude-file <file>] [--lists-dir <dir>]
+           [--skill-package <dir> --forge-data-folder <dir>]
+           [--project-root <dir>]
 
   --tree-status, --diff-status and --changed-files take the values the
   update-skill init step bound from skf-source-tree.py (`status`,
@@ -36,6 +38,12 @@ Subcommand:
   modified files, the ones whose exports are diffed) and extract-files.json
   (the modified and added files and each moved file's new path, whose
   current exports are extracted).
+
+  --skill-package is the skill's folder, with its metadata.json. For a skill
+  built from a local folder, local mode then reads git too (see "A local
+  folder" below), which needs --forge-data-folder, the folder of every
+  skill's provenance map, and --project-root, the folder a relative
+  source_root is recorded from. For any other skill they change nothing.
 
 The files it sorts:
   tracked   a file a provenance-map `entries[].source_file` names
@@ -102,6 +110,34 @@ Modes, from the statuses:
         `scope.include` glob and no --language this helper knows) is an
         input error rather than an empty list.
 
+A local folder (local mode with --skill-package, for a skill that
+skf-source-tree.py `open` skips as `not-remote`, where git runs):
+  - A file git lists as changed between the map's source_commit and the
+    folder's commit counts like one modified at or after the map's time.
+    Without git's list (the commit is gone, a folder outside git) the times
+    alone count, and so they do, with a `git-changes-not-read` warning, when
+    a helper this part loads fails: nothing here stops an update.
+  - An ADDED file that holds no code (a document, a settings, data, lock or
+    image file) is not counted when no code changed beside it, the skill's
+    text does not cite it, and the map names no file of that kind (with that
+    extension, or for a name without one that name or another dotfile); and
+    only when the run can record the folder's commit or Test Skill does not
+    stop at the recorded one. Else it counts, and the update writes a
+    version, which records the commit. A new script or asset, which another
+    category finds, can still make the update write one: its lists then
+    leave such a file out. A `package-manifest-not-counted` warning names a
+    package.json or another manifest left out so.
+  - `record_commit` says what a run that writes no version does with the
+    commit it read; skf-build-change-manifest.py carries it out. It is null
+    when Test Skill does not stop at the recorded commit, and else {"from":
+    <the recorded commit>, "to": <the folder's commit> | null, "reason":
+    <why the recorded one stays> | null, "cited_changed": [...]}. `to` is
+    set only when git holds the text of every file the map names (a file
+    in a submodule or behind a link is not in the commit), the same at both
+    commits and as the folder holds it. A file that cannot be read, or whose
+    bytes differ where git rewrites it at checkout (`ident`, a filter, another
+    encoding), shows neither, so the recorded commit stays.
+
 An unknown --language value adds an `unknown-language` warning.
 
 Library use: the one brief-scope test for script and asset paths, and for
@@ -135,8 +171,12 @@ Output JSON (stdout):
                 "moved": N, "unchanged": N},
     "baseline_time": "<YYYY-MM-DDTHH:MM:SSZ>" | null,
     "baseline_source": "last_update" | "generated_at" | null,
+    "record_commit": {"from", "to", "reason", "cited_changed"} | null,
+                                   (only with --skill-package)
     "warnings": ["file-diff-unavailable: ..." | "no-baseline-time: ..." |
-                 "moved-check-skipped: ..." | "unknown-language: ..."]
+                 "moved-check-skipped: ..." | "unknown-language: ..." |
+                 "package-manifest-not-counted: ..." |
+                 "git-changes-not-read: ..."]
   }
 
 category_a is the slice skf-build-change-manifest.py build reads, and each
@@ -160,9 +200,11 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
@@ -201,8 +243,21 @@ LANGUAGE_EXTENSIONS = {
     "cpp": _CPP_EXTENSIONS,
     "c++": _CPP_EXTENSIONS,
 }
+# A changed file of these kinds, or with one of these names, holds no code an export could be read from.
+NO_CODE_EXTENSIONS = frozenset((
+    ".md", ".markdown", ".rst", ".txt", ".adoc", ".json", ".jsonc", ".json5", ".yaml", ".yml", ".toml", ".ini", ".cfg",
+    ".conf", ".lock", ".csv", ".tsv", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".webp", ".avif", ".woff",
+    ".woff2", ".ttf", ".otf", ".eot", ".pdf",
+))
+NO_CODE_NAMES = frozenset(("license", "licence", "copying", "notice", "authors", "contributors", "codeowners",
+                           "changelog", "readme", "go.mod", "go.sum"))
+CODE_NAMES = frozenset(("cmakelists.txt",))
+PACKAGE_MANIFESTS = frozenset(("package.json", "pyproject.toml", "setup.cfg", "Cargo.toml", "go.mod", "deno.json",
+                               "deno.jsonc", "jsr.json", "composer.json"))
+_COMMIT_RE = re.compile(r"[0-9a-fA-F]{7,64}")
 _RESOLVER = None
 _SOURCE_TREE = None
+_LOADED: dict = {}
 
 
 def _sibling(name: str, stem: str):
@@ -233,6 +288,13 @@ def _source_tree():
     if _SOURCE_TREE is None:
         _SOURCE_TREE = _sibling("skf_source_tree", "skf-source-tree")
     return _SOURCE_TREE
+
+
+def _beside(stem: str):
+    """Another helper of this folder, loaded once: a local folder's update alone needs them."""
+    if stem not in _LOADED:
+        _LOADED[stem] = _sibling(stem.replace("-", "_"), stem)
+    return _LOADED[stem]
 
 
 def _given(value: str | None) -> str:
@@ -497,6 +559,177 @@ def same_content_moves(
 
 
 # --------------------------------------------------------------------------
+# A local folder in a git repository (local mode, --skill-package)
+# --------------------------------------------------------------------------
+
+
+class Skill:
+    """The skill whose local folder this run reads: its package, its metadata.json, its provenance map's path, the
+    forge data folder and the project root."""
+
+    def __init__(self, package: Path, provenance_map: Path, forge_data: Path, project_root: Path):
+        self.package, self.provenance_map = package, provenance_map
+        self.forge_data, self.project_root = forge_data, project_root
+        try:
+            # as Test Skill reads it: bytes can start with a byte order mark
+            found = json.loads((package / "metadata.json").read_bytes())
+        except (OSError, ValueError, RecursionError):
+            found = None
+        self.metadata = found if isinstance(found, dict) else None
+
+    def is_local(self, source_root: Path) -> bool:
+        """True for a skill built from a local folder, by the rule skf-source-tree.py `open` skips one with. False
+        when metadata.json cannot be read: the run then goes by file times alone."""
+        if self.metadata is None:
+            return False
+        repo = self.metadata.get("source_repo")
+        found = _source_tree().classify(repo if isinstance(repo, str) else "", str(source_root))
+        return found["skip_reason"] == "not-remote"
+
+
+def _kind(rel: str) -> str:
+    """A file's extension; for a name without one that name, and "." for each dotfile. pathlib's `suffix` of a name that
+    ends in a dot is "." from Python 3.14 on, so it is not asked.
+
+    >>> [_kind(p) for p in ("a/b.JSON", "LICENSE", "home/.bashrc", ".eslintrc.js", "Makefile.")]
+    ['.json', 'license', '.', '.js', 'makefile.']
+    """
+    name = PurePosixPath(rel).name.lower()
+    extension = os.path.splitext(name)[1]
+    return extension if len(extension) > 1 else "." if name.startswith(".") else name
+
+
+def holds_no_code(rel: str, made_from: set[str]) -> bool:
+    """True for a document, a settings, data, lock or image file, unless its kind is in `made_from`, those of the files
+    the map names. An unknown kind counts as code.
+
+    >>> [holds_no_code(p, {".py"}) for p in ("docs/README.md", "LICENSE", ".gitignore", "b.py", "x.graphql")]
+    [True, True, True, False, False]
+    >>> holds_no_code("CMakeLists.txt", set()), holds_no_code("b.json", {".json"}), holds_no_code(".zshrc", {"."})
+    (False, False, False)
+    """
+    name, kind = PurePosixPath(rel).name.lower(), _kind(rel)
+    if name in CODE_NAMES or kind in made_from:
+        return False
+    return kind in NO_CODE_EXTENSIONS or name in NO_CODE_NAMES or kind == "."
+
+
+def cited_files(package: Path) -> set[str]:
+    """The source files the `[AST:]` and `[SRC:]` citations of the skill's Markdown name, with a line or without."""
+    rules = _beside("skf-verify-provenance-completeness")
+    names = {match[2] for path in rules.skill_markdown_files(package)
+             for match in rules._FILE_CITATION_RE.finditer(path.read_text(encoding="utf-8", errors="replace"))}
+    return {"/".join(parts) for name in names if (parts := rules._cited_parts(name.strip()))}
+
+
+def committed_changes(source_root: Path, commit: object, head: str | None) -> set[str] | None:
+    """The files below source_root that git lists as changed between `commit` and `head`, None when it cannot."""
+    if head is None or not isinstance(commit, str) or not _COMMIT_RE.fullmatch(commit):
+        return None
+    listed = _beside("skf-verify-provenance-completeness")._commit_git(
+        source_root, "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--relative", commit, head)
+    return None if listed is None else set(filter(None, listed.decode("utf-8", "surrogateescape").split("\0")))
+
+
+def _unlike_commit(source_root: Path, held: dict, commit: str, paths: set[str]) -> str | None:
+    """Why the folder does not show that each of `paths` has the text `commit` holds, None when it does. `held` is what
+    the commit holds. A path it holds no text of (inside a submodule or behind a link), or that is no file in it nor in
+    the folder, says nothing. No filter of the user's runs: git is asked which files it rewrites, never to do so."""
+    rules = _beside("skf-verify-provenance-completeness")
+    differ = []
+    for path in sorted(paths):
+        parts = path.split("/")
+        if any(held.get("/".join(parts[:end]), ("",))[0] in ("120000", "160000") for end in range(1, len(parts) + 1)):
+            continue
+        if path not in held:  # a cited one: commit_to_record has found each file of the map in the commit
+            if os.path.isfile(source_root / path):
+                return f"{path}, which the skill cites, is not in {commit[:8]}"
+            continue
+        try:
+            data = (source_root / path).read_bytes()
+        except OSError as exc:
+            return f"{path} cannot be read ({exc.strerror})"
+        if not rules._is_blob(data, held[path][1]):
+            differ.append(path)
+    rewritten = rules._rewritten_at_checkout(source_root, differ)
+    if rewritten is None:
+        return f"git cannot say whether it rewrites {differ[0]} at checkout"
+    for path in differ:
+        if path not in rewritten:
+            return f"{path} has edits in the folder that {commit[:8]} does not hold"
+    return f"git rewrites {differ[0]} at checkout, so an edit in it cannot be told" if differ else None
+
+
+def _kept(found: dict, reason: str) -> dict:
+    """The answer of commit_to_record when the recorded commit has to stay."""
+    return {"from": found["pinned_commit"], "to": None, "reason": reason, "cited_changed": []}
+
+
+def _why(exc: Exception) -> str:
+    """One line for a failure of the git part, with a file's name and never its folder."""
+    if isinstance(exc, OSError) and exc.filename:
+        return f"{Path(os.fsdecode(exc.filename)).name}: {exc.strerror}"
+    return f"{type(exc).__name__}: {(str(exc).splitlines() or [''])[0]}"
+
+
+def commit_to_record(source_root: Path, skill: Skill, provenance: dict, found: dict,
+                     listed: set[str] | None) -> dict | None:
+    """What a run that finds no change does with the commit it read. `found` is the workspace check of the commit
+    metadata.json records, and `listed` what committed_changes gave.
+
+    None when Test Skill does not stop at the recorded commit: there is nothing to record. Otherwise {"from", "to",
+    "reason", "cited_changed"}. `to` is the commit both files take when git shows that each file the map names is the
+    same at both commits, and as the folder holds it; it is null when the recorded one has to stay, for `reason`.
+    `cited_changed` names the files that only the skill's text cites and that differ."""
+    if found["status"] != "overridden":
+        return None
+    rules, pin, head = _beside("skf-verify-provenance-completeness"), found["pinned_commit"], found["head_sha"]
+    builder, metadata = _beside("skf-build-change-manifest"), skill.package / "metadata.json"
+
+    def kept(reason: str) -> dict:
+        return _kept(found, reason)
+
+    folder = _beside("skf-source-root").resolve(skill.metadata.get("source_root"), skill.project_root)
+    if not isinstance(folder, str) or not folder.strip():
+        return kept("metadata.json records no source folder")
+    if not _source_tree()._same_path(folder, source_root):
+        return kept("metadata.json records another source folder than the one this run read")
+    for path in (metadata, skill.provenance_map):
+        try:
+            builder.recorded_commit(path)
+        except ValueError as exc:
+            return kept(str(exc))
+    before, after = (rules._files_of_commit(source_root, commit) if _COMMIT_RE.fullmatch(commit) else None
+                     for commit in (pin, head))
+    if listed is None or before is None or after is None:
+        return kept(f"git cannot compare it with {head[:8]} in the source folder")
+    if rules._commit_git(source_root, "merge-base", pin, head) is None:
+        return kept(f"it shares no history with {head[:8]}")
+    made_from = {"/".join(rules._cited_parts(name) or (name,))
+                 for key in ("entries", "file_entries") for name in _source_files(provenance, key)}
+    for path in sorted(made_from):
+        if before.get(path) != after.get(path):
+            return kept(f"{path}, which the skill is made from, is another one at {head[:8]}")
+        if not (after.get(path) or ("",))[0].startswith("100"):  # git's mode of a file: no link, and no submodule
+            return kept(f"git does not hold the text of {path}, which the skill is made from")
+    cited = cited_files(skill.package)
+    unlike = _unlike_commit(source_root, after, head, made_from | cited)
+    if unlike:
+        return kept(unlike)
+    for path in (metadata, skill.provenance_map):
+        if path.is_symlink() or path.stat().st_nlink > 1:
+            return kept(f"{path.name} is a symbolic or hard link")
+        if not os.access(path, os.W_OK):
+            return kept(f"{path.name} is read-only")
+    stacks, unread = builder._stacks_recording(skill.forge_data, hashlib.sha256(metadata.read_bytes()).hexdigest())
+    if stacks or unread:
+        return kept(f"a compose-mode stack records the hash of this metadata.json ({', '.join(stacks)})" if stacks else
+                    f"a provenance map that may be a compose-mode stack's cannot be read ({', '.join(unread)})")
+    return {"from": pin, "to": head, "reason": None, "cited_changed": sorted(
+        path for path in cited if before.get(path) != after.get(path))}
+
+
+# --------------------------------------------------------------------------
 # Classify
 # --------------------------------------------------------------------------
 
@@ -525,11 +758,13 @@ def classify(
     changed_path: Path | None = None,
     excludes: list[str] | None = None,
     languages: list[str] | None = None,
+    skill: Skill | None = None,
 ) -> dict:
     """Run Category A. See the module docstring for the output shape.
 
     provenance is None in full mode, and brief {} for a skill without one.
     changed is the parsed changed-files.json in diff mode (None otherwise).
+    skill is what --skill-package names; only local mode reads it.
     Raises ValueError for a full mode with nothing to scope the walk by.
     """
     resolver = _resolver()
@@ -567,6 +802,7 @@ def classify(
     added: set[str] = set()
     deleted: set[str] = set()
     baseline, baseline_source = None, None
+    record = None
 
     if provenance is None:
         mode = "full"
@@ -616,9 +852,19 @@ def classify(
         mode = "local"
         baseline, baseline_source = baseline_time(provenance)
         since = baseline.timestamp() if baseline is not None else None
+        found, listed = None, None
+        try:
+            if skill is not None and _source_tree()._resolve_outside_cwd("git") and skill.is_local(source_root):
+                drift = _beside("skf-check-workspace-drift")
+                pin, ref = drift.recorded_pin(skill.metadata, str(source_root))
+                found = drift.check(source_root, pinned_commit=pin, source_ref=ref, allow_drift=True)
+                listed = committed_changes(source_root, provenance.get("source_commit"), found["head_sha"])
+        except Exception as exc:  # noqa: BLE001 - a helper that is missing, older or broken never stops an update
+            warnings.append(f"git-changes-not-read: what git lists as changed in the folder could not be read "
+                            f"({_why(exc)}), so each file's modification time alone decided")
 
-        def touched(path: Path) -> bool:
-            if since is None:
+        def touched(rel: str, path: Path) -> bool:
+            if since is None or rel in (listed or ()):
                 return True
             try:
                 return path.stat().st_mtime >= since
@@ -629,12 +875,28 @@ def classify(
             path = source_root / rel
             if not path.is_file():
                 deleted.add(rel)
-            elif touched(path):
+            elif touched(rel, path):
                 modified.add(rel)
         added.update(
             rel for rel, path in walk_source(source_root)
-            if candidate(rel) and (touched(path) or is_promoted(rel))
+            if candidate(rel) and (touched(rel, path) or is_promoted(rel))
         )
+        kinds = {_kind(rel) for rel in named} if found is not None else set()
+        if found is not None and not modified and not deleted and all(
+                holds_no_code(rel, kinds) and not is_promoted(rel) for rel in added):
+            try:
+                cited = added and added & cited_files(skill.package)
+                record = None if cited else commit_to_record(source_root, skill, provenance, found, listed)
+            except Exception as exc:  # noqa: BLE001 - as above: every added file then counts, and the commit stays
+                cited, record = added, _kept(found, f"whether it can move could not be checked ({_why(exc)})")
+            if not cited and (record is None or record["to"]):
+                manifests = sorted(rel for rel in added if PurePosixPath(rel).name in PACKAGE_MANIFESTS)
+                if manifests:
+                    warnings.append(
+                        f"package-manifest-not-counted: {', '.join(manifests)} changed. It holds no code and the skill "
+                        "does not cite it, so it is not counted as a change: run Audit Skill when it changed the "
+                        "version or what the package exports")
+                added = set()
         if baseline is None:
             warnings.append(
                 "no-baseline-time: the provenance map records no usable generated_at or "
@@ -662,6 +924,7 @@ def classify(
         },
         "baseline_time": baseline.strftime("%Y-%m-%dT%H:%M:%SZ") if baseline is not None else None,
         "baseline_source": baseline_source,
+        **({"record_commit": record} if skill is not None else {}),
         "warnings": warnings,
     }
 
@@ -696,6 +959,9 @@ def _cmd_classify(args: argparse.Namespace) -> int:
     tree_status = _given(args.tree_status).lower()
     diff_status = _given(args.diff_status).lower()
     changed_files = _given(args.changed_files)
+    if args.skill_package is not None and args.forge_data_folder is None:
+        print("error: --skill-package needs --forge-data-folder", file=sys.stderr)
+        return 1
     if diff_status == "ok" and not changed_files and args.provenance_map is not None:
         print("error: --diff-status ok needs --changed-files", file=sys.stderr)
         return 1
@@ -716,6 +982,10 @@ def _cmd_classify(args: argparse.Namespace) -> int:
         changed = None
         if provenance is not None and changed_files and diff_status in ("ok", ""):
             changed = _read_json(Path(changed_files), "changed-files list")
+        skill = None
+        if args.skill_package is not None and provenance is not None:
+            skill = Skill(Path(args.skill_package), Path(args.provenance_map), Path(args.forge_data_folder),
+                          Path(args.project_root))
         result = classify(
             source_root,
             provenance,
@@ -726,6 +996,7 @@ def _cmd_classify(args: argparse.Namespace) -> int:
             changed_path=Path(changed_files) if changed_files else None,
             excludes=excludes,
             languages=args.language or [],
+            skill=skill,
         )
         if args.lists_dir is not None:
             write_lists(result, Path(args.lists_dir))
@@ -774,6 +1045,12 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="more paths to leave out entirely, one per line",
     )
+    p.add_argument("--skill-package", metavar="DIR",
+                   help="the skill's folder, with its metadata.json: a local folder is then read with git too")
+    p.add_argument("--forge-data-folder", metavar="DIR",
+                   help="the folder of every skill's provenance map, which --skill-package needs")
+    p.add_argument("--project-root", metavar="DIR", default=".",
+                   help="the folder a relative source_root is recorded from (default: the current folder)")
     p.add_argument(
         "--lists-dir",
         metavar="DIR",
