@@ -6771,8 +6771,8 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
 
         if not errors and (args.commonjs or exports or js.names) and all(
                 listed(e["export_name"], e["language"], e["source_file"]) for e in exports) and all(
-                listed(name, _file_language(info["entry"]), info["entry"]) for s in surfaces.values()
-                for name, info in s.names.items()):
+                listed(info["name"], _file_language(info["entry"]), info["entry"]) for s in surfaces.values()
+                for info in (*s.names.values(), *(other for rows in s.others.values() for other in rows))):
             modules, default, said = _cjs_entries(root, facts), js.names, []
             given = surfaces["javascript"] = bare()
 

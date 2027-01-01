@@ -5860,6 +5860,18 @@ class TestADefaultInAnExportList:
             assert not out["entry_points"].get("commonjs")
 
     @pytest.mark.parametrize("flags", [(), ("--commonjs",)], ids=["plain", "commonjs"])
+    @pytest.mark.parametrize("types", ["types/index.d.ts", "a/index.d.ts"], ids=["after-the-module", "before-the-module"])
+    @pytest.mark.parametrize("text", ["declare class Lib {}\nexport default Lib;\n",
+                                      "declare class Lib {}\nexport { Lib as default };\n"], ids=["export-default", "list"])
+    def test_beside_the_one_of_a_type_declaration_it_stays(self, tmp_path, capsys, flags, types, text) -> None:
+        """pptxgenjs: the .d.ts file gives the default, which every release has read, whichever file comes first."""
+        code, out = _full(capsys, _tree(tmp_path, {
+            "package.json": json.dumps({"name": "lib", "exports": {"types": f"./{types}", **_BOTH}}),
+            "index.mjs": _ES_DEFAULT, "index.cjs": "module.exports = class Lib {};\n", types: text}), *flags)
+        assert (code, sorted(_public(out)), out["entry_points"]["status"]) == (0, ["default"], "barrel")
+        assert not out["entry_points"].get("commonjs")
+
+    @pytest.mark.parametrize("flags", [(), ("--commonjs",)], ids=["plain", "commonjs"])
     @pytest.mark.parametrize("more", [(), ("--exclude", "index.mjs")], ids=["in-scope", "out-of-scope"])
     def test_an_entry_point_s_stays_the_one_it_gives(self, tmp_path, capsys, flags, more) -> None:
         """Beside another file's, and when the brief leaves the entry point out."""
