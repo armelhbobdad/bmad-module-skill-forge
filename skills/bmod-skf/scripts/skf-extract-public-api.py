@@ -672,7 +672,8 @@ when the CommonJS modules give no name, and with --commonjs when that
 found none. Where no entry point gives another name it is the only public
 one, in place of every export found. Its record's `ast_recipe` is
 `skf-listed-default`, and the rows it gives in `public`,
-`other_definitions`, `extraction_gaps` and `outside_scope` hold `listed_default: true`.
+`other_definitions`, `extraction_gaps` and `outside_scope` hold `listed_default: true`. An export it stands for
+stays in `internal` under its own name, so Test Skill still compares a signature documented under that name.
 
 CommonJS. The runner reads ES module exports. With --commonjs, a run
 that found no export at all (no entry point's name and no record, in any
@@ -6795,19 +6796,20 @@ def _listed_default(root: Path, args: argparse.Namespace, facts: dict, forms: di
 
 def _with_default(default: _Surface, diff: tuple, exports: list[dict], entries: list[dict], in_scope: set[str]) -> tuple:
     """entry_point_diff's result `diff` with the one name of `default` (_listed_default) added: the public name, the
-    row it gives, and no internal record of what it stands for. Where no JS/TS entry point gave a name, it is the only
-    public one in place of every export found."""
+    row it gives; an export it stands for stays internal under its own name. Where no JS/TS entry point gave a name, it
+    is the only public one in place of every export found."""
     statuses, public, internal, gaps, outside, others = diff
     info, family = default.names["default"], default.family
     _, own, its_internal, gap, out, more = entry_point_diff(
         [e for e in exports if FAMILY_OF[e["language"]] == family], {family: default},
         [e for e in entries if FAMILY_OF[e["language"]] == family], in_scope)
     if statuses.get(family) == "barrel":
-        internal = [e for e in internal if e["source_file"] != info["file"]
-                    or e["export_name"] not in (info["name"], info["local"])]
+        internal = [e for e in internal if (e["source_file"], e["export_name"]) != (info["file"], "default")]
     else:
         public = {key: row for key, row in public.items() if key[0] != family}
-        internal = [e for e in internal if FAMILY_OF[e["language"]] != family] + its_internal
+        its_own = [e for e in exports if FAMILY_OF[e["language"]] == family and e["export_name"] == info["local"]][:1]
+        internal = [e for e in internal if FAMILY_OF[e["language"]] != family] + its_internal + [
+            e for e in its_own if e["export_name"] != "default"]
     return {**statuses, family: "barrel"}, {**public, **own}, internal, gaps + gap, outside + out, others + more
 
 

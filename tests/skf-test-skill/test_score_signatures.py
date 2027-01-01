@@ -8514,3 +8514,59 @@ def test_a_deep_tier_doc_check_takes_the_declaration_file_candidate_too(tmp_path
     assert check["candidates"] == [{"file": "src/index.js", "line": 1, "signatureLine": "export class Client {"},
                                    {"file": "src/index.d.ts", "line": 1,
                                     "signatureLine": "export declare class Client {"}]
+
+
+_LISTS = "import createFoo from './src/core.js';\nexport { createFoo as default };\n"
+_TAKES = "(options, callback) {}\n"
+# {case: (package foo-bar's files, the file and line a signature documented under `createFoo` is compared at, or None)}
+LISTED_DEFAULTS = {
+    "declared-as-default": ({"index.js": _LISTS, "src/core.js": f"export default function createFoo{_TAKES}"}, ("src/core.js", 1)),
+    "a-named-export": ({"index.js": "export { createFoo as default } from './src/core.js';\n",
+                        "src/core.js": f"const a = 1;\nexport function createFoo{_TAKES}"}, ("src/core.js", 2)),
+    "in-the-list-alone": ({"index.js": f"function createFoo{_TAKES}export {{ createFoo as default }};\n"}, None),
+    "another-file-s-default-beside-it": ({"index.js": f"function createFoo{_TAKES}export {{ createFoo as default }};\n",
+                                         "src/core.js": "export default function createBar(name) {}\n"}, None),
+}
+
+
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+@pytest.mark.parametrize("beside", ["export const one = 1;\n", ""], ids=["beside-a-name", "alone"])
+@pytest.mark.parametrize("case", LISTED_DEFAULTS)
+def test_a_listed_default_leaves_the_check_of_the_name_its_file_gives_it(tmp_path, case, beside):
+    """End to end, for a default a `.js` file names in an export list: a signature documented under the name its own file
+    gives it is compared where it was before the default was found, at that export. Under the package's name none is, nor
+    one of a default no file exports under a name. Coverage counts the documented names once, as the default."""
+    tree, at = LISTED_DEFAULTS[case]
+    for rel, text in {"package.json": '{"name": "foo-bar", "main": "./index.js"}', **tree}.items():
+        _write(tmp_path / "src" / rel, text + (beside if rel == "index.js" else ""))
+    extraction, surface = str(tmp_path / "extract-full.json"), str(tmp_path / "surface.json")
+    proc = subprocess.run([sys.executable, str(EXTRACTOR), "--mode", "full", "--source-root", str(tmp_path / "src"),
+                           "--head-cap", "0", "--output", extraction], capture_output=True, text=True, timeout=600)
+    if proc.returncode == 3:
+        pytest.skip("the extractor found no ast-grep it can run")
+    proc = subprocess.run([sys.executable, str(LOADER), "surface", "--extraction", extraction, "--output", surface],
+                          capture_output=True, text=True, timeout=600)
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(Path(surface).read_text(encoding="utf-8"))["extraction"]["otherNames"] == {"default": ["createFoo", "fooBar"]}
+    _write(tmp_path / "skill" / "SKILL.md", "# D\n\n`createFoo(opts)` makes one\n`fooBar(opts)` makes one\n")
+    inventory = _write(tmp_path / "inventory.json", {"cross_check_mismatches": [], "exports": [
+        {"name": name, "kind": "function", "params": "opts", "description": "makes one", "at": f"SKILL.md:{n}"}
+        for n, name in enumerate(["createFoo", "fooBar"], 3)]})
+    path = str(tmp_path / "signature-plan.json")
+    proc = _run("plan", "--inventory", inventory, "--surface", surface, "--skill-dir", str(tmp_path / "skill"), "--output", path)
+    assert proc.returncode == 0, proc.stderr
+    plan = json.loads(Path(path).read_text(encoding="utf-8"))
+    checks = [(check["name"], group["file"], check["line"]) for group in plan["files"] for check in group["checks"]]
+    assert (checks, plan["notCompared"]) == ([("createFoo", *at)] if at else [], [])
+    results = _write(tmp_path / "signatures.txt", json.dumps([{"file": file, "signature_mismatches": [
+        {"name": name, "line": line, "source_sig": "(options, callback)", "documented_sig": "(opts)", "issue": "no `callback`"}]}
+        for name, file, line in checks]))
+    out = json.loads(_run("score", "--inventory", inventory, "--surface", surface, "--plan", path, "--results", results,
+                          "--gaps-output", str(tmp_path / "gaps.json")).stdout)
+    assert [(g["severity"], g["title"]) for g in out["gapRecords"]] == [("Critical", "Signature mismatch: createFoo")] * len(checks)
+    proc = subprocess.run([sys.executable, str(SCRIPTS / "reconcile-coverage.py"), "--denominator-source", "barrel",
+                           "--surface", surface, "--inventory", inventory, "--skill-dir", str(tmp_path / "skill")],
+                          capture_output=True, text=True, timeout=600)
+    coverage = json.loads(proc.stdout)
+    missing = ["one"] if beside else []
+    assert (coverage["documented"], coverage["missing"], coverage["stale"]) == (1, missing, []), coverage

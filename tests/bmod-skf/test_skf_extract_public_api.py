@@ -5982,12 +5982,12 @@ class TestADefaultInAnExportList:
         assert {at[:2] for at in place if at[2] == "default"} <= {(r["file"], r["line"]) for r in rows + others} | {
             at[:2] for at in place if f"export export_name=default source_file={at[0]} source_line={at[1]} " in "\n".join(before)}
         assert all("listed_default=True" in x for x in come if x.startswith(("other_definitions ", "extraction_gaps ", "outside_scope ")))
-        # what the default stands for is no longer internal, and with no other name the folders' exports are not public
-        its = {(n, rows[0]["file"]) for n in (rows[0]["name"], rows[0]["local"])}
+        # what the default stands for stays internal under the name its file gives it, so Test Skill compares a signature
+        # documented under that name as it did; with no other name the folders' exports are not public
         was = [(e["export_name"], e["language"], e["source_file"]) for e in out["exports"]] if alone else [
             tuple(v.split("=")[1] for v in x.split()[1:4]) for x in before if x.startswith("internal ")]
         assert sorted((r["name"], r["language"], r["source_file"]) for r in out["entry_point_diff"]["internal"]) == sorted(
-            (name, language, file) for name, language, file in was if (name, file) not in its)
+            (name, language, file) for name, language, file in was if (name, file) != ("default", rows[0]["file"]))
         assert all(x.startswith(("run ", "entry ", "counts ", "internal ", *(["public "] if alone else []))) for x in gone)
 
     def test_a_run_with_the_commonjs_flag_says_the_same(self, tmp_path, capsys) -> None:
