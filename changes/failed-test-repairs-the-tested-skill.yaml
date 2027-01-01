@@ -1,0 +1,6 @@
+type: fixed
+scope: skf-forger
+summary: |
+  In a pipeline that works on more than one skill, such as `SS TS[hono] EX`, a failed test offered to repair the wrong skill: the offer, and `@Ferris resume`, ran Update Skill on the skill an earlier step had made. Both now take the skill that failed its test.
+
+# prs: [<pull request number>]

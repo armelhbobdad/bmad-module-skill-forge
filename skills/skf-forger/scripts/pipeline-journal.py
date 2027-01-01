@@ -573,7 +573,7 @@ REPAIRS = {
     **{(code, "handoff-missing"): ("start-rest-by-hand", None) for code in HANDED_ON},
 }
 # A repair that is a workflow of its own: it joins the plan right before the
-# step it repairs, with the journal's skill as its target.
+# step it repairs, with the skill that step was given as its target.
 REPAIR_STEPS = {"update-from-test-report": ("US", ("--from-test-report",))}
 # The repair of a stack skill wherever the chain would run Update Skill on it, which refuses every stack: only the user
 # knows the inputs Create Stack Skill needs. The journal's `rebuild` holds the code to run, where the chain picks up, and
@@ -879,6 +879,12 @@ def _worked_on(journal: dict, index: int) -> str | None:
     return target.strip() if isinstance(target, str) and target.strip() else _skill_name(journal)
 
 
+def _to_repair(journal: dict, index: int) -> str | None:
+    """The skill the step at `index` was given, which its repair is for: for a path of the journal's skill, its name."""
+    given, known = _worked_on(journal, index), _skill_name(journal)
+    return known if given and Path(given).name == known else given
+
+
 def _takes(code: str) -> list[str]:
     """The inputs DATA_FLOW gives `code`, in table order, each once."""
     names: list[str] = []
@@ -976,7 +982,8 @@ def next_action(journal: dict) -> dict:
     run = " ".join(s["code"] for s in steps[at:])
     if repair in REPAIR_STEPS:
         code, flags = REPAIR_STEPS[repair]
-        route = f"{' '.join([code, _skill_name(journal) or '<skill>', *flags])}, then {run}"
+        skill = _to_repair(journal, offer["halted_on"])
+        route = f"{' '.join([code, skill or '<skill>', *flags])}, then {run}"
     elif user:
         route = f"{user}, then {run}"
     else:
@@ -1554,7 +1561,7 @@ def _after_step(journal: dict, index: int, envelope: dict | None, decision: dict
     return answer["line"]
 
 
-def _to_update(journal: dict) -> int | None:
+def _to_update(journal: dict, skills_output_folder) -> int | None:
     """The step whose skill Update Skill would work on next: a US that comes next or halted, or a halt whose offer
     leads to one. An audit with no baseline counts too, since a stack gets one only when it is built again."""
     steps = journal["steps"]
@@ -1565,15 +1572,24 @@ def _to_update(journal: dict) -> int | None:
     halt = (steps[at]["code"], _reason_key(steps[at]["reason"]))
     offered = (_repair_rule(journal, at) or (None,))[0]
     leads = (halt[0] == "US" or offered in REPAIR_STEPS or halt == ("AS", "no-baseline")
-             or halt == ("AS", "critical") and _update_behind(journal, at))
+             or halt == ("AS", "critical") and _update_behind(journal, at, skills_output_folder))
     return at if leads else None
 
 
-def _update_behind(journal: dict, index: int) -> bool:
-    """Whether the step after the one at `index` is a US on the same skill."""
+def _skill_in(given: str | None, skills_output_folder) -> str | None:
+    """The skill a bracket names: for a path below the skills folder, the skill whose folder it is or lies in."""
+    try:
+        return Path(os.path.abspath(given)).relative_to(os.path.abspath(skills_output_folder)).parts[0]
+    except (TypeError, ValueError, IndexError):
+        return given
+
+
+def _update_behind(journal: dict, index: int, skills_output_folder) -> bool:
+    """Whether the step after the one at `index` is a US on the same skill, by its name or by another path of it."""
     behind = journal["steps"][index + 1:index + 2]
     return (bool(behind) and behind[0]["code"] == "US"
-            and _worked_on(journal, index + 1) == _worked_on(journal, index))
+            and _skill_in(_worked_on(journal, index + 1), skills_output_folder)
+            == _skill_in(_worked_on(journal, index), skills_output_folder))
 
 
 def _build_of(skills_output_folder, skill: str) -> str | None:
@@ -1600,9 +1616,9 @@ def _stop_for_a_stack(journal: dict, args, gate=None, skill: str | None = None, 
 
     `skill` is the one the step just recorded was given, and `result` its envelope, whose name stands for a path.
     `gate` is pipeline-gate.py when the call has loaded it, so the skill it looked up is not looked up again. With no
-    answer the skill counts as no stack: Update Skill still refuses one. The caller saves the journal.
+    answer, whatever fails, the skill counts as no stack: Update Skill still refuses one. The caller saves the journal.
     """
-    at = _to_update(journal)
+    at = _to_update(journal, args.skills_output_folder)
     if at is None or not (args.forge_data_folder and args.skills_output_folder):
         return
     steps, given = journal["steps"], _worked_on(journal, at)
@@ -1611,12 +1627,13 @@ def _stop_for_a_stack(journal: dict, args, gate=None, skill: str | None = None, 
             result if result and given == skill else {},
             {"forge_data_folder": args.forge_data_folder, "skills_output_folder": args.skills_output_folder,
              "skill": given})
-    except (JournalError, SyntaxError):
+    except Exception:  # noqa: BLE001 - a script that is missing, older or broken never costs a step that ran
         return
     if found is None:
         return
     # Create Stack Skill stands in for the audit and the update; a test runs again.
-    resume_at = at if steps[at]["code"] == "TS" else at + (2 if _update_behind(journal, at) else 1)
+    behind = _update_behind(journal, at, args.skills_output_folder)
+    resume_at = at if steps[at]["code"] == "TS" else at + (2 if behind else 1)
     journal["rebuild"] = {"skill": found[0], "run": found[1], "at": resume_at,
                           "built": _build_of(args.skills_output_folder, found[0])}
     if steps[at]["status"] == "pending":
@@ -2094,15 +2111,15 @@ def cmd_reopen(args) -> dict:
             else:  # no person went on: what it repaired still counts, so a script never gets a third repair
                 journal["repair"] = _load_loop().resumed(loop, offer["repair"] in REPAIR_STEPS)
     if rebuild:
-        given = _worked_on(journal, halted)
+        given = _skill_in(_worked_on(journal, halted), args.skills_output_folder)
         for later in steps[at:]:
-            if later["target"] == given:
+            if _skill_in(later["target"], args.skills_output_folder) == given:
                 later["target"] = rebuild["skill"]  # a path may name the version the stack had
         journal["data"]["skill_name"] = rebuild["skill"]  # as Update Skill hands it on
     skill = _skill_name(journal)
     if offer["repair"] in REPAIR_STEPS:
         code, flags = REPAIR_STEPS[offer["repair"]]
-        steps.insert(at, _step_entry(code, target=skill, flags=flags))
+        steps.insert(at, _step_entry(code, target=_to_repair(journal, halted), flags=flags))
     first = steps[at]
     # A parked chain keeps the values its steps handed on, so its steps stay as one session left them.
     if first["code"] in SKILL_TARGET_CODES and first["target"] is None and skill and offer["kind"] != "handoff":

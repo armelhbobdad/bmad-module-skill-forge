@@ -69,8 +69,10 @@ takes `SS <name>` wherever the rules above name US, since Update Skill refuses
 every stack: Create Stack Skill builds it again. One whose provenance map
 holds a `constituents` list was composed from other skills, and takes
 `SS <name> mode=compose`: a project that has manifests by now would otherwise
-get a stack of its own code under that name. A metadata.json that cannot be
-read leaves the US code, a map that cannot be read the plain SS one.
+get a stack of its own code under that name. Without a map to read, a
+metadata.json with the `mode` `compose` says so as well; not every stack
+records one, and the plain SS code is left for those. A metadata.json that
+cannot be read leaves the US code.
 
 Each of these, lowest first, replaces the code before it:
 
@@ -516,14 +518,17 @@ def _object(path: Path) -> dict:
 
 def _rebuild(skill: dict, forge_data_folder: Path) -> str | None:
     """The code that builds an inventory skill again when its active version is a stack, else None (the module
-    docstring's rule). A provenance map with a `constituents` list is of a stack composed from other skills."""
+    docstring's rule). A provenance map with a `constituents` list is of a stack composed from other skills; without a
+    map to read, the `mode` of its metadata.json says so, which not every stack records."""
     name, active, package = skill["name"], skill.get("active_version"), skill.get("active_path")
     if not all(isinstance(value, str) and value for value in (active, package)):
         return None
-    if _object(Path(package) / "metadata.json").get("skill_type") != "stack":
+    metadata = _object(Path(package) / "metadata.json")
+    if metadata.get("skill_type") != "stack":
         return None
     held = _object(_record_folder(forge_data_folder, name, active) / PROVENANCE_MAP)
-    return f"SS {name} mode=compose" if isinstance(held.get("constituents"), list) else f"SS {name}"
+    composed = isinstance(held.get("constituents"), list) or not held and metadata.get("mode") == "compose"
+    return f"SS {name} mode=compose" if composed else f"SS {name}"
 
 
 def _scan_one(skills_output_folder: Path, forge_data_folder: Path, name: str,

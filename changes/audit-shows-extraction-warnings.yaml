@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-audit-skill
+summary: |
+  An audit now shows and records the warnings of its own extraction, such as an `export default` with no name of its own that has to be read by eye, which it used to drop. The public entry points of a source that the skill's provenance map does not name, so that the audit does not read them, are counted in one line that names the first three. No score changes.
+prs: [1540]
