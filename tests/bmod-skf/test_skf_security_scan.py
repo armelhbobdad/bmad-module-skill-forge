@@ -1712,6 +1712,58 @@ def test_a_key_line_with_an_invisible_character_is_never_shown(tmp_path, form, a
     assert [piece for line in lines for piece in _pieces(json.dumps(out), line, 8)] == []
 
 
+@pytest.mark.parametrize("form,length", [
+    ("# PASSWORD={}", 24), ("# TOKEN={}", 32), ('"secret={}"', 32), ("- token={}", 32), ("// apikey={}", 24),
+    ("token={}", 32)])
+def test_another_secret_on_a_line_of_a_private_key_block_is_read(tmp_path, form, length):
+    """In base64 an equals sign only ends a line, so a name and a value are no key line. The key's own lines are, its
+    short last one too."""
+    pem, body = _pem("RSA PRIVATE KEY", lines=3)
+    value, last = _drawn(length), _token(ALNUM, 21) + "="
+    lines = ["-----BEGIN RSA " + "PRIVATE KEY-----", body[0], form.format(value), f"# {body[1]}", f'  "{body[2]}\\n" +',
+             f'  "{last}\\n"', f"# {last}", last, "-----END RSA " + "PRIVATE KEY-----"]
+    out = _scan(tmp_path, {"notes.md": "\n".join(lines) + "\n"})
+    assert [(f["rule"], f["line"]) for f in out["findings"]] == [("secret.patterns", 1), ("secret.patterns", 3)]
+    assert out["findings"][1]["excerpt"] == form.format("[redacted]")
+    assert _shown(out, [*body, value, last]) == []
+
+
+@pytest.mark.parametrize("form", ['key += "{}\\n"', 'b"{}\\n"', "5: {}", "5 {}", "<k>{}</k>",
+                                  "{}-----END RSA " + "PRIVATE KEY-----"],
+                         ids=["code", "bytes", "numbered", "number", "tag", "end-marker"])
+@pytest.mark.parametrize("sign,place,named", [
+    (ZW, 11, "an invisible character (U+200B)"), (ZW, 22, "an invisible character (U+200B)"),
+    (U("<U+00AD>") * 8, 11, "a run of 8 invisible characters (U+00AD)"),
+    (U("<U+E0068><U+E0069>"), 22, "2 Unicode tag characters hide the text 'hi'")],
+                         ids=["inside", "behind", "soft-hyphens", "tags"])
+def test_the_last_line_of_a_key_is_not_shown_for_an_invisible_character(tmp_path, form, sign, place, named):
+    """Written in code or behind a number, a short last line reads as no key line. The finding says which characters
+    stand there, and how many, and shows nothing of the line, nor of any other between the two markers."""
+    pem, body = _pem("RSA PRIVATE KEY", lines=2)
+    last = _token(ALNUM, 20) + "=="
+    lines = ["-----BEGIN RSA " + "PRIVATE KEY-----", f"Step{sign} 1.", *body, form.format(last[:place] + sign + last[place:]),
+             "-----END RSA " + "PRIVATE KEY-----", f"Step{sign} 2."]
+    out = _scan(tmp_path, {"notes.md": "\n".join(lines) + "\n"})
+    found = {f["line"]: f for f in out["findings"]}
+    for line in (2, 5):
+        assert (found[line]["rule"], found[line]["excerpt"], found[line]["detail"]) == (
+            "unicode.invisible", "[withheld: a line of a private key block]", named)
+    assert _pieces(json.dumps(out), last, 4) == []
+    if "END" not in form:  # a line behind the block is shown as ever
+        assert found[7]["excerpt"].startswith("Step") and found[7]["excerpt"].endswith(" 2.")
+
+
+@pytest.mark.parametrize("end", [None, 101], ids=["no-end", "end-too-far"])
+def test_a_private_key_that_never_ends_hides_no_excerpt(tmp_path, end):
+    pem, body = _pem("RSA PRIVATE KEY", lines=3)
+    lines = ["-----BEGIN RSA " + "PRIVATE KEY-----", *body, *["Step 2" + ZW + ZW + "."] * 120]
+    if end:
+        lines[end] = "-----END RSA " + "PRIVATE KEY-----"
+    out = _scan(tmp_path, {"notes.md": "\n".join(lines) + "\n"})
+    shown = [f["excerpt"] for f in out["findings"] if f["rule"] == "unicode.invisible"]
+    assert shown == ["Step 2<U+200B><U+200B>."] * (119 if end else 120)
+
+
 @pytest.mark.parametrize("after", [
     "Note: paste the key here\n\nand save the file.",
     "\n\n\n\n" + "A1b2" * 16,
