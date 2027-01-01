@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -70,7 +71,7 @@ class Chain(journal.Chain):
         journal._link_active(self.skills / name / "active", "1.0.0")
         return f"SS {name} mode=compose" if composed else f"SS {name}"
 
-    def built(self, name: str = STACK, version: str = "1.0.0") -> None:
+    def built(self, name: str = STACK, version: str = "1.0.0", date: str = "2026-03-02T09:00:00Z") -> None:
         """What a run of Create Stack Skill changes: it writes the same version again, or another one, with its date."""
         group = self.skills / name
         if version != "1.0.0":
@@ -80,7 +81,7 @@ class Chain(journal.Chain):
             journal._link_active(active, version)
         path = group / version / name / "metadata.json"
         path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "version": version,
-                                    "generation_date": "2026-03-02T09:00:00Z"}), encoding="utf-8")
+                                    "generation_date": date}), encoding="utf-8")
 
     def given(self, by: str, name: str = STACK) -> str:
         """The skill as a bracket holds it: its name, or the path of its folder or of its package."""
@@ -169,7 +170,9 @@ def test_the_chain_stops_before_update_skill(chain, invocation, by, composed):
     asked = f"run {run}, {INPUTS}"
     assert out["gate"]["message"].endswith(f": run {run} in place of US, {INPUTS}.")
     kept = chain.data()["rebuild"]
-    assert list(chain.data())[-1] == "rebuild" and kept == {"skill": STACK, "run": run, "at": 2, "built": kept["built"]}
+    assert list(chain.data())[-1] == "rebuild" and kept == {"skill": STACK, "run": run, "at": 2, "built": kept["built"],
+                                                                     "date": "2026-03-01T09:00:00Z",
+                                                                     "stopped": "2026-10-01T12:01:00Z"}
     assert chain.states() == [("AS", "completed", None), ("US", "halted", f"user-action-required: {asked}"),
                               ("TS", "pending", None), ("EX", "pending", None)]
     done = chain.ended()
@@ -690,6 +693,8 @@ def flat(chain: Chain) -> None:
 
 
 STOPS = pytest.mark.parametrize("how", ["before-us", "critical", "failed-test"])
+AS_IT_IS = ("with the stack as it is, or with a new build that kept its old `generation_date`, start a new chain, such as "
+            f"`TS[{STACK}] EX`.")
 
 
 @KINDS
@@ -703,7 +708,7 @@ def test_a_resume_refuses_the_stack_the_chain_stopped_on(chain, how, composed):
     asked = f"{'review the drift report, then ' if how == 'critical' else ''}run {run}, {INPUTS}"
     assert (out["status"], out["error"], out["message"]) == (
         "error", "not-built-again", f"{STACK} was not built again since this chain stopped: {asked}, then resume. To go "
-                                    f"on with the stack as it is, start a new chain, such as `TS[{STACK}] EX`.")
+                                    f"on {AS_IT_IS}")
     assert (chain.journal.read_bytes(), chain.resume()) == (before, offer)
     assert offer["user_action"] == asked  # so a headless resume ends with user-action-required
     goes_on_at_ts(chain, chain.rebuilt())
@@ -718,8 +723,7 @@ def test_the_refusal_after_an_audit_with_no_baseline_names_the_other_way_on(chai
     out = chain.reopened(rc=1)
     assert (out["error"], out["message"]) == ("not-built-again", (
         f"{STACK} was not built again since this chain stopped: run SS {STACK}, {INPUTS}, then resume. If its provenance "
-        f"map is back, start `maintain {STACK}` again. To go on with the stack as it is, start a new chain, such as "
-        f"`TS[{STACK}] EX`."))
+        f"map is back, start `maintain {STACK}` again. To go on {AS_IT_IS}"))
 
 
 @STOPS
@@ -735,6 +739,130 @@ def test_an_offer_asks_for_nothing_once_the_stack_was_built_again(chain, how, ve
             "offer": "repair", "repair": "rebuild-stack", "user_action": None, "route": "resume at TS: TS EX"}
     assert chain.journal.read_bytes() == before
     goes_on_at_ts(chain, chain.reopened())
+
+
+def active_metadata(chain: Chain) -> Path:
+    return chain.skills / STACK / "active" / STACK / "metadata.json"
+
+
+def written(chain: Chain, path: Path, since: int) -> None:
+    """Date the file by the chain's clock: `since` seconds after the chain stopped."""
+    at = mod.parse_time(chain.data()["rebuild"]["stopped"]).timestamp() + since
+    os.utime(path, (at, at))
+
+
+def write_metadata(chain: Chain, text=None, **fields) -> None:
+    """Change the active version's metadata.json: `fields` over what it holds (None takes one out), or a whole text."""
+    path = active_metadata(chain)
+    held = {**json.loads(path.read_text(encoding="utf-8")), **fields} if text is None else None
+    path.write_text(json.dumps({k: v for k, v in held.items() if v is not None}) if text is None else text, encoding="utf-8")
+
+
+BEFORE, AT, AFTER = -1, 0, 1
+
+
+@pytest.mark.parametrize("seen,now,since,again", [
+    pytest.param({}, {"description": "edited"}, AFTER, False, id="an-edit"),
+    pytest.param({}, {"generation_date": "2026-03-01T10:00:00+01:00"}, AFTER, False, id="the-same-time-in-another-zone"),
+    pytest.param({}, {"generation_date": "2026-03-01T09:00:01Z"}, BEFORE, True, id="a-later-date"),
+    pytest.param({}, {"generation_date": "2026-03-01T08:00:00Z"}, AFTER, True, id="an-hour-that-lies-too-early"),
+    pytest.param({}, {"generation_date": "2026-02-28"}, AFTER, True, id="a-day-that-lies-too-early"),
+    pytest.param({}, {"generation_date": "2026-03-01T08:59:59Z"}, BEFORE, False, id="an-older-build"),
+    pytest.param({}, {"generation_date": "2026-03-01T08:59:59Z"}, AT, False, id="an-older-build-as-it-stopped"),
+    pytest.param({}, {"generation_date": "2026-03-01T10:30:00+02:00"}, BEFORE, False, id="older-in-another-zone"),
+    pytest.param({}, {"generation_date": "2026-02-28"}, BEFORE, False, id="the-day-before"),
+    pytest.param({}, {"generation_date": "2026-03-01"}, BEFORE, True, id="that-day-with-no-time"),
+    pytest.param({}, {"generation_date": "2026-03-01T00:00:00Z"}, BEFORE, True, id="that-day-at-midnight"),
+    pytest.param({}, {"generation_date": "9999-12-31"}, BEFORE, True, id="the-last-day-there-is"),
+    pytest.param({}, {"generation_date": "9999-12-31T23:59:59-05:00"}, BEFORE, True, id="after-the-last-day-in-utc"),
+    pytest.param({}, {"generation_date": "0001-01-01T00:00:00+05:00"}, BEFORE, True, id="before-the-first-day-in-utc"),
+    pytest.param({"generation_date": "0001-01-01T00:00:00+05:00"}, {"version": "1.0.1"}, BEFORE, True,
+                 id="stopped-on-a-day-before-the-first"),
+    pytest.param({}, {"generation_date": 20260302}, BEFORE, True, id="a-date-that-is-no-text"),
+    pytest.param({"generation_date": "2026-03-01"}, {"version": "1.0.1"}, BEFORE, True, id="no-time-in-either"),
+    pytest.param({}, {"generation_date": None}, BEFORE, True, id="no-date-now"),
+    pytest.param({}, {"generation_date": "today"}, BEFORE, True, id="no-date-that-reads"),
+    pytest.param({"generation_date": None}, {"generation_date": "2026-03-01T09:00:00Z"}, BEFORE, True, id="no-date-then"),
+    pytest.param({"generation_date": None}, {"description": "edited"}, BEFORE, True, id="no-date-in-either"),
+    pytest.param({}, {"text": "{"}, AFTER, False, id="cut-off"),
+    pytest.param({}, {"text": "[]"}, AFTER, False, id="no-object"),
+    pytest.param({}, {"text": "[" * 200_000}, AFTER, False, id="nested-too-deep"),
+    pytest.param({"generation_date": None}, {"text": ""}, AFTER, False, id="empty-and-no-date-then"),
+])
+@STOPS
+def test_only_another_build_lets_the_chain_go_on(chain, how, seen, now, since, again):
+    """Any other metadata.json was one, so a headless resume went on with the stack the chain had stopped for. An agent
+    writes the date, so one that lies too early counts in a file written after the stop."""
+    chain.skill()
+    write_metadata(chain, **seen)
+    stopped(chain, how)
+    write_metadata(chain, **now)
+    written(chain, active_metadata(chain), since)
+    assert (chain.resume()["user_action"] is None) is again
+    if again:
+        goes_on_at_ts(chain, chain.reopened())
+    else:
+        before = chain.journal.read_bytes()
+        assert chain.reopened(rc=1)["error"] == "not-built-again" and chain.journal.read_bytes() == before
+
+
+@pytest.mark.parametrize("how,again", [("linked", False), ("copied with its time", False), ("copied", True)])
+def test_an_older_version_made_active_again_is_no_new_build(chain, how, again):
+    """Only a plain copy of it over the active one reads like a build whose date lies too early."""
+    chain.skill()
+    chain.built(version="1.1.0")
+    stopped(chain, "before-us")
+    older = chain.skills / STACK / "1.0.0" / STACK / "metadata.json"
+    written(chain, older, BEFORE)
+    if how == "linked":
+        active = chain.skills / STACK / "active"
+        active.unlink() if active.is_symlink() else active.rmdir()  # a junction on Windows
+        journal._link_active(active, "1.0.0")
+    else:
+        shutil.copy2(older, active_metadata(chain))
+        if how == "copied":
+            written(chain, active_metadata(chain), AFTER)
+    assert (chain.resume()["user_action"] is None) is again
+    if again:
+        goes_on_at_ts(chain, chain.reopened())
+    else:
+        assert chain.reopened(rc=1)["error"] == "not-built-again"
+
+
+def test_a_stop_an_earlier_version_recorded_holds_no_date(chain):
+    """Its journal has the hash alone, so any other file that reads is a build, as it was there."""
+    chain.skill()
+    stopped(chain, "before-us")
+    data = chain.data()
+    del data["rebuild"]["date"]
+    chain.journal.write_text(json.dumps(data), encoding="utf-8")
+    assert chain.reopened(rc=1)["error"] == "not-built-again"
+    write_metadata(chain, description="built")
+    goes_on_at_ts(chain, chain.reopened())
+
+
+@pytest.mark.parametrize("plan,passed", [
+    ("US[{}] US TS EX", 2), ("US[{}] US US[{}] TS EX", 3), ("US[{}] US[{}] US US[{}] TS EX", 4),
+    ("AS[{}] US US[{}] TS EX", 3)])
+def test_one_build_answers_every_update_in_a_row(chain, plan, passed):
+    """The third one stopped the chain again, for the build that was just made."""
+    run = chain.skill()
+    chain.start(plan.replace("{}", STACK))
+    chain.record("AS") if plan.startswith("AS") else chain.record("US")
+    assert chain.ended()["route"] == f"run {run}, {INPUTS}, then TS EX"
+    reopened = chain.rebuilt()
+    assert [step["status"] for step in chain.data()["steps"]] == (
+        ["completed"] * plan.startswith("AS") + ["skipped"] * (passed - plan.startswith("AS")) + ["pending"] * 2)
+    goes_on_at_ts(chain, reopened)
+
+
+def test_one_build_answers_no_update_of_another_skill(chain):
+    chain.skill()
+    chain.skill("hono", skill_type="single", by="create-skill")
+    chain.start(f"US[{STACK}] US[hono] US[{STACK}] TS EX")
+    chain.record("US")
+    assert chain.ended()["resume_at"] == {"index": 1, "code": "US"}
+    assert chain.rebuilt()["next"]["inputs"] == {"target": "hono"}
 
 
 def test_a_flat_stack_goes_on_once_it_was_built_in_a_version_folder(chain):
@@ -769,7 +897,7 @@ def test_a_chain_an_earlier_version_left_asks_for_a_build_after_its_stop(chain):
     chain.record("AS", folders=())
     chain.built()
     assert (chain.reopened()["next"], chain.reopened(rc=1)["error"]) == (None, "not-built-again")
-    chain.built(version="1.1.0")
+    chain.built(version="1.1.0", date="2026-03-03T09:00:00Z")
     goes_on_at_ts(chain, chain.reopened())
 
 
@@ -902,6 +1030,17 @@ def test_a_call_scans_the_inventory_once_at_most(chain, scans, invocation, code,
     chain.start(invocation.replace("{}", STACK))
     chain.record(code, **fields)
     assert scans == [STACK] * count
+
+
+def test_the_rebuild_in_a_chain_on_several_skills_names_the_stack(chain):
+    """WS showed `run SS` for the stack in the row of `aa`, the skill of the test behind the update."""
+    chain.skill()
+    chain.start(f"AN[/repo] CS US[{STACK}] TS[aa] EX")
+    chain.record("AN", brief_paths=["aa/skill-brief.yaml", "bb/skill-brief.yaml"])
+    chain.envelope("CS", "\n".join(envelope("CS", summary={"skill_name": name}) for name in ("aa", "bb")), *chain.folders)
+    chain.ended()
+    assert (chain.offered["repair"], chain.offered["skill_name"]) == (mod.REBUILD, STACK)
+    assert chain.offered["route"] == f"run SS {STACK}, {INPUTS}, then TS[aa] EX"
 
 
 def test_the_workflow_status_shows_the_rebuild(chain):
