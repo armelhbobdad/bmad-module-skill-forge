@@ -227,7 +227,7 @@ Each workflow is also a skill you can run directly, without Ferris: `/skf-init-f
 - HIGH: a new parameter that every call must give (in TypeScript, Go and Rust only one added at the end, in plain JavaScript none), a parameter that lost its default, a default that is another literal value, or an optional Python parameter that is gone while `**kwargs` still takes it.
 - MEDIUM: a new parameter a call may leave out, or one that gained a default.
 
-A Python parameter that was renamed counts as gone, since a caller may pass it by name. Every other difference is only listed, in a **Signatures that differ, not graded** note with both readings: a type or a return type that changed, an order that moved, a function declared more than once, a TypeScript constant that states its type, and everything in a source whose older commit the audit cannot read. Compare those with what the skill says.
+A Python parameter that was renamed counts as gone, since a caller may pass it by name. Every other difference is only listed, in a **Signatures that differ, not graded** note with both readings: a type or a return type that changed, an order that moved, any change of a decorated Python function (its decorator may give a parameter itself, or take others), a function declared more than once, a TypeScript constant that states its type, and everything in a source whose older commit the audit cannot read. Compare those with what the skill says.
 
 **Doc drift:** A skill compiled before SKF 3.0.0 recorded its README as a `blob/main` page, or as a URL with no scheme, so doc drift keeps flagging its README until Create Skill compiles it again and records the raw README at the ref the skill was built from.
 

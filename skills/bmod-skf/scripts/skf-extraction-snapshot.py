@@ -137,10 +137,11 @@ build
   declared on exactly one line (at the margin, or else anywhere), or whose
   declaration is on a line too long to keep, holds a block comment outside
   Python, or is a JS/TS constant that states its type, is in neither list.
-  `async_in_doubt` marks a Python one whose `async` may not say what a
-  caller gets: a decorated one, a generator, or one in a file Python's
-  parser does not read. Both keys are absent when a helper that reads a
-  declaration cannot load.
+  `doubt` marks a Python one whose declaration may not say what a caller
+  passes or gets: `decorated` (a decorator may give a parameter, or take
+  others), `not-parsed` (Python's parser reads no function there, so it may
+  be decorated) or `generator` (an `async def` nobody awaits). Both keys are
+  absent when a helper that reads a declaration cannot load.
 
   Entries with no source file (with --provenance-map, when another entry
   names one). No file is read for such an entry, so nothing the snapshot
@@ -229,7 +230,7 @@ build
       "variants": [{"name", "base", "file"}, ...],
       "same_declarations": [{"name", "file"}, ...],
       "declared_then"?, "declared_now"?: [{"name", "file", "params",
-                "return_type", "async", "async_in_doubt"?}, ...],
+                "return_type", "async", "doubt"?}, ...],
       "unsourced": [{"name", "held_at_commit": bool}, ...],
       "unseen_names": [{"name", "file", "line"}, ...],
       "found_in_several": [{"name", "files": [...]}, ...],   # relocate's
@@ -797,7 +798,7 @@ class _Pinned:
                 end = out.find(b"\n", at)
                 head = out[at:end].split(b" ")
                 at, blob = end + 1, None
-                if len(head) == 3 and head[1] in (b"blob", b"commit") and head[2].isdigit():
+                if len(head) == 3 and head[2].isdigit():  # a folder's too, which the next answer comes after
                     at, blob = at + int(head[2]) + 1, (head, out[at:at + int(head[2])])
                 blobs.append(blob)
             if blobs[0] is not None and blobs[0][0][0].startswith(self.recorded_commit.lower().encode()):
@@ -1136,24 +1137,28 @@ class _Declarations:
         return {"params": _differ()._typed_params(params, self.language), "return_type": return_type,
                 "async": runner.signature_async(signature, self.language, name)}
 
-    def async_in_doubt(self, name: str) -> bool:
-        """True for a Python function whose `async` may not tell what a caller gets, by Python's own parser: a decorated
-        one, and an `async def` that holds a `yield`, a generator nobody awaits. So is one in a file it cannot read."""
+    def doubt(self, name: str) -> dict:
+        """{doubt} for a Python function whose declaration may not tell what a caller passes or gets, by Python's own
+        parser: `decorated`, or `generator` for an `async def` that holds a `yield`, which nobody awaits. `not-parsed`
+        where it reads no function, in a file it cannot read or inside a string: nothing says whether it is decorated.
+        {} for any other."""
         if self.language != "python":
-            return False
+            return {}
         if self.tree is None:
             try:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")  # a string such as '\\d' makes the parser warn on stderr
                     self.tree = ast.parse("\n".join(self.rows))
             except (SyntaxError, ValueError, RecursionError, MemoryError):
-                return True
+                return {"doubt": "not-parsed"}
         line = self._line(name)
         for node in ast.walk(self.tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.lineno == line:
-                return bool(node.decorator_list) or isinstance(node, ast.AsyncFunctionDef) and any(
-                    isinstance(part, (ast.Yield, ast.YieldFrom)) for part in ast.walk(node))
-        return True
+                if node.decorator_list:
+                    return {"doubt": "decorated"}
+                return {"doubt": "generator"} if isinstance(node, ast.AsyncFunctionDef) and any(
+                    isinstance(part, (ast.Yield, ast.YieldFrom)) for part in ast.walk(node)) else {}
+        return {"doubt": "not-parsed"}
 
 
 def _differ():
@@ -1164,7 +1169,7 @@ def _differ():
 def _declared(provenance: dict, pinned: _Pinned, source_root: Path, variants: list[dict], exports: list[dict],
               held: set[str]) -> dict[str, list[dict]]:
     """{declared_then, declared_now}: what each function the map holds with parameters declares at the map's commit
-    and in the source read, {name, file, params, return_type, async, async_in_doubt?} by its export's name, for step 3.
+    and in the source read, {name, file, params, return_type, async, doubt?} by its export's name, for step 3.
     Only the ones that differ, from each other or from what the map or the export says: for any other, the map's
     entry and the export's signature say it. One git cannot read at that commit has `unread` in place of its parts,
     and one that is not one plain declaration (_Declarations.read) is in neither list. {} when a helper that reads a
@@ -1189,8 +1194,7 @@ def _declared(provenance: dict, pinned: _Pinned, source_root: Path, variants: li
         return today[file]
 
     def row(key: tuple[str, str], parts: dict, read_in: _Declarations | None) -> dict:
-        doubt = read_in is not None and read_in.async_in_doubt(key[0])
-        return {"name": key[0], "file": key[1], **parts, **({"async_in_doubt": True} if doubt else {})}
+        return {"name": key[0], "file": key[1], **parts, **(read_in.doubt(key[0]) if read_in is not None else {})}
 
     exported = {(e["name"], e["file"]): e for e in exports if runner._file_language(e["file"]) in DECLARES_RE}
     then_rows, now_rows, gone = [], [], set()
@@ -1606,8 +1610,7 @@ def relocate(snapshot: dict, diff: dict, runner: dict, at_commit: set[str] = fro
             if name in then and language in DECLARES_RE:
                 source = _Declarations(_runner_rules()._read_text(source_root, export["file"]), language)
                 if (now := source.read(name, export["line"])) is not None:
-                    doubt = {"async_in_doubt": True} if source.async_in_doubt(name) else {}
-                    snapshot["declared_now"].append({"name": name, "file": export["file"], **now, **doubt})
+                    snapshot["declared_now"].append({"name": name, "file": export["file"], **now, **source.doubt(name)})
         snapshot["relocations"] = list(snapshot.get("relocations") or []) + [
             {"name": e["name"], "file": e["file"], "line": e["line"]} for e in added]
     return added

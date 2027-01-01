@@ -50,7 +50,7 @@ CLONE = "repos/example.com/acme/lib"  # where SKF keeps its clone of it
 def _read(text: str, file: str, name: str = "f") -> dict | None:
     source = snapshot._Declarations(text, runner._file_language(file))
     read = source.read(name)
-    return read and {**read, **({"async_in_doubt": True} if source.async_in_doubt(name) else {})}
+    return read and {**read, **source.doubt(name)}
 
 
 def _proves(before: str, after: str, file: str) -> str | None:
@@ -109,12 +109,27 @@ PY = [
     ("def f(a) -> Awaitable[int]: ...", "async def f(a) -> Awaitable[int]: ...", None),
     ("def f(a) -> AsyncIterator[int]: ...", "async def f(a) -> AsyncIterator[int]: ...", None),
     ("def f(a) -> Items: ...", "async def f(a) -> Items:\n    yield 1", None),
+    ("def f(a) -> Items:\n    yield 1", "async def f(a) -> Items: ...", "signature"),
     ("def f(a) -> int: ...", "@tool\nasync def f(a) -> int: ...", None),
     ("@tool\nasync def f(a) -> int: ...", "def f(a) -> int: ...", None),
     ("def f(a) -> int: ...", "async def f(a) -> int: ...\n\nprint 'python 2'", None),
     ("def f(a) -> int: ...", "@tool(\n    1,\n)\n# why\nasync def f(a) -> int: ...", None),
     ("def f(a) -> int: ...", "async def f(a, b) -> int: ...", "signature"),
-    ("def f(a) -> int: ...", "@tool\nasync def f(a, b) -> int: ...", "required_parameter"),
+    ("def f(a) -> Items: ...", "async def f(a, b) -> Items:\n    yield 1", "required_parameter"),
+    # a decorator may give a parameter itself, or take others: each beside the same change without one
+    ("@cli.command()\ndef f(a): ...", "@cli.command()\n@click.option('--b')\ndef f(a, b): ...", None),
+    ("def f(a): ...", "def f(a, b): ...", "required_parameter"),
+    ("@with_session\ndef f(a, session): ...", "@with_session\ndef f(a): ...", None),
+    ("def f(a, session): ...", "def f(a): ...", "parameter_count"),
+    ("def f(a, b=1): ...", "@tool\ndef f(a, b=2): ...", None),
+    ("@tool\ndef f(a, b=1): ...", "def f(a, b=2): ...", None),
+    ("def f(a, b=1): ...", "def f(a, b=2): ...", "default_value"),
+    ("@tool\ndef g(): ...\n\n\ndef f(a, b): ...", "@tool\ndef g(): ...\n\n\ndef f(a): ...", "parameter_count"),
+    ("@tool\nasync def f(a, b):\n    yield 1", "@tool\nasync def f(a):\n    yield 1", None),
+    ("async def f(a, b):\n    yield 1", "async def f(a):\n    yield 1", "parameter_count"),
+    ("def f(a, b): ...\n\nprint 'python 2'", "def f(a): ...", None),
+    ("def f(a, b): ...", "def f(a): ...\n\nprint 'python 2'", None),
+    ("""'''\ndef f(a, b): ...\n'''\nf = make()""", "def f(a): ...", None),  # the older one is an example in a text
     # no caller need notice
     ("def f(a: int): ...", "def f(a: str): ...", None),
     ("def f(a) -> int: ...", "def f(a) -> str: ...", None),
@@ -419,13 +434,15 @@ def test_the_sources_own_text_is_compared_whoever_read_the_export(tmp_path):
     assert _graded(result) == [("CRITICAL", "f", "parameter_count")]
 
 
-def test_a_file_name_git_cannot_be_asked_for_keeps_no_other_file_from_being_read(tmp_path):
-    """Git takes one name a line."""
-    then = "def f(a, b):\n    pass\n"
-    entries = _map({"api.py": then})
-    entries.append({**entries[0], "export_name": "g", "source_file": "a\nb.py"})
-    _, _, result = _audit(tmp_path, then, "def f(a):\n    pass\n", entries=entries)
+@pytest.mark.parametrize("other", ["a\nb.py", "a.js", "a.py"], ids=["two-lines", "a-folder", "missing"])
+def test_a_file_git_gives_no_text_of_keeps_no_other_file_from_being_read(tmp_path, other):
+    """Git takes one name a line, answers a folder with its own content, and one it lacks with a line alone."""
+    then = {"a.js/index.js": "export function g(a) {\n}\n", "api.py": "def f(a, b):\n    pass\n"}
+    entries = _map({"api.py": then["api.py"]})
+    entries.append({**entries[0], "export_name": "g", "source_file": other})
+    snap, _, result = _audit(tmp_path, then, {"api.py": "def f(a):\n    pass\n"}, entries=entries)
     assert ("CRITICAL", "f", "parameter_count") in _graded(result)
+    assert {"name": "g", "file": other, "unread": "commit-not-read"} in snap["declared_then"]
 
 
 def test_a_typescript_async_is_no_difference(tmp_path):
@@ -466,6 +483,22 @@ def test_at_the_maps_own_commit_a_difference_is_the_maps_and_counts_once(tmp_pat
     assert "other parameters, another return type" in note and "Signatures that differ" not in note
 
 
+@pytest.mark.parametrize("before, after, why, said", [
+    ("@tool\n", "@tool\n", "decorated", "decorated: what a caller passes may differ"),
+    ("@tool\n", "\n", "decorated", "decorated: what a caller passes may differ"),
+    ("\n", "@tool\n", "decorated", "decorated: what a caller passes may differ"),
+    ("\n", "print 'python 2'\n", "not-parsed", "Python's parser reads no function there, so it may be decorated"),
+    ("print 'python 2'\n", "@tool\n", "decorated", "decorated: what a caller passes may differ"),
+    ("", "", None, None)], ids=["both", "goes", "comes", "not-parsed", "either", "neither"])
+def test_a_decorated_function_is_listed_with_its_reason(tmp_path, before, after, why, said):
+    _, diff, result = _audit(tmp_path, before + "def f(a, b):\n    pass\n", after + "def f(a):\n    pass\n")
+    if why is None:
+        assert _graded(result) == [("CRITICAL", "f", "parameter_count")] and diff["signature_differs"] == []
+        return
+    assert _listed(diff) == [("f", "params", why)] and result["findings"] == [] and result["drift_score"] == "CLEAN"
+    assert f"`(a)` in the source ({said})" in render.render_structural(diff)
+
+
 def test_a_moved_function_is_compared_with_the_declaration_it_had(tmp_path):
     then = {"a.py": "def f(x, y):\n    pass\n", "b.py": "def g(x):\n    pass\n"}
     now = {"a.py": "\n", "b.py": "def g(x):\n    pass\n\n\ndef f(x):\n    pass\n"}
@@ -475,7 +508,7 @@ def test_a_moved_function_is_compared_with_the_declaration_it_had(tmp_path):
 
 
 @pytest.mark.parametrize("text, doubt", [("def f(x):\n    pass\n", {}),
-                                         ("@tool\ndef f(x):\n    pass\n", {"async_in_doubt": True})])
+                                         ("@tool\ndef f(x):\n    pass\n", {"doubt": "decorated"})])
 def test_relocate_reads_the_declaration_of_an_export_it_adds(tmp_path, text, doubt):
     """By the command step 3 runs. `g`, whose older declaration nothing could read, has nothing to be compared with."""
     root = tmp_path / CLONE
@@ -500,7 +533,7 @@ def test_relocate_reads_the_declaration_of_an_export_it_adds(tmp_path, text, dou
     assert snap["declared_now"] == [{"name": "f", "file": "c.py", "params": ["x"], "return_type": None, "async": False,
                                      **doubt}]
     _, result = _diffed(snap, provenance)
-    assert ("CRITICAL", "f", "parameter_count") in _graded(result)
+    assert (("CRITICAL", "f", "parameter_count") in _graded(result)) == (not doubt)
 
 
 def test_git_reads_every_older_file_in_one_process(tmp_path, monkeypatch):

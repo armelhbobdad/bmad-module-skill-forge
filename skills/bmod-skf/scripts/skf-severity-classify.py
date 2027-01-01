@@ -973,10 +973,11 @@ def _other_value(before, after, python):
 def proven_change(before, after, file):
     """The category that two declarations of one function in `file` prove, None when they prove none: a caller may not
     notice it, or a reader must judge. `before` and `after` are {params (the map's typed form), return_type, async,
-    async_in_doubt?}. The first that fits:
+    doubt?}. A Python function that is decorated in either, or may be (`not-parsed`), proves none: its decorator may
+    give a parameter itself, or take others. Else the first that fits:
 
     signature           Python and Rust: `async` came or went, both sides state one return type, and neither that type
-                        nor the function (a generator, a decorated one) may hide that the caller awaits as before
+                        nor the function (a `generator`) may hide that the caller awaits as before
     kwargs_parameter    Python: each named parameter that is gone could be left out, and `**kwargs` still takes it
     parameter_count     a named parameter is gone (outside Python, where a name binds no caller: there are fewer)
     required_parameter  a new one must be given, or an old one no longer may be left out. Not in JavaScript, where a
@@ -987,12 +988,15 @@ def proven_change(before, after, file):
     A `*args` or `**kwargs` (`...rest`, Go's `...T`) that is gone proves nothing, since named parameters may have taken
     its place; nor does an order that moved, a type in other words, a new destructured parameter, or a default that is
     a name."""
+    doubts = {before.get("doubt"), after.get("doubt")}
+    if doubts & {"decorated", "not-parsed"}:
+        return None
     language = _runner()._file_language(file)
     python, quotes = language == "python", _quotes(file)
     told = [_squash(_python_type(side.get("return_type")) if python else side.get("return_type"), quotes)
             for side in (before, after)]
     if language in ("python", "rust") and bool(before.get("async")) != bool(after.get("async")) \
-            and not before.get("async_in_doubt") and not after.get("async_in_doubt") \
+            and "generator" not in doubts \
             and told[0] and told[0] == told[1] and not _AWAITED_RE.search(told[0]):
         return "signature"
     sides = [_marked(_typed_params(side.get("params"))) for side in (before, after)]

@@ -622,6 +622,8 @@ def _readings(diff: dict, count: int) -> str:
 
 # Why a signature that differs is not graded, by the diff's `why`; a commit that was not read is said once for all.
 NOT_GRADED = {"nothing-proven": "a caller may not notice",
+              "decorated": "decorated: what a caller passes may differ",
+              "not-parsed": "Python's parser reads no function there, so it may be decorated",
               "map-otherwise": "the map does not say what its own commit declares",
               "no-one-declaration": "not one plain function declaration"}
 

@@ -11,7 +11,7 @@ Each line below is one rule of `skf-severity-classify.py`, which grades a findin
 - Changed class inheritance or interface contracts
 - **Impact:** Skill instructions will produce incorrect code if followed
 
-An audit grades a changed function signature, here and below, only when the function's declarations at the map's commit and today prove that a caller must notice it. Any other difference, a parameter or return type in other words included, is listed in the **Signatures that differ, not graded** note and moves no score.
+An audit grades a changed function signature, here and below, only when the function's declarations at the map's commit and today prove that a caller must notice it. A Python function that is decorated at either commit proves nothing, since its decorator may give a parameter itself or take others. Any other difference, a parameter or return type in other words included, is listed in the **Signatures that differ, not graded** note and moves no score.
 
 ### HIGH: Significant Drift
 - New public API exports not documented in skill (>3 new exports)

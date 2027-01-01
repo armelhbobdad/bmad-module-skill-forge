@@ -252,6 +252,10 @@ Change detection:
     commit-not-read     the source at the map's commit could not be read
     no-one-declaration  it is not one plain function declaration, now or then
     map-otherwise       the map does not say what its own commit declares
+    decorated           a Python function with a decorator, now or then, which
+                        may give a parameter itself or take others
+    not-parsed          Python's parser reads no function there, now or then,
+                        so it may be decorated
     nothing-proven      a caller may not notice the change
   With no such lists, as in update-skill, the parts are compared as above.
 
@@ -1171,7 +1175,9 @@ def _signature_rows(held: dict, shown: dict, then: dict | None, now: dict | None
         if category is not None:
             return category, [(*row, None) for row in rows]
         unchanged = all(was[part] == is_now[part] for part in ("params", "return_type", "async"))
-        why = "map-otherwise" if unchanged else "nothing-proven"
+        doubts = {was.get("doubt"), is_now.get("doubt")}
+        why = "map-otherwise" if unchanged else next(
+            (doubt for doubt in ("decorated", "not-parsed") if doubt in doubts), "nothing-proven")
     return None, [(*row, why) for row in rows]
 
 
