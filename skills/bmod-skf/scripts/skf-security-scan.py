@@ -119,9 +119,9 @@ has [redacted] in place of
   @ before a blank, a port with an @ behind it too. A reference stays.
 A value in any other place is shown as it stands. A key's known prefix (the
 AWS or GitHub one) is no secret and stays, but for a header or an address.
-Private key material is never shown, and a line is withheld when an invisible
-character splits a secret on it, or stands on it between the BEGIN and END
-markers of a private key block.
+Private key material is never shown. A line is withheld when an invisible
+character splits a secret on it, and whenever it stands between the BEGIN and
+END markers of a private key block, when END stands within 100 lines.
 
 Output (stdout, one JSON object with every key in RESULT_KEYS; `parse`
 reads a saved result that has only the REQUIRED_KEYS, as 14.0 wrote it):
@@ -1218,6 +1218,7 @@ class Scan:
         self.not_read = 0
         self.notices: list[dict] = []
         self.unread: list[tuple[str, str]] = []  # (file, reason) of every file counted but not read whole
+        self.in_a_key: set[int] = set()  # the lines behind a BEGIN marker up to its END marker, in the file read now
 
     def check_time(self) -> None:
         if self.clock() > self.deadline:
@@ -1225,12 +1226,14 @@ class Scan:
 
     def add(self, rule: str, severity: str, rel: str, line: int | None, shown, detail: str,
             in_code: bool = False) -> None:
-        """Record a finding; `shown`, the excerpt or a callable giving it, is built only for a listed one."""
+        """Record a finding; `shown`, the excerpt or a callable giving it, is built only for a listed one, and for none
+        on a line of a private key block."""
         self.total += 1
         self.counts[severity] += 1
         if len(self.findings) >= MAX_FINDINGS:
             return
-        self.findings.append(_finding(rule, severity, rel, line, shown, detail, in_code))
+        self.findings.append(_finding(rule, severity, rel, line, IN_A_KEY if line in self.in_a_key else shown, detail,
+                                      in_code))
 
     def unscanned(self, rel: str, why: str) -> None:
         self.add("package.unscanned_file", "review", rel, None, "", why)
@@ -1356,7 +1359,7 @@ class Scan:
         is_script = suffix in SCRIPT_EXT or (bool(lines) and lines[0].startswith("#!"))
         fenced = _fences(lines) if is_markdown else [False] * len(lines)
         key_lines: set[int] = set()
-        block = range(0)
+        self.in_a_key.clear()
         for index, line in enumerate(lines):
             if index % DEADLINE_EVERY_LINES == 0:
                 self.check_time()
@@ -1366,9 +1369,8 @@ class Scan:
                 continue  # key material: no rule reads it and no excerpt shows it
             hit = check_unicode(line, in_code, is_script, index == 0)
             if hit:
-                self.add("unicode.invisible", hit[0], rel, line_no,
-                         IN_A_KEY if index in block else lambda: excerpt(line, hit[2]), hit[1], in_code)
-            key_lines, block = self.check_secrets(rel, lines, index, in_code) or (key_lines, block)
+                self.add("unicode.invisible", hit[0], rel, line_no, lambda: excerpt(line, hit[2]), hit[1], in_code)
+            key_lines = self.check_secrets(rel, lines, index, in_code) or key_lines
             norm = normalize(line)
             for rule, severity, patterns, cues in (("exec.curl_pipe_shell", "review", CURL_PIPE, CURL_CUES),
                                                    ("exec.base64_exec", "high", B64_EXEC, B64_CUES)):
@@ -1402,11 +1404,10 @@ class Scan:
         if suffix in COMMENT_EXT:
             self.scan_comments(rel, text, fenced)
 
-    def check_secrets(self, rel: str, lines: list[str], index: int, in_code: bool) -> tuple[set[int], range] | None:
-        """Report the secrets of a line. When a private key block starts on it, return the lines of key material behind
-        it, which no rule reads, and every line up to its END marker, if it has one: written in code, a short last line
-        reads as no key line."""
-        line, follow = lines[index], None
+    def check_secrets(self, rel: str, lines: list[str], index: int, in_code: bool) -> set[int]:
+        """Report the secrets of a line, and return the lines of key material that follow it: no rule reads them. Any
+        other line up to the END marker is read and not shown: in code, a short last line reads as no key line."""
+        line, key_lines = lines[index], set()
         spans = _secret_spans(line)
         kinds = list(dict.fromkeys(kind for _s, _e, kind, _sev in spans))
         severity = "high" if any(sev == "high" for *_rest, sev in spans) else "review"
@@ -1416,24 +1417,24 @@ class Scan:
             body += 1
         if body > index + 1 and body < len(lines) and not lines[body].strip():
             body += 1
-        if m and (PEM_BODY.search(line[m.end():]) or any(
-                PEM_BODY.search(x) for x in lines[index + 1:index + 4] + lines[body:body + 3])):
+        if m and any(PEM_BODY.search(_strip_hidden(x))
+                     for x in [line[m.end():], *lines[index + 1:index + 4], *lines[body:body + 3]]):
             kinds.append("private_key_block")
             severity = "high"
             if not PEM_END.search(line, m.end()):  # a key on one line hides no line after it
                 last = min(len(lines), index + 1 + PEM_MAX_LINES)
                 until = next((n + 1 for n in range(index + 1, last) if PEM_END.search(lines[n])), None)
-                block = range(index + 1, until or 0)
+                self.in_a_key.update(range(index + 2, (until or 0) + 1))  # counted from 1
                 if until is None:  # no END: the key goes as far as its long lines of base64 do, and, with no headers,
                     short = int(body == index + 1)  # one short line
                     until = next((n for n in range(body, last) if not PEM_LINE.fullmatch(lines[n].strip())
                                   or not any(PEM_BODY.fullmatch(x.strip()) for x in lines[n - short:n + 1])), last)
-                follow = {n for n in range(index + 1, until) if _is_key_line(lines[n])}, block
+                key_lines = {n for n in range(index + 1, until) if _is_key_line(lines[n])}
         if _is_split(line):
             kinds, severity = [*kinds, "a token split by invisible characters"], "high"
         if kinds:
             self.add("secret.patterns", severity, rel, index + 1, lambda: excerpt(line), ", ".join(kinds), in_code)
-        return follow
+        return key_lines
 
     def scan_comments(self, rel: str, text: str, fenced: list[bool]) -> None:
         starts = [0] + [m.end() for m in LINE_BREAK.finditer(text)]
