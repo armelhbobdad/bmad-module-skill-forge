@@ -2057,6 +2057,8 @@ def test_brief_skill_documents_package_targets_and_headless_scope_defaults():
     [none] = [line for line in lookup.splitlines() if line.startswith("- **`fallthrough`**")]
     assert ('When `registry_outcomes` holds a `timeout` or an `error`, add: "{each such registry} could not be read, and may hold '
             'it: you can also try again later." Then re-display the §3.1 prompt.') in none
+    [several] = [line for line in lookup.splitlines() if line.startswith("- **`ambiguous`**")]
+    assert "the name may belong to more than one project, also when `also_found_in` is empty. Offer every candidate" in several
     args = _read(SRC / "skf-brief-skill" / "references" / "headless-args.md")
     assert "takes the scope type's headless default and names it in the envelope's `warnings`" in args
     target = _paragraph(_section("Brief Skill (BS)"), "**Target:**")
