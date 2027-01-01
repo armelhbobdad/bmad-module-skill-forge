@@ -5912,6 +5912,13 @@ class TestAPackageThatImportsItselfByName:
         assert out["warnings"][1:] == [f"{file} line {line}: `{text}` {_QUICK_UNREAD}" for file, line, text in named]
         assert out["reexport_files"] == [f"{folder}/{f}" for f in ("main.py", "read.py", "sub/__init__.py")]
 
+    @pytest.mark.parametrize("folder", ["pkg", "goo/pkg"])
+    def test_a_star_import_of_another_library_is_not_named(self, tmp_path, capsys, folder) -> None:
+        """Nor in a module that imports nothing of its own package by name, where no import tells the package's."""
+        out = self._follow(tmp_path, capsys, folder, {
+            f"{folder}/__init__.py": "from .m import *\n", f"{folder}/m.py": "from os import *\n\n\ndef load():\n    pass\n"})[1]
+        assert ([e["name"] for e in out["exports"]], self._unlisted(out)) == (["load"], [])
+
     @pytest.mark.parametrize("beside, named", [
         ("from lib.llms.openai.utils import helper", False), ("from lib.llms.openai.utils import *", False),
         # no sign that the package goes by a longer name
