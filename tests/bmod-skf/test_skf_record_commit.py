@@ -487,7 +487,7 @@ class TestKept:
         world = World(tmp_path, ("lib/*.py",))
         (world.project / "real.py").write_text(CODE, encoding="utf-8")
         try:
-            (world.source / "link.py").symlink_to("../real.py")
+            (world.source / "link.py").symlink_to(Path("..") / "real.py")  # Windows follows no link written with "/"
         except OSError:
             pytest.skip("no links here")
         pin = world.commit()
