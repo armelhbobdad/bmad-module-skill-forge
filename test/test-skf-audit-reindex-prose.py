@@ -602,7 +602,7 @@ def test_a_public_api_build_marks_the_surface_and_warns_once_without_one() -> No
                   "run, one with errors, or an entry point item the runner could not trace that hides which "
                   "names a module passes on, such as a star import; one that names one name blocks nothing)",
                   'warn "**Public surface not applied:** {problem}; step 3 reports every export the provenance '
-                  'map does not hold as added."',
+                  'map does not hold as added, unless the source read is the commit the skill was built from."',
                   "record `public_surface_not_applied: {problem}` for the envelope, once: write the text to "
                   "`{run_dir}/warning.txt` with a file write (the problem can hold quotes)",
                   'run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning '
@@ -631,7 +631,10 @@ def test_a_public_api_build_marks_the_surface_and_warns_once_without_one() -> No
         assert token in doc, token
     schema = json.loads((SRC / "bmod-skf" / "scripts" / "schemas" / "skf-audit-result-envelope.v1.json")
                         .read_text(encoding="utf-8"))
-    assert "public_surface_not_applied (with the rule's problem)" in schema["properties"]["warnings"]["description"]
+    said = schema["properties"]["warnings"]["description"]
+    assert "public_surface_not_applied (with the rule's problem)" in said
+    assert ("reported every export the provenance map does not hold as added unless the source read was the commit the "
+            "skill was built from, ") in said
 
 
 def test_a_baseline_gap_is_read_with_the_kind_its_declaration_has() -> None:
@@ -647,10 +650,11 @@ def test_a_baseline_gap_is_read_with_the_kind_its_declaration_has() -> None:
     assert ("Item 3 reads the gaps once: when `complete` is true and `extraction_gaps` still lists a name after "
             "that read (one the reader could not place), go on to §4 without reading again, with one warning for "
             "each. For a gap whose `entry` is null, a provenance map entry: \"**Extraction gap:** {name} "
-            "({file}:{line}) was not found by eye; step 3 reports it as removed.\"") in build
+            "({file}:{line}) was not found by eye; step 3 {reports it as removed, or, when the gap has `at_map_commit`: "
+            "lists it as read differently from the map}.\"") in build
     # an entry point's gap can have no file, and the map need not hold its name: it is no removal then
     assert ("For a gap with an `entry`: \"**Extraction gap:** {entry} exports {name}, which neither a recipe nor the "
-            "read by eye found{ in {file}, when the gap names one}; step 3 reports it as removed only when the "
+            "read by eye found{ in {file}, when the gap names one}; step 3 {the same choice} only when the "
             "provenance map holds it, and otherwise this audit does not cover it.\"") in build
     leaves = _flow(_slice(text, "**3. What the runner leaves.**", SNAPSHOT_WRITE))
     assert ("a gap whose `entry` is null is a provenance map entry the runner leaves out (a Python or Rust "
@@ -658,8 +662,14 @@ def test_a_baseline_gap_is_read_with_the_kind_its_declaration_has() -> None:
             "`App.update` included") in leaves
     # an entry no rule can check has no line: the read settles it, and the last build's warnings name it
     assert "- **`to_read`, `extraction_gaps` or `unchecked` is not empty**" in build
-    assert ("An `unchecked` entry that read did not find is gone: step 3 reports it as removed, and the `warnings` of "
-            "the last build name it.") in build
+    assert ("Step 3 makes the same choice for an `unchecked` entry that read did not find, and the `warnings` of the "
+            "last build name it.") in build
+    # at the commit the skill was built from nothing can have been removed, and the helper marks it so
+    assert ("The helper sets `at_map_commit` when the source read is the commit the skill was built from, where nothing "
+            "can have been removed.") in build
+    assert "what step 3 may not find though no rule could check it, and what the runner warned of." in build
+    assert ("which step 3 reports as removed, or, at the commit the skill was built from, as read differently)"
+            ) in _flow(text)
     assert "without a warning" not in build
     assert ("each name in `unchecked`, in its `file`: a provenance map entry no rule could check, so it has no line. "
             "Record it as a gap whose `entry` is null, at the line that declares it, only when the file still declares "
@@ -705,7 +715,42 @@ def test_the_diff_step_looks_for_the_entries_that_name_no_file_and_records_them(
     tables = _slice(text, "When `summary.no_source_file` is above 0", "When §4b skipped its check")
     assert "write `map_entries_without_source_file: {their names, comma-separated}` to `{run_dir}/warning.txt` with a " \
         "file write" in tables
-    assert '--warning "$(cat "{run_dir}/warning.txt")"' in tables and '--warning "map_entries' not in text
+    assert '--warning "$(cat "{run_dir}/warning.txt")"' in tables and '--warning "map_entries_without' not in text
+
+
+def test_a_clean_audit_says_how_many_entries_it_could_not_confirm() -> None:
+    """At the skill's own commit no row is drift, so the score can be CLEAN with entries the audit read otherwise: the
+    step warns with their count, the report's CLEAN sentence points at the note, and the docs and schema say it."""
+    step = _flow(_slice(_read(STRUCTURAL_DIFF), "When `summary.read_differently` is above 0", "When `summary.no_source_file`"))
+    assert "The score leaves them out, so display the note and record that number as `{count}` for the envelope" in step
+    assert ('run `uv run {emitEnvelopeHelper} record --run-dir "{run_dir}" --warning "map_entries_not_confirmed: '
+            '{count}"`') in step
+    report = _read(AUDIT / "references" / "report.md")
+    assert ("(`{audit_commit_short}`){, but for the exports the **Read differently from the map** note of the Structural "
+            "Drift section names, when it has that note}{;") in report
+    schema = json.loads((SRC / "bmod-skf" / "scripts" / "schemas" / "skf-audit-result-envelope.v1.json")
+                        .read_text(encoding="utf-8"))["properties"]["warnings"]["description"]
+    assert "map_entries_not_confirmed (with their count) when the source read is the commit the skill was built" in schema
+    docs = (SRC.parent / "docs" / "workflows.md").read_text(encoding="utf-8")
+    assert ("is listed in a **Read differently from the map** note, and the run warns `map_entries_not_confirmed` with "
+            "the count") in docs
+    assert ("checks the file and line of such an entry in Python, TypeScript and JavaScript, but not those of a package "
+            "entry, nor any entry's kind. Neither is graded or counted in Total Drift Items. A file the commit does not "
+            "hold as it is, such as a generated one or a symbolic link, is compared as at any other commit, and so is "
+            "every file of a local folder or of a source with uncommitted changes.") in docs
+    assert "With `map_entries_not_confirmed`, the source did not change, but the audit could not confirm" in docs
+    assert "Without that proof an audit of any commit but the skill's own reports it as removed, also when" in docs
+
+
+def test_the_step_names_each_note_the_renderer_prints_from_a_set() -> None:
+    """One left out of the list would read as a stray line of the report, and the step counts them."""
+    renderer = _read(AUDIT / "scripts" / "render-drift-tables.py")
+    printed = set(re.findall(r"\\n\\n\*\*([A-Z][^*:]+):\*\*", _slice(renderer, "def render_structural", "\n\n\n")))
+    assert "Read differently from the map" in printed
+    step = _flow(_slice(_read(STRUCTURAL_DIFF), "It prints the section's tables", "A rollup changes no count"))
+    named = set(re.findall(r"\*\*([A-Z][^*:]+):\*\*", step))
+    assert named == printed - {"Signatures not compared"} and "five notes under the Summary" in step
+    assert len(named) == 5
 
 
 def test_the_comparison_line_binds_both_dates(tmp_path: Path) -> None:

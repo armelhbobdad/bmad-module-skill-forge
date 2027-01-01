@@ -488,6 +488,27 @@ def test_drift_measured_against_another_commit_is_said():
         assert {**plain, "message": ""} == {**warned, "message": ""}
 
 
+@pytest.mark.parametrize("warnings, said", [
+    (["map_entries_not_confirmed: 76"], " The audit could not confirm 76 exports of the provenance map."),
+    (["snapshot_warning: x", "map_entries_not_confirmed: 1"],
+     " The audit could not confirm 1 export of the provenance map."),
+    (["map_entries_not_confirmed: {count}"],
+     " The audit could not confirm some exports of the provenance map."),
+    (["map_entries_without_source_file: a"], ""), ([], ""), (None, ""),
+], ids=["count", "one", "no number", "another warning", "empty", "none"])
+def test_a_clean_skip_says_what_the_audit_could_not_confirm(tmp_path, warnings, said):
+    """CLEAN leaves those exports out, and a current skill's skip passes over the test that would check them. No
+    decision moves, and the upstream sentence still comes last."""
+    folders, asked = current_project(tmp_path), " The audit did not check whether upstream moved."
+    for given, reason in (({}, "CLEAN"), (folders, "current")):
+        for extra, last in (({"upstream_moved": False}, ""), ({"upstream_moved": None}, asked)):
+            plain, warned = (decide("AS", as_envelope("CLEAN", **extra, **more), next_code="US", **given)
+                             for more in ({}, {"warnings": warnings}))
+            assert plain["reason"] == reason and plain["message"].endswith(last)
+            assert warned["message"] == plain["message"].removesuffix(last) + said + last
+            assert {**plain, "message": ""} == {**warned, "message": ""}
+
+
 def test_a_tier_file_written_at_the_verdicts_time_still_counts_as_unchanged(tmp_path):
     folders = current_project(tmp_path, tier_at=TESTED)
     assert decide("AS", as_envelope("CLEAN"), next_code="US", **folders)["skip"] == "US TS EX"

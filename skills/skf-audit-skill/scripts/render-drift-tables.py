@@ -33,7 +33,9 @@ structural DIFF [--file-drift FILE]
                                 Location | Confidence (one row per changed
                                 field; a line change reads `location`)
     ### Ambiguous Names (N)     Export | Removed At | Added At (only when
-                                ambiguous_names[] is non-empty)
+                                ambiguous_names[] is non-empty; In the Map
+                                and In the Source for an audit of the map's
+                                own commit, where nothing was removed)
     ### Summary                 Added, Removed, Moved, Changed and
                                 **Total Drift Items**, their sum
     **Signatures not compared:** (only when summary.signature_unverified
@@ -43,6 +45,16 @@ structural DIFF [--file-drift FILE]
                                 diff left out of Added Exports, which are
                                 not drift; the first ten of not_public[]
                                 as `name` (`file`), then `and N more`)
+    **Not recorded by the skill:** (only when summary.not_recorded is
+                                above 0: the exports the source had
+                                already at the map's commit, which are not
+                                drift, named the same way)
+    **Read differently from the map:** (only when
+                                summary.read_differently is above 0: the
+                                exports whose rows this audit's reading of
+                                the map's own commit gave, which are not
+                                drift; how many of them Test Skill checks,
+                                and the first ten with what differs)
     **Provenance map entries to fix:** (only when no_source_file[] is
                                 non-empty, or a removed[] entry has
                                 found_in or unseen_in: the entries that
@@ -255,6 +267,10 @@ ROLLUP_MIN = 10
 REP_COUNT = 3
 # The exports a note under the Summary names, as update-skill's not_public warning does.
 NAMED_IN_NOTE = 10
+# What Test Skill looks for a declaration in, and the entries that have none: skf-verify-provenance-completeness.py's
+# PYTHON_EXTENSIONS and TSJS_EXTENSIONS, and its NO_DEFINITION_EXPORT_TYPES.
+DEFINITION_SUFFIXES = (".py", ".pyi", ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")
+NO_DEFINITION_TYPES = ("module", "package")
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
 NONE = "(none)"
 NA = "n/a"
@@ -548,6 +564,54 @@ def _count(summary: dict, key: str) -> int:
 # --------------------------------------------------------------------------
 
 
+def _first_ones(diff: dict, key: str, count: int) -> str:
+    """`: name (file), ... and N more` for a note's exports, "" when the diff lists none."""
+    named = [f"{export_cell(r)} ({where(r.get('file'))})" for r in _records(diff, key)[:NAMED_IN_NOTE]]
+    more = f" and {count - len(named)} more" if named and count > len(named) else ""
+    return f": {', '.join(named)}{more}" if named else ""
+
+
+def _checked_by_test_skill(diff: dict, count: int) -> str:
+    """Of how many exports of `read_differently[]` Test Skill checks what differs: the file and line it records, in the
+    languages it finds a declaration in, of an export that has one."""
+    found = {(r.get("source_library"), r.get("name"), r.get("current_file") or r.get("file"))
+             for r in _records(diff, "read_differently")
+             if (r.get("read_as") in ("removed", "moved") or r.get("field") == "line")
+             and r.get("type") not in NO_DEFINITION_TYPES
+             and str(r.get("previous_file") or r.get("file") or "").lower().endswith(DEFINITION_SUFFIXES)}
+    if not found:
+        return ""
+    if len(found) == count:
+        return f" Test Skill checks the recorded file and line of {'it' if count == 1 else 'each'}."
+    return (f" Test Skill checks the recorded file and line of {len(found)} of them, but not of a package's entry or of "
+            "one in another language, nor any other difference.")
+
+
+def _readings(diff: dict, count: int) -> str:
+    """The first exports of `read_differently[]`, each with where the map has it and what the two readings say."""
+    exports: dict[tuple, list[dict]] = {}
+    for r in _records(diff, "read_differently"):
+        file = r.get("current_file") if r.get("read_as") == "moved" else r.get("file")
+        exports.setdefault((r.get("source_library"), r.get("name"), file), []).append(r)
+    named = []
+    for (_, _, file), rows in list(exports.items())[:NAMED_IN_NOTE]:
+        at, says = where(file), []
+        for r in rows:
+            field, held, read = r.get("field"), r.get("baseline_value"), r.get("current_value")
+            if r.get("read_as") == "removed":
+                at, says = where(file, r.get("line")), ["not found"]
+            elif r.get("read_as") == "moved":
+                at = where(r.get("previous_file"), r.get("previous_line"))
+                says.append(f"found in {where(file, r.get('line'))}")
+            elif field in ("type", "line"):
+                says.append(f"{field} {code(held)} in the map, {code(read)} in the source")
+            else:
+                says.append({"params": "other parameters", "return_type": "another return type"}.get(
+                    field, "another signature"))
+        named.append(f"{export_cell(rows[0])} ({at}): {', '.join(says)}")
+    return "; ".join(named) + (f"; and {count - len(named)} more" if count > len(named) else "")
+
+
 def _shape(rec: dict):
     """An export's signature: its signature, else its params and return type."""
     if rec.get("signature"):
@@ -687,8 +751,9 @@ def render_structural(diff, file_drift=None, file_drift_skipped=None) -> str:
             sides = [", ".join(where(s.get("file"), s.get("line")) for s in a.get(side) or [] if isinstance(s, dict))
                      or NA for side in ("removed", "added")]
             rows.append([export_cell(a), *sides])
+        sides = ("In the Map", "In the Source") if "read_differently" in diff else ("Removed At", "Added At")
         parts.append(f"### Ambiguous Names ({_count(summary, 'ambiguous_names')})\n\n"
-                     + _table(("Export", "Removed At", "Added At"), rows))
+                     + _table(("Export", *sides), rows))
 
     counts = [(label, _count(summary, key)) for label, key in
               (("Added", "added"), ("Removed", "removed"), ("Moved", "moved"), ("Changed", "changed"))]
@@ -701,14 +766,29 @@ def render_structural(diff, file_drift=None, file_drift_skipped=None) -> str:
     not_public = _count(summary, "not_public")
     if not_public:
         one = not_public == 1
-        named = [f"{export_cell(r)} ({where(r.get('file'))})"
-                 for r in _records(diff, "not_public")[:NAMED_IN_NOTE]]
-        more = f" and {not_public - len(named)} more" if named and not_public > len(named) else ""
-        listed = f": {', '.join(named)}{more}" if named else ""
+        listed = _first_ones(diff, "not_public", not_public)
         block += (f"\n\n**Off the public surface:** {not_public} {'export' if one else 'exports'} the provenance "
                   f"map does not hold {'is' if one else 'are'} off this public-api skill's public surface "
                   f"(`not_public[]` in the saved diff), so {'it is' if one else 'they are'} not reported as added "
                   f"and {'is' if one else 'are'} excluded from Total Drift Items{listed}.")
+    not_recorded = _count(summary, "not_recorded")
+    if not_recorded:
+        one = not_recorded == 1
+        block += (f"\n\n**Not recorded by the skill:** {not_recorded} {'export' if one else 'exports'} the "
+                  f"provenance map does not hold {'was' if one else 'were'} in the source already at the commit the "
+                  f"skill was built from (`not_recorded[]` in the saved diff), so {'it is' if one else 'they are'} "
+                  f"not reported as added and {'is' if one else 'are'} excluded from Total Drift "
+                  f"Items{_first_ones(diff, 'not_recorded', not_recorded)}.")
+    differs = _count(summary, "read_differently")
+    if differs:
+        one = differs == 1
+        block += (f"\n\n**Read differently from the map:** {differs} {'export' if one else 'exports'} of the "
+                  f"provenance map {'does' if one else 'do'} not read as the map says (`read_differently[]` in the "
+                  "saved diff). The source is the commit the skill was built from, so this is no drift: "
+                  f"{'it is' if one else 'they are'} not reported as removed, moved or changed and "
+                  f"{'is' if one else 'are'} excluded from Total Drift Items. Either the map's entry is wrong or this "
+                  f"audit read the source in another way.{_checked_by_test_skill(diff, differs)} "
+                  f"{_readings(diff, differs)}.")
     unlocated = _records(diff, "no_source_file")
     kept = [r for r in _records(diff, "removed") if r.get("found_in") or r.get("unseen_in")]
     if unlocated or kept:
