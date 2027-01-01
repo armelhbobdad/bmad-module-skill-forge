@@ -3696,7 +3696,9 @@ def test_a_moved_export_across_files_names_its_old_file():
     for token in ("§6b moves each `MOVED_EXPORT`'s citations (in gap-driven mode, each record marked `moved`) by "
                   "script: never move a citation by hand",
                   "when the change manifest gives it an `old_file` (a move across files), to the file its `per_file` "
-                  "item names, keeping its prefix"):
+                  "item names, keeping its prefix",
+                  "**A file that only moved** (a MOVED `per_file` item with `same_content`): the same script takes every "
+                  "citation of its `old_path`, with a line or without one, to its `file_path`"):
         assert token in priority2, token
     assert "Update file:line citations in generated content" not in priority2
 
@@ -3829,7 +3831,9 @@ def test_merge_moves_citations_by_script(tmp_path, capsys):
     assert "never move a citation by hand" in _comment_before(_frontmatter(merge), "verifyProvenanceCompletenessHelper")
     six_b = _slice(merge, "### 6b. Write Merged Files to Disk", "### 7.")
     staged_step = _slice(six_b, "4. **Write and verify the merged SKILL.md in the staged package**", "5. **Publish it.**")
-    for token in ("When `counts.exports_moved` of `{run_dir}/change-manifest.json` is above 0",
+    for token in ("When `counts.exports_moved` or `counts.files_moved` of `{run_dir}/change-manifest.json` is above 0",
+                  "each citation of a file that only moved (its `per_file` item has `same_content`), with a line or "
+                  "without one, takes the file's new path and keeps its line",
                   'record --run-dir "{run_dir}" --warnings-file "{run_dir}/citation-moves.json"',
                   "re-read each file in its `files_written[]` into context and continue",
                   'HALT with status `halted-for-write-failure` before the version is published (halt procedure: '
@@ -3849,7 +3853,8 @@ def test_merge_moves_citations_by_script(tmp_path, capsys):
     verifier = _module(VERIFIER, "skf_verify_provenance_moves_prose")
     package = tmp_path / "skills" / "app" / "1.0.1.skf-tmp" / "app"
     (package / "references").mkdir(parents=True)
-    (package / "SKILL.md").write_bytes(b"# app\n\n`LIMIT` [AST:src/config.py:L6] and `DEFAULT` [AST:src/config.py:L7].\n")
+    (package / "SKILL.md").write_bytes(b"# app\n\n`LIMIT` [AST:src/config.py:L6] and `DEFAULT` [AST:src/config.py:L7].\n"
+                                       b"`App.run` [SRC:src/app.py:L4], see [SRC:src/app.py].\n")
     (package / "references" / "api.md").write_bytes(b"- `DEFAULT` [SRC:src/config.py:L7-8]\n")
     run_dir = tmp_path / "run"
     run_dir.mkdir()
@@ -3858,7 +3863,9 @@ def test_merge_moves_citations_by_script(tmp_path, capsys):
     prov = tmp_path / "forge" / "app" / "1.0.0" / "provenance-map.json"
     prov.parent.mkdir(parents=True)
     prov.write_bytes(json.dumps({"entries": entries}).encode("utf-8"))
-    (run_dir / "change-manifest.json").write_bytes(json.dumps({"counts": {"exports_moved": 2}, "per_file": [
+    (run_dir / "change-manifest.json").write_bytes(json.dumps({"counts": {"exports_moved": 2, "files_moved": 1}, "per_file": [
+        {"file_path": "src/core/app.py", "status": "MOVED", "old_path": "src/app.py", "same_content": True,
+         "exports_affected": []},
         {"file_path": "src/config.py", "status": "MODIFIED", "exports_affected": [
             {"name": "LIMIT", "change_type": "MOVED_EXPORT", "old_line": 6, "new_line": 7},
             {"name": "DEFAULT", "change_type": "MOVED_EXPORT", "old_line": 7, "new_line": 8}]}]}).encode("utf-8"))
@@ -3866,9 +3873,10 @@ def test_merge_moves_citations_by_script(tmp_path, capsys):
               "version_staging": str(package.parent), "skill_name": "app"}
     assert verifier.main(_argv(staged, "verifyProvenanceCompletenessHelper", values)) == 0
     out = json.loads((run_dir / "citation-moves.json").read_bytes())
-    assert out["warnings"] == [] and out["summary"]["citations_moved"] == 3
+    assert out["warnings"] == [] and out["summary"]["citations_moved"] == 5
     assert (package / "SKILL.md").read_bytes() == (
-        b"# app\n\n`LIMIT` [AST:src/config.py:L7] and `DEFAULT` [AST:src/config.py:L8].\n")
+        b"# app\n\n`LIMIT` [AST:src/config.py:L7] and `DEFAULT` [AST:src/config.py:L8].\n"
+        b"`App.run` [SRC:src/core/app.py:L4], see [SRC:src/core/app.py].\n")
     assert (package / "references" / "api.md").read_bytes() == b"- `DEFAULT` [SRC:src/config.py:L8-9]\n"
     assert json.loads(prov.read_bytes()) == {"entries": entries}
     # the repair: gap-records' output, the records marked `moved` that the map holds, checked against the inventory

@@ -1,0 +1,6 @@
+type: fixed
+scope: skf-update-skill
+summary: |
+  When a source file moved, `skf-update-skill` added the exports of it that the provenance map marks `internal: true` to `exports[]` in metadata.json, though `skf-create-skill` keeps them out on purpose. It no longer does, and the same goes for an internal export that is renamed. A name that is already in `exports[]` stays: when an earlier update added one, remove it yourself or create the skill again.
+
+prs: [1539]
