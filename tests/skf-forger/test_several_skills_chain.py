@@ -217,6 +217,26 @@ def test_a_name_the_user_typed_stays(chain, plan, skills, steps, halted):
     assert chain.plan()[2:] == steps
 
 
+def test_an_update_an_earlier_version_resumed_stays_on_its_skill(chain):
+    """A US between CS and TS hands one skill on, as before, and a name in an export that ran is history."""
+    chain.made(plan="AN[/repo] CS US TS EX")
+    chain.holds("US", target="aa", **EXPORT)
+    assert chain.reopen()["next"]["inputs"] == {"target": "aa"}
+    chain.made(plan="AN[/repo] CS TS EX QS[hono]")
+    chain.older(status="completed")
+    chain.holds("EX", target="aa", status="completed")
+    chain.envelope("QS", "")
+    assert [(step["code"], step["target"]) for step in chain.reopen()["run"]] == [("QS", "hono")]
+
+
+def test_an_offer_of_a_chain_on_one_skill_names_that_skill(chain):
+    """Also where the step it picks up at names another one."""
+    chain.start("US[aa] TS[bb] EX")
+    chain.ends("US", skf_update={"status": "success", "skill_name": "aa"})
+    chain.tested("bb", "FAIL")
+    assert (chain.resume()["skill_name"], chain.resume()["route"]) == ("aa", "US bb --from-test-report, then TS EX")
+
+
 @pytest.mark.parametrize("verdict", ["FAIL", "INCONCLUSIVE", "no-result", "cut-off"])
 def test_an_offer_names_the_skill_it_picks_up_at(chain, verdict):
     """WS shows the route in the row of that skill: the repair of `bb` stood in the row of `aa`."""
