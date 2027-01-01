@@ -59,7 +59,7 @@ class Chain(journal.Chain):
         """A skill on disk; returns the code that builds it again when it is a stack."""
         package = self.skills / name / "1.0.0" / name
         metadata = {"name": name, "version": "1.0.0", "skill_type": skill_type, "generated_by": by,
-                    "generation_date": "2026-03-01T09:00:00Z"}
+                    "generation_date": "2026-03-01T09:00:00Z", **({"mode": "compose"} if composed else {})}
         held = {"entries": [], **({"constituents": [{"skill_name": "hono"}]} if composed else {})}
         for path, value in ((package / "metadata.json", metadata),
                             (self.forge / name / "1.0.0" / "provenance-map.json", held)):
@@ -312,6 +312,20 @@ def test_a_failed_test_keeps_its_halt_and_names_the_rebuild(chain, invocation, t
     goes_on_at_ts(chain, chain.rebuilt())
 
 
+def test_a_failed_test_of_another_skill_repairs_that_skill(chain):
+    """The stack an earlier step built has nothing wrong: the repair is for the skill that was tested."""
+    chain.skill()
+    chain.skill("solo", skill_type="single", by="create-skill")
+    chain.start("SS TS[solo] EX")
+    chain.record("SS", skill_name=STACK)
+    chain.record("TS", verdict="FAIL", skill="solo")
+    done = chain.ended()
+    assert (done["repair"], done["route"]) == ("update-from-test-report", "US solo --from-test-report, then TS EX")
+    out = chain.reopened()
+    assert (out["next"]["code"], out["next"]["inputs"]) == ("US", {"target": "solo", "flags": ["--from-test-report"]})
+    assert chain.record("US", skill="solo", status="success")["next"]["inputs"] == {"target": "solo"}
+
+
 @pytest.mark.parametrize("gaps,repair", [([], "fix-by-hand"), (["a"], "rebuild-stack")], ids=["score", "blocking-gap"])
 @KINDS
 def test_only_an_offer_that_led_to_update_skill_changes_after_a_repair_loop(tmp_path, cli, clock, composed, gaps, repair):
@@ -358,8 +372,11 @@ def test_a_chain_that_starts_with_update_skill_still_starts_it(chain, by, compos
     ("AS[{}] TS EX", [("AS", "skipped", "rebuild-stack")]),
 ])
 def test_an_audit_with_no_baseline_asks_for_the_rebuild(chain, invocation, steps, by, composed):
-    """The same audit would halt the same way again: a stack gets its baseline when it is built."""
+    """The same audit would halt the same way again: a stack gets its baseline when it is built. For a composed one the
+    only such halt is a map that is gone, and its metadata.json then says how it was built."""
     run = chain.skill(composed=composed)
+    if composed:
+        (chain.forge / STACK / "1.0.0" / "provenance-map.json").unlink()
     chain.start(invocation.replace("{}", chain.given(by)))
     chain.record("AS", severity=None, status="error", halt_reason="no-baseline", exit_code=3, next_workflow=None)
     done = chain.ended()
@@ -369,6 +386,34 @@ def test_an_audit_with_no_baseline_asks_for_the_rebuild(chain, invocation, steps
     assert chain.states()[:len(steps)] == steps
     assert chain.data()["history"][0]["reason"] == "no-baseline"
     goes_on_at_ts(chain, reopened)
+
+
+@pytest.mark.parametrize("halt", [
+    {"severity": "CRITICAL"},
+    {"severity": None, "status": "error", "halt_reason": "no-baseline", "exit_code": 3, "next_workflow": None},
+], ids=["critical", "no-baseline"])
+@pytest.mark.parametrize("first,then", [("package", "name"), ("name", "package"), ("folder", "package"),
+                                        ("package", "active")])
+def test_one_stack_by_two_names_is_built_again_once(chain, halt, first, then):
+    """A path stands for its skill, so the US and the TS behind the audit are the stack's own, whatever they hold."""
+    run = chain.skill()
+    given = {"active": (chain.skills / STACK / "active").as_posix()}.get(then) or chain.given(then)
+    chain.start(f"AS[{chain.given(first)}] US[{given}] TS[{given}] EX")
+    chain.record("AS", **halt)
+    review = "review the drift report, then " if halt["severity"] else ""
+    assert chain.ended()["route"] == f"{review}run {run}, {INPUTS}, then TS EX"
+    goes_on_at_ts(chain, chain.rebuilt())
+
+
+def test_a_later_bracket_of_another_skill_keeps_it(chain):
+    """Only the brackets that hold the stack take its name once it was built again."""
+    chain.skill()
+    chain.skill("hono", skill_type="single", by="create-skill")
+    chain.start(f"AS[{STACK}] US[{STACK}] TS[{STACK}] TS[hono] EX[{chain.given('folder', 'hono')}]")
+    chain.record("AS")
+    chain.ended()
+    chain.rebuilt()
+    assert [step["target"] for step in chain.data()["steps"][2:]] == [STACK, "hono", chain.given("folder", "hono")]
 
 
 def test_an_audit_with_no_baseline_and_nothing_behind_it_is_over(chain):
@@ -597,6 +642,27 @@ def test_a_check_that_cannot_load_loses_no_step(chain, tmp_path, monkeypatch, te
     assert chain.record("US")["recorded"]["reason"] == BLOCKED
     assert chain.ended()["route"] == "resume at US: US TS EX"
     assert chain.reopened()["next"]["code"] == "US"
+
+
+@pytest.mark.parametrize("code,name,text", [
+    ("SF", "pipeline-gate.py", ""), ("SF", "forge-status.py", ""), ("SF", "forge-status.py", "nothing_here\n"),
+    ("TS", "forge-status.py", ""), ("TS", "forge-status.py", "nothing_here\n")])
+@pytest.mark.parametrize("skill_type", ["stack", "single"])
+def test_a_script_that_loads_but_is_not_whole_loses_no_step(chain, tmp_path, monkeypatch, skill_type, code, name, text):
+    """An update of Skill Forge that was cut off can leave such a file. (TS runs the gate itself, so a gate like that
+    records nothing, as before.)"""
+    chain.skill(skill_type=skill_type)
+    scripts = tmp_path / "scripts"
+    shutil.copytree(mod.GATE.parent, scripts, ignore=shutil.ignore_patterns("__pycache__"))
+    (scripts / name).write_text(text, encoding="utf-8")
+    chain.start(f"SF US[{STACK}] TS EX" if code == "SF" else f"TS[{STACK}] EX")
+    monkeypatch.setattr(mod, "GATE", scripts / "pipeline-gate.py")
+    if code == "SF":
+        out = chain.record("SF", skf_setup={"status": "success"})
+        assert (out["recorded"]["status"], out["next"]["code"]) == ("completed", "US")
+    else:
+        out = chain.record("TS", verdict="FAIL")
+        assert (out["recorded"]["status"], out["recorded"]["reason"], out["next"]) == ("halted", "FAIL", None)
 
 
 def test_a_look_up_that_fails_loses_no_step(chain, monkeypatch):
