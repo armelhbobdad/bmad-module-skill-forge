@@ -1744,10 +1744,13 @@ def test_a_hostile_line_of_keys_scans_in_linear_time(tmp_path, cpu_growth, unit)
                       package("long", 40_000)) < 24
 
 
-def test_a_hostile_line_of_two_parts_scans_in_linear_time(tmp_path, cpu_growth):
+@pytest.mark.parametrize("signs,word", [("-", " bearer"), ("</b>", "token="), ("\\", "Basic ")],
+                         ids=["dashes", "closing-tags", "backslashes"])
+def test_a_hostile_line_of_two_parts_scans_in_linear_time(tmp_path, cpu_growth, signs, word):
     """A line of one unit missed it: the signs behind Authorization were read again for each scheme word after them."""
     def package(name: str, length: int) -> Path:
-        line = "Authorization" + "-" * (length // 2) + ":" + " bearer" * (length // 14)
+        half = length // 2
+        line = "Authorization" + signs * (half // len(signs)) + ":" + word * (half // len(word))
         return _package(tmp_path / name, {"a.md": line + "\n"})
 
     assert cpu_growth(lambda pkg: mod.run_scan(pkg, timeout=600), package("short", 15_000),
