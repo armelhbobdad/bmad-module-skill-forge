@@ -381,8 +381,8 @@ def test_exports_found_through_a_listed_default_have_a_note_of_their_own(tmp_pat
     assert ("was in the source already at the commit the skill was built from (`not_recorded[]` in the saved diff), so it is "
             "not reported as added and is excluded from Total Drift Items: `old` (`pkg/a.js`).") in out
     assert ("**Not recorded by the skill:** 2 exports the provenance map does not hold were found through the default export "
-            "a JavaScript file names in an export list, which earlier versions of Skill Forge did not read "
-            "(`not_recorded[]` in the saved diff), so they are not reported as added and are excluded from Total Drift "
+            "a JavaScript file names in an export list, which is new in the source or was not read by the Skill Forge "
+            "version that built the skill (`not_recorded[]` in the saved diff), so they are not reported as added and are excluded from Total Drift "
             "Items: `default` (`pkg/c.js`), `make` (`pkg/c.js`).") in out
     assert out.count("**Not recorded by the skill:**") == 2 and "| **Total Drift Items** | 0 |" in out
     out = render.render_structural(_diff(tmp_path, [_entry("keep", "pkg/a.js", 1)], [exports[0], exports[2]]))

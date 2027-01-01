@@ -5785,6 +5785,7 @@ _TYPED = {"package.json": json.dumps({"name": "lib", "exports": {
 _BUTTONS = {f"src/components/{n}/{f}": text for n in ("Button", "Card", "Menu") for f, text in {
     "index.js": f"export {{ default }} from './{n}.js';\n",
     f"{n}.js": f"export default function {n}() {{}}\nexport function use{n}() {{}}\nexport function {n.lower()}Style() {{}}\n"}.items()}
+_TWO_POINTS = json.dumps({"name": "lib", "exports": {".": "./index.js", "./b": "./b.js"}})
 _TREES = {
     "core-with-helpers": {**_LIB, "index.js": _PASSES_CORE, "src/core.js": _CORE},
     "imported": {**_LIB, "index.js": "import slug from './lib/slug.js';\nexport { slug as default };\nexport { parse } from './lib/slug.js';\n",
@@ -5815,6 +5816,31 @@ _TREES = {
     "commonjs-names": {"package.json": json.dumps({"name": "lib", "exports": _BOTH}), "index.mjs": _ES_DEFAULT, "index.cjs": _CJS_ONE},
     "a-commonjs-file-with-none": {"package.json": json.dumps({"name": "lib", "exports": _BOTH}), "index.mjs": _ES_DEFAULT,
                                   "index.cjs": "require('./side');\n"},
+    "a-name-with-no-record": {"package.json": json.dumps({"name": "lib", "exports": _BOTH}), "index.cjs": _CJS_ONE,
+                              "index.mjs": _ES_DEFAULT + "export const { x } = make({});\n"},
+    "passed-on-beside-it": {**_LIB, "index.js": _PASSES_CORE + "export { default as entries } from './b.js';\n", "b.js": _PASSES_CORE,
+                            "src/core.js": _CORE},
+    "a-default-elsewhere": {"package.json": _TWO_POINTS, "index.js": "export default function a() {}\n", "b.js": _PASSES_CORE,
+                            "src/core.js": _CORE},
+    "two-list-one": {"package.json": _TWO_POINTS, "index.js": "export { default } from './x.js';\nexport const z = 1;\n",
+                     "x.js": "export default function x() {}\n", "b.js": "export { default } from './y.js';\n",
+                     "y.js": "export default function y() {}\n"},
+    "a-file-with-a-list-of-its-own": {**_LIB, "index.js": "export { make as default } from './x.js';\n",
+                                      "x.js": "export const make = 1;\nconst other = 2;\nexport { other as default };\n"},
+    "a-namesake-in-another-file": {**_LIB, "index.js": _PASSES_CORE + "export const z = 1;\n", "src/core.js": _CORE,
+                                   "src/a.js": "export function make() {}\n"},
+    "a-whole-module-through-a-file": {**_LIB, "index.js": "export { default } from './ns.js';\nexport const z = 1;\n",
+                                      "ns.js": "import * as all from './src/all.js';\nexport { all as default };\n",
+                                      "src/all.js": "export const a = 1, b = 2;\n"},
+    "a-whole-module-s-default": {**_LIB, "index.js": "export { default } from './ns.js';\nexport const z = 1;\n",
+                                 "ns.js": "import * as all from './src/all.js';\nexport default all;\n", "src/all.js": "export const a = 1;\n"},
+    "a-whole-module-then-one-name": {"package.json": _TWO_POINTS.replace("b", "x"), "x.js": "export { default } from './y.js';\n",
+                                     "index.js": "import * as all from './src/all.js';\nexport { all as default };\nexport const z = 1;\n",
+                                     "src/all.js": "export const a = 1;\n", "y.js": "export default function y() {}\n"},
+    "comments-in-the-list": {**_LIB, "q.js": "export default function q() {}\n", "index.js": (
+        "import q from './q.js';\nexport const z = 1;\nexport { q /* the\n default */ as // it is\n default };\n")},
+    "a-quoted-name": {**_LIB, "index.js": "export { 'a//b' as default } from './q.js';\nexport const z = 1;\n",
+                      "q.js": "const q = 1;\nexport { q as 'a//b' };\n"},
 }
 
 
@@ -5848,10 +5874,19 @@ _RUNS = [
     ("beside-other-names", ("--tier-a-include", "src/core.js"), _MADE, 4),
     ("beside-other-names", ("--tier-a-include", "src/a.js"), None, 1),
     ("beside-other-names", ("--tier-a-include", "src/a.js", "--tier-a-include", "src/core.js"), _MADE, 2),
-    ("a-whole-module", (), ("index.js", "src/all.js", None, None), 3),
-    ("a-whole-module", ("--exclude", "src/deep.js"), ("index.js", "src/all.js", None, None), 2),
-    ("a-whole-module", ("--exclude", "src/all.js"), None, 1),
-    ("a-whole-module", ("--tier-a-include", "index.js"), None, 1),
+    # a whole module is many names, so it is no default of one
+    ("a-whole-module", (), None, 1),
+    ("a-whole-module", ("--tier-a-include", "src/deep.js"), None, 1),
+    ("a-whole-module-through-a-file", (), None, 1),
+    ("a-whole-module-s-default", (), None, 1),
+    ("a-whole-module-then-one-name", (), ("x.js", "y.js", 1, "y"), 2),
+    ("comments-in-the-list", (), ("index.js", "q.js", 1, "q"), 2),
+    ("comments-in-the-list", ("--exclude", "q.js"), None, 1),
+    ("a-quoted-name", (), ("index.js", "q.js", 2, "q"), 2),
+    # a component library's recipes leave out what else the default's file exports
+    ("core-with-helpers", ("--recipe-set", "component-library"), None, 0),
+    ("core-with-helpers", ("--scope-type", "component-library"), None, 0),
+    ("core-with-helpers", ("--scope-type", "component-library", "--recipe-set", "standard"), None, 3),
     ("a-typescript-list", (), ("index.js", "f0.ts", 2, "d0"), 2),
     ("a-typescript-list", ("--exclude", "f0.ts"), None, 1),
     ("two-packages", (), ("packages/a/index.js", "packages/a/index.js", 2, "create"), 3),
@@ -5864,6 +5899,13 @@ _RUNS = [
     ("commonjs-names", ("--commonjs",), None, 2),
     ("a-commonjs-file-with-none", (), ("index.mjs", "index.mjs", 2, "make"), 1),
     ("a-commonjs-file-with-none", ("--commonjs",), ("index.mjs", "index.mjs", 2, "make"), 1),
+    ("a-name-with-no-record", (), ("index.mjs", "index.mjs", 2, "make"), 2),
+    ("passed-on-beside-it", (), _MADE, 2),
+    ("a-default-elsewhere", (), None, 1),
+    ("two-list-one", ("--exclude", "x.js"), ("b.js", "y.js", 1, "y"), 2),
+    ("two-list-one", ("--tier-a-include", "y.js"), ("b.js", "y.js", 1, "y"), 2),
+    ("a-file-with-a-list-of-its-own", (), ("index.js", "x.js", 1, "make"), 1),
+    ("a-namesake-in-another-file", (), _MADE, 2),
 ]
 
 
@@ -5923,11 +5965,27 @@ class TestADefaultInAnExportList:
         assert [x for x in come if x.startswith("export ")] == (
             [x for x in come if "export_name=default" in x and "ast_recipe=skf-listed-default" in x])
         assert len([x for x in come if x.startswith("public ")]) == 1
+        assert out["entry_points"]["by_language"]["javascript"] == out["entry_points"]["status"] == "barrel"
+        place = [(e["source_file"], e["source_line"], e["export_name"]) for e in out["exports"]]
+        assert place == sorted(place) and len(now) == len(set(now))
+        assert {at[:2] for at in place if at[2] == "default"} <= {(r["file"], r["line"]) for r in rows} | {
+            at[:2] for at in place if f"export export_name=default source_file={at[0]} source_line={at[1]} " in "\n".join(before)}
         assert all("listed_default=True" in x for x in come if x.startswith(("extraction_gaps ", "outside_scope ")))
         # what the default stands for is no longer internal, and with no other name the folders' exports are not public
-        its = {(n, at["file"]) for at in rows[0].get("members") or rows for n in (at["name"], at["local"])}
-        internal = [f"internal name={n} language=javascript source_file={f}" for n, f in its]
-        assert all(x.startswith(("run ", "entry ", "counts ", *internal, *(["public "] if alone else []))) for x in gone)
+        its = {(n, rows[0]["file"]) for n in (rows[0]["name"], rows[0]["local"])}
+        was = [(e["export_name"], e["language"], e["source_file"]) for e in out["exports"]] if alone else [
+            tuple(v.split("=")[1] for v in x.split()[1:4]) for x in before if x.startswith("internal ")]
+        assert sorted((r["name"], r["language"], r["source_file"]) for r in out["entry_point_diff"]["internal"]) == sorted(
+            (name, language, file) for name, language, file in was if (name, file) not in its)
+        assert all(x.startswith(("run ", "entry ", "counts ", "internal ", *(["public "] if alone else []))) for x in gone)
+
+    def test_a_run_with_the_commonjs_flag_says_the_same(self, tmp_path, capsys) -> None:
+        """The entry points too: those of the CommonJS reading go when it gave no name."""
+        root = _tree(tmp_path, _TREES["a-commonjs-file-with-none"])
+        plain, flagged = (_full(capsys, root, *flags)[1] for flags in ((), ("--commonjs",)))
+        assert flagged["entry_points"].pop("commonjs") is False
+        assert [flagged[k] for k in ("entry_points", "entry_point_diff", "exports", "counts")] == [
+            plain[k] for k in ("entry_points", "entry_point_diff", "exports", "counts")]
 
     @pytest.mark.parametrize("ext", ["js", "mjs", "cjs", "jsx", "ts", "mts"])
     @pytest.mark.parametrize("text, other, default", [
@@ -5984,12 +6042,57 @@ class TestADefaultInAnExportList:
         assert {e["file"]: e.get("other_names") for e in out["entry_points"]["files"] if e["package"] != "."} == {
             "packages/a/index.js": ["createA"], "packages/b/index.js": ["createB"]}
 
-    def test_a_list_s_own_warning_is_said_once(self, tmp_path, capsys) -> None:
-        """A star of the module the default is, whose names the count leaves out."""
-        out = _full(capsys, _tree(tmp_path, {**_TREES["a-whole-module"], "src/deep.js": "export * from './gone.js';\n"}))[1]
-        assert [w for w in out["warnings"] if "gone.js" in w] == [
-            "src/deep.js line 1: `export * from './gone.js'` names no file the trace finds, so the members of a namespace leave "
-            "out the names it gives: read them by eye"]
+    @pytest.mark.parametrize("files, flags", [
+        ({"index.js": "export { default } from './src/core.js';\nexport { l } from './latin.js';\n", "src/core.js": _CORE},
+         ("--tier-a-include", "index.js", "--tier-a-include", "src/core.js")),
+        ({"index.js": "const make = 1;\nexport { make as default };\nexport { default as Lib } from './lib.js';\n",
+          "lib.js": "import * as all from './all.js';\nexport { all as default };\n", "all.js": "export * from 'elsewhere';\n"}, ()),
+    ], ids=["a-file-tier-a-leaves-out", "a-module-only-the-second-trace-reads"])
+    def test_brings_no_warning_of_another_name(self, tmp_path, capsys, files, flags) -> None:
+        root = _tree(tmp_path, {**_LIB, **files})
+        (root / "latin.js").write_bytes("export const l = 'é';\n".encode("latin-1"))
+        out = _full(capsys, root, *flags)[1]
+        assert "default" in _public(out) and [w for w in out["warnings"] if "latin.js" in w or "all.js" in w] == []
+
+    @pytest.mark.parametrize("passed", ["default", "default, l"], ids=["the-default-alone", "another-name-too"])
+    def test_brings_the_warning_of_its_own_file_once(self, tmp_path, capsys, passed) -> None:
+        """The file that defines it is outside the list a run reads, and cannot be read."""
+        root = _tree(tmp_path / "src", {**_LIB, "index.js": f"export {{ {passed} }} from './latin.js';\n", "a.js": "export const a = 1;\n"})
+        (root / "latin.js").write_bytes("export const l = 'é';\n".encode("latin-1"))
+        (tmp_path / "files.json").write_text('["a.js"]', encoding="utf-8")
+        out = _full(capsys, root, "--files-from", str(tmp_path / "files.json"))[1]
+        assert "default" in _public(out) and len([w for w in out["warnings"] if w.startswith("latin.js: ")]) == 1
+
+    @pytest.mark.parametrize("tree, flags, left_out", [
+        ("core-with-helpers", (), False),
+        ("core-with-helpers", ("--exclude", "src/core.js"), True),
+        ("core-with-helpers", ("--exclude", "index.js"), True),
+        ("beside-other-names", ("--tier-a-include", "src/a.js"), True),
+        ("another-library-s", ("--exclude", "index.js"), False),
+        ("a-whole-module", ("--exclude", "src/all.js"), False),
+        ("a-default-elsewhere", ("--exclude", "src/core.js"), False),
+        ("core-with-helpers", ("--scope-type", "component-library"), False),
+        ("commonjs-names", (), False),
+    ], ids=lambda v: " ".join(v) if isinstance(v, tuple) else v)
+    def test_a_run_says_when_the_brief_alone_leaves_it_out(self, tmp_path, capsys, tree, flags, left_out) -> None:
+        points = _full(capsys, _tree(tmp_path, _TREES[tree]), *flags)[1]["entry_points"]
+        assert points.get("default_left_out", False) is left_out and ("default_left_out" in points) is left_out
+
+    @pytest.mark.parametrize("name, typed, read", [
+        ("export const z = 1;\n", True, []), ("", False, [f"s{i}.cjs" for i in range(9)])],
+        ids=["beside-a-name", "where-nothing-else-was-found"])
+    def test_a_commonjs_file_is_read_once_however_many_entry_points_require_it(
+            self, tmp_path, capsys, monkeypatch, name, typed, read) -> None:
+        """A bundle each subpath requires. Beside a name, only the package's main file is read, and what it requires."""
+        files, module = [], mod._CjsModule
+        monkeypatch.setattr(mod, "_CjsModule", lambda text, file, package: files.append(file) or module(text, file, package))
+        out = _full(capsys, _tree(tmp_path, {
+            "package.json": json.dumps({"name": "lib", "exports": {".": _BOTH, **{
+                f"./s{i}": {**({"types": f"./s{i}.d.ts"} if typed else {}), "require": f"./s{i}.cjs"} for i in range(9)}}}),
+            "index.mjs": _ES_DEFAULT + name, "dist/all.cjs": "require('./side');\n",
+            **{f"{f}.cjs": "module.exports = require('./dist/all.cjs');\n" for f in ("index", *(f"s{i}" for i in range(9)))},
+            **({f"s{i}.d.ts": f"export declare const s{i}: number;\n" for i in range(9)} if typed else {})}))[1]
+        assert "default" in _public(out) and sorted(files) == ["dist/all.cjs", "index.cjs", "index.mjs", *read]
 
 
 @needs_ast_grep
@@ -6018,11 +6121,22 @@ class TestTheBriefOfAFileList:
         ("scope:\n  include: ['**']\n  exclude: ['src/core.js']\n", False),
         ("scope:\n  tier_a_include: ['src/a.js']\n", False),
         ("scope:\n  tier_a_include: ['src/core.js']\n", True),
-    ], ids=["none", "no-scope", "in-scope", "its-list-left-out", "its-file-left-out", "tier-a-without-it", "tier-a-with-it"])
+        ("scope:\n  type: component-library\n", False),
+    ], ids=["none", "no-scope", "in-scope", "its-list-left-out", "its-file-left-out", "tier-a-without-it", "tier-a-with-it",
+            "a-component-library"])
     def test_decides(self, tmp_path, capsys, brief, added) -> None:
         """Whether or not the list names the file of the default."""
         for listed in (["src/a.js"], ["src/a.js", "src/core.js", "index.js"]):
             assert self._adds(tmp_path, capsys, _TREES["beside-other-names"], listed, brief) == (added, [])
+
+    def test_a_default_listed_in_a_file_the_list_leaves_out_has_no_record(self, tmp_path, capsys) -> None:
+        files = {**_TREES["beside-other-names"], "src/core.js": "const make = 1;\nexport { make as default };\n"}
+        assert self._adds(tmp_path, capsys, files, ["src/a.js"], None) == (True, [])
+        assert self._adds(tmp_path, capsys, files, ["src/a.js", "src/core.js"], None) == (True, [])
+
+    def test_one_that_cannot_be_read_is_no_matter_where_no_entry_point_lists_a_default(self, tmp_path, capsys) -> None:
+        files = {**_LIB, "index.js": "export { a } from './src/a.js';\n", "src/a.js": "export function a() {}\n"}
+        assert self._adds(tmp_path, capsys, files, ["src/a.js"], "scope: [\n") == (False, [])
 
     @pytest.mark.parametrize("brief", ["scope: [\n", "- a list\n"], ids=["no-yaml", "no-mapping"])
     def test_one_that_cannot_be_read_stops_no_run(self, tmp_path, capsys, brief) -> None:
@@ -6079,6 +6193,10 @@ class TestNamesOnlyTheCommonJsFileHolds:
         said = self._warned(tmp_path, capsys, {"index.mjs": self.ES + default,
                                                "index.cjs": "exports.a = 1;\nexports.more = 2;\n"}, names=("a", "default"))
         assert len(said) == 1 and "which the public names leave out: more; read" in said[0]
+
+    def test_are_not_where_the_run_found_no_name(self, tmp_path, capsys) -> None:
+        """Test Skill then asks once more with --commonjs, which reads them."""
+        assert self._warned(tmp_path, capsys, {"index.mjs": "console.log(1);\n", "index.cjs": "exports.more = 2;\n"}, names=()) == []
 
     def test_the_first_five_and_how_many_more(self, tmp_path, capsys) -> None:
         names = "".join(f"exports.n{i} = {i};\n" for i in range(7))
@@ -8999,6 +9117,16 @@ class TestPackageName:
             "package.json": json.dumps({"name": "acme", **root_package}),
             "examples/demo/package.json": '{"name": "demo", "version": "0.0.1", "private": true, "bin": "x.js"}',
             "tools/cli/package.json": '{"name": "@acme/cli", "version": "4.0.0", "bin": "cli.js"}'})
+        out = self._pick(capsys, root, "typescript", "acme-guide")
+        assert (out["manifest_file"], out["rule"], out["version"]) == expected
+
+    @pytest.mark.parametrize(("version", "expected"), [
+        ("0.0.1", ("examples/demo/package.json", "bin", "0.0.1")), (None, ("tools/cli/package.json", "bin", None))],
+        ids=["a-private-one-states-it", "none-does"])
+    def test_a_public_bin_package_that_states_no_version_comes_last(self, tmp_path, capsys, tags, version, expected):
+        root = _stage(tmp_path / "repo", {
+            "examples/demo/package.json": json.dumps({"name": "demo", "private": True, "bin": "x.js", "version": version}),
+            "tools/cli/package.json": '{"name": "@acme/cli", "bin": "cli.js"}'})
         out = self._pick(capsys, root, "typescript", "acme-guide")
         assert (out["manifest_file"], out["rule"], out["version"]) == expected
 

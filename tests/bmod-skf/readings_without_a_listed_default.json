@@ -342,25 +342,7 @@
     "internal name=a language=javascript source_file=src/deep.js source_line=1",
     "counts exports_public_api=1 exports_internal=2 effective_denominator=1 effective_denominator_basis=all-files denominator_files=4 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
   ],
-  "a-whole-module --exclude src/deep.js": [
-    "run status=ok surface=barrel javascript=barrel const=2",
-    "export export_name=z source_file=index.js source_line=3 export_type=const ast_recipe=js-exported-constants",
-    "export export_name=b source_file=src/all.js source_line=2 export_type=const ast_recipe=js-exported-constants",
-    "entry language=javascript file=index.js package=. subpath=. resolution=file in_scope=True",
-    "public name=z entry=index.js via=declaration file=index.js line=3 language=javascript",
-    "internal name=b language=javascript source_file=src/all.js source_line=2",
-    "counts exports_public_api=1 exports_internal=1 effective_denominator=1 effective_denominator_basis=all-files denominator_files=3 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
-  ],
-  "a-whole-module --exclude src/all.js": [
-    "run status=ok surface=barrel javascript=barrel const=1 function=1",
-    "export export_name=z source_file=index.js source_line=3 export_type=const ast_recipe=js-exported-constants",
-    "export export_name=a source_file=src/deep.js source_line=1 export_type=function ast_recipe=js-exported-functions",
-    "entry language=javascript file=index.js package=. subpath=. resolution=file in_scope=True",
-    "public name=z entry=index.js via=declaration file=index.js line=3 language=javascript",
-    "internal name=a language=javascript source_file=src/deep.js source_line=1",
-    "counts exports_public_api=1 exports_internal=1 effective_denominator=1 effective_denominator_basis=all-files denominator_files=3 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
-  ],
-  "a-whole-module --tier-a-include index.js": [
+  "a-whole-module --tier-a-include src/deep.js": [
     "run status=ok surface=barrel javascript=barrel const=2 function=1",
     "export export_name=z source_file=index.js source_line=3 export_type=const ast_recipe=js-exported-constants",
     "export export_name=b source_file=src/all.js source_line=2 export_type=const ast_recipe=js-exported-constants",
@@ -369,7 +351,84 @@
     "public name=z entry=index.js via=declaration file=index.js line=3 language=javascript",
     "internal name=b language=javascript source_file=src/all.js source_line=2",
     "internal name=a language=javascript source_file=src/deep.js source_line=1",
-    "counts exports_public_api=1 exports_internal=2 effective_denominator=1 effective_denominator_basis=tier_a_include denominator_files=1 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
+    "counts exports_public_api=1 exports_internal=2 effective_denominator=1 effective_denominator_basis=all-files denominator_files=4 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}",
+    "warning scope.tier_a_include counts no public name: effective_denominator counts every file"
+  ],
+  "a-whole-module-through-a-file": [
+    "run status=ok surface=barrel javascript=barrel const=2",
+    "export export_name=z source_file=index.js source_line=2 export_type=const ast_recipe=js-exported-constants",
+    "export export_name=a source_file=src/all.js source_line=1 export_type=const ast_recipe=js-exported-constants",
+    "entry language=javascript file=index.js package=. subpath=. resolution=file in_scope=True",
+    "public name=z entry=index.js via=declaration file=index.js line=2 language=javascript",
+    "internal name=a language=javascript source_file=src/all.js source_line=1",
+    "counts exports_public_api=1 exports_internal=1 effective_denominator=1 effective_denominator_basis=all-files denominator_files=4 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
+  ],
+  "a-whole-module-s-default": [
+    "run status=ok surface=barrel javascript=barrel const=2",
+    "export export_name=z source_file=index.js source_line=2 export_type=const ast_recipe=js-exported-constants",
+    "export export_name=a source_file=src/all.js source_line=1 export_type=const ast_recipe=js-exported-constants",
+    "entry language=javascript file=index.js package=. subpath=. resolution=file in_scope=True",
+    "public name=z entry=index.js via=declaration file=index.js line=2 language=javascript",
+    "internal name=a language=javascript source_file=src/all.js source_line=1",
+    "counts exports_public_api=1 exports_internal=1 effective_denominator=1 effective_denominator_basis=all-files denominator_files=4 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
+  ],
+  "a-whole-module-then-one-name": [
+    "run status=ok surface=barrel javascript=barrel const=2 function=1",
+    "export export_name=z source_file=index.js source_line=3 export_type=const ast_recipe=js-exported-constants",
+    "export export_name=a source_file=src/all.js source_line=1 export_type=const ast_recipe=js-exported-constants",
+    "export export_name=y source_file=y.js source_line=1 export_type=function ast_recipe=js-exported-functions",
+    "entry language=javascript file=index.js package=. subpath=. resolution=file in_scope=True",
+    "entry language=javascript file=x.js package=. subpath=./x resolution=file in_scope=True",
+    "public name=z entry=index.js via=declaration file=index.js line=3 language=javascript",
+    "internal name=a language=javascript source_file=src/all.js source_line=1",
+    "internal name=y language=javascript source_file=y.js source_line=1",
+    "counts exports_public_api=1 exports_internal=2 effective_denominator=1 effective_denominator_basis=all-files denominator_files=5 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
+  ],
+  "comments-in-the-list": [
+    "run status=ok surface=barrel javascript=barrel const=1 function=1",
+    "export export_name=z source_file=index.js source_line=2 export_type=const ast_recipe=js-exported-constants",
+    "export export_name=q source_file=q.js source_line=1 export_type=function ast_recipe=js-exported-functions",
+    "entry language=javascript file=index.js package=. subpath=. resolution=file in_scope=True",
+    "public name=z entry=index.js via=declaration file=index.js line=2 language=javascript",
+    "internal name=q language=javascript source_file=q.js source_line=1",
+    "counts exports_public_api=1 exports_internal=1 effective_denominator=1 effective_denominator_basis=all-files denominator_files=3 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
+  ],
+  "comments-in-the-list --exclude q.js": [
+    "run status=ok surface=barrel javascript=barrel const=1",
+    "export export_name=z source_file=index.js source_line=2 export_type=const ast_recipe=js-exported-constants",
+    "entry language=javascript file=index.js package=. subpath=. resolution=file in_scope=True",
+    "public name=z entry=index.js via=declaration file=index.js line=2 language=javascript",
+    "counts exports_public_api=1 exports_internal=0 effective_denominator=1 effective_denominator_basis=all-files denominator_files=2 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
+  ],
+  "a-quoted-name": [
+    "run status=ok surface=barrel javascript=barrel const=2",
+    "export export_name=z source_file=index.js source_line=2 export_type=const ast_recipe=js-exported-constants",
+    "export export_name=a//b source_file=q.js source_line=2 export_type=const ast_recipe=js-local-exports",
+    "entry language=javascript file=index.js package=. subpath=. resolution=file in_scope=True",
+    "public name=z entry=index.js via=declaration file=index.js line=2 language=javascript",
+    "internal name=a//b language=javascript source_file=q.js source_line=2",
+    "counts exports_public_api=1 exports_internal=1 effective_denominator=1 effective_denominator_basis=all-files denominator_files=3 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
+  ],
+  "core-with-helpers --recipe-set component-library": [
+    "run status=ok surface=empty-barrel javascript=empty-barrel",
+    "entry language=javascript file=index.js package=. subpath=. resolution=file in_scope=True",
+    "counts exports_public_api=0 exports_internal=0 effective_denominator=0 effective_denominator_basis=all-files denominator_files=3 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
+  ],
+  "core-with-helpers --scope-type component-library": [
+    "run status=ok surface=empty-barrel javascript=empty-barrel",
+    "entry language=javascript file=index.js package=. subpath=. resolution=file in_scope=True",
+    "counts exports_public_api=0 exports_internal=0 effective_denominator=0 effective_denominator_basis=all-files denominator_files=3 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
+  ],
+  "core-with-helpers --scope-type component-library --recipe-set standard": [
+    "run status=ok surface=empty-barrel javascript=empty-barrel const=1 function=2",
+    "export export_name=make source_file=src/core.js source_line=1 export_type=function ast_recipe=js-exported-functions",
+    "export export_name=internalHelper source_file=src/core.js source_line=2 export_type=function ast_recipe=js-exported-functions",
+    "export export_name=TABLE source_file=src/core.js source_line=3 export_type=const ast_recipe=js-exported-constants",
+    "entry language=javascript file=index.js package=. subpath=. resolution=file in_scope=True",
+    "public name=TABLE via=declaration file=src/core.js line=3 language=javascript",
+    "public name=internalHelper via=declaration file=src/core.js line=2 language=javascript",
+    "public name=make via=declaration file=src/core.js line=1 language=javascript",
+    "counts exports_public_api=3 exports_internal=0 effective_denominator=3 effective_denominator_basis=all-files denominator_files=3 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
   ],
   "a-typescript-list": [
     "run status=ok surface=barrel javascript=barrel const=1 function=1 re-export=1",
@@ -466,5 +525,85 @@
     "counts exports_public_api=0 exports_internal=0 effective_denominator=0 effective_denominator_basis=all-files denominator_files=3 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}",
     "warning index.mjs is an ES module whose exports no recipe reads: read the names it exports, if any, by eye",
     "warning index.cjs holds no export full mode reads: read the names it exports, if any, by eye"
+  ],
+  "a-name-with-no-record": [
+    "run status=ok surface=barrel javascript=barrel",
+    "entry language=javascript file=index.mjs package=. subpath=. resolution=file in_scope=True",
+    "entry language=javascript file=index.cjs package=. subpath=. resolution=file in_scope=True",
+    "public name=x entry=index.mjs via=declaration file=index.mjs line=3 language=javascript",
+    "extraction_gaps name=x language=javascript entry=index.mjs file=index.mjs line=3",
+    "counts exports_public_api=1 exports_internal=0 effective_denominator=1 effective_denominator_basis=all-files denominator_files=3 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
+  ],
+  "passed-on-beside-it": [
+    "run status=ok surface=barrel javascript=barrel const=1 function=2 re-export=1",
+    "export export_name=entries source_file=index.js source_line=2 export_type=re-export ast_recipe=js-reexports from=./b.js",
+    "export export_name=make source_file=src/core.js source_line=1 export_type=function ast_recipe=js-exported-functions",
+    "export export_name=internalHelper source_file=src/core.js source_line=2 export_type=function ast_recipe=js-exported-functions",
+    "export export_name=TABLE source_file=src/core.js source_line=3 export_type=const ast_recipe=js-exported-constants",
+    "entry language=javascript file=index.js package=. subpath=. resolution=file in_scope=True",
+    "public name=entries entry=index.js via=re-export from=./b.js local=default file=b.js language=javascript",
+    "internal name=make language=javascript source_file=src/core.js source_line=1",
+    "internal name=internalHelper language=javascript source_file=src/core.js source_line=2",
+    "internal name=TABLE language=javascript source_file=src/core.js source_line=3",
+    "target name=entries language=javascript local=default from=./b.js entry=index.js file=b.js via=re-export",
+    "counts exports_public_api=1 exports_internal=3 effective_denominator=1 effective_denominator_basis=all-files denominator_files=4 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
+  ],
+  "a-default-elsewhere": [
+    "run status=ok surface=barrel javascript=barrel const=1 function=3",
+    "export export_name=a source_file=index.js source_line=1 export_type=function ast_recipe=js-exported-functions",
+    "export export_name=make source_file=src/core.js source_line=1 export_type=function ast_recipe=js-exported-functions",
+    "export export_name=internalHelper source_file=src/core.js source_line=2 export_type=function ast_recipe=js-exported-functions",
+    "export export_name=TABLE source_file=src/core.js source_line=3 export_type=const ast_recipe=js-exported-constants",
+    "entry language=javascript file=index.js package=. subpath=. resolution=file in_scope=True one_export=default other_names=['lib']",
+    "entry language=javascript file=b.js package=. subpath=./b resolution=file in_scope=True",
+    "public name=default entry=index.js via=declaration local=a file=index.js line=1 language=javascript",
+    "internal name=make language=javascript source_file=src/core.js source_line=1",
+    "internal name=internalHelper language=javascript source_file=src/core.js source_line=2",
+    "internal name=TABLE language=javascript source_file=src/core.js source_line=3",
+    "counts exports_public_api=1 exports_internal=3 effective_denominator=1 effective_denominator_basis=all-files denominator_files=4 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
+  ],
+  "two-list-one --exclude x.js": [
+    "run status=ok surface=barrel javascript=barrel const=1 function=1",
+    "export export_name=z source_file=index.js source_line=2 export_type=const ast_recipe=js-exported-constants",
+    "export export_name=y source_file=y.js source_line=1 export_type=function ast_recipe=js-exported-functions",
+    "entry language=javascript file=index.js package=. subpath=. resolution=file in_scope=True",
+    "entry language=javascript file=b.js package=. subpath=./b resolution=file in_scope=True",
+    "public name=z entry=index.js via=declaration file=index.js line=2 language=javascript",
+    "internal name=y language=javascript source_file=y.js source_line=1",
+    "counts exports_public_api=1 exports_internal=1 effective_denominator=1 effective_denominator_basis=all-files denominator_files=4 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
+  ],
+  "two-list-one --tier-a-include y.js": [
+    "run status=ok surface=barrel javascript=barrel const=1 function=2",
+    "export export_name=z source_file=index.js source_line=2 export_type=const ast_recipe=js-exported-constants",
+    "export export_name=x source_file=x.js source_line=1 export_type=function ast_recipe=js-exported-functions",
+    "export export_name=y source_file=y.js source_line=1 export_type=function ast_recipe=js-exported-functions",
+    "entry language=javascript file=index.js package=. subpath=. resolution=file in_scope=True",
+    "entry language=javascript file=b.js package=. subpath=./b resolution=file in_scope=True",
+    "public name=z entry=index.js via=declaration file=index.js line=2 language=javascript",
+    "internal name=x language=javascript source_file=x.js source_line=1",
+    "internal name=y language=javascript source_file=y.js source_line=1",
+    "counts exports_public_api=1 exports_internal=2 effective_denominator=1 effective_denominator_basis=all-files denominator_files=5 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}",
+    "warning scope.tier_a_include counts no public name: effective_denominator counts every file"
+  ],
+  "a-file-with-a-list-of-its-own": [
+    "run status=ok surface=empty-barrel javascript=empty-barrel const=1",
+    "export export_name=make source_file=x.js source_line=1 export_type=const ast_recipe=js-exported-constants",
+    "entry language=javascript file=index.js package=. subpath=. resolution=file in_scope=True",
+    "public name=make via=declaration file=x.js line=1 language=javascript",
+    "counts exports_public_api=1 exports_internal=0 effective_denominator=1 effective_denominator_basis=all-files denominator_files=3 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
+  ],
+  "a-namesake-in-another-file": [
+    "run status=ok surface=barrel javascript=barrel const=2 function=3",
+    "export export_name=z source_file=index.js source_line=2 export_type=const ast_recipe=js-exported-constants",
+    "export export_name=make source_file=src/a.js source_line=1 export_type=function ast_recipe=js-exported-functions",
+    "export export_name=make source_file=src/core.js source_line=1 export_type=function ast_recipe=js-exported-functions",
+    "export export_name=internalHelper source_file=src/core.js source_line=2 export_type=function ast_recipe=js-exported-functions",
+    "export export_name=TABLE source_file=src/core.js source_line=3 export_type=const ast_recipe=js-exported-constants",
+    "entry language=javascript file=index.js package=. subpath=. resolution=file in_scope=True",
+    "public name=z entry=index.js via=declaration file=index.js line=2 language=javascript",
+    "internal name=make language=javascript source_file=src/a.js source_line=1",
+    "internal name=internalHelper language=javascript source_file=src/core.js source_line=2",
+    "internal name=TABLE language=javascript source_file=src/core.js source_line=3",
+    "counts exports_public_api=1 exports_internal=3 effective_denominator=1 effective_denominator_basis=all-files denominator_files=4 curated_subset=False effective_denominator_decision={'store': False, 'reason': 'no-arm'}"
   ]
 }

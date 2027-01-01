@@ -95,10 +95,11 @@ build
   list (`export { f as default }`). Each export the snapshot holds only
   through it carries `listed_default: true`: its own record, one read by
   eye for a gap it gave and, with --scope-type public-api, one that is
-  public through it alone (f's own, say). That the map lacks such an export
-  says nothing of the source, so step 3's diff lists it under
-  `not_recorded[]`, not `added[]`; one the map holds is compared as any
-  other. It makes no row of `outside_scope` either.
+  public through it alone (f's own, say), which keeps the `public: false`
+  an earlier release gave it. That the map lacks such an export says
+  nothing of the source, so step 3's diff lists it under `not_recorded[]`,
+  not `added[]`; one the map holds is compared as any other. While the map
+  holds no `default`, it makes no row of `outside_scope` either.
 
   Bookkeeping variants (with --provenance-map). An older map can hold one
   export twice, the second time under a variant of its name that no source
@@ -516,7 +517,8 @@ def _mark_public(exports: list[dict], runner: dict, scope_type: str | None) -> d
 def _mark_listed_default(exports: list[dict], runner: dict, scope_type: str | None) -> None:
     """Mark `listed_default` each export the snapshot holds only through the default a .js file names in an export list
     (the runner's `listed_default` row), which no earlier release read: its own record, one read by eye for a gap it
-    gave and, for a public-api scope type, each export that is public through it alone."""
+    gave and, for a public-api scope type, each export that is public through it alone, whose `public` is then the
+    false it was."""
     diff = _entry_point_diff(runner)
     rows = {key: [row for row in diff.get(key) or [] if isinstance(row, dict)] for key in ("public", "extraction_gaps")}
     if not any(row.get("listed_default") for row in rows["public"]):
@@ -531,9 +533,10 @@ def _mark_listed_default(exports: list[dict], runner: dict, scope_type: str | No
     if _public_api(scope_type) and any(row.get("language") == "javascript" for row in before["public"]):
         surface, _ = _public_surface({**runner, "entry_point_diff": {**diff, **before}}, scope_type)
     for record in exports:
-        if (record["name"], record["file"]) in marked or (
-                surface is not None and record.get("public") and surface.public(record["name"], record["file"]) is False):
+        if (record["name"], record["file"]) in marked:
             record["listed_default"] = True
+        elif surface is not None and record.get("public") and surface.public(record["name"], record["file"]) is False:
+            record.update(public=False, listed_default=True)
 
 
 def _posix(path: str) -> str:
@@ -625,11 +628,15 @@ def _entry_point_diff(runner: dict) -> dict:
     return diff if isinstance(diff, dict) else {}
 
 
-def _outside_scope(runner: dict) -> list[dict]:
+def _outside_scope(runner: dict, provenance: dict | None) -> list[dict]:
+    """The runner's names in files out of scope, by file. A `listed_default` one is no new API while the map holds no
+    `default`, since no earlier release read it; when the map does, the row says where that default is now."""
     grouped: dict[str, dict] = {}
+    entries = (provenance or {}).get("entries")
+    held = isinstance(entries, list) and any(isinstance(e, dict) and e.get("export_name") == "default" for e in entries)
     for item in _entry_point_diff(runner).get("outside_scope") or []:
         if not isinstance(item, dict) or not isinstance(item.get("file"), str) or not item.get("name") \
-                or item.get("listed_default"):  # no new API: no earlier release read that default
+                or (item.get("listed_default") and not held):
             continue
         group = grouped.setdefault(_posix(item["file"]), {"names": [], "entries": []})
         if item["name"] not in group["names"]:
@@ -1280,7 +1287,7 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         "found_in_several": [],
         "truncated": bool(runner.get("truncated")) or bool(cap_hits),
         "cap_hits": cap_hits,
-        "outside_scope": _outside_scope(runner) if ran else [],
+        "outside_scope": _outside_scope(runner, provenance) if ran else [],
         "counts": _counts(ordered),
         "exports": ordered,
         "public_surface": surface_state,

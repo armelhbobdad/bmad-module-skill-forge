@@ -50,8 +50,8 @@ structural DIFF [--file-drift FILE]
                                 already at the map's commit, which are not
                                 drift, named the same way; then, in a note
                                 of their own, those marked `listed_default`,
-                                found through a default export no earlier
-                                version read)
+                                found through a default export that is new or
+                                that an earlier version did not read)
     **Read differently from the map:** (only when
                                 summary.read_differently is above 0: the
                                 exports whose rows this audit's reading of
@@ -780,8 +780,8 @@ def render_structural(diff, file_drift=None, file_drift_skipped=None) -> str:
             (_count(summary, "not_recorded") - len(through_default), at_commit,
              "{} in the source already at the commit the skill was built from"),
             (len(through_default), through_default,
-             "{} found through the default export a JavaScript file names in an export list, which earlier versions of "
-             "Skill Forge did not read")):
+             "{} found through the default export a JavaScript file names in an export list, which is new in the source or "
+             "was not read by the Skill Forge version that built the skill")):
         if count:
             one = count == 1
             block += (f"\n\n**Not recorded by the skill:** {count} {'export' if one else 'exports'} the "
