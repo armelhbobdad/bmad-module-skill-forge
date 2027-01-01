@@ -5910,6 +5910,35 @@ class TestADefaultInAnExportList:
         assert [row["name"] for row in out["entry_point_diff"]["outside_scope"] if status == "empty-barrel"] == []
         assert status == "barrel" or not [e for e in out["entry_points"]["files"] if "one_export" in e or "other_names" in e]
 
+    @pytest.mark.parametrize("flags", [(), ("--commonjs",)], ids=["plain", "commonjs"])
+    def test_the_one_a_type_declaration_in_scope_gives_stays(self, tmp_path, capsys, flags) -> None:
+        """The module comes first in path order and is out of scope; every release has read the declaration's."""
+        code, out = _full(capsys, _tree(tmp_path, {
+            "package.json": json.dumps({"name": "lib", "exports": {"types": "./types/index.d.ts", "import": "./index.mjs"}}),
+            "index.mjs": _ES_DEFAULT, "types/index.d.ts": "declare class Lib {}\nexport default Lib;\n",
+            "src/u.js": "export function h() {}\n"}), "--include", "types/**", "--include", "src/**", *flags)
+        assert (code, out["entry_points"]["status"], sorted(_public(out))) == (0, "barrel", ["default"])
+
+    @pytest.mark.parametrize("flags", [(), ("--commonjs",)], ids=["plain", "commonjs"])
+    def test_when_it_hides_no_export_the_commonjs_file_is_not_compared(self, tmp_path, capsys, flags) -> None:
+        """No entry point gives a name then, and no release has warned of one without."""
+        code, out = _full(capsys, _tree(tmp_path, {
+            "package.json": json.dumps({"name": "lib", "main": "./index.cjs", "exports": _BOTH}), "index.mjs": _ES_DEFAULT,
+            "index.cjs": "exports.make = 1;\nexports.parse = 2;\n", "src/u.js": "export function h() {}\n"}),
+            "--include", "src/**", "--include", "index.cjs", *flags)
+        assert (code, out["entry_points"]["status"], [e["export_name"] for e in out["exports"]]) == (0, "empty-barrel", ["h"])
+        assert [w for w in out["warnings"] if "may export names" in w] == []
+
+    def test_in_a_file_list_its_record_stays(self, tmp_path, capsys) -> None:
+        """An audit names the files a skill cites: a default the skill holds is not gone from the source."""
+        root = _tree(tmp_path / "src", {
+            "package.json": '{"name": "lib", "main": "./index.js"}', "index.js": "export { default } from './core.js';\n",
+            "core.js": "export default function make() {}\n", "u.js": "export function h() {}\n"})
+        (tmp_path / "files.json").write_text('["index.js", "u.js"]', encoding="utf-8")
+        code, out = _full(capsys, root, "--files-from", str(tmp_path / "files.json"))
+        assert (code, sorted((e["export_name"], e["source_file"]) for e in out["exports"])) == (
+            0, [("default", "index.js"), ("h", "u.js")])
+
     @pytest.mark.parametrize("flags, names", [((), []), (("--commonjs",), ["make", "parse"])], ids=["plain", "commonjs"])
     def test_a_star_export_beside_it_stays_unresolved(self, tmp_path, capsys, flags, names) -> None:
         """It is no part of the default that gives way, and the CommonJS file is not marked as that of a default."""
