@@ -1,4 +1,5 @@
 type: fixed
 scope: skf-audit-skill
+prs: [1555]
 summary: |
   An audit of the very commit a skill was built from lists public API in files the skill does not cover under **Out-of-Scope New Public API**, though nothing in that commit is new. The report now says so in a sentence under the table, when Skill Forge can tell that it read that commit: Update Skill asks whether to bring in each of these files that the skill brief has not decided on. The table, the score and what Update Skill asks are unchanged.
