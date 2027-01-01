@@ -560,7 +560,8 @@ def test_one_that_is_not_one_plain_declaration_is_listed_when_its_lines_changed(
     assert [f for f in result["findings"] if f["category"] != "location"] == [] and diff["signature_unverified"] == []
     assert [(row["field"], row["why"], row["baseline_value"], row["current_value"])
             for row in diff["signature_differs"]] == [("signature", "no-one-declaration", older, newer)]
-    assert "at the map's commit, " in _notes(diff)[0]
+    # the older declaration is one of today's in `overloads-now`, so only the others are shown
+    assert ("at the map's commit, " in _notes(diff)[0]) == (not set(older) <= set(newer))
     assert _notes(diff)[0].endswith(" in the source (not one plain function declaration)")
     for case, at_own in (("same", False), ("own", True)):
         _, diff, _ = _audit(tmp_path / case, {file: then}, {file: then}, entries=[held], exports=read(then),
