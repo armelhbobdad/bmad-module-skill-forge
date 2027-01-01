@@ -3911,6 +3911,7 @@ def test_an_export_named_with_its_module_path_is_renamed_not_deleted(tmp_path, c
     for token in ("- If referenced: flag as STALE_REFERENCE conflict\n- **A `RENAMED_EXPORT` of the change manifest**",
                   "Replace the old name only where generated content names the export by it",
                   "never in code or inside a longer path (`pkg.ops.text.Splitter`)",
+                  "It raises no STALE_REFERENCE: a [MANUAL] block that names the old path is right, and stays as it is",
                   "With `modified: true` the export changed as well: process it as Priority 4 does, under its new name",
                   "merge-write.md §6b moves its citations by script"):
         assert token in three, token
@@ -3919,7 +3920,7 @@ def test_an_export_named_with_its_module_path_is_renamed_not_deleted(tmp_path, c
     verifier = _module(VERIFIER, "skf_verify_provenance_renamed_prose")
     package = tmp_path / "skills" / "app" / "1.0.1.skf-tmp" / "app"
     package.mkdir(parents=True)
-    block = b"<!-- [MANUAL:mine] -->\nMy note on [AST:pkg/ops/text.py:L10].\n<!-- [/MANUAL:mine] -->\n"
+    block = b"<!-- [MANUAL:mine] -->\n`ops.text.Splitter` [AST:pkg/ops/text.py:L10].\n<!-- [/MANUAL:mine] -->\n"
     (package / "SKILL.md").write_bytes(b"`Splitter` [AST:pkg/ops/text.py:L10], my words.\n\n" + block)
     before = subprocess.run([sys.executable, str(HASH_CONTENT), "manual-inventory", str(package / "SKILL.md")],
                             capture_output=True)
