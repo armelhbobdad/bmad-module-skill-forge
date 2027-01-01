@@ -2084,6 +2084,29 @@ def test_every_export_is_marked_when_the_source_read_is_the_maps_commit(tmp_path
     assert [e["exported_at_commit"] for e in snap["exports"] if "exported_at_commit" in e] == [True]
 
 
+OUTSIDE = {"entry_point_diff": {"outside_scope": [
+    {"name": name, "language": "javascript", "entry": "index.ts", "file": file, "line": 1}
+    for name, file in (("B", "b.ts"), ("G", "gen.ts"), ("B2", "b.ts"))]}}
+
+
+@pytest.mark.parametrize("read, held", [("own", True), ("newer", False), ("edited", False)])
+def test_public_api_out_of_scope_is_marked_at_the_maps_commit(tmp_path, read, held):
+    """No API of the commit a skill was built from is new: the drift report listed it, and Update Skill asked about it. A
+    file git does not hold, and any other commit, are as before."""
+    clone = tmp_path / CLONE
+    sha = _committed(clone, {**ONE, "b.ts": "export const B = 1;\n", ".gitignore": "gen.ts\n"})
+    _write(clone / "gen.ts", "export const G = 1;\n")
+    if read == "newer":
+        _write(clone / "new.ts", "")
+        _git(clone, "add", "-A")
+        _git(clone, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "two")
+    elif read == "edited":
+        _write(clone / "b.ts", "export const B = 2;\n")
+    rows = _names_build(clone, sha, **OUTSIDE)[0]["outside_scope"]
+    assert rows == [{"path": "b.ts", "names": ["B", "B2"], "entries": ["index.ts"], **({"at_map_commit": True} if held else {})},
+                    {"path": "gen.ts", "names": ["G"], "entries": ["index.ts"]}]
+
+
 def test_a_name_the_map_holds_in_another_file_alone_is_marked(tmp_path):
     """storybook declares `Props` in many files, and a map can hold one of them."""
     clone = tmp_path / CLONE

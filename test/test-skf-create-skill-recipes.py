@@ -1367,7 +1367,7 @@ EXPECTED: dict[tuple[str, str], list[tuple[str, int, str]]] = {
         ("dialog.tsx", 16, "DialogProps"), ("dialog.tsx", 16, "DialogTriggerProps"), ("tricky.tsx", 37, "Renamed"),
     ],
     ("js-local-exports", "javascript"): [
-        ("locals.js", 3, "y"), ("locals.js", 4, "str-out"), ("locals.js", 5, "why"),
+        ("locals.js", 2, "default"), ("locals.js", 3, "y"), ("locals.js", 4, "str-out"), ("locals.js", 5, "why"),
         ("plain.js", 5, "hidden"),
     ],
     ("rust-public-functions", "rust"): [

@@ -122,7 +122,9 @@ A current inventory read at the baseline's own commit:
   in them can have been added, removed, changed or moved since, so a
   difference there is one between two readings. An entry the baseline does
   not record, marked `exported_at_commit: true`, goes to not_recorded[],
-  not added[] (or to not_public[], off the public surface). A row of
+  not added[] (or to not_public[], off the public surface). So does each
+  name of an `outside_scope` entry marked `at_map_commit: true`, public API
+  of a file the skill does not cover, unless the list has the name. A row of
   removed[], changed[] or moved[] stands in read_differently[] instead: a
   move needs both its files on the list, and an entry that names no file is
   held by the commit as a whole. A name in ambiguous_names[] is no move to
@@ -284,7 +286,9 @@ Output:
                         public-api skill's public surface, left out of
                         added[]. Not drift, never in the exit code
     not_recorded:       list of current entries marked `exported_at_commit`
-                        that pair with no baseline entry
+                        that pair with no baseline entry, then { name, file,
+                        outside_scope: true } for each public name of a file
+                        the skill does not cover
     read_differently:   list of the removed, changed and moved rows of files
                         that are what the baseline's commit holds, each with
                         read_as, the name of its list, and type, the
@@ -726,6 +730,20 @@ def at_commit_from_data(data: object) -> set[str]:
     """
     listed = data.get("files_at_map_commit") if isinstance(data, dict) else None
     return {key for key in map(_file_key, listed) if key} if isinstance(listed, list) else set()
+
+
+def uncovered_from_data(data: object) -> list[dict]:
+    """The not_recorded[] entries of an extraction snapshot's `outside_scope` names that the map's commit holds.
+
+    >>> uncovered_from_data({"exports": [], "outside_scope": [
+    ...     {"path": "./b.ts", "names": ["B"], "at_map_commit": True}, {"path": "c.ts", "names": ["C"]}]})
+    [{'name': 'B', 'file': 'b.ts', 'outside_scope': True}]
+    """
+    listed = data.get("outside_scope") if isinstance(data, dict) else None
+    return [{"name": name, "file": _file_key(item.get("path")), "outside_scope": True}
+            for item in (listed if isinstance(listed, list) else [])
+            if isinstance(item, dict) and item.get("at_map_commit") is True and isinstance(item.get("names"), list)
+            for name in item["names"] if isinstance(name, str) and name]
 
 
 # --------------------------------------------------------------------------
@@ -1332,6 +1350,7 @@ def diff_inventories(
     same: set[tuple] | frozenset = frozenset(),
     unsourced: tuple[dict[str, bool], dict[str, list[str]], dict[str, dict]] | None = None,
     at_commit: set[str] | frozenset = frozenset(),
+    uncovered: list[dict] | tuple = (),
 ) -> dict:
     """Compute the structural diff between two export inventories.
 
@@ -1345,8 +1364,8 @@ def diff_inventories(
     baseline map's (the CLI reads it from the baseline's header): below
     SIGNATURE_FORMAT, or None, both sides' signatures take the older shape
     (see the module docstring). variants is variants_from_data of the current
-    inventory, same its same_from_data, unsourced its unsourced_from_data and
-    at_commit its at_commit_from_data.
+    inventory, same its same_from_data, unsourced its unsourced_from_data,
+    at_commit its at_commit_from_data and uncovered its uncovered_from_data.
 
     Raises ValueError when group_by is set and one side has entries but
     none with a group_by value while the other side has some; the message
@@ -1376,7 +1395,7 @@ def diff_inventories(
         curr_groups[_group_of(entry, group_by) if group_by else None].append(entry)
     values = sorted(set(base_groups) | set(curr_groups), key=lambda v: (v is None, v or ""))
 
-    lists = [name for name in LISTS if at_commit or name not in COMMIT_LISTS]
+    lists = [name for name in LISTS if at_commit or uncovered or name not in COMMIT_LISTS]
     total: dict = {name: [] for name in LISTS}
     total.update(unchanged_count=0, changed_exports=0, read_exports=0)
     groups: list[dict] = []
@@ -1419,6 +1438,9 @@ def diff_inventories(
             total[name].extend(part[name])
         for count in ("unchanged_count", "changed_exports", "read_exports"):
             total[count] += part[count]
+
+    noted = {item["name"] for item in total["not_recorded"]}
+    total["not_recorded"] += [item for item in uncovered if item["name"] not in noted]
 
     applied_transforms = [
         {"transform": name, "count": transform_counts[name]}
@@ -1570,6 +1592,7 @@ def main(argv: list[str] | None = None) -> int:
             same=same_from_data(current_data),
             unsourced=unsourced_from_data(current_data),
             at_commit=at_commit_from_data(current_data),
+            uncovered=uncovered_from_data(current_data),
         )
     except ValueError as exc:
         return _fail(str(exc))

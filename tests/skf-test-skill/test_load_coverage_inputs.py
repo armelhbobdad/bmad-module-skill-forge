@@ -1588,6 +1588,48 @@ def test_a_default_documented_by_its_import_name_counts_against_a_stored_count(t
     assert [count("makeIt"), count("other"), count("fooBar", "command")] == [padded] * 3
 
 
+_CORE, _UTILS = "export default function createFoo() {}\n", "".join(f"export function h{i}() {{}}\n" for i in (1, 2, 3))
+_MAIN_JS = {"package.json": '{"name": "foo-bar", "main": "./index.js"}'}
+_PART_OF = {**_MAIN_JS, "index.js": "export { default } from './src/core.js';\n", "src/core.js": _CORE, "src/utils/u.js": _UTILS}
+_LISTS_IT = {**_MAIN_JS, "index.js": "import make from './src/core.js';\nexport { make as default };\n", "src/core.js": _CORE,
+             "src/utils/u.js": _UTILS}
+
+
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+@pytest.mark.parametrize("files, flags, documented, surface", [
+    # the .d.ts file gives the default every release has read; the CommonJS module is that class and holds no list
+    ({"package.json": json.dumps({"name": "foo-bar", "exports": {
+        "types": "./types/index.d.ts", "import": "./dist/index.mjs", "require": "./dist/index.cjs"}}),
+      "dist/index.mjs": "class Foo {}\nexport { Foo as default };\n", "dist/index.cjs": "module.exports = class Foo {};\n",
+      "types/index.d.ts": "declare class Foo {}\nexport default Foo;\n"}, [], ["default"], ["default"]),
+    # the skill of a part of a library: the default lies in, or is listed by, a file its brief leaves out
+    (_PART_OF, ["--include", "src/utils/**"], ["h1", "h2", "h3"], ["h1", "h2", "h3"]),
+    (_PART_OF, ["--include", "**", "--exclude", "src/core.js"], ["h1", "h2", "h3"], ["h1", "h2", "h3"]),
+    (_LISTS_IT, ["--include", "src/**"], ["createFoo", "h1", "h2", "h3"], ["createFoo", "h1", "h2", "h3"]),
+], ids=["beside-a-type-declaration", "a-part", "its-file-left-out", "its-list-left-out"])
+def test_a_skill_that_had_a_score_keeps_one(tmp_path, files, flags, documented, surface):
+    """What 14.6.5 scored at 100: a surface with no name makes Test Skill stop with no score (indeterminate-surface)."""
+    source, run = tmp_path / "src", tmp_path / "run"
+    for name, text in files.items():
+        _write(source / name, text)
+    run.mkdir()
+    extraction, read, inventory = run / "extract-full.json", run / "surface.json", run / "inventory.json"
+    meta = _write(run / "metadata.json", {"skill_type": "single", "exports": documented})
+    _write(inventory, {"exports": [{"name": name, "kind": "function"} for name in documented]})
+    proc = subprocess.run([sys.executable, str(EXTRACTOR), "--mode", "full", "--source-root", str(source), "--head-cap", "0",
+                           *flags, "--output", str(extraction)], capture_output=True, text=True)
+    if proc.returncode == 3:
+        pytest.skip("the extractor found no ast-grep it can run")
+    assert proc.returncode == 0, proc.stderr
+    proc = _run("surface", "--extraction", str(extraction), "--metadata", str(meta), "--output", str(read))
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(read.read_text(encoding="utf-8"))["sets"]["all"] == surface
+    proc = subprocess.run([sys.executable, str(SCRIPT.with_name("reconcile-coverage.py")), "--denominator-source", "barrel",
+                           "--inventory", str(inventory), "--surface", str(read)], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert json.loads(proc.stdout)["exportCoverage"] == 100
+
+
 @pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 @pytest.mark.parametrize("exclude, names", [
     ([], ["createA", "createB", "fooBar", "theOther"]), (["packages/b/**"], ["createA", "fooBar"]),

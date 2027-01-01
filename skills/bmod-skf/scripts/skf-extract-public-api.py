@@ -3845,6 +3845,13 @@ def _unnamed_default(text: str) -> int | None:
     return _line_of(code, found.start()) if found else None
 
 
+def _unnamed_warning(unnamed: list[tuple[str, int]]) -> list[str]:
+    """One warning for the entry points, (file, line), whose `export default` has no name: none for none."""
+    more = f" (the first of {len(unnamed)} such entry points)" if len(unnamed) > 1 else ""
+    return [f"{file} line {line}: `export default` exports a value with no name of its own{more}, which the public names "
+            "leave out: read it by eye" for file, line in unnamed[:1]]
+
+
 def resolve_js_module(spec: str | None, from_file: str, tree: set[str]) -> str | None:
     """The file a relative import or re-export names: the path, then with
     each JS/TS extension, then its index file, a `.js` specifier naming its
@@ -4142,6 +4149,7 @@ class _Surface:
         self.reachable_files: set[str] = set()
         self.unresolved: list[dict] = []
         self.opaque: set[tuple[str, str | None]] = set()
+        self.defaults: set[tuple[str, str | None]] = set()  # the (package, subpath) a CommonJS module gives a `default`
 
     def add(self, name: str, entry: str, via: str, file: str | None, line: int | None,
             source: str | None = None, local: str | None = None,
@@ -4238,7 +4246,7 @@ def _js_facts(matches: list[dict], text: str, forms: dict, barrel_ids: set[str])
 
 def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict,
                 barrel_ids: set[str], scan: Callable[[list[str]], dict[str, list[dict]]],
-                surface: _Surface, warnings: list[str]) -> str | None:
+                surface: _Surface, warnings: list[str]) -> list[tuple[str, int]]:
     """Add the names the JS/TS entry points export: those each declares,
     re-exports or exports as a namespace, and those its `export *`
     statements pass on through every module they chain to (a default
@@ -4247,7 +4255,7 @@ def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict
     cycle ends the trace); a namespace export makes reachable the names its
     module passes on, traced the same way, and those of the namespaces
     among them. The modules the exports lead to are scanned a level at a
-    time. Returns its warning of a default with no name, if it gave one."""
+    time. Returns what its warning of a default with no name speaks of."""
     entry_files = sorted({e["file"] for e in entries})
     by_file = dict(scan(entry_files))
     cache: dict[str, dict] = {}
@@ -4415,12 +4423,7 @@ def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict
             e.update(one_export="default", other_names=[own])
     unnamed = [(entry, line) for entry in entry_files if not subpaths[entry] & named
                and (line := _unnamed_default(_read_text(root, entry) or ""))]
-    message = None
-    if unnamed:
-        more = f" (the first of {len(unnamed)} such entry points)" if len(unnamed) > 1 else ""
-        message = (f"{unnamed[0][0]} line {unnamed[0][1]}: `export default` exports a value with no name of its "
-                   f"own{more}, which the public names leave out: read it by eye")
-        warnings.append(message)
+    warnings += _unnamed_warning(unnamed)
     for entry in entry_files:
         for source, _ in facts(entry)["stars"]:
             start = target(source, entry)
@@ -4433,7 +4436,7 @@ def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict
                 for inner, _ in facts(module)["stars"]:
                     if target(inner, module) is None:
                         surface.unresolve(entry, "*", inner, module)
-    return message
+    return unnamed
 
 
 # --------------------------------------------------------------------------
@@ -5367,6 +5370,8 @@ def _cjs_surface(root: Path, entries: list[dict], tree: set[str], surface: _Surf
     warnings[:] = dict.fromkeys(warnings)
     for entry in entries:
         key, read = (entry["package"], entry["subpath"]), module(entry["file"])
+        if read is not None and "default" in names(read):
+            surface.defaults.add(key)
         if key not in given and read is not None and "default" in names(read):
             # whoever imports a `default` names it, as they name a function or class that is the whole module
             given[key], end = "default", steps(names(read)["default"][0])[-1]
@@ -6747,7 +6752,7 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
                 scanned.setdefault(m["file"], []).append(m)
             return {f: scanned.get(f, []) for f in files}
 
-        unnamed = None
+        unnamed: list[tuple[str, int]] = []
         if js_entries:
             unnamed = _js_surface(root, js_entries, tree_set, forms, barrel_ids, scan_barrels, surfaces["javascript"], warnings)
         _py_surface(root, py_entries, tree_set, surfaces["python"], warnings)
@@ -6769,6 +6774,22 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
             surface.unresolved = [u for u in js.unresolved if u["name"] != "default"]
             return surface
 
+        def give_way() -> _Surface:
+            """That surface, for good: no entry point says what such a default goes by."""
+            for entry in js_entries:
+                entry.pop("one_export", None), entry.pop("other_names", None)
+            return bare()
+
+        # A skill of a part of a library: a brief that leaves out the file which gives such a default, or lists it, has
+        # the other exports in scope counted, as when no entry point gives a name. A file list names what a skill cites:
+        # it keeps its records.
+        if js.names and all(listed(info["name"], _file_language(info["entry"]), info["entry"])
+                            and not {info["entry"], info["file"] or info["entry"]} <= in_scope_set
+                            for info in (*js.names.values(), *(other for rows in js.others.values() for other in rows))):
+            js = surfaces["javascript"] = give_way()
+            if not args.files_from:
+                exports = [e for e in exports if not listed(e["export_name"], e["language"], e["source_file"])]
+
         if not errors and (args.commonjs or exports or js.names) and all(
                 listed(e["export_name"], e["language"], e["source_file"]) for e in exports) and all(
                 listed(info["name"], _file_language(info["entry"]), info["entry"]) for s in surfaces.values()
@@ -6785,15 +6806,15 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
             if args.commonjs and (given.names or not (default or exports)):
                 commonjs, exports, entries = modules, found, modules + [e for e in entries if e not in js_entries]
                 warnings += said
-                if unnamed and ("default" in given.names or any(
-                        other["local"] == "default" for rows in given.others.values() for other in rows)):
-                    warnings.remove(unnamed)
+                left = [(file, line) for file, line in unnamed if not given.defaults & {
+                    (e["package"], e["subpath"]) for e in js_entries if e["file"] == file}]
+                if left != unnamed:
+                    at = warnings.index(*_unnamed_warning(unnamed))
+                    warnings[at:at + 1] = _unnamed_warning(left)
             else:
                 surfaces["javascript"] = js
                 if given.names:
-                    exports, surfaces["javascript"] = [], bare()
-                    for entry in js_entries:
-                        entry.pop("one_export", None), entry.pop("other_names", None)
+                    exports, surfaces["javascript"] = [], give_way()
         elif js.names:
             # A main entry point that is a CommonJS module can hold names the ES modules or the .d.ts files do not give.
             for entry in _cjs_entries(root, facts):
@@ -6804,8 +6825,8 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
                 more = sorted(beside.names.keys() - js.names.keys() - {"default"})  # an unnamed default has its own warning
                 # a function or class that is the whole module is no list of names; names beside a `default` are
                 if more and read.get("one_export", "default") == "default":
-                    warnings.append(f"{entry['file']} may export names the ES modules and type declarations of the package "
-                                    f"do not give, which the public names leave out: {', '.join(more[:5])}"
+                    warnings.append(f"{entry['file']} may export names Skill Forge did not find in the ES modules and type "
+                                    f"declarations of the package, which the public names leave out: {', '.join(more[:5])}"
                                     f"{f' and {len(more) - 5} more' if len(more) > 5 else ''}; read it by eye")
 
     for record in exports:
@@ -7875,8 +7896,9 @@ def select_version_file(language: str, root: Path, package_name: str) -> tuple[s
     `@scope/` (`@acme/foo` matches `acme-foo` and `foo`), else the root one
     when it is not private and states a version SKF can use, else one with a
     `bin` field that is not private (a repository's private script package
-    has a version of its own), else the root one, the shallowest then the
-    first by path winning a tie. Raises QuickInputError."""
+    has a version of its own, which counts only when the root one states
+    none), else the root one, the shallowest then the first by path winning
+    a tie. Raises QuickInputError."""
     language = language.lower()
     if language == "python":
         return next(((name, "root") for name in PY_VERSION_FILES if (root / name).is_file()), (None, None))
@@ -7905,10 +7927,12 @@ def select_version_file(language: str, root: Path, package_name: str) -> tuple[s
         if isinstance(data.get("name"), str) and package_name in names(data["name"].strip()):
             return rel, "name"
     at_root = facts.get("package.json", {})
-    if at_root.get("private") or _literal_version(at_root.get("version"), []) is None:
-        for rel, data in facts.items():
-            if data.get("bin") and not data.get("private"):
-                return rel, "bin"
+    stated = _literal_version(at_root.get("version"), [])  # a blank one states none
+    if at_root.get("private") or not stated:
+        bins = [rel for rel, data in facts.items() if data.get("bin")]
+        public = [rel for rel in bins if not facts[rel].get("private")]
+        if public or (bins and not stated):
+            return (public or bins)[0], "bin"
     return ("package.json", "root") if "package.json" in facts else (None, None)
 
 

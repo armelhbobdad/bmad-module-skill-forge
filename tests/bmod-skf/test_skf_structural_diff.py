@@ -1556,6 +1556,29 @@ class TestReadAtTheBaselinesOwnCommit:
         assert res.returncode == 0, res.stdout
         assert json.loads(res.stdout)["summary"]["read_differently"] == 3
 
+    @pytest.mark.parametrize("held, listed", [
+        (True, [("GET", "a.py", None), ("Out", "x/b.py", True), ("Too", "x/b.py", True)]), (None, [("GET", "a.py", None)]),
+        ("yes", [("GET", "a.py", None)]),
+    ], ids=["the-maps-commit", "no-mark", "no-boolean"])
+    def test_public_names_of_a_file_the_skill_does_not_cover_are_listed_once(self, tmp_path, held, listed):
+        """Those the snapshot marks: no difference, and a name the list has from a file in scope is not said twice."""
+        base = _write(tmp_path / "b.json", {"entries": [_prov_entry(export_name="kept", source_file="a.py")]})
+        curr = _write(tmp_path / "c.json", {
+            "exports": [_snap_export(name="kept", file="a.py"), _snap_export(name="GET", file="a.py", exported_at_commit=True)],
+            "files_at_map_commit": ["a.py"],
+            "outside_scope": [{"path": "./x/b.py", "names": ["GET", "Out", "Too", 1], "at_map_commit": held},
+                              {"path": "x/gen.py", "names": ["New"]}, {"path": "x/c.py", "at_map_commit": True}, 1]})
+        res = _run([str(base), str(curr)])
+        out = json.loads(res.stdout)
+        assert [(row["name"], row["file"], row.get("outside_scope")) for row in out["not_recorded"]] == listed
+        assert (out["summary"]["not_recorded"], out["added"]) == (len(listed), [])
+
+    def test_they_are_listed_when_no_file_in_scope_is_as_the_commit_has_it(self):
+        row = {"name": "Out", "file": "b.py", "outside_scope": True}
+        out = mod.diff_inventories([_prov_entry()], [_snap_export()], uncovered=[row])
+        assert (out["not_recorded"], out["summary"]["not_recorded"]) == ([row], 1)
+        assert mod.uncovered_from_data([]) == mod.uncovered_from_data({"outside_scope": 1}) == []
+
     @pytest.mark.parametrize("value", [None, True, "a.py", {"a.py": 1}], ids=repr)
     def test_only_a_list_says_which_commit_was_read(self, value):
         assert mod.at_commit_from_data({"exports": [], "files_at_map_commit": value}) == set()

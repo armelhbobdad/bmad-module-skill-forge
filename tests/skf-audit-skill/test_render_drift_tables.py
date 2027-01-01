@@ -960,6 +960,21 @@ def test_outside_scope_skips_what_names_no_file_or_export():
         "| `src/a.ts` | exports `A` |", "| `src/d.ts` | exports `D` through `d.ts` |"]
 
 
+def test_outside_scope_has_no_row_for_what_the_map_s_commit_held(tmp_path):
+    """Update Skill asks about each row, and nothing in the commit a skill was built from is new: the note names it."""
+    snapshot = _snapshot(tmp_path, OUTSIDE)
+    snapshot["outside_scope"][1]["at_map_commit"] = True
+    assert _rows(render.render_outside_scope(snapshot)) == ["| `src/b.ts` | exports `Beta` through `beta.ts` |"]
+    snapshot["outside_scope"][0]["at_map_commit"] = True
+    assert render.render_outside_scope(snapshot) == ""
+    out = render.render_structural(_diff(tmp_path, [_entry("keep", "a.ts", 1)], [_export("keep", "a.ts", 1)], snapshot={
+        "files_at_map_commit": ["a.ts"], "outside_scope": snapshot["outside_scope"]}))
+    assert ("**Not recorded by the skill:** 3 exports the provenance map does not hold were in the source already at the "
+            "commit the skill was built from") in out
+    assert "Total Drift Items: `Beta` (`src/b.ts`), `Alpha` (`src/new/z.ts`), `Zed` (`src/new/z.ts`)." in out
+    assert "| **Total Drift Items** | 0 |" in out
+
+
 @pytest.mark.parametrize("outside,tier", [([], "Forge"), (None, "Quick")], ids=["nothing-outside", "quick-tier"])
 def test_outside_scope_prints_nothing_when_nothing_is_outside(tmp_path, outside, tier):
     path = _write_json(tmp_path / "extraction-snapshot.json", _snapshot(tmp_path, outside, tier))

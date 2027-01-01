@@ -108,7 +108,9 @@ outside-scope SNAPSHOT
                                 entry: `path` | exports `name`, ... through
                                 `entry`, ... (no `through` part when the
                                 entry names no entry point)
-  and nothing when outside_scope is empty or absent (Quick tier). The table
+  and nothing when outside_scope is empty or absent (Quick tier). An entry
+  marked at_map_commit gets no row: nothing in the map's own commit is new,
+  and the **Not recorded by the skill:** note names it. The table
   is the shape skf-provenance-gap-dispatch.py parses back for
   update-skill's scope reconciliation, and never rolls up: the snapshot
   already groups the names by file.
@@ -949,7 +951,7 @@ def _strings(values) -> list[str]:
 
 def render_outside_scope(snapshot) -> str:
     """The Out-of-Scope New Public API table of an extraction snapshot, or
-    nothing when its outside_scope is empty or absent.
+    nothing when its outside_scope is empty, absent or all at the map's commit.
 
     >>> render_outside_scope({"exports": [], "outside_scope": [
     ...     {"path": "src/b.ts", "names": ["Beta"], "entries": ["index.ts"]}]}).splitlines()[-1]
@@ -962,7 +964,7 @@ def render_outside_scope(snapshot) -> str:
     rows = []
     for item in _records(snapshot, "outside_scope"):
         names = _strings(item.get("names"))
-        if not isinstance(item.get("path"), str) or not item["path"] or not names:
+        if not isinstance(item.get("path"), str) or not item["path"] or not names or item.get("at_map_commit") is True:
             continue
         evidence = "exports " + ", ".join(code(n) for n in names)
         entries = _strings(item.get("entries"))
