@@ -1197,7 +1197,7 @@ def _fake_result(status):
     return fake
 
 
-# What a registry sends before it closes the connection. None of it is an answer.
+# What a registry sends before it closes the connection. None of it is an answer that can be read.
 DROPPED = {
     "closed at once": b"",
     "cut in the body": b'HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{"repository": "github:cut',
@@ -1205,6 +1205,7 @@ DROPPED = {
     "cut behind whole JSON": b'HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{"name": "r"}',
     "cut between two chunks": b'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nd\r\n{"name": "r"}\r\n',
     "no HTTP": b"SSH-2.0-OpenSSH_9.9\r\n",
+    "a page that is no JSON": b"HTTP/1.1 200 OK\r\nContent-Length: 17\r\n\r\n<html>Busy</html>",
     "a cut redirect": b"HTTP/1.1 302 Found\r\nLocation: /whole\r\nContent-Length: 500\r\n\r\nmoved",
 }
 REGISTRY_PAYLOADS = {"npm": {"repository": "github:npm/r"}, "pypi": {"info": {"project_urls": {"Source": "https://github.com/pypi/r"}}},

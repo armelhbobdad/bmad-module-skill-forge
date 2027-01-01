@@ -2,4 +2,5 @@ type: fixed
 scope: skf-quick-skill, skf-brief-skill
 summary: |
   Quick Skill no longer stops with "The package resolver could not run" when a package registry drops the connection, cuts its answer short or sends something that is no HTTP. That registry now counts as one that could not be read, as one that refuses the connection already did, and the others are still asked. An interactive run names the registry and asks before it builds another one's project. A headless run goes on with the project of a registry that answered and names the other in the `also_found_in` warning. **What moves:** such a headless run used to stop with exit code `3`, so check `warnings` when a skill may come from the wrong registry. When no registry gives a GitHub repository, Quick Skill now always says which ones could not be read. Brief Skill says the same of a registry that could not be read or did not answer in time, where it used to say nothing. A file whose download from GitHub breaks off is now read through `gh`, or reported as not fetched, and no longer ends the helper with an error.
+
 # prs: [<pull request number>]
