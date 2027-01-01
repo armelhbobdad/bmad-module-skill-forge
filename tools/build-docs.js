@@ -33,10 +33,11 @@ const LLM_WARN_CHARS = 500_000;
 const LLM_EXCLUDE_PATTERNS = ['changelog', 'downloads/'];
 
 // Pages under docs/, by exact path, that llms-full.txt leaves out to stay below
-// the limit: an agent that works with Skill Forge today needs neither. The
-// file's header names them, and llms.txt links the upgrade guide.
-const LLM_EXCLUDE_PAGES = new Set(['404.md', 'upgrading-to-13.md']);
+// the limit: an agent needs none of them to run a Skill Forge workflow. The
+// file's header names them, and llms.txt links all but the 404 page.
+const LLM_EXCLUDE_PAGES = new Set(['404.md', 'upgrading-to-13.md', 'bmad-synergy.md']);
 const UPGRADE_GUIDE_URL = `${SITE_URL}/upgrading-to-13/`;
+const BMAD_SYNERGY_URL = `${SITE_URL}/bmad-synergy/`;
 
 // =============================================================================
 // Main Entry Point
@@ -147,6 +148,7 @@ function llmsText() {
     '',
     `- **[Getting Started](${SITE_URL}/getting-started/)** - Installation and first steps`,
     `- **[Upgrading to SKF 13](${UPGRADE_GUIDE_URL})** - Move a project from SKF 12 or 13 to the newest release`,
+    `- **[BMAD Synergy](${BMAD_SYNERGY_URL})** - How SKF pairs with BMAD v7: agents, modules, plugin installs and knowledge sources`,
     '',
     '## Core Workflows',
     '',
@@ -165,7 +167,7 @@ function llmsText() {
     '',
     '## Quick Links',
     '',
-    `- [Documentation in One File (llms-full.txt)](${SITE_URL}/llms-full.txt) - Every page but the upgrade guide, for AI context`,
+    `- [Documentation in One File (llms-full.txt)](${SITE_URL}/llms-full.txt) - Every page but the upgrade guide and BMAD Synergy, for AI context`,
     `- [Source Bundle](${SITE_URL}/downloads/skf-sources.zip) - Complete source code`,
     `- [Prompts Bundle](${SITE_URL}/downloads/skf-prompts.zip) - Agent prompts and workflows`,
     '',
@@ -189,8 +191,8 @@ function llmsFullText(docsDir) {
   const output = [
     '# Skill Forge (SKF) Documentation in One File',
     '',
-    '> The documentation pages for AI consumption, all but two',
-    `> Left out: the upgrade guide, which is at ${UPGRADE_GUIDE_URL}, and the 404 page`,
+    '> The documentation pages for AI consumption, all but three',
+    `> Left out: the upgrade guide, which is at ${UPGRADE_GUIDE_URL}, BMAD Synergy, which is at ${BMAD_SYNERGY_URL}, and the 404 page`,
     `> Generated: ${date}`,
     `> Repository: ${REPO_URL}`,
     '',
