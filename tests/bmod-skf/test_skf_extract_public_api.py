@@ -5958,6 +5958,17 @@ class TestADefaultInAnExportList:
         assert (code, row["file"], row["local"], row["via"], "members" in row) == (0, "b.js", "default", "re-export", False)
         assert (out["counts"]["effective_denominator"], out["entry_points"]["unresolved"]) == (len(counted), [])
 
+    @pytest.mark.parametrize("core", ["export function pairs() {}\n", "export { default } from './b.js';\n"],
+                             ids=["no-default-there", "in-a-circle"])
+    @pytest.mark.parametrize("scope, counted", [(["b.js", "u.js"], 1), (["u.js"], 0), (["*.js"], 1)],
+                             ids=["its-list", "no-file-of-it", "all"])
+    def test_passed_on_from_a_file_that_has_none_it_is_a_name_all_the_same(self, tmp_path, capsys, core, scope, counted) -> None:
+        code, out = _full(capsys, _tree(tmp_path, {
+            "package.json": '{"name": "lib", "main": "./index.js"}', "u.js": "export function h() {}\n",
+            "index.js": "export { default as entries } from './b.js';\n", "b.js": "export { default } from './core.js';\n",
+            "core.js": core}), *(x for g in scope for x in ("--include", g)))
+        assert (code, "entries" in _public(out), out["counts"]["effective_denominator"]) == (0, True, counted)
+
     def test_the_file_that_passes_it_on_under_many_names_is_not_read_for_each(self, tmp_path, capsys, monkeypatch) -> None:
         """A barrel of thousands of names took a time that grew with the square of their number."""
         asked: list[str] = []
