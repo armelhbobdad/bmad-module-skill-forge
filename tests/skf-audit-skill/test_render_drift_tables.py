@@ -960,6 +960,32 @@ def test_outside_scope_skips_what_names_no_file_or_export():
         "| `src/a.ts` | exports `A` |", "| `src/d.ts` | exports `D` through `d.ts` |"]
 
 
+def _marked(*marks) -> dict:
+    """A snapshot with one outside_scope row per mark, its `at_map_commit` (None: no such key)."""
+    return {"exports": [], "outside_scope": [
+        {"path": f"src/{i}.ts", "names": ["A"], "entries": ["index.ts"], **({} if m is None else {"at_map_commit": m})}
+        for i, m in enumerate(marks)]}
+
+
+@pytest.mark.parametrize("marks", [(None,), (None, None), (True, None), (None, True), (True, False), ("yes",)])
+def test_outside_scope_says_nothing_of_the_commit_unless_each_row_is_of_it(marks):
+    """A newer source, a folder, an older snapshot, or one file the map's commit does not hold: the table alone."""
+    printed = render.render_outside_scope(_marked(*marks))
+    assert printed.count("| `src/") == len(marks) and printed.endswith("|\n") and "Nothing here is new" not in printed
+
+
+@pytest.mark.parametrize("marks", [(True,), (True, True, True)])
+def test_outside_scope_says_that_nothing_is_new_at_the_maps_own_commit(marks):
+    own, other = render.render_outside_scope(_marked(*marks)), render.render_outside_scope(_marked(*[None] * len(marks)))
+    assert own == other + (
+        "\nNothing here is new since the skill was built: these are exports in files the skill does not cover, and "
+        "Update Skill asks whether to bring in each file the skill brief has not decided on.\n")
+    # a row the table leaves out says nothing of the others
+    snapshot = _marked(*marks)
+    snapshot["outside_scope"].append({"path": "src/none.ts", "names": []})
+    assert render.render_outside_scope(snapshot) == own
+
+
 @pytest.mark.parametrize("outside,tier", [([], "Forge"), (None, "Quick")], ids=["nothing-outside", "quick-tier"])
 def test_outside_scope_prints_nothing_when_nothing_is_outside(tmp_path, outside, tier):
     path = _write_json(tmp_path / "extraction-snapshot.json", _snapshot(tmp_path, outside, tier))
@@ -970,19 +996,23 @@ def test_outside_scope_prints_nothing_when_nothing_is_outside(tmp_path, outside,
     assert (proc.returncode, proc.stdout) == (0, "")
 
 
-def test_update_skill_reads_back_every_path_the_report_prints(tmp_path):
+@pytest.mark.parametrize("own", [False, True], ids=["another-commit", "own-commit"])
+def test_update_skill_reads_back_every_path_the_report_prints(tmp_path, own):
     """Step 6 §2's command, run as written on the snapshot step 2 wrote, and
     its output pasted where the Remediation Suggestions template shows it:
     skf-provenance-gap-dispatch.py, which update-skill's scope
-    reconciliation runs, reads back each path with the evidence printed."""
+    reconciliation runs, reads back each path with the evidence printed,
+    with the sentence of the map's own commit under the table or without."""
     forge_version = tmp_path / "forge" / "demo" / "1.0.0"
     snapshot = _snapshot(tmp_path, OUTSIDE)
+    for row in snapshot["outside_scope"] if own else []:
+        row["at_map_commit"] = True
     _write_json(forge_version / "extraction-snapshot.json", snapshot)
     words = shlex.split(_fenced(_read(REPORT), "{renderDriftTablesScript} outside-scope"))
     assert words[:4] == ["uv", "run", "{renderDriftTablesScript}", "outside-scope"]
     proc = _run(*[w.replace("{forge_version}", forge_version.as_posix()) for w in words[3:]])
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert proc.stdout == OUTSIDE_TABLE
+    assert proc.stdout == OUTSIDE_TABLE + (f"\n{render.OWN_COMMIT_NOTE}\n" if own else "")
     template = _slice(_read(REPORT), "## Remediation Suggestions\n", "### Workflow Recommendation")
     assert template.count(OUTSIDE_SCOPE_SLOT) == 1
     report = ("# Drift Report\n\n" + template.replace(OUTSIDE_SCOPE_SLOT, proc.stdout)

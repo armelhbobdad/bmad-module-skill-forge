@@ -1179,6 +1179,8 @@ def _test_record(forge: Path, skill: str, version: str | None, **fields) -> None
                  id="run-id-wins"),
     pytest.param("1.0.0", {"runId": "20261001T120330Z-1a2b3c4d"}, True, id="the-chains-own-test"),
     pytest.param("1.0.0", {"summary": {"result": "PASS"}}, True, id="no-time"),
+    pytest.param("1.0.0", {"timestamp": "0001-01-01T00:00:00+05:00"}, True, id="a-time-before-the-first-in-utc"),
+    pytest.param("1.0.0", {"timestamp": "9999-12-31T23:59:59-05:00"}, True, id="a-time-after-the-last-in-utc"),
 ])
 def test_a_test_after_the_journal_drops_the_offer(chain, version, fields, offered):
     _halt_forge_auto_at_ts(chain, "FAIL")  # the halt is recorded at 12:04:00
@@ -2036,6 +2038,32 @@ def test_a_gate_that_cannot_load_records_nothing(chain, monkeypatch, tmp_path):
     # A code with no gate does not need it.
     chain.start("forge-quick cognee")
     assert chain.envelope("QS", envelope("QS"))["recorded"]["status"] == "completed"
+
+
+BROKEN = {"empty": "", "cut-off": "def (", "raises": "raise RuntimeError('half an install')"}
+
+
+@pytest.mark.parametrize("severity", ["CLEAN", "MINOR"])
+@pytest.mark.parametrize("how", BROKEN)
+@pytest.mark.parametrize("name", ["pipeline-gate.py", "forge-status.py"])
+def test_a_broken_gate_stops_the_chain_in_one_line(chain, monkeypatch, tmp_path, name, how, severity):
+    """After AS, `maintain` ended in a traceback. A forge-status.py Python cannot parse still costs its look-ups alone."""
+    scripts = tmp_path / "scripts"
+    shutil.copytree(SCRIPT.parent, scripts, ignore=shutil.ignore_patterns("__pycache__"))
+    (scripts / name).write_text(BROKEN[how], encoding="utf-8")
+    monkeypatch.setattr(mod, "GATE", scripts / "pipeline-gate.py")
+    chain.start("maintain hono")
+    before = chain.journal.read_bytes()
+    goes_on = (name, how) == ("forge-status.py", "cut-off")
+    out = chain.envelope("AS", envelope("AS", skill_name="hono", drift_score=severity, next_workflow=None),
+                         "--forge-data-folder", chain.forge, "--skills-output-folder", chain.skills,
+                         "--sidecar", chain.sidecar, rc=0 if goes_on else 1)
+    if goes_on:
+        assert out["recorded"]["status"] == "completed"
+        return
+    assert (out["status"], out["error"], out["retry"]) == ("error", "gate-missing", False)
+    assert name in out["message"] and str(scripts) in out["message"] and "\n" not in out["message"]
+    assert chain.journal.read_bytes() == before
 
 
 def test_the_journal_loads_the_gate_only_when_a_step_needs_it():
