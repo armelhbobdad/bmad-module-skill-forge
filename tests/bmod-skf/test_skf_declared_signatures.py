@@ -224,8 +224,8 @@ RUST = [
     ("pub fn f(a: u8, b: u8) {", "pub fn f(a: u8) {\n}\n\n#[test]\nfn g() {", "parameter_count"),
     ("#[test] fn g(\n    a: u8,\n) {\n}\n\npub fn f(a: u8, b: u8) {", "pub fn f(a: u8) {", "parameter_count"),
     ('#[deprecated(note = "use\n [g]")]\npub fn f(a: u8, b: u8) {', "pub fn f(a: u8) {", "parameter_count"),
-    ("/* #[tool] */\npub fn f(a: u8, b: u8) {", "#[doc(alias = ')')]\npub fn f(a: u8) {", "parameter_count"),
-    ("#[tool]\npub struct A;\npub fn f(a: u8, b: u8) {", "pub fn f(a: u8) {\n}\n#[tool", "parameter_count"),
+    ("/* #[tool] */\npub fn f(a: u8, b: u8) {", "#[doc(alias = '[')]\npub fn g() {\n}\npub fn f(a: u8) {", "parameter_count"),
+    ("#[tool]\npub struct A;\n#[inline]\npub fn f(a: u8, b: u8) {", "pub fn f(a: u8) {\n}\n#[tool", "parameter_count"),
     ("#[requires(N < 3)]\npub fn g() {\n}\npub fn f(a: u8, b: u8) {", "pub fn f(a: u8) {", "parameter_count"),
 ]
 GO = [
@@ -299,7 +299,7 @@ LISTED = [(file, *row) for file, rows in {
             '#[doc = r#"a "[b\nc"#]\npub fn g() {\n}\n#[tauri::command]\n',
             "#[doc(alias = '[')]\npub fn g() {\n}\n#[tauri::command]\n", "#[test]\nfn g() {\n}\n\n#[tauri::command]\n",
             '#[gen_stub_pyfunction(python = r#"\n(\n"#)]\n', "#[tool]\n/* It\n   does. */\n", "#[tool] /* y */\n\n#[inline]\n",
-            "#[tool(\npub fn g() {\n}\n\n")),
+            "#[tool(sep = ')')]\n", "#[tool(\npub fn g() {\n}\n\n")),
     ],
     "a.go": [
         ("func f(a string, b string) {", "func f(all ...string) {"),
@@ -613,8 +613,11 @@ def test_without_the_older_source_what_one_side_states_is_listed(tmp_path):
     then = "def gone(a) -> int:\n    pass\n\ndef come(a):\n    pass\n\ndef same(a):\n    pass\n"
     now = then.replace("gone(a) -> int", "gone(a)").replace("come(a)", "come(a) -> int")
     other = {"a.ts": "export function f(a: string) {\n}\n"}  # one that is the same is in no list
-    _, diff, result = _audit(tmp_path, {"api.py": then, **other}, {"api.py": now, **other}, commit="0" * 40)
-    assert [f for f in result["findings"] if f["category"] != "location"] == [] == diff["signature_unverified"]
+    twice = "\n\ndef twice(a):\n    pass\n"  # and one that is declared more than once today is only counted
+    _, diff, result = _audit(tmp_path, {"api.py": then + twice, **other},
+                             {"api.py": now + twice + "\n\ndef twice(a, b):\n    pass\n", **other}, commit="0" * 40)
+    assert [f for f in result["findings"] if f["category"] != "location"] == []
+    assert [row["name"] for row in diff["signature_unverified"]] == ["twice"]
     assert sorted((*row[:2], row[2]) for row in _listed(diff)) == [
         ("come", "return_type", "commit-not-read"), ("gone", "return_type", "commit-not-read")]
     assert sorted(item.split("): ")[1] for item in _notes(diff)) == [
