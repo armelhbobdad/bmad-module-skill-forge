@@ -195,7 +195,8 @@ resolve output (stdout JSON):
   and `%/:?#@+=,~&;-._` is percent-encoded.
 
   An error (a registry that could not be read: an HTTP error other than
-  404, a refused connection, an unreadable answer) counts as an answer,
+  404, a refused or dropped connection, a cut or unreadable answer) counts
+  as an answer,
   since that registry may still hold the name: while npm cannot be read,
   a name PyPI resolves is ambiguous. A timeout does not count (#582's
   rule, accepted): a registry that times out is left out of
@@ -732,7 +733,7 @@ def _http_get_json(url: str, timeout: float) -> tuple[Optional[dict], str]:
         return None, "error"
     except (TimeoutError, socket.timeout):
         return None, "timeout"
-    except (ValueError, json.JSONDecodeError):
+    except (OSError, http.client.HTTPException, ValueError):  # dropped, cut, no HTTP or no JSON
         return None, "error"
 
 

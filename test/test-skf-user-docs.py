@@ -2021,6 +2021,8 @@ def test_quick_skill_documents_the_registry_lookup_and_the_hints():
                   "keeps the first registry's pick (npm, then PyPI, then crates.io)", "`also_found_in` warning",
                   "a project on another host; a skill of that one takes Brief Skill on a local clone",
                   "only one other holds the name and gives a GitHub repository, QS builds that one and records a `registry_not_read` warning",
+                  "A registry that refuses or drops the connection counts as one that answered, since it may hold the name too: an "
+                  "interactive run says so and asks, and a headless run names it in the `also_found_in` warning.",
                   "its GitHub URL, its registry page URL or a language hint (`language=` on a batch line)"):
         assert token in lookup, token
     assert "Ecosystem check (skipped until agentskills.io offers a registry API)" in section
@@ -2045,6 +2047,14 @@ def test_brief_skill_documents_package_targets_and_headless_scope_defaults():
     for token in ("A **package name or registry page**", "its `target_version`, when not null, pre-fills "
                   "`target_version`", "Offer every candidate, numbered"):
         assert token in gather, token
+    # The user reads which registry was not read before the brief takes another one's repository, or none.
+    lookup = _slice(gather, "#### 3.1b Branch", "#### 3.2 Branch")
+    shown = ("When its `warning` is not null, show that line with the repository or the candidates, before you go on: it names each "
+             "registry that could not be read or did not answer in time, and the name may belong to another project there.")
+    assert shown in lookup[:lookup.index("- **`ok`**")]
+    [none] = [line for line in lookup.splitlines() if line.startswith("- **`fallthrough`**")]
+    assert ('When `registry_outcomes` holds a `timeout` or an `error`, add: "{each such registry} could not be read, and may hold '
+            'it: you can also try again later." Then re-display the §3.1 prompt.') in none
     args = _read(SRC / "skf-brief-skill" / "references" / "headless-args.md")
     assert "takes the scope type's headless default and names it in the envelope's `warnings`" in args
     target = _paragraph(_section("Brief Skill (BS)"), "**Target:**")

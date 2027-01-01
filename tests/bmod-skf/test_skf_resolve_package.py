@@ -24,13 +24,17 @@ holds is ok; a language hint asks its registry alone.
 
 from __future__ import annotations
 
+import http.client
 import importlib.util
 import io
 import json
 import re
+import socketserver
+import ssl
 import string
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 from pathlib import Path
@@ -1191,6 +1195,100 @@ def _fake_result(status):
                        registry_used="npm", source_subdir=None)
         return out
     return fake
+
+
+# What a registry sends before it closes the connection. None of it is an answer.
+DROPPED = {
+    "closed at once": b"",
+    "cut in the body": b'HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{"repository": "github:cut',
+    # Whole JSON up to the cut: read as the answer, it would say that the entry names no repository.
+    "cut behind whole JSON": b'HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{"name": "r"}',
+    "cut between two chunks": b'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nd\r\n{"name": "r"}\r\n',
+    "no HTTP": b"SSH-2.0-OpenSSH_9.9\r\n",
+    "a cut redirect": b"HTTP/1.1 302 Found\r\nLocation: /whole\r\nContent-Length: 500\r\n\r\nmoved",
+}
+REGISTRY_PAYLOADS = {"npm": {"repository": "github:npm/r"}, "pypi": {"info": {"project_urls": {"Source": "https://github.com/pypi/r"}}},
+                     "crates": {"crate": {"repository": "https://github.com/crates/r"}}}
+REGISTRY_HOSTS = {"registry.npmjs.org": "npm", "pypi.org": "pypi", "crates.io": "crates"}
+
+
+class _Sender(socketserver.StreamRequestHandler):
+    """Reads one request, sends the bytes set for its path and closes the connection."""
+
+    def handle(self):
+        line = self.rfile.readline().decode("latin-1")
+        while self.rfile.readline().strip():
+            pass
+        self.wfile.write(self.server.sends[line.split(" ")[1]])
+
+
+@pytest.fixture
+def registries(monkeypatch):
+    """The three registries on a local server: what each one sends, by name. A name left out answers 404."""
+    server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), _Sender)
+    server.daemon_threads = True
+    server.sends = {f"/{name}": b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n" for name in REGISTRY_PAYLOADS}
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    read = mod._http_get_json
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    monkeypatch.setattr(mod, "_http_get_json", lambda url, timeout: read(
+        f"{base}/{REGISTRY_HOSTS[urllib.parse.urlsplit(url).hostname]}", timeout))
+    yield server.sends
+    server.shutdown()
+    server.server_close()
+
+
+def _whole(registry: str) -> bytes:
+    body = json.dumps(REGISTRY_PAYLOADS[registry]).encode()
+    return b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body)
+
+
+class TestADroppedConnection:
+    """A registry that drops the connection, cuts its answer or sends no HTTP is one that could not be read. The others
+    are asked, and the result names it: it may hold the name of another project."""
+
+    @pytest.mark.parametrize("answers", ["npm", "pypi", "crates"])
+    @pytest.mark.parametrize("drops", ["npm", "pypi", "crates"])
+    @pytest.mark.parametrize("how", DROPPED)
+    def test_the_others_are_asked_and_the_result_names_it(self, registries, capsys, how, drops, answers):
+        if drops == answers:  # no other registry holds the name
+            registries[f"/{drops}"] = DROPPED[how]
+            assert mod.main(["resolve", "r", "--timeout", "60"]) == 1
+            result = json.loads(capsys.readouterr().out)
+            assert (result["status"], result["other_host"]) == ("fallthrough", None)
+            assert result["registry_outcomes"] == {"npm": "404", "pypi": "404", "crates": "404", drops: "error"}
+            return
+        registries[f"/{drops}"], registries[f"/{answers}"] = DROPPED[how], _whole(answers)
+        assert mod.main(["resolve", "r", "--timeout", "60"]) == 3
+        result = json.loads(capsys.readouterr().out)
+        assert (result["status"], result["registry_used"]) == ("ambiguous", answers)
+        assert [(entry["registry"], entry["outcome"]) for entry in result["also_found_in"]] == [(drops, "error")]
+        assert result["warning"] == (f"also_found_in: r resolved on {answers} (https://github.com/{answers}/r); also on {drops} "
+                                     "(could not be read)")
+
+    @pytest.mark.parametrize("how", DROPPED)
+    def test_a_redirect_that_ends_in_one_is_the_same(self, registries, how):
+        registries["/npm"] = b"HTTP/1.1 302 Found\r\nLocation: /moved\r\nContent-Length: 0\r\n\r\n"
+        registries["/moved"], registries["/whole"] = DROPPED[how], _whole("npm")
+        registries["/pypi"] = _whole("pypi")
+        result = mod.resolve_package("r", timeout=60)
+        assert (result["status"], result["registry_used"]) == ("ambiguous", "pypi")
+        assert result["registry_outcomes"] == {"npm": "error", "pypi": "ok", "crates": "404"}
+
+    def test_a_redirect_to_a_whole_answer_is_read(self, registries):
+        registries["/npm"] = b"HTTP/1.1 302 Found\r\nLocation: /moved\r\nContent-Length: 0\r\n\r\n"
+        registries["/moved"] = _whole("npm")
+        result = mod.resolve_package("r", timeout=60)
+        assert (result["status"], result["resolved_url"]) == ("ok", "https://github.com/npm/r")
+
+    @pytest.mark.parametrize("error", [ConnectionResetError("reset"), ssl.SSLError("bad record"), http.client.LineTooLong("header line")])
+    def test_any_other_break_is_the_same(self, monkeypatch, error):
+        """One while the answer is read, which a local server cannot make on every system."""
+        class Broken(io.BytesIO):
+            def read(self, *_args):
+                raise error
+        monkeypatch.setattr(mod.urllib.request, "urlopen", lambda *_a, **_k: Broken())
+        assert mod._http_get_json("https://registry.npmjs.org/r", 60) == (None, "error")
 
 
 class TestCli:
