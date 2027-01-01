@@ -48,8 +48,9 @@ should look at it.
                       (those lines are read like any other text).
                       review: a high-entropy value assigned to a secret-like
                       name, quoted or not (.env, a shell line, YAML, a --flag,
-                      a query), one in an Authorization header, and a
-                      password in an address (scheme://user:password@host).
+                      a query, a table's cell), one in an Authorization
+                      header, and a password in an address
+                      (scheme://user:password@host).
                       A placeholder or a reference gives no finding, and with
                       no quotes neither does a value made of words or one
                       that counts up. A pass is no proof that no key is there.
@@ -108,13 +109,12 @@ line end.
 Every excerpt, detail, file name, error and note, whatever rule it comes from,
 has [redacted] in place of
 - each value the secret rules find, wherever it stands on the line again;
-- up to two words after `Authorization`, if a colon, an equals sign or the edge
-  of a table's cell (`|`, `</td><td>`) is among the blanks, quote signs, other
-  signs and tags of a cell (<td>, <code>) in front of them. A word ends at a
+- up to two words after `Authorization`, if a colon or an equals sign is among
+  the blanks, quote signs and other signs in front of them. A word ends at a
   blank, a quote sign or `<`. The word of seven schemes (Bearer, Basic, Token,
   ApiKey, Digest, SSWS, DeepL-Auth-Key) stays in view and does not count. A
   reference ($NAME, ${NAME}, <name>, {name}) and a word that starts as an
-  address (https://) stay in view and count, and so does any other opening tag.
+  address (https://) stay in view and count, and so does an opening tag (<td>).
   What follows the second word is shown, as in a Digest header;
 - the password of an address: from the first colon behind the user to the last
   @ before a blank, a port with an @ behind it too. A reference stays.
@@ -456,32 +456,32 @@ GENERIC_SECRET = re.compile(
     """)
 # What may follow an unquoted value: a call, an index, a template or a longer word is no value.
 VALUE_END = r"""(?=$|[\s"'`;,&|)<\]}\\#])"""
-# Where a table's cell ends and the next one starts: `|` in Markdown, `</td><td>` in HTML. What only sets how the text of
-# a cell looks (`<code>`, a backtick) may stand around it.
-LOOK_TAG = r"</?(?:code|b|strong|em|i|span|kbd|samp|p)(?:\s[^<>]*+)?>"
-CELL_EDGE = r"(?:(?<!\|)\|(?!\|)|</t[dh]>\s*+<t[dh](?:\s[^<>]*+)?>)"
-# The same names with no quotes, as a .env file, a shell line, YAML, an HTTP header or a query writes them, as an option
-# of a command, whose value may be quoted, or in the cell of a table in front of the value's. The value is read once
-# (possessive), never tried shorter.
+# The same names with no quotes, as a .env file, a shell line, YAML, an HTTP header or a query writes them, or as
+# an option of a command, whose value may be quoted. The value is read once (possessive), never tried shorter.
 UNQUOTED_SECRET = [re.compile(r"(?ix)" + before + r"(?P<tok>[a-z0-9_+/][a-z0-9_+/=.-]{15,127}+)" + VALUE_END)
                    for before in (r"(?<![a-z0-9])(?P<key>" + SECRET_NAME + r""")["']?[ \t]{0,3}[=:][ \t]{0,3}""",
-                                  r"(?<![a-z0-9-])--(?P<key>" + SECRET_NAME + r""")[ \t]{1,3}["']?""",
-                                  r"(?<![a-z0-9])(?P<key>" + SECRET_NAME + r")(?:" + LOOK_TAG + r"""|[ \t"'`*:])*+"""
-                                  + CELL_EDGE + r"(?:" + LOOK_TAG + r"""|[ \t"'`*])*+""")]
+                                  r"(?<![a-z0-9-])--(?P<key>" + SECRET_NAME + r""")[ \t]{1,3}["']?""")]
 # A variable, a command or a placeholder: it stays in view.
 REFERENCE = (r"\$(?:env:)?\w++|\$\([^()]*+\)|\$?\{{1,2}[^{}]*+\}{1,2}|<(?!/)[^<>]*+>|%\w++%|%s\b|\[redacted\]")
-# Authorization, and the signs up to the next word: all that is no letter or digit, a closing tag too, and a tag that
-# opens a cell or sets how its text looks. One of them has to be a colon, an equals sign or the edge of a cell. A header
-# of that very name is reported, after a comma too, but not when its value opens a list or an object, and not in a
-# comparison.
-AUTH_SIGNS = r"(?:</\w++>|<t[dh](?:\s[^<>]*+)?>|" + LOOK_TAG + r"|(?!" + REFERENCE + r")[\W_])*+"
-AUTH_PARTED = re.compile(r"(?i)[:=]|" + CELL_EDGE)
+# Authorization, and the signs up to the next word: all that is no letter or digit, a closing tag too. One of them has
+# to be a colon or an equals sign. A header of that very name is reported, after a comma too, but not when its value
+# opens a list or an object, and not in a comparison.
+AUTH_SIGNS = r"(?:</\w++>|(?!" + REFERENCE + r")[\W_])*+"
 AUTH_HEAD = re.compile(r"(?i)(?P<inner>(?<=[^\W_])|(?<=[^\W_]_))?authorization(?P<signs>" + AUTH_SIGNS + ")")
 AUTH_UNREPORTED = re.compile(r"[=!]=|[\[({]")
 # The next word: of a scheme, which stays in view and does not count, or any other, up to a blank, a quote sign or `<`.
 AUTH_WORD = re.compile(r"(?i)" + AUTH_SIGNS + r"(?:(?:bearer|basic|token|apikey|digest|ssws|deepl-auth-key)(?![\w-])"
                        r"|(?P<word>" + REFERENCE + r"|(?!authorization)[^\W_](?:(?!authorization)[^\s\"'`<])*+))")
 AUTH_TOKEN = re.compile(r"(?i)[a-z0-9_+/][a-z0-9_+/=.~-]{15,}+" + VALUE_END)
+# A name in one cell of a table, up to the value in the next: `|` in Markdown, `</td><td>` in HTML. What only sets how the
+# text of a cell looks (`<code>`, a backtick) may stand around it, a colon behind the name, and the word of a scheme in
+# front of the value of an Authorization.
+LOOKS = r"""(?:</?(?:code|b|strong|em|i|span|kbd|samp|p)(?:\s[^<>]*+)?>|[ \t"'`*])*+"""
+NAME_CELL = re.compile(
+    r"(?ix)(?<![a-z0-9])(?:(?P<key>" + SECRET_NAME + r")|(?<![a-z0-9]_)(?P<header>authorization))" + LOOKS
+    + "(?::" + LOOKS + r")?+(?:(?<!\|)\|(?!\|)|</t[dh]>\s*+<t[dh](?:\s[^<>]*+)?>)" + LOOKS
+    + r"(?(header)(?:(?:bearer|basic|token|apikey|digest|ssws|deepl-auth-key)(?![\w-])" + LOOKS + ")?+)")
+CELL_VALUE = re.compile(r"(?i)[a-z0-9_+/][a-z0-9_+/=.-]{15,127}+" + VALUE_END)
 # An address as it is reported, and as it is hidden: any user, and everything up to the last @ of the word.
 ADDRESS_PASSWORD = re.compile(
     r"""(?i)(?<![a-z0-9+.-])[a-z][a-z0-9+.-]{1,40}://(?:\$\w{1,64}|\$?\{{1,2}[^\s{}]{0,64}\}{1,2}|<[^\s<>]{0,64}>"""
@@ -518,9 +518,10 @@ PEM_LINE = re.compile(r"[A-Za-z0-9+/=]+")
 PEM_WRITTEN_LINE = re.compile(r"[\W_]*+[A-Za-z0-9+/]++=*+(?:\\[nr])*+[\W_]*+")
 PEM_LONG_RUN = re.compile(r"[A-Za-z0-9+/]{40}")  # with no equals sign: `PASSWORD=` and a value of 32 signs is text
 IN_A_KEY = "[withheld: a line of a private key block]"
-# The lines an encrypted key has before its key material (Proc-Type, DEK-Info), a PGP block its Version or Comment, in
-# quotes, in a comment (`# `) or in a quotation (`> `) too, as the lines of the key are read.
-PEM_HEADER = re.compile(r"\W*+[A-Za-z][A-Za-z0-9-]{0,40}: ?\S.{0,200}")
+# The lines an encrypted key has before its key material (Proc-Type, DEK-Info), a PGP block its Version or Comment: any
+# name when it stands bare, and only these in quotes, in a comment (`# `) or in a quotation (`> `), with no long run.
+PEM_HEADER = re.compile(r"(?:[A-Za-z][A-Za-z0-9-]{0,40}|\W*+(?!.*[A-Za-z0-9+/=]{40})(?:Proc-Type|DEK-Info|Content-Domain"
+                        r"|Version|Comment|Hash|Charset|MessageID)): ?\S.{0,200}")
 PEM_MAX_HEADERS = 8
 PEM_NAME = re.compile(r"""["']?[A-Za-z][\w-]{0,40}["']?:""")
 
@@ -631,7 +632,8 @@ def _is_unquoted_secret(value: str, in_header: bool = False) -> bool:
 
 
 def _unquoted_spans(text: str, folded: str, named: bool) -> list[tuple[int, int, str, str]]:
-    """The spans of the forms that need no quotes: a value after a name, one in a header, one in an address."""
+    """The spans of the forms that need no quotes: a value after a name, one in a header, one in an address, one in the
+    cell of a table behind its name's."""
     spans = []
     for pattern in UNQUOTED_SECRET if named else ():
         for m in pattern.finditer(text):
@@ -646,6 +648,13 @@ def _unquoted_spans(text: str, folded: str, named: bool) -> list[tuple[int, int,
         for m in ADDRESS_PASSWORD.finditer(text):
             if _is_password(m.group("tok"), m.group("host")):
                 spans.append((m.start("tok"), m.end("tok"), "a password in an address", "review"))
+    cells = ("|" in text or "</t" in folded) and (named or "authorization" in folded)
+    for m in NAME_CELL.finditer(text) if cells else ():  # the last rule, so that it takes no finding from another one
+        key, header = m.group("key") or "", bool(m.group("header"))
+        value = (AUTH_TOKEN if header else CELL_VALUE).match(text, m.end())
+        if value and _is_unquoted_secret(value.group(0), in_header=header) and not NO_SECRET_NAME.search(key):
+            kind = "a value in an Authorization header" if header else f"generic {key.lower()}"
+            spans.append((*value.span(), kind, "review"))
     return spans
 
 
@@ -695,12 +704,11 @@ def _header_values(text: str) -> tuple[list[tuple[int, int]], list[int]]:
     hidden, judged, at = [], [], 0
     while m := AUTH_HEAD.search(text, at):
         at, words, signs = m.end(), [], m.group("signs")
-        told = AUTH_PARTED.search(signs)  # once: a line may hold thousands of scheme words, which do not count
-        parted = told or "," in signs
+        parted = re.search("[:=,]", signs)  # once: a line may hold thousands of scheme words, which do not count
         while len(words) < 2 and parted and (word := AUTH_WORD.match(text, at)):
             at = word.end()
             words += [word.span("word")] if word.group("word") else []
-        if told:
+        if re.search("[:=]", signs):
             hidden += [(start, end) for start, end in words
                        if not (ADDRESS_START.match(text, start, end) or _is_reference(text[start:end]))]
         if m.group("inner") is None and not AUTH_UNREPORTED.search(signs):
