@@ -154,8 +154,8 @@ Subcommands:
            runs again, under the session policy --sessions names for this session.
            Before a US on a stack skill the chain stops again, as in `step`:
            `run` is empty and `next` null. After `rebuild-stack` it refuses
-           (`not-built-again`) until the stack's build is a later one than the
-           chain stopped on, and the later steps with no bracket go on with the
+           (`not-built-again`) until the stack has another build than the one
+           the chain stopped on (_built_again), and the later steps with no bracket go on with the
            stack only when a US was passed over or the chain had no other skill.
            Prints the steps still to `run`, each with its `skill` and
            `description`, the `sessions` policy, and the `next` entry, the
@@ -1639,34 +1639,37 @@ def _update_behind(journal: dict, index: int, skills_output_folder) -> bool:
             == _skill_in(_worked_on(journal, index), skills_output_folder))
 
 
-def _build_of(skills_output_folder, skill: str) -> tuple[str | None, dict | None]:
+def _build_of(skills_output_folder, skill: str) -> tuple[str | None, dict | None, float]:
     """What tells one build of the skill's active version from the next, which may have the same version: the hash of
-    its metadata.json, where each build writes its date, and what the file holds, None when that is no JSON object.
-    (None, None) when there is none to read."""
+    its metadata.json, where each build writes its date, what the file holds, None when that is no JSON object, and when
+    it was written. The hash is None when there is none to read."""
     group = Path(skills_output_folder) / skill
     for package in (group / "active" / skill, group):  # the second for a skill in the flat layout
+        path = package / "metadata.json"
         try:
-            data = (package / "metadata.json").read_bytes()
+            data, written = path.read_bytes(), path.stat().st_mtime
         except OSError:
             continue
         try:
             held = json.loads(data)
         except (ValueError, RecursionError):
             held = None
-        return f"sha256:{hashlib.sha256(data).hexdigest()}", held if isinstance(held, dict) else None
-    return None, None
+        return f"sha256:{hashlib.sha256(data).hexdigest()}", held if isinstance(held, dict) else None, written
+    return None, None, 0.0
 
 
 def _built_again(journal: dict, args) -> bool | None:
     """Whether the stack the chain stopped for was built again since, or None when that cannot be told.
 
-    Another metadata.json is another build when its `generation_date` is later than the one the chain saw: an edit is
-    none, nor is an older version made active again. With no date to compare, any other file that reads counts.
+    Another metadata.json is another build when its `generation_date` is later than the one the chain saw. An agent
+    writes that date, and may write an hour that lies too early, so another date counts too in a file written after the
+    chain stopped. So an edit is no build, nor is an older version made active again. With no date to compare, any other
+    file that reads counts.
     """
     rebuild = journal.get("rebuild") or {}
     if not (rebuild.get("built") and args.skills_output_folder):
         return None
-    now, held = _build_of(args.skills_output_folder, rebuild["skill"])
+    now, held, written = _build_of(args.skills_output_folder, rebuild["skill"])
     if now is None:
         return None
     if now == rebuild["built"] or held is None:
@@ -1676,7 +1679,10 @@ def _built_again(journal: dict, args) -> bool | None:
         return True
     # A date with no time, or with midnight for one, says the day alone: a build later that day looks the same.
     day_alone = built == built.replace(hour=0, minute=0, second=0, microsecond=0)
-    return seen - built < timedelta(days=day_alone)
+    if seen - built < timedelta(days=day_alone):
+        return True
+    stopped = parse_time(rebuild.get("stopped"))
+    return built != seen and stopped is not None and written > stopped.timestamp()
 
 
 def _stop_for_a_stack(journal: dict, args, gate=None, skill: str | None = None, result: dict | None = None) -> None:
@@ -1706,9 +1712,9 @@ def _stop_for_a_stack(journal: dict, args, gate=None, skill: str | None = None, 
         resume_at += 1
         while _update_behind(journal, resume_at - 1, args.skills_output_folder):
             resume_at += 1  # one build answers every update of the stack that comes next
-    built, held = _build_of(args.skills_output_folder, found[0])
+    built, held, _ = _build_of(args.skills_output_folder, found[0])
     journal["rebuild"] = {"skill": found[0], "run": found[1], "at": resume_at, "built": built,
-                          "date": (held or {}).get("generation_date")}
+                          "date": (held or {}).get("generation_date"), "stopped": journal["updated_at"]}
     if steps[at]["status"] == "pending":
         steps[at]["status"] = journal["status"] = "halted"
         steps[at]["reason"] = f"user-action-required: {_user_action(journal, REBUILD)}"
@@ -2172,7 +2178,8 @@ def cmd_reopen(args) -> dict:
                   if _reason_key(reason) == "no-baseline" else "")
         raise JournalError("not-built-again", f"{skill} was not built again since this chain stopped: "
                                               f"{_user_action(journal, REBUILD)}, then resume.{mapped} To go on with "
-                                              f"the stack as it is, start a new chain, such as `TS[{skill}] EX`.")
+                                              "the stack as it is, or with a new build that kept its old "
+                                              f"`generation_date`, start a new chain, such as `TS[{skill}] EX`.")
     rebuild = journal.pop("rebuild", None)
     skills = _load_parser().SKILLS  # before anything changes: a reopen that fails leaves the offer as it was
     steps = journal["steps"]
