@@ -14,8 +14,9 @@ const path = require('node:path');
 
 const SCRIPT = path.resolve(__dirname, '..', 'tools', 'build-docs.js');
 const DOCS = path.resolve(__dirname, '..', 'docs');
-const LEFT_OUT = ['404.md', 'upgrading-to-13.md'];
+const LEFT_OUT = ['404.md', 'upgrading-to-13.md', 'bmad-synergy.md'];
 const GUIDE = /https:\/\/\S+\/upgrading-to-13\//;
+const SYNERGY = /https:\/\/\S+\/bmad-synergy\//;
 
 let passed = 0;
 let failed = 0;
@@ -48,7 +49,7 @@ test('llms-full.txt stays below the limit of the docs build', () => {
   assert.ok(text.length < LLM_MAX_CHARS, `${text.length} characters, and the docs build refuses more than ${LLM_MAX_CHARS}`);
 });
 
-test('llms-full.txt holds every published page once, but the two it leaves out', () => {
+test('llms-full.txt holds every published page once, but the three it leaves out', () => {
   const published = fs.readdirSync(DOCS).filter((name) => name.endsWith('.md') && !name.startsWith('_'));
   for (const page of LEFT_OUT) assert.ok(published.includes(page), `docs/${page} is gone: LLM_EXCLUDE_PAGES names it`);
   const held = published.filter((page) => !LEFT_OUT.includes(page));
@@ -62,15 +63,18 @@ test('llms-full.txt holds every published page once, but the two it leaves out',
   }
 });
 
-test('the header of llms-full.txt says what is left out and where the upgrade guide is', () => {
+test('the header of llms-full.txt says what is left out and where to read it', () => {
   const header = text.slice(0, text.indexOf('<document path='));
-  assert.match(header, /Left out: the upgrade guide, .* and the 404 page/);
+  assert.match(header, /all but three\n> Left out: the upgrade guide, .* BMAD Synergy, .* and the 404 page\n/);
   assert.match(header, GUIDE);
+  assert.match(header, SYNERGY);
   assert.doesNotMatch(header, /complete|\bfull\b/i);
 });
 
-test('llms.txt links the upgrade guide and does not call llms-full.txt complete', () => {
+test('llms.txt links the pages that llms-full.txt leaves out and does not call it complete', () => {
   assert.match(llmsText(), GUIDE);
+  assert.match(llmsText(), SYNERGY);
+  assert.match(llmsText(), /Every page but the upgrade guide and BMAD Synergy/);
   const lines = llmsText()
     .split('\n')
     .filter((line) => line.includes('/llms-full.txt'));
@@ -82,11 +86,11 @@ test('a page is left out by its exact path, not by a part of its name', () => {
   const docs = fs.mkdtempSync(path.join(os.tmpdir(), 'skf-build-docs-'));
   try {
     fs.mkdirSync(path.join(docs, 'guides'));
-    const pages = ['404.md', 'about-404.md', 'upgrading-to-13.md', 'upgrading-to-13.mdx.md', path.join('guides', '404.md')];
+    const pages = [...LEFT_OUT, 'about-404.md', 'upgrading-to-13.mdx.md', 'not-bmad-synergy.md', path.join('guides', '404.md')];
     for (const page of pages) fs.writeFileSync(path.join(docs, page), `# ${page}\n`);
     const held = llmsFullText(docs);
     assert.deepStrictEqual(pagesIn(held.text).sort(), pages.filter((page) => !LEFT_OUT.includes(page)).sort());
-    assert.deepStrictEqual([held.fileCount, held.skippedCount], [3, 2]);
+    assert.deepStrictEqual([held.fileCount, held.skippedCount], [4, 3]);
   } finally {
     fs.rmSync(docs, { recursive: true, force: true });
   }

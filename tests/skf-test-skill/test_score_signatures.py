@@ -1082,6 +1082,10 @@ def test_a_class_under_the_package_s_name_is_a_documented_type(tmp_path):
         assert types(*named, extraction=read) == (1, 1, [])
         for extraction in ({"extraction": {"commonjs": [], "otherNames": {"FastFIFO": []}}}, {"extraction": None}, {}):
             assert types(*named, **extraction) == (0, 1, ["FastFIFO"])
+    es = {"otherNames": {"FastFIFO": ["fastFifo"]}}  # an ES module's default class
+    assert types(extraction=es) == (1, 1, [])
+    inventory_of({"name": "fastFifo", "kind": "command"})  # the command is no class of an ES module
+    assert (types(extraction=es), types(extraction={**read, "members": []})) == ((0, 1, ["FastFIFO"]), (1, 1, []))
     # a class the module exports beside it, which the inventory gives as a member of it
     inventory_of({"name": "FastFIFO", "kind": "method", "owner": "fifo"})
     for members, counted in ((["fifo.FastFIFO"], (1, 1, [])), (["fifo.other"], (0, 1, ["FastFIFO"])), (None, (0, 1, ["FastFIFO"]))):

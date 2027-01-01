@@ -810,6 +810,9 @@ Output JSON (stdout, or -o):
                                 "resolution": "file" | "source-guess"
                                   | "conventional" | "package",
                                 "in_scope": bool,
+                                # an ES module's `default` at the package's own subpath: `default`, and the
+                                # package's own name in camel case, when it is a JavaScript name
+                                "one_export": "default", "other_names": ["<name>"],
                                 # only with --commonjs, when the module exports one function or class: its name,
                                 # what else it goes by, and, each as `<a name of that value>.<name>`, the module's
                                 # other names and the members the file that declares the value shows on the class
@@ -4376,6 +4379,10 @@ def _js_surface(root: Path, entries: list[dict], tree_set: set[str], forms: dict
         subpaths.setdefault(e["file"], set()).add((e["package"], e["subpath"]))
     # One file of a subpath that names its default, such as the .d.ts beside a .js, lists it for all of them.
     named = {at for entry in entry_files if "default" in facts(entry)["names"] for at in subpaths[entry]}
+    for e in entries:  # whoever imports a `default` names it, often as the package
+        own = _own_name(root, e["package"]) if e["subpath"] == "." and (e["package"], ".") in named else ""
+        if re.fullmatch(_CJS_NAME, own):
+            e.update(one_export="default", other_names=[own])
     unnamed = [(entry, line) for entry in entry_files if subpaths[entry] - named
                and (line := _unnamed_default(_read_text(root, entry) or ""))]
     if unnamed:
@@ -5106,6 +5113,11 @@ def _manifest(root: Path, pkg: str) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _own_name(root: Path, pkg: str) -> str:
+    """The name of the package in folder `pkg` in camel case, without its scope: what its user may call its one value."""
+    return re.sub(r"[-.]+(\w)", lambda m: m.group(1).upper(), str(_manifest(root, pkg).get("name") or "").split("/")[-1])
+
+
 def _node_main(root: Path, pkg: str, tree: set[str]) -> str | None:
     """The JavaScript file Node loads for the package in folder `pkg` ("" for
     the root) when its package.json has no `exports` map: its `main`, else
@@ -5330,8 +5342,7 @@ def _cjs_surface(root: Path, entries: list[dict], tree: set[str], surface: _Surf
         name = given.get(key)
         if name in surface.names:
             entry["one_export"] = name
-            own = name if entry["subpath"] != "." else re.sub(r"[-.]+(\w)", lambda m: m.group(1).upper(), str(
-                _manifest(root, entry["package"]).get("name") or "").split("/")[-1])
+            own = name if entry["subpath"] != "." else _own_name(root, entry["package"])
             package_s = {own} if entry["subpath"] == "." and re.fullmatch(_CJS_NAME, own) else set()
             if package_s:
                 held = surface.names[name]

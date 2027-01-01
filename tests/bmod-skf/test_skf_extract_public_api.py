@@ -4346,6 +4346,34 @@ class TestCommonJs:
         assert sorted(_public(out)) == names
         assert len(out["warnings"]) == 1 and warning in out["warnings"][0], out["warnings"]
 
+    @pytest.mark.parametrize("name, called", [
+        ("foo-bar", ["fooBar"]), ("@acme/foo.bar-baz", ["fooBarBaz"]), ("3d-view", None), (7, None), (None, None),
+    ], ids=["dashes", "scope", "no-identifier", "no-string", "no-name"])
+    def test_a_default_at_the_package_s_own_subpath_goes_by_the_package_s_name(self, tmp_path, capsys, name, called):
+        """Whoever imports it names it, most often as the package; `./sub` is no such import, nor is a file with none."""
+        root = _tree(tmp_path / "src", {
+            "package.json": json.dumps({**({} if name is None else {"name": name}), "exports": {
+                ".": {"types": "./types.d.ts", "import": "./index.js"}, "./sub": "./sub.js", "./plain": "./plain.js"}}),
+            "index.js": "export default function make() {}\n", "types.d.ts": "export declare const a: number;\n",
+            "sub.js": "export default function sub() {}\n", "plain.js": "export const b = 1;\n"})
+        _, out = _full(capsys, root)
+        files = {e["file"]: (e.get("one_export"), e.get("other_names")) for e in out["entry_points"]["files"]}
+        given = ("default", called) if called else (None, None)
+        assert files == {"index.js": given, "types.d.ts": given, "sub.js": (None, None), "plain.js": (None, None)}
+        # no row of its own: the one there is `./sub`'s default
+        assert [o[:3] for o in _others(out)] == [("default", "sub", "sub.js")]
+        assert out["counts"]["effective_denominator"] == len(_public(out)) == 3
+
+    def test_each_package_s_default_goes_by_its_own_name(self, tmp_path, capsys):
+        root = _tree(tmp_path / "src", {
+            "package.json": '{"name": "all", "private": true, "workspaces": ["packages/*"]}',
+            **{f"packages/{n}/{f}": text for n in ("one-a", "two-b") for f, text in (
+                ("package.json", json.dumps({"name": f"@acme/{n}", "main": "./index.js"})),
+                ("index.js", "export default function make() {}\n" if n == "one-a" else "export const b = 1;\n"))}})
+        _, out = _full(capsys, root)
+        assert {e["package"]: e.get("other_names") for e in out["entry_points"]["files"]} == {
+            "packages/one-a": ["oneA"], "packages/two-b": None}
+
     def test_an_es_entry_with_only_an_unnamed_default_is_warned(self, tmp_path, capsys):
         """Full mode names the statement, and the CommonJS reader, which runs since no export was found, the file."""
         _, out = _cjs_full(capsys, _cjs_package(
