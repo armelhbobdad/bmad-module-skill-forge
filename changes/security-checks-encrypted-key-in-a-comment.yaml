@@ -1,0 +1,6 @@
+type: fixed
+scope: skf-quick-skill, skf-create-skill, skf-update-skill, skf-create-stack-skill, skf-export-skill
+summary: >-
+  SKF's built-in security checks now find an encrypted private key, or a PGP key, that is written in quotes, in a comment or in a quotation, line by line, as code and documentation show one. The lines with a name in front of the key (`Proc-Type`, `DEK-Info`, `Version`, `Comment`) were read only when they stood there bare, so the key behind them was not found. **What moves:** `security_result` goes from `pass` to `warn` for a skill that holds such a key, and the finding names the line of its BEGIN marker. A key whose lines each stand in a call, such as `key.append("...")`, is not found yet when it has such lines. No run stops and no score changes. If the key is a real one, take it out of the skill and replace it.
+
+# prs: [<pull request number>]

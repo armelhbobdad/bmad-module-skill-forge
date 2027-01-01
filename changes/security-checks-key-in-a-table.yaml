@@ -1,0 +1,6 @@
+type: fixed
+scope: skf-quick-skill, skf-create-skill, skf-update-skill, skf-create-stack-skill, skf-export-skill
+summary: >-
+  SKF's built-in security checks now find a key in a table, as documentation lists the headers of a request: the name in one cell and the value in the next one, in a Markdown row (`| Authorization | Bearer ... |`, `| X-API-Key | ... |`) or in an HTML row whose cells stand on one line. A value after `Authorization:` in a tag such as `<code>` is found too. They read a name and its value only with a colon or an equals sign between them, so such a skill passed. **What moves:** `security_result` goes from `pass` to `warn` for a skill that holds such a value, and the finding names the line with the value hidden. In the excerpt of any finding, up to two words in the cell after `Authorization` are hidden, as they are after a colon. A placeholder (`<token>`, `YOUR_API_KEY`, `sk-...`, `$TOKEN`) is still no finding. An HTML row whose cells stand on lines of their own, and a table with the names in its first row and the values below them, are not read this way yet. No run stops and no score changes. If a finding names a real key, take it out of the skill and replace it at its provider.
+
+# prs: [<pull request number>]
