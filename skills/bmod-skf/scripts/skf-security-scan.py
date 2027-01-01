@@ -504,6 +504,7 @@ PEM_KEY = re.compile(r"(?P<begin>-----BEGIN [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?--
 PEM_LINE = re.compile(r"[A-Za-z0-9+/=]+")
 # The same in quotes or a comment, as in `"MIIE\n" +` and `# MIIE`. An equals sign only ends it: `# NAME=value` is text.
 PEM_WRITTEN_LINE = re.compile(r"[\W_]*+[A-Za-z0-9+/]++=*+(?:\\[nr])*+[\W_]*+")
+PEM_LONG_RUN = re.compile(r"[A-Za-z0-9+/]{40}")  # with no equals sign: `PASSWORD=` and a value of 32 signs is text
 IN_A_KEY = "[withheld: a line of a private key block]"
 # The lines an encrypted key has before its key material (Proc-Type, DEK-Info), a PGP block its Version or Comment.
 PEM_HEADER = re.compile(r"[A-Za-z][A-Za-z0-9-]{0,40}: ?\S.{0,200}")
@@ -515,7 +516,7 @@ def _is_key_line(line: str) -> bool:
     """Does a line of a private key block hold key material, an invisible character in it or not? Any other line of it is
     text the rules read."""
     line = _strip_hidden(line).strip()
-    return not PEM_NAME.match(line) and bool(PEM_WRITTEN_LINE.fullmatch(line) or PEM_BODY.search(line))
+    return not PEM_NAME.match(line) and bool(PEM_WRITTEN_LINE.fullmatch(line) or PEM_LONG_RUN.search(line))
 
 
 def _shannon(text: str) -> float:

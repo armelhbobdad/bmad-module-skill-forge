@@ -1713,8 +1713,8 @@ def test_a_key_line_with_an_invisible_character_is_never_shown(tmp_path, form, a
 
 
 @pytest.mark.parametrize("form,length", [
-    ("# PASSWORD={}", 24), ("# TOKEN={}", 32), ('"secret={}"', 32), ("- token={}", 32), ("// apikey={}", 24),
-    ("token={}", 32)])
+    ("# PASSWORD={}", 24), ("# PASSWORD={}", 32), ("PASSWORD={}", 39), ("# TOKEN={}", 32), ('"secret={}"', 32),
+    ("- token={}", 32), ("// apikey={}", 24), ("token={}", 32)])
 def test_another_secret_on_a_line_of_a_private_key_block_is_read(tmp_path, form, length):
     """In base64 an equals sign only ends a line, so a name and a value are no key line. The key's own lines are, its
     short last one too."""
@@ -1726,6 +1726,15 @@ def test_another_secret_on_a_line_of_a_private_key_block_is_read(tmp_path, form,
     assert [(f["rule"], f["line"]) for f in out["findings"]] == [("secret.patterns", 1), ("secret.patterns", 3)]
     assert out["findings"][1]["excerpt"] == form.format("[redacted]")
     assert _shown(out, [*body, value, last]) == []
+
+
+def test_a_very_long_value_in_a_private_key_block_reads_as_a_key_line(tmp_path):
+    """Nothing tells it from a line of the key: no rule reads it, and no finding shows it."""
+    pem, body = _pem("RSA PRIVATE KEY", lines=3)
+    value = _drawn(40)
+    out = _scan(tmp_path, {"notes.md": pem.replace(body[1], f"# PASSWORD={value}")})
+    assert _hits(out) == [("secret.patterns", "high", "notes.md", 1)]
+    assert _shown(out, [*body, value]) == []
 
 
 @pytest.mark.parametrize("form", ['key += "{}\\n"', 'b"{}\\n"', "5: {}", "5 {}", "<k>{}</k>",
