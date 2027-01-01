@@ -6785,8 +6785,8 @@ def run_full(args: argparse.Namespace) -> tuple[dict, int]:
             if args.commonjs and (given.names or not (default or exports)):
                 commonjs, exports, entries = modules, found, modules + [e for e in entries if e not in js_entries]
                 warnings += said
-                if unnamed and any("default" in (info["name"], info["local"]) for info in (
-                        *given.names.values(), *(o for rows in given.others.values() for o in rows))):
+                if unnamed and ("default" in given.names or any(
+                        other["local"] == "default" for rows in given.others.values() for other in rows)):
                     warnings.remove(unnamed)
             else:
                 surfaces["javascript"] = js
@@ -7905,8 +7905,7 @@ def select_version_file(language: str, root: Path, package_name: str) -> tuple[s
         if isinstance(data.get("name"), str) and package_name in names(data["name"].strip()):
             return rel, "name"
     at_root = facts.get("package.json", {})
-    if at_root.get("private") or _unusable_version(at_root.get("version")) or _literal_version(
-            at_root.get("version"), []) is None:
+    if at_root.get("private") or _literal_version(at_root.get("version"), []) is None:
         for rel, data in facts.items():
             if data.get("bin") and not data.get("private"):
                 return rel, "bin"

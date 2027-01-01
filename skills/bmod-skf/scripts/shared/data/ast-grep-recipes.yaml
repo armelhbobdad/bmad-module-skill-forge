@@ -278,7 +278,7 @@ recipes:
             any:
               - has:
                   kind: string_fragment
-                  pattern: $$NAME
+                  pattern: $NAME
               - not:
                   kind: string
                 pattern: $$NAME
@@ -292,7 +292,7 @@ recipes:
                 any:
                   - has:
                       kind: string_fragment
-                      pattern: $$NAME
+                      pattern: $NAME
                   - not:
                       kind: string
                     pattern: $$NAME
@@ -347,7 +347,7 @@ recipes:
             any:
               - has:
                   kind: string_fragment
-                  pattern: $$NAME
+                  pattern: $NAME
               - not:
                   kind: string
                 pattern: $$NAME
@@ -358,7 +358,7 @@ recipes:
                   regex: "."
             - has:
                 field: name
-                pattern: $$NAME
+                pattern: $NAME
   - id: rust-public-functions
     language: rust
     metadata:

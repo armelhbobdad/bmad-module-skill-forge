@@ -5859,6 +5859,27 @@ class TestADefaultInAnExportList:
             assert (code, sorted(_public(out)), sorted(e["export_name"] for e in out["exports"])) == (0, names, names)
             assert not out["entry_points"].get("commonjs")
 
+    @pytest.mark.parametrize("flags", [(), ("--commonjs",)], ids=["plain", "commonjs"])
+    @pytest.mark.parametrize("more", [(), ("--exclude", "index.mjs")], ids=["in-scope", "out-of-scope"])
+    def test_an_entry_point_s_stays_the_one_it_gives(self, tmp_path, capsys, flags, more) -> None:
+        """Beside another file's, and when the brief leaves the entry point out."""
+        files = {"index.mjs": _ES_DEFAULT, **({} if more else {"es/x.mjs": "const x = 1;\nexport { x as default };\n"})}
+        code, out = _full(capsys, _tree(tmp_path, {
+            "package.json": json.dumps({"name": "lib", "exports": _BOTH}), "index.cjs": "require('./side');\n", **files}), *more, *flags)
+        assert (code, out["entry_points"]["status"], {n: f for n, (f, _, _) in _public(out).items()}) == (
+            0, "barrel", {"default": "index.mjs"})
+
+    @pytest.mark.parametrize("flags, names", [((), []), (("--commonjs",), ["make", "parse"])], ids=["plain", "commonjs"])
+    def test_a_star_export_beside_it_stays_unresolved(self, tmp_path, capsys, flags, names) -> None:
+        """It is no part of the default that gives way, and the CommonJS file is not marked as that of a default."""
+        out = _full(capsys, _tree(tmp_path, {
+            "package.json": json.dumps({"name": "lib", "exports": _BOTH}),
+            "index.mjs": "export * from 'elsewhere';\n" + _ES_DEFAULT,
+            "index.cjs": "exports.make = 1;\nexports.parse = 2;\n"}), *flags)[1]
+        assert (sorted(_public(out)), [(u["name"], u["from"]) for u in out["entry_points"]["unresolved"]]) == (
+            names, [("*", "elsewhere")])
+        assert [e for e in out["entry_points"]["files"] if "one_export" in e or "other_names" in e] == []
+
 
 @needs_ast_grep
 class TestTheWarningOfAnUnnamedDefault:
@@ -5885,6 +5906,19 @@ class TestTheWarningOfAnUnnamedDefault:
             "--commonjs")[1]
         assert sorted(_public(out)) == (["a", "default"] if default else ["a"])
         assert any("exports a value with no name of its own" in w for w in out["warnings"]) is not default
+
+    @pytest.mark.parametrize("text, names, said", [
+        # the one value of the module, which is its own `default`
+        ("module.exports = function go() {};\nmodule.exports.default = module.exports;\n", ["go"], False),
+        # another module's default, passed on by another name
+        ("const y = require('./y.cjs');\nexports.run = y.default;\n", ["run"], True),
+    ], ids=["the-whole-module", "another-name"])
+    def test_a_commonjs_default_by_another_name(self, tmp_path, capsys, text, names, said) -> None:
+        out = _full(capsys, _tree(tmp_path, {
+            "package.json": json.dumps({"name": "lib", "exports": _BOTH}), "index.mjs": "export default () => 1;\n",
+            "index.cjs": text, "y.cjs": "function go() {}\nexports.default = go;\n"}), "--commonjs")[1]
+        assert sorted(_public(out)) == names
+        assert any("exports a value with no name of its own" in w for w in out["warnings"]) is said
 
 
 @needs_ast_grep
@@ -5934,7 +5968,10 @@ class TestNamesOnlyTheCommonJsFileHolds:
          {"exports": {".": _BOTH, "./sub": "./sub.cjs"}}),
         ({"index.mjs": ES, "index.cjs": "module.exports = require('./side');\n"}, None),
         ({"index.mjs": ES, "index.cjs": "exports.a = 1;\nexports.default = { a: 1 };\n"}, None),
-    ], ids=["same-names", "one-function", "another-subpath", "nothing-read", "a-default"])
+        # type declarations, which the warning says do not give the name
+        ({"index.mjs": ES, "index.d.cts": "declare namespace f { const a: number; const more: number; }\nexport = f;\n"},
+         {"exports": {"types": "./index.d.cts", "import": "./index.mjs"}}),
+    ], ids=["same-names", "one-function", "another-subpath", "nothing-read", "a-default", "declarations"])
     def test_no_warning(self, tmp_path, capsys, files, package) -> None:
         assert self._warned(tmp_path, capsys, files, package) == []
 
@@ -8870,6 +8907,13 @@ class TestPackageName:
         out = self._pick(capsys, root, "typescript", "acme-foo")
         assert (out["version"], out["version_source"], out["manifest_file"], out["rule"]) == (
             "2.1.0", "manifest", "packages/foo/package.json", "name")
+
+    @pytest.mark.parametrize("sibling", ["[]", '"acme"', '{"name": 5}', '{"name": ["acme-foo"], "bin": "x.js", "private": true}'])
+    def test_a_sibling_with_no_name_is_passed_over(self, tmp_path, capsys, tags, sibling):
+        root = _stage(tmp_path / "repo", {"a/package.json": sibling,
+                                          "packages/foo/package.json": '{"name": " @acme/foo ", "version": "2.1.0"}'})
+        out = self._pick(capsys, root, "typescript", "acme-foo")
+        assert (out["version"], out["manifest_file"], out["rule"]) == ("2.1.0", "packages/foo/package.json", "name")
 
     def test_a_tie_goes_to_the_shallowest_then_to_path_order(self, tmp_path, capsys, tags):
         root = _stage(tmp_path / "repo", {
