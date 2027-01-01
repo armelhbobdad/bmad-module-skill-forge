@@ -11,7 +11,9 @@ from __future__ import annotations
 import ast
 import importlib.util
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -43,9 +45,10 @@ def _load(name: str, path: Path):
 emitter = _load("skf_emit_relative_paths", EMITTER)
 
 
-def _run(*args, stdin: str | None = None) -> subprocess.CompletedProcess:
+def _run(*args, stdin: str | None = None, home: Path | None = None) -> subprocess.CompletedProcess:
+    env = None if home is None else {**os.environ, "HOME": str(home), "USERPROFILE": str(home)}
     return subprocess.run([sys.executable, *[str(a) for a in args]], input=stdin, capture_output=True, text=True,
-                          encoding="utf-8", timeout=120, check=False)
+                          encoding="utf-8", timeout=120, check=False, env=env)
 
 
 def _read(path: Path) -> str:
@@ -167,6 +170,20 @@ class TestTheResultFiles:
             assert list(record).index("report_relative_path") == list(record).index("report_path") + 1
             assert record["outputs"] == [{"type": "report", "path": relative}]
         assert len(list(version.glob("skf-test-skill-result-*.json"))) == 2
+
+    def test_both_report_paths_stay_absolute_for_a_forge_folder_outside_the_project(self, tmp_path):
+        """The schema of Test Skill's line promises it, also where that folder lies under the home folder."""
+        machine = Machine(tmp_path)
+        shared = machine.home / "shared" / "forge" / "zod"
+        report = (shared / "test-report-zod-1.md").as_posix()
+        payload = {"status": "success", "skill_name": "zod", "verdict": "PASS", "score": 92, "threshold": 80,
+                   "report_path": report, "next_workflow": "export-skill", "exit_code": 0, "halt_reason": None}
+        payload["result_contract"] = {"skill": "skf-test-skill", **payload, "outputs": [{"type": "report", "path": report}],
+                                      "summary": {"score": 92, "report": report}}
+        line, saved = machine.emit("skf-test-skill", payload, shared)
+        assert saved["report_path"] == saved["report_relative_path"] == line["report_path"] == report
+        assert line["report_relative_path"] == report
+        assert saved["summary"]["report"] == "~/shared/forge/zod/test-report-zod-1.md", "any other field is shortened"
 
     def _quick_payload(self, package: Path) -> dict:
         finalize = _read(REPO / "skills" / "skf-quick-skill" / "references" / "finalize.md")
@@ -290,6 +307,171 @@ class TestTheResultFiles:
         assert "report_relative_path" not in json.loads(_read(SCHEMAS / name)).get("required", [])
         keys = list(properties)
         assert keys.index("report_relative_path") == keys.index("report_path") + 1, "as the emitter's line has it"
+
+
+class Machine:
+    """A made-up home folder with a project in it, and a run of one workflow there."""
+
+    def __init__(self, tmp_path: Path, project: str = "home/jane/work/app"):
+        self.home, self.root, self.outside = tmp_path / "home" / "jane", tmp_path / project, tmp_path / "srv"
+        self.package = self.root / "skills" / "zod" / "4.1.0" / "zod"
+        self.forge = self.root / "forge-data" / "zod" / "4.1.0"
+        for folder in (self.home, self.package, self.forge):
+            folder.mkdir(parents=True, exist_ok=True)
+
+    def emit(self, workflow: str, payload: dict, result: Path, warnings=(), decisions=(), halt=False,
+             emitter_path: Path = EMITTER, run: str | None = None) -> tuple[dict, dict]:
+        """(the printed envelope, the saved record) of one run."""
+        run_dir = self.root / "_bmad-output" / ".skf-run" / (run or f"{workflow}-Ab3dE5gH")
+        run_dir.mkdir(parents=True, exist_ok=True)
+        for name, lines in (("warnings.jsonl", warnings), ("headless-decisions.jsonl", decisions)):
+            (run_dir / name).write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+        result.mkdir(parents=True, exist_ok=True)
+        proc = _run(emitter_path, "emit-halt" if halt else "emit", "--workflow", workflow, "--run-dir", run_dir,
+                    "--result-dir", result, stdin=json.dumps(payload), home=self.home)
+        assert proc.returncode == 0, proc.stderr
+        [latest] = result.glob("*-result-latest.json")
+        [per_run] = [path for path in result.glob("*-result-*.json") if path != latest]
+        assert _read(latest) == _read(per_run), "the copy holds what the run's own file holds"
+        return _envelope(proc.stdout), json.loads(_read(latest))
+
+    def stopped_quick(self) -> dict:
+        package = self.package.as_posix()
+        return {"phase": "write-and-validate", "halt_reason": "write-failure",
+                "reason": f"Write failed: could not write {package}/SKILL.md.", "skill_package": package,
+                "outputs": {"metadata": f"{package}/metadata.json"},
+                "details": {"failed_path": f"{package}/SKILL.md", "error": f"[Errno 28] No space left: '{package}/SKILL.md'"}}
+
+    def stopped_create(self) -> dict:
+        root, forge = self.root.as_posix(), self.forge.as_posix()
+        return {"phase": "generate-artifacts", "halt_reason": "active-link-blocked",
+                "reason": f"Refusing to flip {root}/skills/zod/active: not a link", "path": f"{root}/skills/zod/active",
+                "skill_package": self.package.as_posix(),
+                "outputs": {"skill_md": f"{self.package.as_posix()}/SKILL.md", "provenance_map": f"{forge}/provenance-map.json"},
+                "summary": {"halt_reason": "active-link-blocked", "evidence_report": f"{forge}/evidence-report.md"}}
+
+
+
+def _schema(workflow: str) -> dict:
+    return json.loads(_read(SCHEMAS / f"{workflow}-result-envelope.v1.json"))
+
+
+class TestNoSavedFileWritesTheHomeFolderInFull:
+    """The files are committed, and Quick Skill's ships in the package. The printed line keeps the absolute paths."""
+
+    def test_a_stopped_quick_run(self, tmp_path):
+        machine = Machine(tmp_path)
+        line, saved = machine.emit("skf-quick-skill", machine.stopped_quick(), machine.package, halt=True)
+        package = machine.package.as_posix()
+        assert line["skill_package"] == package and line["outputs"] == {"metadata": f"{package}/metadata.json"}
+        assert line["error"]["message"] == f"Write failed: could not write {package}/SKILL.md."
+        assert "jane" not in json.dumps(saved) and tmp_path.as_posix() not in json.dumps(saved)
+        assert saved["skill_package"] == "skills/zod/4.1.0/zod"
+        assert saved["outputs"] == {"metadata": "skills/zod/4.1.0/zod/metadata.json"}
+        assert saved["result_path"] == "skills/zod/4.1.0/zod/" + Path(line["result_path"]).name
+        assert saved["error"] == {"code": "write-failure",
+                                  "message": "Write failed: could not write ./skills/zod/4.1.0/zod/SKILL.md.",
+                                  "details": {"failed_path": "skills/zod/4.1.0/zod/SKILL.md",
+                                              "error": "[Errno 28] No space left: './skills/zod/4.1.0/zod/SKILL.md'"}}
+        for record in (line, saved):
+            jsonschema.validate(record, _schema("skf-quick-skill"))
+
+    @pytest.mark.parametrize("batch", [False, True])
+    def test_a_stopped_create_run(self, tmp_path, batch):
+        machine = Machine(tmp_path)
+        line, saved = machine.emit("skf-create-skill", machine.stopped_create(), machine.forge, halt=True,
+                                   run="skf-create-skill-batch-1/zod" if batch else None)
+        assert line["error"]["path"] == f"{machine.root.as_posix()}/skills/zod/active"
+        assert line["summary"]["evidence_report"] == f"{machine.forge.as_posix()}/evidence-report.md"
+        assert "jane" not in json.dumps(saved)
+        assert saved["error"]["path"] == "skills/zod/active"
+        assert saved["error"]["message"] == "Refusing to flip ./skills/zod/active: not a link"
+        assert saved["summary"]["evidence_report"] == "forge-data/zod/4.1.0/evidence-report.md"
+        assert saved["result_path"].startswith("forge-data/zod/4.1.0/create-skill-result-")
+        for record in (line, saved):
+            jsonschema.validate(record, _schema("skf-create-skill"))
+
+    @pytest.mark.parametrize("project, package, expected", [
+        ("home/jane/work/app", "home/jane/shared/skills/zod", "~/shared/skills/zod"),
+        ("home/jane/work/app", "srv/skills/zod", "{tmp}/srv/skills/zod"),
+        ("srv/app", "home/jane/skills/zod", "~/skills/zod"), ("srv/app", "srv/app/skills/zod", "skills/zod")])
+    def test_a_skills_folder_elsewhere(self, tmp_path, project, package, expected):
+        machine = Machine(tmp_path, project)
+        machine.package = tmp_path / package
+        _, saved = machine.emit("skf-quick-skill", machine.stopped_quick(), machine.package, halt=True)
+        assert saved["skill_package"] == expected.replace("{tmp}", tmp_path.as_posix())
+
+    def test_a_finished_run(self, tmp_path):
+        """`outputs` and `report_path` keep the values 14.1 gave them; every other text is shortened, a key of the
+        workflow's own too."""
+        machine = Machine(tmp_path)
+        home, root, forge = (path.as_posix() for path in (machine.home, machine.root, machine.forge))
+        warnings = [f"unconsumed-test-report: {forge}/test-report-zod-1.md",
+                    f"workspace-clone-not-updated: user-declined; {home}/.skf/workspace/repos/github.com/o/r holds abc",
+                    f"gotchas_left_off: `{root}/skills/zod/SKILL.md` names no line",
+                    "see https://h.io/home/jane/x, /opt/shared/lib, */app and ~/x"]
+        decisions = [{"gate": "merge.manual-conflict", "default_action": "C", "taken_action": "C",
+                      "reason": f"{forge}/refined.md"}]
+        outputs = [{"type": "skill", "path": f"{root}/skills/zod/SKILL.md", "note": f"{home}/n"},
+                   {"type": "skill", "path": f"{home}/else/x.md"}]
+        payload = {"status": "success", "skill_name": "zod", "version": "4.1.0", "previous_version": "4.0.0",
+                   "update_mode": "normal", "files_written": ["SKILL.md"], "error": None, "result_contract": {
+                       "skill": "skf-update-skill", "status": "success", "outputs": outputs,
+                       "summary": {"n": 1, "log": f"{home}/log"}, "report_path": f"{forge}/report.md",
+                       "deviations": [{"files": [f"{root}/AGENTS.md"]}]}}
+        line, saved = machine.emit("skf-update-skill", payload, machine.forge, warnings, decisions)
+        assert line["skf_update"]["warnings"] == warnings and line["skf_update"]["headless_decisions"] == decisions
+        assert saved["warnings"] == [
+            "unconsumed-test-report: ./forge-data/zod/4.1.0/test-report-zod-1.md",
+            "workspace-clone-not-updated: user-declined; ~/.skf/workspace/repos/github.com/o/r holds abc",
+            "gotchas_left_off: `./skills/zod/SKILL.md` names no line", warnings[3]]
+        assert saved["headless_decisions"] == [{**decisions[0], "reason": "forge-data/zod/4.1.0/refined.md"}]
+        assert saved["summary"] == {"n": 1, "log": "~/log"} and saved["deviations"] == [{"files": ["AGENTS.md"]}]
+        assert saved["outputs"] == [{"type": "skill", "path": "skills/zod/SKILL.md", "note": f"{home}/n"}, outputs[1]]
+        assert (saved["report_path"], saved["report_relative_path"]) == (
+            f"{forge}/report.md", "forge-data/zod/4.1.0/report.md")
+
+    def test_a_finished_drop_run_gives_its_path_fields_in_the_short_form(self, tmp_path):
+        """A hook that opens one joins it to the project root, or expands `~/`: the fragment says so."""
+        machine = Machine(tmp_path)
+        home, root = machine.home.as_posix(), machine.root.as_posix()
+        summary = {"forge_left_in_place": f"{root}/forge-data/zod/4.1.0", "context_files_failed": [f"{root}/AGENTS.md"],
+                   "delete_failures": [{"path": f"{home}/shared/skills/zod/0.9", "error": f"busy: '{home}/shared/x'"}]}
+        payload = {"status": "success", "skill": "zod", "drop_mode": "purge", "versions_affected": ["4.1.0"],
+                   "files_deleted": [f"{root}/skills/zod/4.1.0"], "forge_left_in_place": summary["forge_left_in_place"],
+                   "manifest_updated": True, "result_contract": {
+                       "skill": "skf-drop-skill", "status": "partial", "summary": summary,
+                       "outputs": [{"type": "skill", "path": f"{root}/skills/zod/4.1.0"}]}}
+        line, saved = machine.emit("skf-drop-skill", payload, machine.root / "skills")
+        assert line["forge_left_in_place"] == summary["forge_left_in_place"], "the printed line stays"
+        assert saved["outputs"] == [{"type": "skill", "path": "skills/zod/4.1.0"}]
+        assert saved["summary"] == {
+            "forge_left_in_place": "forge-data/zod/4.1.0", "context_files_failed": ["AGENTS.md"],
+            "delete_failures": [{"path": "~/shared/skills/zod/0.9", "error": "busy: '~/shared/x'"}]}
+
+    @pytest.mark.skipif(os.name == "nt", reason="a project and a home folder of one level, as in a container")
+    def test_a_project_and_a_home_folder_of_one_level(self, monkeypatch):
+        monkeypatch.setenv("HOME", "/root")
+        stopped = {"skill_package": "/app/skills/zod/1.0.0/zod", "error": {"message": "no /app/skills or /root/.skf"},
+                   "outputs": {"metadata": "/app/skills/zod/1.0.0/zod/metadata.json"}, "warnings": ["*/app, /apps/x"]}
+        assert emitter._without_folders(stopped, Path("/app"), False) == ({
+            "skill_package": "skills/zod/1.0.0/zod", "error": {"message": "no ./skills or ~/.skf"},
+            "outputs": {"metadata": "skills/zod/1.0.0/zod/metadata.json"}, "warnings": ["*/app, /apps/x"]}, None)
+
+    @pytest.mark.parametrize("helper", [None, "raise RuntimeError('old copy')\n", "raise RuntimeError\n", "x = 1\n"])
+    def test_a_helper_that_cannot_be_used_is_said_and_the_files_are_written(self, tmp_path, helper):
+        """Older than the emitter, `in_file` is missing from it: a halt still prints and saves."""
+        machine = Machine(tmp_path)
+        scripts = tmp_path / "old" / "scripts"
+        shutil.copytree(SCRIPTS, scripts, ignore=shutil.ignore_patterns("__pycache__"))
+        (scripts / "skf-source-root.py").unlink()
+        if helper is not None:
+            (scripts / "skf-source-root.py").write_text(helper, encoding="utf-8")
+        line, saved = machine.emit("skf-quick-skill", machine.stopped_quick(), machine.package, halt=True,
+                                   emitter_path=scripts / EMITTER.name)
+        assert saved["skill_package"] == machine.package.as_posix() == line["skill_package"]
+        [warning] = line["warnings"]
+        assert warning.startswith("result_file_paths_in_full: ") and len(warning) > 30, warning
 
 
 class TestTheTestReportReader:
@@ -434,6 +616,29 @@ class TestTheSnapshot:
 
 class TestTheStepsWriteAndReadBothForms:
     REFS = REPO / "skills"
+
+    def test_the_texts_say_what_a_saved_result_file_holds(self):
+        """Who reads one learns the short form, that the printed line has the full one, and Ferris's exception."""
+        contract = _read(SCRIPTS / "shared" / "references" / "output-contract-schema.md")
+        for said in ("Every text of that record outside `outputs[]`, except `report_path` and `report_relative_path` (",
+                     "there this goes for the whole record, `skill_package`, `outputs`, `error` and `result_path` included",
+                     "The printed line keeps the absolute paths in both cases.",
+                     "One kind of result file keeps the absolute paths: Ferris's `pipeline-result-*.json`",
+                     "expands a leading `~/` to the home folder"):
+            assert said in contract, said
+        halt = _read(self.REFS / "skf-quick-skill" / "references" / "halt-contract.md")
+        assert "a path relative to the project root, or as `~/...` elsewhere under the home folder" in halt
+        assert ("The printed line holds absolute paths; in the file a path is relative to the project root, or starts "
+                "with `~/` elsewhere under your home folder.") in _read(REPO / "docs" / "workflows.md")
+        assert ("(Test Skill's `report_path` stays absolute), and one in `summary` can start with `~/`, which the "
+                "hook has to expand.") in _read(REPO / "docs" / "workflows.md")
+        for workflow in ("skf-quick-skill", "skf-create-skill"):
+            properties = _schema(workflow)["properties"]
+            assert "relative to the project root (or `~/...`" in properties["skill_package"]["description"]
+            assert "in the short form of skill_package" in properties["result_path"]["description"]
+        stack = _read(self.REFS / "skf-create-stack-skill" / "references" / "generate-output.md")
+        assert ("When the JSON's `warning` is not null, record it as a `workflow_warnings[]` entry "
+                '(`code: "evidence-report-paths-in-full"`') in stack
 
     def test_test_skill_writes_skill_dir_relative_and_reads_both(self):
         init = _read(self.REFS / "skf-test-skill" / "references" / "init.md")

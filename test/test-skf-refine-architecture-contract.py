@@ -684,6 +684,8 @@ def test_the_documented_pipeline_runs_end_to_end(tmp_path):
     assert latest["skill"] == WORKFLOW and latest["summary"]["gap_count"] == 1
     # The result file names its output relative to the project root (14.1).
     assert latest["outputs"] == [{"type": "report", "path": output.relative_to(tmp_path).as_posix()}]
+    # So does the earlier document's path, which a hook can open: the release notes name the field (14.7).
+    assert latest["summary"]["previous_refined_path"] == previous.relative_to(tmp_path).as_posix()
 
 
 # --- Draft then promote --------------------------------------------------------------------

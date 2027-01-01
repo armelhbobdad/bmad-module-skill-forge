@@ -33,6 +33,7 @@ failing because the machine was slow for a few seconds.
 
 from __future__ import annotations
 
+import itertools
 import math
 import os
 import subprocess
@@ -216,8 +217,9 @@ def cpu_growth():
     times as much. So the two are measured in turn, in three rounds or more, and the least of each is compared, the one
     nearest to the work itself. The least ratio would not do: a slow window for `small` would hide a real fault.
 
-    A growth at or over the limit is measured again, up to nine rounds, so a slow window has to hit every one to fail a
-    test. No round starts once that has used 30 s of CPU time: a fault that takes minutes fails after its first round.
+    A growth at or over the limit is measured again until 30 s of CPU time are used, so a slow window has to last that
+    long to fail a test. Nine rounds were too few: they took 5 s on a Windows runner, and one pass read as 25 in each. A
+    fault that takes minutes fails after its first round.
 
     In a round, each call is repeated until 0.1 s has been used, so one short run, or a coarse clock (15 ms on Windows),
     does not decide the result.
@@ -231,13 +233,11 @@ def cpu_growth():
 
     def growth(call, small, large, limit=24) -> float:
         began, least_small, least_large = time.process_time(), math.inf, math.inf
-        for done in range(1, 10):
+        for done in itertools.count(1):
             least_small = min(least_small, cost(call, small))
             least_large = min(least_large, cost(call, large))
             grown = least_large / least_small
-            enough = done >= 3 if grown < limit else time.process_time() - began > 30
-            if enough:
-                break
-        return grown
+            if done >= 3 if grown < limit else time.process_time() - began > 30:
+                return grown
 
     return growth

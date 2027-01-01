@@ -223,6 +223,10 @@ Some categories cannot be scored for every skill. These conditions skip Signatur
 
 When categories are skipped, their combined weight is redistributed proportionally to the remaining active categories. A Quick-tier skill and a Deep-tier skill both pass at the same 80% threshold. The score reflects what your tier can actually measure.
 
+### A library's default export
+
+Whoever imports a default export gives it a name. At the Forge tier and above, with the source on disk, Export Coverage therefore counts it as documented under any of three: `default`, the name its file gives it (`createFoo` for `export default function createFoo`), or the package's own name in camel case (`fooBar` for `foo-bar`). In an ES module library, a documented command of such a name does not count as the default export. At the Quick tier, or without the source, only the name the surface lists counts.
+
 ### Names that are not the library's
 
 Export Coverage counts the names of every package the brief's scope takes in, so those of an example project, a test fixture or a bundled dependency count too. When the missing names come from such a folder, add it to the brief's `scope.exclude`, for example `examples/demo/**`, and test again. The score can move either way, because the exclusion can also change which of the library's exports are counted. If the test still counts the names you excluded, its count comes from the skill's `metadata.json`: run Create Skill again.
