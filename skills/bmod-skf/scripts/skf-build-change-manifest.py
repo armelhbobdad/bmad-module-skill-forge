@@ -109,10 +109,12 @@ Subcommands:
 
   shorten-paths --metadata <metadata.json> --forge-data-folder <dir>
                 [--provenance-map <file>] [--project-root <dir>]
-                [--read-only]
+                [--change-manifest <file>] [--read-only]
       The absolute source paths of a skill whose update found no change,
-      put in the short form in place (see "Shorten paths" below). Prints
-      {"status": "ok", "files_written": [...], "warnings": [...]}.
+      put in the short form in place (see "Shorten paths" below), and with
+      --change-manifest the commit that run read (see "Record the commit").
+      Prints {"status": "ok", "files_written": [...], "warnings": [...]},
+      and with --change-manifest "source_commit": {"from", "to"} | null.
 
 Helper files in place of typed slices (update-skill detect-changes §2.1):
 
@@ -120,7 +122,8 @@ Helper files in place of typed slices (update-skill detect-changes §2.1):
                             classify: its category_a is the Category A
                             slice, and each of its moved_files (a
                             same-content move) is a category_c.renamed_files
-                            item, ahead of the input's own
+                            item, ahead of the input's own; its record_commit
+                            goes into the manifest when no_changes is true
   --category-b-diff <file>  the output of skf-structural-diff.py over the
                             modified files: the Category B slice, mapped
                               removed[]  -> deleted_exports {name, file, old_line}
@@ -205,7 +208,9 @@ Manifest (build's output):
               exports_renamed, exports_moved, and one count per
               category_d list},
    "total_export_changes": N, "per_file": [...],
-   "category_d": {the eight category_d lists, each path once}}
+   "category_d": {the eight category_d lists, each path once},
+   "record_commit": {classify's, only when no_changes is true and it is
+              not null}}
 
   Each per_file item's exports_affected holds {name, change_type,
   old_line, new_line}, and old_file for an export that moved across files
@@ -695,6 +700,21 @@ writes no version):
                            twice, or a helper beside it it could not load
   and metadata's own warning for a path that has no short form.
 
+Record the commit (the same call, with --change-manifest: build's output):
+
+  A skill built from a local folder pins the commit it was read at, and Test
+  Skill stops when the folder is at a commit with other files. classify
+  (skf-classify-changed-files.py) decided whether a run that found no change
+  can record the folder's commit, and the manifest carries that as
+  `record_commit`. The top-level source_commit of the provenance map and
+  metadata.json then takes it, the map first, and every other byte, the
+  file's time and its mode stay. When metadata.json cannot be written, the map
+  gets its old bytes back; when that fails too, `files_written` names it. It
+  never fails the call either, and says in `warnings`:
+    source-commit-kept     the recorded commit stays, and why
+    cited-file-changed     the commit is recorded, and these files that only
+                           the skill's text cites differ between the two
+
 Records (update-skill re-extract.md §4, and gap-spot-check.md §4a for the files
 it scans):
 
@@ -1069,6 +1089,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import difflib
 import errno
 import hashlib
@@ -1243,7 +1264,9 @@ def assemble(payload: dict, *, category_a_doc: dict | None = None, diff: dict | 
                              for key in ("modified", "added", "deleted")}
         moves = [{**m, "same_content": True} for m in _get_list(category_a_doc, "moved_files") if isinstance(m, dict)]
         cat_c["renamed_files"] = moves + list(_get_list(cat_c, "renamed_files"))
+        out["record_commit"] = category_a_doc.get("record_commit")
     else:
+        out.pop("record_commit", None)
         out["category_a"] = {key: list(_get_list(payload, "category_a", key))
                              for key in ("modified", "added", "deleted")}
     if diff is not None:
@@ -1325,6 +1348,8 @@ def build_manifest(payload: dict) -> dict:
         "total_export_changes": total_export_changes,
         "per_file": per_file,
         "category_d": d_lists,
+        # what classify decided for a run that writes no version; a run that writes one records its commit anyway
+        **({"record_commit": payload["record_commit"]} if no_changes and payload.get("record_commit") else {}),
     }
 
 
@@ -4639,11 +4664,74 @@ def shorten_paths(metadata: Path, provenance_map: Path | None, forge_data: Path,
     return written, warnings + unshortened
 
 
+def recorded_commit(path: Path) -> tuple[str, str, int, int]:
+    """(the text of metadata.json or a provenance map, the commit its top level records, where that value starts and
+    ends in the text). ValueError when it records none, or names it twice: a reader takes the last, an edit the first."""
+    text = path.read_bytes().decode("utf-8")
+    found = [item[1:] for item in _json_items(text, text.index("{")) if item[0] == "source_commit"]
+    if len(found) > 1:
+        raise ValueError(f"{path.name} records source_commit twice: remove the wrong one by hand")
+    if not found or not isinstance(found[0][0], str) or not found[0][0].strip():
+        raise ValueError(f"{path.name} records no commit")
+    return text, *found[0]
+
+
+def record_commit(manifest: Path, metadata: Path, provenance_map: Path | None,
+                  read_only: bool = False) -> tuple[list[str], dict | None, list[str]]:
+    """Write the commit that classify decided a run without a change records (the change manifest's `record_commit`) into
+    the provenance map and metadata.json, the map first: a run cut between the two leaves the old commit where Test
+    Skill reads it, and the next update records it again. Returns (the names of the files it rewrote, {"from", "to"} or
+    None, the warnings) (see "Record the commit" in the module docstring)."""
+    try:
+        found = _load_json_file(manifest, "--change-manifest file")
+    except ValueError as exc:
+        return [], None, [f"source-commit-kept: {exc}"]
+    record = found.get("record_commit") if isinstance(found, dict) else None
+    if not record:
+        return [], None, []
+    old, new, why = record["from"], record["to"], record["reason"]
+    written: list[str] = []
+    edits: list[tuple[Path, bytes, bytes]] = []
+    if new and read_only:
+        why = f"an update without --detect-only or --dry-run records {new[:8]}"
+    elif new and provenance_map is None:
+        why = "this run has no provenance map"
+    elif new:
+        try:
+            for path in (provenance_map, metadata):
+                text, value, start, end = recorded_commit(path)
+                if value != new:
+                    edits.append((path, text.encode("utf-8"),
+                                  (text[:start] + json.dumps(new) + text[end:]).encode("utf-8")))
+            for path, _old, data in edits:
+                _write_atomic(path, data, keep_stat=True)
+                written.append(path.name)
+        except (OSError, ValueError, IndexError, RecursionError) as exc:
+            why = f"the commit cannot be written: {getattr(exc, 'strerror', None) or exc}"
+            for path, data, _new in edits[:len(written)]:  # the map alone: put its old bytes back
+                with contextlib.suppress(OSError):
+                    _write_atomic(path, data, keep_stat=True)
+                    written.remove(path.name)
+    if why:
+        return written, None, [f"source-commit-kept: the skill stays pinned at {old[:8]}: {why}"]
+    cited = record["cited_changed"]
+    return written, {"from": old, "to": new}, [
+        f"cited-file-changed: {', '.join(cited[:5])}{f' and {len(cited) - 5} more' if len(cited) > 5 else ''} changed "
+        f"between {old[:8]} and {new[:8]}. The skill cites it and this run did not read it again: check what the skill "
+        "says about it"] if cited else []
+
+
 def _cmd_shorten_paths(args: argparse.Namespace) -> int:
-    written, warnings = shorten_paths(
-        Path(args.metadata), Path(args.provenance_map) if args.provenance_map else None,
-        Path(args.forge_data_folder), args.project_root, args.read_only)
-    print(json.dumps({"status": "ok", "files_written": written, "warnings": warnings}))
+    metadata, provenance_map = Path(args.metadata), Path(args.provenance_map) if args.provenance_map else None
+    written, warnings = shorten_paths(metadata, provenance_map, Path(args.forge_data_folder), args.project_root,
+                                      args.read_only)
+    out = {"status": "ok", "files_written": written, "warnings": warnings}
+    if args.change_manifest:
+        files, out["source_commit"], notes = record_commit(Path(args.change_manifest), metadata, provenance_map,
+                                                           args.read_only)
+        written += [name for name in files if name not in written]
+        warnings += notes
+    print(json.dumps(out))
     return 0
 
 
@@ -5026,8 +5114,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p_paths.add_argument("--forge-data-folder", required=True, metavar="DIR",
                          help="the folder of every skill's provenance map: a skill whose metadata.json a compose-mode "
                               "stack there records stays as it is")
+    p_paths.add_argument("--change-manifest", metavar="FILE",
+                         help="build's output for this run: also record the commit it says the run read")
     p_paths.add_argument("--read-only", action="store_true", help="write nothing, and warn about what a run would "
-                                                                  "shorten")
+                                                                  "shorten or record")
     p_paths.set_defaults(func=_cmd_shorten_paths)
     for writer in (p_apply, p_meta, p_paths):
         writer.add_argument("--project-root", metavar="DIR", default=".",

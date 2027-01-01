@@ -2144,7 +2144,8 @@ def test_the_new_file_of_a_default_the_skill_holds_is_out_of_scope_api(tmp_path,
 
 def test_a_map_that_lists_no_entries_holds_no_default():
     row = {"name": "default", "file": "new.js", "line": 2, "entry": "index.js", "listed_default": True}
-    assert [mod._outside_scope({"entry_point_diff": {"outside_scope": [row]}}, held) for held in (None, {}, {"entries": 5}, {"entries": [7]})] == [[]] * 4
+    for provenance in (None, {}, {"entries": 5}, {"entries": [7]}):
+        assert mod._outside_scope({"entry_point_diff": {"outside_scope": [row]}}, provenance, {"new.js"}) == []
 
 
 @pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
@@ -2248,6 +2249,25 @@ def test_every_export_is_marked_when_the_source_read_is_the_maps_commit(tmp_path
     snap, marked = _names_build(tmp_path / CLONE, sha[:8].upper() if short else sha, scope=scope)
     assert marked == [("old", "a.ts")] and snap["files_at_map_commit"] == ["a.ts"]
     assert [e["exported_at_commit"] for e in snap["exports"] if "exported_at_commit" in e] == [True]
+
+
+def test_public_api_outside_the_scope_is_marked_file_by_file(tmp_path):
+    """Nothing in a file the map's own commit holds is new. A generated file, which git does not hold, takes no mark,
+    and neither does any file of a newer commit or of a clone with an edit."""
+    clone = tmp_path / CLONE
+    sha = _committed(clone, {**ONE, "src/b.ts": "export const b = 1;\n"})
+    (clone / "src" / "gen.ts").write_text("export const g = 1;\n", encoding="utf-8")
+    outside = [{"name": name, "entry": "a.ts", "file": file} for name, file in (("b", "src/b.ts"), ("g", "src/gen.ts"))]
+
+    def marks() -> list[tuple]:
+        snap, _ = _names_build(clone, sha, entry_point_diff={"outside_scope": outside})
+        return [(row["path"], json.dumps(row.get("at_map_commit"))) for row in snap["outside_scope"]]
+
+    assert marks() == [("src/b.ts", "true"), ("src/gen.ts", "null")]
+    (clone / "a.ts").write_text("export const kept = 2;\n", encoding="utf-8")
+    assert marks() == [("src/b.ts", "null"), ("src/gen.ts", "null")]
+    _committed(clone, {"a.ts": "export const kept = 3;\n"})
+    assert marks() == [("src/b.ts", "null"), ("src/gen.ts", "null")]
 
 
 def test_a_name_the_map_holds_in_another_file_alone_is_marked(tmp_path):
@@ -2865,11 +2885,13 @@ def test_a_file_the_commit_does_not_hold_can_still_drop_an_export(causes):
 @pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
 @pytest.mark.parametrize("change", ["newer commit", "uncommitted change"])
 def test_any_other_source_is_diffed_as_it_always_was(causes, change):
-    """Word for word, and with neither of the two lists."""
+    """Word for word, and with neither of the two lists. The list of signatures, empty here, is every audit's."""
     seen, _, entries = causes
     code, result, snap = seen[change]
     assert code == 1 and _says_nothing_of_the_commit(snap)
     before = diff_mod.diff_inventories(
         entries, snap["exports"], variants=diff_mod.variants_from_data(snap), same=diff_mod.same_from_data(snap),
         unsourced=diff_mod.unsourced_from_data(snap))
-    assert json.dumps(result) == json.dumps(before)
+    assert (result["signature_differs"], result["summary"]["signature_differs"]) == ([], 0)
+    rest = {**result, "summary": {key: n for key, n in result["summary"].items() if key != "signature_differs"}}
+    assert json.dumps({key: value for key, value in rest.items() if key != "signature_differs"}) == json.dumps(before)

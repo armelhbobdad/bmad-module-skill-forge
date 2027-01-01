@@ -24,7 +24,8 @@ CLI:
       --diff <structural-diff.json> --source-root <dir> \\
       --scan-list <scan-files.json> [--ccc] -o <candidates.json>
   uv run skf-extraction-snapshot.py relocate <extraction-snapshot.json> \\
-      --diff <structural-diff.json> --extraction <runner.json>
+      --diff <structural-diff.json> --extraction <runner.json> \\
+      [--source-root <dir>] [--provenance-map <map>]
 
 scan-list
 
@@ -133,6 +134,31 @@ build
   it is written, up to the comments before the next one. TS/JS only. Any other entry is compared
   as written, and no warning says so.
 
+  Declarations (with --provenance-map). For a function the map holds with
+  `params`, in Python, TypeScript, JavaScript, Rust or Go, `declared_then`
+  and `declared_now` give what its file declares at the map's
+  `source_commit` and in the source read, as the recipe runner's rules read
+  it: step 3's diff compares the two and grades what they prove. Git reads
+  the older files, all at once and with nothing fetched, from --source-root
+  or --source-path, a local folder's too: the diff proves nothing unless the
+  map says what the older declaration says. They list only the functions
+  that differ between the two, or from the map's entry or the export's
+  signature, and each one the map has in another file than the source, which
+  may have moved. An entry of `declared_then` that git could not read has
+  `unread` (`commit-not-read`) in place of its parts. A function that is not
+  declared on exactly one line (at the margin, or else anywhere), or whose
+  declaration is on a line too long to keep, shares its line with the body
+  (Python), holds a block comment (elsewhere) or is a JS/TS constant that
+  states its type, has `forms`: what each line that declares it says, and
+  its parts only when one line does and the rules read it.
+  `doubt` marks a Python or Rust one whose declaration may not say what a
+  caller passes or gets: `decorated` (a decorator, or a Rust attribute that
+  is not inert, may give a parameter or take others, and so may a later line
+  outside any function or class that binds its name again), `not-parsed`
+  (Python's parser reads no function there, so it may be decorated) or
+  `generator` (an `async def` nobody awaits). Both keys are absent when a
+  helper that reads a declaration cannot load.
+
   Entries with no source file (with --provenance-map, when another entry
   names one). No file is read for such an entry, so nothing the snapshot
   holds says what became of its export. `unsourced` lists the ones the
@@ -169,7 +195,8 @@ build
   files as removed, changed or moved. A file git does not hold as it is, a
   link, a generated file or one git was told not to look at, is not listed.
   An entry of `extraction_gaps` or `unchecked` in such a file carries
-  `at_map_commit: true`, since step 3 does not report it removed either.
+  `at_map_commit: true`, since step 3 does not report it removed either,
+  and so does a row of `outside_scope`, whose names are then not new.
   At any other commit none of these is written. That a file declared a name
   at the map's commit does not say the name was public then: another file
   can make it so later.
@@ -219,13 +246,15 @@ build
                      "at_map_commit"?}, ...],
       "variants": [{"name", "base", "file"}, ...],
       "same_declarations": [{"name", "file"}, ...],
+      "declared_then"?, "declared_now"?: [{"name", "file", "params",
+                "return_type", "async", "doubt"?}, ...],
       "unsourced": [{"name", "held_at_commit": bool}, ...],
       "unseen_names": [{"name", "file", "line"}, ...],
       "found_in_several": [{"name", "files": [...]}, ...],   # relocate's
       "truncated": bool,               # a recipe hit the runner's head cap
       "cap_hits": ["<recipe id>", ...],
       "outside_scope": [{"path": "<file>", "names": [...],
-                         "entries": [...]}, ...],
+                         "entries": [...], "at_map_commit"?}, ...],
       "counts": {"exports": N, "by_type": {"<type>": N, ...},
                  "t1": N, "t1_low": N},
       "exports": [{"name", "type", "signature", "file", "line",
@@ -339,14 +368,15 @@ relocate
   name and the files, and no export joins. When the snapshot was read at
   the map's own commit, a file that commit holds (asked of --source-root,
   with the commit of --provenance-map) joins `files_at_map_commit`, and its
-  export is marked as build marks one. Prints {"status": "ok",
+  export is marked as build marks one. With --source-root, `declared_now`
+  gains the declaration of each that joins and `declared_then` holds. Prints {"status": "ok",
   "output", "added": N, "names": [...], "in_several_places": N}; with both
   counts 0 nothing changes.
 
 Exit codes: 0 the file was written (or relocate found nothing to add); 2
 an input that cannot be read or parsed, a helper beside this script that
-cannot be loaded (one that only `variants` or `same_declarations` needs
-proves nothing instead), a relocation search that cannot run or fails, or an
+cannot be loaded (one that only `variants`, `same_declarations`,
+`declared_then` or `declared_now` needs proves nothing instead), a relocation search that cannot run or fails, or an
 output that cannot be written ({"status": "error", "error"} on stdout),
 or a usage error (argparse, on stderr).
 """
@@ -354,6 +384,7 @@ or a usage error (argparse, on stderr).
 from __future__ import annotations
 
 import argparse
+import ast
 import importlib.util
 import json
 import os
@@ -361,7 +392,8 @@ import re
 import shutil
 import subprocess
 import sys
-from bisect import bisect_left
+import warnings
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from functools import lru_cache
 from pathlib import Path
@@ -475,7 +507,8 @@ def _runner_rules():
     """skf-extract-public-api.py, for the rules it writes and reads a
     declaration's signature by."""
     return _sibling("skf-extract-public-api.py", "_joined_declaration", "_file_language", "_read_text",
-                    "_split_top", "CUT_MARK_RE", "cut_line", "signature_parts")
+                    "_split_top", "_blank", "_close", "_RUST_CHAR_RE", "CUT_MARK_RE", "cut_line", "signature_parts",
+                    "signature_async")
 
 
 def _source_root():
@@ -626,15 +659,15 @@ def _entry_point_diff(runner: dict) -> dict:
     return diff if isinstance(diff, dict) else {}
 
 
-def _outside_scope(runner: dict, provenance: dict | None) -> list[dict]:
+def _outside_scope(runner: dict, provenance: dict | None, held: set[str]) -> list[dict]:
     """The runner's names in files out of scope, by file. A `listed_default` one is no new API while the map holds no
     `default`, since no earlier release read it; when the map does, the row says where that default is now."""
     grouped: dict[str, dict] = {}
     entries = (provenance or {}).get("entries")
-    held = isinstance(entries, list) and any(isinstance(e, dict) and e.get("export_name") == "default" for e in entries)
+    known = isinstance(entries, list) and any(isinstance(e, dict) and e.get("export_name") == "default" for e in entries)
     for item in _entry_point_diff(runner).get("outside_scope") or []:
         if not isinstance(item, dict) or not isinstance(item.get("file"), str) or not item.get("name") \
-                or (item.get("listed_default") and not held):
+                or (item.get("listed_default") and not known):
             continue
         group = grouped.setdefault(_posix(item["file"]), {"names": [], "entries": []})
         if item["name"] not in group["names"]:
@@ -642,8 +675,8 @@ def _outside_scope(runner: dict, provenance: dict | None) -> list[dict]:
         entry = item.get("entry")
         if isinstance(entry, str) and entry not in group["entries"]:
             group["entries"].append(entry)
-    return [{"path": path, "names": sorted(g["names"]), "entries": sorted(g["entries"])}
-            for path, g in sorted(grouped.items())]
+    return [{"path": path, "names": sorted(g["names"]), "entries": sorted(g["entries"]),
+             **({"at_map_commit": True} if path in held else {})} for path, g in sorted(grouped.items())]
 
 
 def _extraction_gaps(runner: dict, exports: list[dict]) -> list[dict]:
@@ -786,6 +819,7 @@ class _Pinned:
         self.own = self.commit or (commit if commit is not None and len(commit) in WHOLE_COMMIT
                                    and _read_at_its_address(provenance, address) else None)
         self.roots = roots
+        self.recorded_commit = commit
         self.texts: dict[str, str | None] = {}
 
     def text(self, file: str) -> str | None:
@@ -793,6 +827,34 @@ class _Pinned:
         if self.commit is not None and file not in self.texts:
             self.texts[file] = next((text for root in self.roots if (text := self._blob(root, file)) is not None), None)
         return self.texts.get(file)
+
+    def recorded(self, files: list[str]) -> dict[str, str]:
+        """{file: text} of each of `files` git reads at the commit the map records, all in one process: of a local
+        folder's too, which `text` never reads, since no commit shows an edit the map may hold. A caller checks that
+        the map says what the text says. A commit named as a branch is (`deadbeef`) gives none."""
+        found: dict[str, str] = {}
+        for root in self.roots if self.recorded_commit is not None else []:
+            asked = [file for file in files if file not in found and "\n" not in file]
+            if not asked:
+                break
+            named = [f"{self.recorded_commit}^{{commit}}", *(f"{self.recorded_commit}:./{file}" for file in asked)]
+            code, out, _ = self._run(root, "cat-file", "--batch", given="".join(f"{name}\n" for name in named))
+            if code != 0:
+                continue
+            at, blobs = 0, []
+            for _ in named:  # `<id> <type> <size>`, the object and a line end, or `<name> missing`
+                end = out.find(b"\n", at)
+                head = out[at:end].split(b" ")
+                at, blob = end + 1, None
+                if len(head) == 3 and head[2].isdigit():  # a folder's too, which the next answer comes after
+                    at, blob = at + int(head[2]) + 1, (head, out[at:at + int(head[2])])
+                blobs.append(blob)
+            if blobs[0] is not None and blobs[0][0][0].startswith(self.recorded_commit.lower().encode()):
+                found.update((file, blob[1].decode("utf-8", "replace")) for file, blob in zip(asked, blobs[1:])
+                             if blob is not None and blob[0][1] == b"blob")
+        if self.commit is not None:
+            self.texts.update(found)
+        return found
 
     def files_read(self) -> set[str]:
         """The files the source read (the first root) has as that commit holds them."""
@@ -893,15 +955,20 @@ class _Pinned:
     @staticmethod
     def _git(root: Path, *args: str) -> tuple[int | None, str, str]:
         """(git's exit code, None when it did not run; its output; what it said on stderr)."""
+        code, out, said = _Pinned._run(root, *args)
+        return code, out.decode("utf-8", "replace"), said.decode("utf-8", "replace").strip()
+
+    @staticmethod
+    def _run(root: Path, *args: str, given: str = "") -> tuple[int | None, bytes, bytes]:
+        """_git's answer in bytes, `given` on git's stdin."""
         try:
-            result = subprocess.run(["git", "-C", str(root), *args], stdin=subprocess.DEVNULL, capture_output=True,
-                                    check=False, timeout=BLOB_TIMEOUT, env={
+            result = subprocess.run(["git", "-C", str(root), *args], input=given.encode("utf-8", "replace"),
+                                    capture_output=True, check=False, timeout=BLOB_TIMEOUT, env={
                                         **os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0",
                                         "GIT_OPTIONAL_LOCKS": "0"})
         except (OSError, subprocess.TimeoutExpired):
-            return None, "", ""
-        return (result.returncode, result.stdout.decode("utf-8", "replace"),
-                result.stderr.decode("utf-8", "replace").strip())
+            return None, b"", b""
+        return result.returncode, result.stdout, result.stderr
 
 
 def _names(text: str, name: str) -> bool:
@@ -1068,6 +1135,247 @@ def _same_declarations(provenance: dict, pinned: _Pinned, source_root: Path, var
         same[key] = then is not None and then[0] == _said(functions[key]) \
             and then == _declaration(today[file], key[0], language)
     return [{"name": name, "file": file} for (name, file), proven in same.items() if proven]
+
+
+# The line that declares a function, or binds a name that may hold one, and that name; and a JS/TS one that states the
+# type of what it binds, which is what a caller sees.
+_JS_DECLARES = r"\s*(?:(?:export|default|declare|async)\s+)*(?:function(?:\s*\*\s*|\s+)|(?:const|let|var)\s+)([\w$]+)"
+DECLARES_RE = {"python": re.compile(r"\s*(?:async\s+)?def\s+(\w+)"),
+               **dict.fromkeys(JS_LANGUAGES, re.compile(_JS_DECLARES)),
+               "rust": re.compile(r"\s*(?:pub(?:\s*\([^)]*\))?\s+)?"
+                                  r"(?:(?:const|async|unsafe|default|extern(?:\s+\"[^\"]*\")?)\s+)*fn\s+(\w+)"),
+               "go": re.compile(r"func\s+(\w+)")}
+STATED_TYPE_RE = re.compile(r"\s*(?:(?:export|default|declare)\s+)*(?:const|let|var)\s+[\w$]+\s*:")
+
+
+class _Declarations:
+    """What each of a source's functions declares, as the recipe runner's own rules read it from the text."""
+
+    def __init__(self, text: str | None, language: str) -> None:
+        self.language = language
+        self._doubts: dict[int, str | None] | None = None
+        self.rows = (text or "").removeprefix("\ufeff").split("\n")
+        self.at: dict[str, list[int]] = {}
+        for index, row in enumerate(self.rows):
+            if declares := DECLARES_RE[language].match(row):
+                self.at.setdefault(declares[1], []).append(index)
+
+    def _line(self, name: str) -> int | None:
+        """The one line that declares `name`, at the margin or else anywhere, None for none or several: nothing says
+        which of several overloads, or arms of an `if`, a map entry stands for."""
+        at = self.at.get(name, [])
+        at = [index for index in at if not self.rows[index][:1].isspace()] or at
+        return at[0] + 1 if len(at) == 1 else None
+
+    def read(self, name: str, line: object = None) -> dict | None:
+        """{params (the map's typed form), return_type, async} of the function `name`, None unless one line declares
+        it, which `line`, when it is a number, is. None too for a declaration on a line too long to keep, for one
+        outside Python that holds a block comment, which the runner does not take out, and for a JS/TS constant that
+        states its type."""
+        runner, declared_at = _runner_rules(), self._line(name)
+        if declared_at is None or (isinstance(line, int) and line != declared_at):
+            return None
+        signature, wide = runner._joined_declaration(self.rows, declared_at - 1, self.language)
+        if wide or (self.language != "python" and "/*" in signature) \
+                or (self.language in JS_LANGUAGES and STATED_TYPE_RE.match(signature)):
+            return None
+        params, return_type = runner.signature_parts(signature, self.language, name)
+        if params is None:
+            return None
+        return {"params": _differ()._typed_params(params, self.language), "return_type": return_type,
+                "async": runner.signature_async(signature, self.language, name)}
+
+    def said(self, name: str) -> dict:
+        """{forms} of a function that is not one plain declaration (read): what each line that declares it says, of the
+        ones at the margin or else of all, [] for a name no line declares. One form also has its `params` and
+        `return_type` when the runner reads them."""
+        runner, at, forms, parts = _runner_rules(), self.at.get(name, []), [], {}
+        for index in [index for index in at if not self.rows[index][:1].isspace()] or at:
+            text, wide = runner._joined_declaration(self.rows, index, self.language)
+            if self.language == "python":
+                text = _header(text)
+            elif self.language in JS_LANGUAGES and STATED_TYPE_RE.match(text):
+                text = runner._split_top(text, "=")[0].strip()
+            params, return_type = runner.signature_parts(text, self.language, name)
+            if params is None:
+                forms.append(runner.cut_line(text, 0, wide))
+                continue
+            parts = {"params": _differ()._typed_params(params, self.language), "return_type": return_type,
+                     "async": runner.signature_async(text, self.language, name)}
+            forms.append(_differ().declared_form(name, parts, self.language))
+        return {"forms": forms, **(parts if len(forms) == 1 else {})}
+
+    def doubt(self, name: str) -> dict:
+        """{doubt} for a Python or Rust function whose declaration may not tell what a caller passes or gets:
+        `decorated`, by a decorator, a later line outside any function or class that binds its name again, or a Rust
+        attribute that is not one of RUST_INERT; `generator`, an `async def` that holds a `yield`, which nobody awaits;
+        `not-parsed` where Python's parser reads no function, in a file it cannot read or inside a string: nothing says
+        whether it is decorated. {} for any other."""
+        if self._doubts is None:
+            read = {"python": _python_doubts, "rust": _rust_doubts}.get(self.language)
+            self._doubts = read(self.rows) if read else {}
+        found = self._doubts.get(self._line(name), "not-parsed" if self.language == "python" else None)
+        return {"doubt": found} if found else {}
+
+
+def _parsed(text: str) -> ast.Module | None:
+    """Python's parse of `text`, None when it cannot read it."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # a string such as '\\d' makes the parser warn on stderr
+            return ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+
+
+def _header(text: str) -> str:
+    """A Python declaration, which stands on one line, less the body that stands on it too (`def f(a): return a`)."""
+    tree = _parsed(text)
+    if tree is None or not tree.body or not isinstance(tree.body[0], (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return text
+    return text.encode("utf-8")[:tree.body[0].body[0].col_offset].decode("utf-8").rstrip()
+
+
+_PYTHON_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda, ast.comprehension)
+
+
+def _python_doubts(rows: list[str]) -> dict[int, str | None]:
+    """{line: its doubt} of each `def` of a file, by Python's own parser, from one parse and one walk; {} for a file it
+    cannot read."""
+    tree = _parsed("\n".join(rows))
+    if tree is None:
+        return {}
+    functions, yields, nodes = [], [], [(tree, True)]
+    bound: dict[str, int] = {}
+    while nodes:
+        node, in_module = nodes.pop()  # False inside a function, a class or a comprehension: what it binds stays there
+        names: list[str] = []
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            functions.append(node)
+            names = [node.name]
+        elif isinstance(node, (ast.Yield, ast.YieldFrom)):
+            yields.append(node.lineno)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            names = [node.id]
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            names = [(alias.asname or alias.name).split(".")[0] for alias in node.names]
+        elif isinstance(node, ast.ClassDef):
+            names = [node.name]
+        for name in names if in_module else []:
+            bound[name] = max(bound.get(name, 0), node.lineno)
+        in_module = in_module and not isinstance(node, _PYTHON_SCOPES)
+        nodes += [(child, in_module) for child in ast.iter_child_nodes(node)]
+    yields.sort()
+    doubts: dict[int, str | None] = {}
+    for node in functions:
+        held = bisect_left(yields, node.lineno) < bisect_right(yields, node.end_lineno)
+        doubts[node.lineno] = ("decorated" if node.decorator_list or bound.get(node.name, 0) > node.lineno else
+                               "generator" if held and isinstance(node, ast.AsyncFunctionDef) else None)
+    return doubts
+
+
+# The Rust attributes that change nothing of what a caller passes or gets.
+RUST_INERT = frozenset({"doc", "allow", "warn", "deny", "forbid", "expect", "must_use", "inline", "cold", "deprecated",
+                        "cfg", "track_caller"})
+_RUST_ATTRIBUTE_RE = re.compile(r"#\s*(\[)\s*([\w:]*)")
+_SPACE_RE = re.compile(r"\s*")
+
+
+def _rust_doubts(rows: list[str]) -> dict[int, str | None]:
+    """{line: `decorated`} of each `fn` with an attribute above it that is not one of RUST_INERT, such as
+    `#[tokio::main]` or `#[pyfunction]`: a macro may give a parameter itself, or make another function of it. So is
+    each `fn` after an attribute that never closes, since nothing says what that one marks."""
+    runner, declares = _runner_rules(), DECLARES_RE["rust"]
+    # no string, character or comment holds a bracket now
+    code = runner._RUST_CHAR_RE.sub("' '", runner._blank("\n".join(rows), "rust"))
+    doubts, above, line, counted = {}, set(), 1, 0
+    found = _RUST_ATTRIBUTE_RE.search(code)
+    while found:
+        close = runner._close(code, found.start(1), angle=False, quotes="")
+        if close is None:
+            first = code.count("\n", 0, found.start(1))
+            return doubts | {at + 1: "decorated" for at in range(first, len(rows)) if declares.match(rows[at])}
+        above.add(found[2])
+        following = _RUST_ATTRIBUTE_RE.match(code, _SPACE_RE.match(code, close + 1).end())
+        if following is None:  # the last one above what they all mark
+            if above - RUST_INERT and (marked := declares.match(code, close + 1)):
+                line, counted = line + code.count("\n", counted, marked.start(1)), marked.start(1)
+                doubts[line] = "decorated"
+            above = set()
+        found = following or _RUST_ATTRIBUTE_RE.search(code, close + 1)
+    return doubts
+
+
+def _differ():
+    """skf-structural-diff.py, for the form it compares a signature in."""
+    return _sibling("skf-structural-diff.py", "signature_form", "legacy_signatures", "declared_form", "_typed_params")
+
+
+def _declared(provenance: dict, pinned: _Pinned, source_root: Path, variants: list[dict], exports: list[dict],
+              held: set[str]) -> dict[str, list[dict]]:
+    """{declared_then, declared_now}: what each function the map holds with parameters declares at the map's commit
+    and in the source read, {name, file, params, return_type, async, doubt?} by its export's name, for step 3.
+    Only the ones that differ, from each other or from what the map or the export says: for any other, the map's
+    entry and the export's signature say it. One git cannot read at that commit has `unread` in place of its parts,
+    and one that is not one plain declaration (_Declarations.read) what _Declarations.said gives. {} when a helper
+    that reads a declaration cannot load: step 3 then compares no signature."""
+    try:
+        runner, form = _runner_rules(), _differ().signature_form
+        legacy = _differ().legacy_signatures(provenance.get("signature_format"))
+    except SnapshotError:
+        return {}
+    bases = {(item["name"], item["file"]): item["base"] for item in variants}
+    signed: dict[tuple[str, str], list[dict]] = {}
+    for name, file, entry in _map_entries(provenance):
+        if entry.get("params") is not None and runner._file_language(file) in DECLARES_RE:
+            signed.setdefault((bases.get((name, file), name), file), []).append(entry)
+    today: dict[str, _Declarations] = {}
+    old = {file: _Declarations(text, runner._file_language(file)) for file, text in pinned.recorded(
+        sorted({file for _, file in signed if file not in held})).items()}
+
+    def source(file: str) -> _Declarations:
+        if file not in today:
+            today[file] = _Declarations(runner._read_text(source_root, file), runner._file_language(file))
+        return today[file]
+
+    def row(key: tuple[str, str], parts: dict, read_in: _Declarations | None) -> dict:
+        """One item: nothing proves what one that is not one plain declaration does, so it has no doubt of its own."""
+        plain = read_in is not None and "forms" not in parts
+        return {"name": key[0], "file": key[1], **parts, **(read_in.doubt(key[0]) if plain else {})}
+
+    exported = {(e["name"], e["file"]): e for e in exports if runner._file_language(e["file"]) in DECLARES_RE}
+    then_rows, now_rows, gone = [], [], set()
+    for key, entries in signed.items():
+        name, file = key
+        now = source(file).read(name, exported[key]["line"]) if key in exported else None
+        before = source(file) if file in held else old.get(file)
+        then = before.read(name) if before is not None else {"unread": "commit-not-read"}
+        if key not in exported:
+            gone.add(name)
+            then = then or before.said(name)
+        elif now is None or then is None:
+            # one that is not one plain declaration, now or then: its lines are compared, and nothing proves a change
+            now = now or source(file).said(name)
+            if before is not None:
+                then = {**(then or {}), **before.said(name)}
+                if then["forms"] == source(file).said(name)["forms"]:
+                    continue
+        elif now == then:
+            shown = form(now["params"], now["return_type"], file, legacy)
+            said = [form(entry["params"], entry.get("return_type"), file, legacy) for entry in entries]
+            parts = runner.signature_parts(str(exported[key]["signature"]), runner._file_language(file), name)
+            if all(params == shown[0] and (None in (returned, shown[1]) or returned == shown[1])
+                   for params, returned in said) \
+                    and form(*parts, file, legacy) == shown:
+                continue
+        then_rows.append(row(key, then, before))
+        if now is not None:
+            now_rows.append(row(key, now, source(file)))
+    for key, export in exported.items():  # where one the map has in another file may have moved to
+        if key[0] in gone and key not in signed:
+            now = source(key[1]).read(key[0], export["line"]) or source(key[1]).said(key[0])
+            now_rows.append(row(key, now, source(key[1])))
+    return {"declared_then": then_rows, "declared_now": now_rows}
 
 
 def _mark_exported_then(exports: list[dict], provenance: dict, held: set[str]) -> None:
@@ -1258,6 +1566,7 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
     surface_state = _mark_public(ordered, runner, scope_type)
     if ran:
         _mark_listed_default(ordered, runner, scope_type)
+    declared = _declared(provenance, pinned, source_root, variants, ordered, held) if provenance is not None else {}
     if held:
         _mark_exported_then(ordered, provenance, held)
     at_commit = [f["file"] for f in files if f["file"] in held]
@@ -1280,12 +1589,13 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         "unchecked": unchecked,
         "variants": variants,
         "same_declarations": same,
+        **declared,
         "unsourced": unsourced,
         "unseen_names": unseen,
         "found_in_several": [],
         "truncated": bool(runner.get("truncated")) or bool(cap_hits),
         "cap_hits": cap_hits,
-        "outside_scope": _outside_scope(runner, provenance) if ran else [],
+        "outside_scope": _outside_scope(runner, provenance, held) if ran else [],
         "counts": _counts(ordered),
         "exports": ordered,
         "public_surface": surface_state and {
@@ -1400,13 +1710,16 @@ def relocation_candidates(diff: dict, root: Path, scan_list: list[str], ccc: boo
     return sorted({_posix(f) for f in found} - scanned), len(names)
 
 
-def relocate(snapshot: dict, diff: dict, runner: dict, at_commit: set[str] = frozenset()) -> list[dict]:
+def relocate(snapshot: dict, diff: dict, runner: dict, at_commit: set[str] = frozenset(),
+             source_root: Path | None = None) -> list[dict]:
     """Add to `snapshot` each export `runner` found under one of the
     `removed_names` of `diff` in a file outside the snapshot's scope; the
     exports added. A name whose entries all name no file takes the export
     that is the only one of its name: with more than one nothing says which
     it was, so they go to the snapshot's `found_in_several`. `at_commit`:
-    the files the map's own commit holds, when the snapshot was read there."""
+    the files the map's own commit holds, when the snapshot was read there.
+    From `source_root`, what each function the map holds with parameters
+    declares there goes to the snapshot's `declared_now`."""
     removed: dict[str, dict] = {}
     located = set()
     for item in _unfound(diff):
@@ -1451,6 +1764,16 @@ def relocate(snapshot: dict, diff: dict, runner: dict, at_commit: set[str] = fro
             snapshot["files_at_map_commit"] = sorted(proven.union(snapshot.get("files_at_map_commit") or []))
         snapshot["exports"] = _ordered(exports + added)
         snapshot["counts"] = _counts(snapshot["exports"])
+        then = {row.get("name") for row in snapshot.get("declared_then") or []}
+        sources: dict[str, _Declarations] = {}
+        for export in added if source_root is not None else []:
+            name, file, language = export["name"], export["file"], _runner_rules()._file_language(export["file"])
+            if name in then and language in DECLARES_RE:
+                if file not in sources:
+                    sources[file] = _Declarations(_runner_rules()._read_text(source_root, file), language)
+                plain = sources[file].read(name, export["line"])
+                snapshot["declared_now"].append({"name": name, "file": file, **(
+                    {**plain, **sources[file].doubt(name)} if plain else sources[file].said(name))})
         snapshot["relocations"] = list(snapshot.get("relocations") or []) + [
             {"name": e["name"], "file": e["file"], "line": e["line"]} for e in added]
     return added
@@ -1518,7 +1841,8 @@ def _cmd_relocate(args: argparse.Namespace) -> dict:
         commit = _commit(_read_object(Path(args.provenance_map), "provenance map"))
         at_commit = _Pinned.files_at(Path(args.source_root), commit) if commit is not None else set()
     added = relocate(snapshot, _read_object(Path(args.diff), "structural diff"),
-                     _read_object(Path(args.extraction), "runner result"), at_commit)
+                     _read_object(Path(args.extraction), "runner result"), at_commit,
+                     Path(args.source_root) if args.source_root else None)
     several = snapshot.get("found_in_several") or []
     if added or several != before:
         _write(path, snapshot)

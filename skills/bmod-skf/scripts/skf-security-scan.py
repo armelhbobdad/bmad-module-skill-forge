@@ -120,8 +120,9 @@ has [redacted] in place of
 A value in any other place is shown as it stands. A key's known prefix (the
 AWS or GitHub one) is no secret and stays, but for a header or an address.
 Private key material is never shown. A line is withheld when an invisible
-character splits a secret on it, and whenever it stands between the BEGIN and
-END markers of a private key block, when END stands within 100 lines.
+character splits a secret on it, and whenever it stands in a private key block:
+behind the BEGIN marker, up to an END marker within 100 lines of it or of the
+key's last long line, and with no such marker up to three lines behind that one.
 
 Output (stdout, one JSON object with every key in RESULT_KEYS; `parse`
 reads a saved result that has only the REQUIRED_KEYS, as 14.0 wrote it):
@@ -497,6 +498,7 @@ PEM_BEGIN = re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?P
 PEM_END = re.compile(r"-----END [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----")
 PEM_BODY = re.compile(r"[A-Za-z0-9+/=]{40,}")
 PEM_MAX_LINES = 100
+PEM_WINDOW = 3  # a line of key material stands within so many lines of the BEGIN marker, or of the one before it
 # A key block from its BEGIN marker to its END marker, or to the end of the text: on one line, as JSON and .env
 # files hold it with \n escapes, or joined from a comment's lines.
 PEM_KEY = re.compile(r"(?P<begin>-----BEGIN [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----)"
@@ -517,6 +519,27 @@ def _is_key_line(line: str) -> bool:
     it? Any other line of it is text the rules read."""
     bare = _strip_hidden(line).strip()
     return not PEM_NAME.match(bare) and bool(PEM_WRITTEN_LINE.fullmatch(bare) or PEM_LONG_RUN.search(line))
+
+
+class _KeyPlaces:
+    """Where the private keys of a file go to. Every line is looked at once, however many BEGIN markers there are."""
+
+    def __init__(self, lines: list[str]):
+        self.ends = [n for n, line in enumerate(lines) if PEM_END.search(line)]
+        self.long = [n for n, line in enumerate(lines) if PEM_BODY.search(_strip_hidden(line))]
+        self.last = self.long[:]  # for each long line of key signs, the last one of its key
+        for k in range(len(self.long) - 2, -1, -1):
+            if self.long[k + 1] - self.long[k] <= PEM_WINDOW:
+                self.last[k] = self.last[k + 1]
+
+    def goes_to(self, begin: int, body: int) -> int:
+        """The line a key goes to whose BEGIN marker stands on line `begin`, and its first line behind the headers on
+        `body`. That is its END marker, unless this stands too far from both the BEGIN marker and the key's last long
+        line: a truncated key does not reach for the END of another. A short last line may follow that long one."""
+        k = bisect.bisect_left(self.long, body + PEM_WINDOW) - 1  # not the first one: a header can hold such a run too
+        last = self.last[k] if k >= 0 and self.long[k] > begin else begin
+        e = bisect.bisect_right(self.ends, begin)
+        return self.ends[e] if e < len(self.ends) and self.ends[e] <= last + PEM_MAX_LINES else last + PEM_WINDOW
 
 
 def _shannon(text: str) -> float:
@@ -1218,7 +1241,8 @@ class Scan:
         self.not_read = 0
         self.notices: list[dict] = []
         self.unread: list[tuple[str, str]] = []  # (file, reason) of every file counted but not read whole
-        self.in_a_key: set[int] = set()  # the lines behind a BEGIN marker up to its END marker, in the file read now
+        self.keys: _KeyPlaces | None = None  # of the file read now
+        self.in_a_key: set[int] = set()  # its lines behind a BEGIN marker, as far as the key goes
 
     def check_time(self) -> None:
         if self.clock() > self.deadline:
@@ -1359,6 +1383,7 @@ class Scan:
         is_script = suffix in SCRIPT_EXT or (bool(lines) and lines[0].startswith("#!"))
         fenced = _fences(lines) if is_markdown else [False] * len(lines)
         key_lines: set[int] = set()
+        self.keys = _KeyPlaces(lines) if "-----BEGIN" in text else None
         self.in_a_key.clear()
         for index, line in enumerate(lines):
             if index % DEADLINE_EVERY_LINES == 0:
@@ -1406,7 +1431,7 @@ class Scan:
 
     def check_secrets(self, rel: str, lines: list[str], index: int, in_code: bool) -> set[int]:
         """Report the secrets of a line, and return the lines of key material that follow it: no rule reads them. Any
-        other line up to the END marker is read and not shown: in code, a short last line reads as no key line."""
+        other line of the block is read and not shown: in code, a short last line reads as no key line."""
         line, key_lines = lines[index], set()
         spans = _secret_spans(line)
         kinds = list(dict.fromkeys(kind for _s, _e, kind, _sev in spans))
@@ -1418,13 +1443,16 @@ class Scan:
         if body > index + 1 and body < len(lines) and not lines[body].strip():
             body += 1
         if m and any(PEM_BODY.search(_strip_hidden(x))
-                     for x in [line[m.end():], *lines[index + 1:index + 4], *lines[body:body + 3]]):
+                     for x in [line[m.end():], *lines[index + 1:index + 1 + PEM_WINDOW],
+                               *lines[body:body + PEM_WINDOW]]):
             kinds.append("private_key_block")
             severity = "high"
             if not PEM_END.search(line, m.end()):  # a key on one line hides no line after it
                 last = min(len(lines), index + 1 + PEM_MAX_LINES)
                 until = next((n + 1 for n in range(index + 1, last) if PEM_END.search(lines[n])), None)
-                self.in_a_key.update(range(index + 2, (until or 0) + 1))  # counted from 1
+                to = self.keys.goes_to(index, body) + 1  # counted from 1, as the lines of the findings are
+                if to not in self.in_a_key:  # a block before this one goes as far
+                    self.in_a_key.update(range(index + 2, to + 1))
                 if until is None:  # no END: the key goes as far as its long lines of base64 do, and, with no headers,
                     short = int(body == index + 1)  # one short line
                     until = next((n for n in range(body, last) if not PEM_LINE.fullmatch(lines[n].strip())
@@ -1443,8 +1471,12 @@ class Scan:
             signals = _comment_signals(body[:4000])
             if signals:
                 index = bisect.bisect_right(starts, offset) - 1
+                # Behind a BEGIN marker, on its line, and on over the key: no marker in the comment redacts that.
+                over_a_key = (index + 2 in self.in_a_key and LINE_BREAK.search(body)
+                              and PEM_BEGIN.search(text, starts[index], offset))
                 self.add("hidden.html_comment_instructions", "review", rel, index + 1,
-                         excerpt(" ".join(body.split())), "HTML comment; cues: " + ", ".join(signals),
+                         IN_A_KEY if over_a_key else excerpt(" ".join(body.split())),
+                         "HTML comment; cues: " + ", ".join(signals),
                          fenced[index] if index < len(fenced) else False)
 
 

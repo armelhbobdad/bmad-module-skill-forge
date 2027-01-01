@@ -494,8 +494,13 @@ def test_drift_measured_against_another_commit_is_said():
      " The audit could not confirm 1 export of the provenance map."),
     (["map_entries_not_confirmed: {count}"],
      " The audit could not confirm some exports of the provenance map."),
+    (["signatures_not_graded: 3"],
+     " The audit read another signature for 3 exports and graded none: see the drift report."),
+    (["signatures_not_graded: 1", "map_entries_not_confirmed: 2"],
+     " The audit could not confirm 2 exports of the provenance map. The audit read another signature for 1 export and "
+     "graded none: see the drift report."),
     (["map_entries_without_source_file: a"], ""), ([], ""), (None, ""),
-], ids=["count", "one", "no number", "another warning", "empty", "none"])
+], ids=["count", "one", "no number", "signatures", "both", "another warning", "empty", "none"])
 def test_a_clean_skip_says_what_the_audit_could_not_confirm(tmp_path, warnings, said):
     """CLEAN leaves those exports out, and a current skill's skip passes over the test that would check them. No
     decision moves, and the upstream sentence still comes last."""
