@@ -488,9 +488,9 @@ Subcommands:
     `new_line`), or gap-records' output (`mode` `gap-driven`), each of
     whose `verification[]` records that is `moved` and `in_map` moves from
     its `provenance_citation` to its `new_location`; any other JSON exits
-    2. A `RENAMED_EXPORT` (an entry the map named with its module path, under
-    its `old_name`) moves the same way within its file, and one that is
-    `modified` also claims its `new_line`, as merge wrote its content anew.
+    2. A `RENAMED_EXPORT` (an entry the map holds under its `old_name`) moves
+    the same way, from its `old_file` too, and one that is `modified` also
+    claims its `new_line`, as merge wrote its content anew.
     A manifest's `per_file[]` item with `same_content: true` (a file that
     only moved) also takes every citation of its `old_path` to its
     `file_path`, at the citation's own line, whether an export stands there
@@ -6938,7 +6938,7 @@ def load_moves(doc: dict) -> tuple[list[dict], list[dict]]:
     the item's `file_path`) and `old_line` to the item's `file_path` and
     its `new_line`, and a claim per NEW_EXPORT and MODIFIED_EXPORT at the
     item's `file_path` and its `new_line`. A RENAMED_EXPORT (an entry the map
-    named with its module path) gives a move under its `old_name`, and a
+    holds under its `old_name`) gives a move under that name, and a
     claim too when it is `modified`. An item with `same_content` gives
     the move of the whole file as well: no name, from its `old_path` to its
     `file_path`, with None for both lines. Gap-records' output (`mode`
@@ -6970,7 +6970,8 @@ def load_moves(doc: dict) -> tuple[list[dict], list[dict]]:
                 elif kind == "RENAMED_EXPORT":
                     old = _line_number(change.get("old_line"))
                     if old is not None:  # the map has the entry at its old line under its old name
-                        moves.append({"name": change.get("old_name"), "from": (path, old), "to": (path, new)})
+                        moves.append({"name": change.get("old_name"), "from": (change.get("old_file") or path, old),
+                                      "to": (path, new)})
                     if change.get("modified") is True:  # merge wrote its content anew, citations included
                         claims.append({"name": name, "at": (path, new)})
                 elif kind == "MOVED_EXPORT":
