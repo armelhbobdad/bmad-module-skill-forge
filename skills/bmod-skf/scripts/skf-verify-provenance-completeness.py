@@ -3402,31 +3402,91 @@ def _py_tree(lines: list[str]) -> ast.Module | None:
         return None
 
 
-def module_names(lines: list[str] | None) -> tuple[dict[str, tuple[int, str | None]], set[str]]:
-    """{name: (line, module)} of what a Python file binds at module level, its
-    `if`, `try` and `with` statements included, and the names its `__all__`
-    lists. The module is the one an import names, None for a name the file
-    declares. An import goes before a declaration (`except ImportError: X =
-    None`), `del` takes a name away, and what stands under `if __name__ ==
-    "__main__"` is no name of the module. A file that does not parse has none."""
-    names, listed, tree = {}, set(), _py_tree(lines or [])
-    for node in _py_block([statement for statement in (tree.body if tree else []) if not (
-            isinstance(statement, ast.If) and "id='__name__'" in ast.dump(statement.test))]):
+_PY_BLOCKS = ("body", "orelse", "finalbody", "handlers", "cases")
+
+
+def module_bindings(lines: list[str]) -> dict[str, list[tuple[int, str | None, tuple]]]:
+    """{name: [(line, module, what), ...]}: each statement of a Python file
+    that binds or deletes the name at module level, in order, those in the
+    blocks of an `if`, a `try` or a `with` included. The module is the one an
+    import names, None for any other statement; `what` is (the blocks around
+    it, the statement), for `same_bindings`. `*` has the star imports, and
+    `__all__` every statement that names it. A file that does not parse binds
+    nothing."""
+    bound: dict[str, list[tuple]] = {}
+    waiting = [(None, node) for node in getattr(_py_tree(lines), "body", [])[::-1]]
+    while waiting:  # no recursion: each `elif` is one level deeper
+        where, node = waiting.pop()
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             source = "." * node.level + (node.module or "") if isinstance(node, ast.ImportFrom) else ""
-            for item in node.names:
-                name = item.asname or item.name.split(".")[0]
-                if not names.get(name, (0, None))[1]:
-                    names[name] = (item.lineno, source or item.name)
-        elif isinstance(node, ast.Delete):
-            for target in node.targets:
-                names.pop(getattr(target, "id", None), None)
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) or _py_targets(node):
-            for name, line in _py_bound([node]).items():
-                names.setdefault(name, (line, None))
-        if "__all__" in (getattr(t, "id", None) for t in [*getattr(node, "targets", []), getattr(node, "target", None)]):
-            listed |= {c.value for c in ast.walk(node) if isinstance(c, ast.Constant) and isinstance(c.value, str)}
-    return names, listed
+            for item in node.names:  # `import a.b` binds `a`
+                name = item.asname or (item.name if source else item.name.split(".")[0])
+                bound.setdefault(name, []).append((item.lineno, source or item.name, (where, (source, item.name))))
+            continue
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bound.setdefault(node.name, []).append((node.lineno, None, (where, node)))
+            continue
+        parts = [node, *getattr(node, "handlers", []), *getattr(node, "cases", [])]
+        for part in parts:
+            heads = [head for field, value in ast.iter_fields(part) if field not in _PY_BLOCKS
+                     for head in (value if isinstance(value, list) else [value]) if isinstance(head, ast.AST)]
+            named = {n.id: n.lineno for head in heads for n in ast.walk(head)
+                     if isinstance(n, ast.Name) and (n.id == "__all__" or not isinstance(n.ctx, ast.Load))}
+            for name, line in named.items():
+                bound.setdefault(name, []).append((line, None, (where, node)))
+        waiting += [((where, node, part, field), inner) for part in parts for field in _PY_BLOCKS[:3]
+                    for inner in getattr(part, field, None) or []][::-1]
+    return bound
+
+
+def same_bindings(one: list[tuple], other: list[tuple]) -> bool:
+    """Whether two lists of `module_bindings` hold the same statements in the
+    same blocks. A statement that holds a block is compared without it."""
+    def head(node: ast.AST) -> str:
+        return ast.dump(type(node)(**{k: [] if k in _PY_BLOCKS else v for k, v in ast.iter_fields(node)}))
+
+    def said(bindings: list[tuple]):
+        blocks: dict[tuple, int] = {}
+        for _line, _module, (where, what) in bindings:
+            yield what if isinstance(what, tuple) else head(what)
+            while where and (block := (id(where[2]), where[3])) not in blocks:
+                blocks[block] = len(blocks)
+                where, node, part, field = where
+                yield head(node), head(part), field
+            yield blocks[block] if where else None  # said before, with all that is around it
+
+    try:
+        return list(said(one)) == list(said(other))
+    except RecursionError:  # an expression too deep to write out
+        return False
+
+
+def listed_names(bound: dict[str, list[tuple]]) -> tuple[set[str], bool]:
+    """(names, whole): the names the `__all__` of a file's `module_bindings`
+    holds, and whether it is known to hold no other."""
+    names, whole = set(), True
+    for _line, _module, (where, node) in bound.get("__all__", []):
+        call = getattr(node, "value", None)
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and not where:
+            names, whole, waiting = set(), True, [node.value]
+        elif isinstance(node, ast.AugAssign) and isinstance(node.op, ast.Add):
+            waiting = [node.value]
+        elif isinstance(node, ast.Expr) and isinstance(call, ast.Call) \
+                and getattr(call.func, "attr", None) in ("append", "extend"):
+            waiting = list(call.args)
+        else:
+            return set(), False
+        while waiting:
+            part = waiting.pop()
+            if isinstance(part, (ast.List, ast.Tuple)):
+                waiting += part.elts
+            elif isinstance(part, ast.BinOp):
+                waiting += [part.left, part.right]
+            elif isinstance(part, ast.Constant) and isinstance(part.value, str):
+                names.add(part.value)
+            else:
+                whole = False
+    return names, whole
 
 
 def _py_module(lines: list[str]) -> _PyModule | None:

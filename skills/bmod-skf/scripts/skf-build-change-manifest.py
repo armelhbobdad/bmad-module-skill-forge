@@ -1101,15 +1101,19 @@ Baseline gaps (update-skill detect-changes Category B, step 1):
   extraction_method of any of its entries), and one the file declared, in
   a form the verifier's `declared_line` reads, at the map's
   source_commit, when git can read it there.
-  And it holds each name a Python file binds at module level in a form the
-  rule does not read (the verifier's `module_names`): declared inside an
-  `if`, a `try` or a `with`, or imported, when `passed_on` is the import's
-  line and module. Not listed are a name the extraction found in another
-  file that the map does not have there (it moved, unless Category A's
-  moved_files names that file: then the file moved, and not the name), and
-  an imported one that the runner matched in the file, that the file
-  declared itself at the map's source_commit, or that its `__all__` listed
-  there and no longer lists.
+  And it holds each name that a Python file imports, or binds inside an
+  `if`, a `try` or a `with`, when it is proven to have it as it had it at
+  the map's source_commit: the same statements in the same blocks bind
+  it; `__all__` is the same too, or a list that can be read and holds
+  it; a module of the library it is imported from still binds it, if it
+  did; and no entry point that gave it says anything else of it now,
+  unless the name is public still. Its `passed_on` is the line of the
+  first import of it and that import's module, or the line of the first
+  statement and null. Without that proof, or without git's text at that
+  commit, it is not listed, and neither is a name this run found in
+  another file that the map does not have there: it moved. A file that
+  Category A's moved_files names took no name, and when --extraction holds
+  no export, a modified or added Python file counts by what it declares.
   A module-level name the map writes with a prefix (`ops.text.Splitter`)
   that --extraction holds under its plain name is in neither list.
 
@@ -1141,7 +1145,7 @@ import shutil
 import subprocess
 import sys
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
 sys.dont_write_bytecode = True
@@ -5022,7 +5026,7 @@ def _baseline_verifier():
         spec.loader.exec_module(module)
     except Exception as exc:  # whatever the script raises, the call reports it
         raise ValueError(f"{where}: {exc}; {SETUP_REMEDY}") from exc
-    for name in ("baseline_gaps", "star_lines"):
+    for name in ("baseline_gaps", "star_lines", "module_bindings"):
         if not callable(getattr(module, name, None)):
             raise ValueError(f"{where}: it has no {name}; {SETUP_REMEDY}")
     return module
@@ -5042,20 +5046,89 @@ def _git_lines(source_root: Path, commit: object, path: str) -> list[str] | None
     return proc.stdout.split("\n") if proc.returncode == 0 else None
 
 
+class _PythonTexts:
+    """What the Python files below `source_root` bind, now and at the map's `commit`, each read once. `moved` is
+    {old path: new path} of the files that only changed their path."""
+
+    ENDS = ("/__init__.py", ".py", "/__init__.pyi", ".pyi")
+
+    def __init__(self, source_root: Path, commit: object, verifier, moved: dict[str, str]) -> None:
+        self.root, self.commit, self.verifier, self.seen = source_root, commit, verifier, {}
+        self.now = {self.module(old): self.module(new) for old, new in moved.items()}
+
+    def module(self, file: str) -> PurePosixPath:
+        return PurePosixPath(next((file.removesuffix(end) for end in self.ENDS if file.endswith(end)), file))
+
+    def bound(self, file: str, before: bool = False) -> dict[str, list[tuple]]:
+        """The verifier's `module_bindings` of a file, with the module of the library in place of an import's words
+        (a path without its ending, today's for both texts)."""
+        if (file, before) not in self.seen:
+            lines = _git_lines(self.root, self.commit, file) if before else self.verifier.SourceCache().lines(self.root / file)
+            self.seen[file, before] = {} if lines is None else {"__name__": [], **{name: [
+                (line, source, (where, (self.home(file, what[0], before), what[1]) if source else what))
+                for line, source, (where, what) in hows] for name, hows in self.verifier.module_bindings(lines).items()}}
+        return self.seen[file, before]
+
+    def home(self, file: str, source: str, before: bool) -> PurePosixPath | str:
+        """The module of the library that `from source import` names in `file`, or `source` for another library's. A
+        plain `import` has no source, and names a module at the root."""
+        folders, words = PurePosixPath(file).parents, source.lstrip(".").split(".")
+        dots = len(source) - len(".".join(words))
+        folder = folders[min(dots, len(folders)) - 1] if dots else next(
+            (folder.parent for folder in folders if folder.name == words[0]), None)
+        if folder is None:
+            return source
+        home = folder.joinpath(*words)
+        return self.now.get(home, home) if before else home
+
+    def gives(self, module: PurePosixPath, name: str, before: bool) -> bool:
+        """Whether a module binds `name`, perhaps by a star import or a `__getattr__`, or is a package that holds it."""
+        return any({name, "*", "__getattr__"} & self.bound(f"{module}{end}", before).keys()
+                   or self.bound(f"{module / name}{end}", before) for end in self.ENDS)
+
+    def same(self, file: str, *names: str) -> bool:
+        old, new = self.bound(file, True), self.bound(file)
+        return all(self.verifier.same_bindings(old.get(name, []), new.get(name, [])) for name in names)
+
+    def unchanged(self, file: str, name: str) -> bool:
+        """Whether `file` is proven to have `name` as it had it at the commit: the same statements in the same blocks
+        bind it, its `__all__` has not dropped it, and a module of the library it is imported from still gives it."""
+        return name in self.bound(file, True) and self.same(file, name) and (
+            self.same(file, "__all__") or name in self.verifier.listed_names(self.bound(file))[0]) and all(
+            self.gives(*what, False) or not self.gives(*what, True)
+            for _line, source, (_where, what) in self.bound(file)[name] if source and not isinstance(what[0], str))
+
+    def withdrawn(self, door: str, name: str) -> bool:
+        """Whether `door`, an entry point, gave `name` at the commit and has changed what it says of it."""
+        old = self.bound(door, True)
+        names, whole = self.verifier.listed_names(old)
+        gave = name in names or not ("__all__" in old and whole) and bool({name, "*"} & old.keys())
+        return gave and not self.same(door, name, "*", "__all__")
+
+
 def _passed_on(provenance: dict, files: set[str], known: set[tuple], source_root: Path, verifier,
-               moved: frozenset[str] = frozenset()) -> list[dict]:
+               moved: dict[str, str], extraction: dict, read: list[str]) -> list[dict]:
     """The `unchecked` items of the entries of `files` not in `known` that their file may pass on from a package, or
-    that a Python file still binds (see "Baseline gaps" in the module docstring)."""
+    that a Python file has as before (see "Baseline gaps" in the module docstring)."""
     entries: dict[tuple, list[dict]] = {}
     for entry in _get_list(provenance, "entries"):
         if isinstance(entry, dict) and _name_of(entry) and _file_of(entry) in files:
             entries.setdefault((_name_of(entry), _file_of(entry)), []).append(entry)
     public = _structural_diff().extract_reexport_map(provenance)
-    found = {name for name, file in known  # read elsewhere, where the map has it not
-             if (name, file) not in entries and file not in moved}
+    texts = _PythonTexts(source_root, provenance.get("source_commit"), verifier, moved)
+    elsewhere = set(known)
+    if not extraction["exports"]:  # Quick tier, or no runner: what step 2 finds declared in the files it reads whole
+        elsewhere |= {(name, file) for file in read if file.endswith((".py", ".pyi"))
+                      for name, how in texts.bound(file).items() if any(module is None for _, module, _ in how)}
+    found = {name for name, file in elsewhere  # read elsewhere, where the map has it not
+             if (name, file) not in entries and file not in moved.values()}
+    diff = extraction.get("entry_point_diff")
+    public_now = {item.get("name") for key in ("public", "extraction_gaps", "outside_scope")
+                  for item in _get_list(extraction, "entry_point_diff", key) if isinstance(item, dict)}
+    doors = [file for item in _get_list(extraction, "entry_points", "files") if diff and isinstance(item, dict)
+             and (file := _norm_path(item.get("file")))]
     stars: dict[str, list[tuple]] = {}
     before: dict[str, tuple] = {}
-    bound: dict[str, tuple] = {}
     items = []
     for (name, file), held in entries.items():
         kinds = {str(e.get("export_type")).strip().lower() for e in held}
@@ -5063,26 +5136,14 @@ def _passed_on(provenance: dict, files: set[str], known: set[tuple], source_root
                 or Path(file).suffix.lower() not in verifier.TSJS_EXTENSIONS | verifier.PYTHON_EXTENSIONS \
                 or (name, file) in known or (public.get(name), file) in known:
             continue
-        matched = any(e.get("extraction_method") in ("ast-grep", "ast_bridge") for e in held)
         item = {"name": name, "file": file, "export_type": held[0].get("export_type")}
         if Path(file).suffix.lower() in verifier.PYTHON_EXTENSIONS:
-            if file not in bound:
-                bound[file] = verifier.module_names(verifier.SourceCache().lines(source_root / file))
-            names, listed = bound[file]
-            line, module = names.get(name, (None, None))
-            if line is None or name in found or (module and matched):
-                continue
-            if module:
-                if file not in before:
-                    before[file] = verifier.module_names(
-                        _git_lines(source_root, provenance.get("source_commit"), file))
-                was, was_listed = before[file]
-                if was.get(name, (0, ""))[1] is None or (listed and name in was_listed - listed):
-                    continue  # the file declared it itself at the map's commit, or its `__all__` dropped it
-                item["passed_on"] = {"line": line, "module": module}
-            items.append(item)
+            if name not in found and texts.unchanged(file, name) and (
+                    name in public_now or not any(texts.withdrawn(door, name) for door in doors)):
+                line, module, _ = min(texts.bound(file)[name], key=lambda how: not how[1])
+                items.append({**item, "passed_on": {"line": line, "module": module}})
             continue
-        if matched:
+        if any(e.get("extraction_method") in ("ast-grep", "ast_bridge") for e in held):
             continue
         if file not in stars:
             stars[file] = verifier.star_lines(verifier.SourceCache().lines(source_root / file) or [])
@@ -5101,7 +5162,7 @@ def _passed_on(provenance: dict, files: set[str], known: set[tuple], source_root
 
 
 def baseline_gaps(provenance: dict, extraction: dict, files: list, source_root: Path, verifier,
-                  moved: frozenset[str] = frozenset()) -> dict:
+                  moved: dict[str, str] | None = None, read: list[str] = ()) -> dict:
     """{"gaps", "unchecked"}: the map entries of `files` the runner's `extraction` lacks whose file still declares
     them (see "Baseline gaps" in the module docstring). `moved` holds the new path of each file that only moved."""
     if not isinstance(extraction, dict):
@@ -5117,7 +5178,8 @@ def baseline_gaps(provenance: dict, extraction: dict, files: list, source_root: 
     wanted = {f for f in (_norm_path(p) for p in files) if f is not None}
     gaps, unchecked = verifier.baseline_gaps(provenance, source_root, held, wanted, listed)
     known = held | listed | {(item["name"], item["file"]) for item in gaps + unchecked}
-    return {"gaps": gaps, "unchecked": unchecked + _passed_on(provenance, wanted, known, source_root, verifier, moved)}
+    return {"gaps": gaps, "unchecked": unchecked + _passed_on(provenance, wanted, known, source_root, verifier, moved or {},
+                                                         extraction, [*wanted, *read])}
 
 
 def _cmd_baseline_gaps(args: argparse.Namespace) -> int:
@@ -5126,7 +5188,8 @@ def _cmd_baseline_gaps(args: argparse.Namespace) -> int:
         if not source_root.is_dir():
             raise ValueError(f"--source-root {args.source_root} is not a folder")
         files = _load_json_file(Path(args.files), "--files file")
-        moved = frozenset(m.get("new_path") for m in _get_list(files, "moved_files") if isinstance(m, dict))
+        moved = {m["old_path"]: m["new_path"] for m in _get_list(files, "moved_files")}
+        added = [f for f in map(_norm_path, _get_list(files, "category_a", "added")) if f]
         if isinstance(files, dict):
             files = files["category_a"].get("modified") if isinstance(files.get("category_a"), dict) else None
         if not (isinstance(files, list) and all(isinstance(f, str) for f in files)):
@@ -5135,7 +5198,7 @@ def _cmd_baseline_gaps(args: argparse.Namespace) -> int:
         if not isinstance(provenance, dict):
             raise ValueError(f"--provenance-map file {args.provenance_map} must hold a JSON object")
         extraction = _load_json_file(Path(args.extraction), "--extraction file")
-        result = baseline_gaps(provenance, extraction, files, source_root, _baseline_verifier(), moved)
+        result = baseline_gaps(provenance, extraction, files, source_root, _baseline_verifier(), moved, added)
         _write_json_atomic(Path(args.output), result)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)

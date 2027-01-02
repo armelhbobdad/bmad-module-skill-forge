@@ -5644,8 +5644,9 @@ class TestBaselineGaps:
             "__version__", "visualize", "add", "session", "pipelines"]
 
     @pytest.mark.parametrize("verifier", [None, "raise RuntimeError('broken install')\n", "def other():\n    pass\n",
-                                          "def baseline_gaps():\n    pass\n"],
-                             ids=["missing", "raises", "no-baseline-gaps", "no-star-lines"])
+                                          "def baseline_gaps():\n    pass\n",
+                                          "def baseline_gaps():\n    pass\n\n\ndef star_lines():\n    pass\n"],
+                             ids=["missing", "raises", "no-baseline-gaps", "no-star-lines", "no-module-bindings"])
     def test_a_verifier_that_cannot_load_is_an_error(self, tmp_path: Path, verifier: str | None) -> None:
         """Unlike gap-records' spot-checks, baseline-gaps never goes on without the verifier: an empty list would
         read every runner-skipped name as deleted. The step HALTs on its exit 1 (detect-changes:category-b)."""
@@ -5936,7 +5937,7 @@ class TestANameAPackageStarPassesOn:
         monkeypatch.setattr(verifier, "_js_code_lines", lambda lines: reads.append(len(lines)) or make(lines))
         (tmp_path / "a.ts").write_bytes(self.AFTER.encode("utf-8"))
         rows = [{"export_name": f"T{n}", "export_type": "type", "source_file": "a.ts"} for n in range(30)]
-        items = mod._passed_on({"entries": rows}, {"a.ts"}, set(), tmp_path, verifier)
+        items = mod._passed_on({"entries": rows}, {"a.ts"}, set(), tmp_path, verifier, {}, {"exports": []}, [])
         assert len(items) == 30
         assert reads == [len(self.AFTER.splitlines()), "a.ts", len(self.BEFORE.splitlines())]
 
@@ -6001,164 +6002,313 @@ class TestANameAPackageStarPassesOn:
                                  mod._baseline_verifier()) == {"gaps": [], "unchecked": []}
 
 
-class TestANameAPythonFileStillBinds:
+class TestANameAPythonFileHasAsBefore:
     """cocoindex 1.4.0: a line added to `runner.py` made the update call ten exports deleted that the files still
-    import (`from .core import GPUPool`) or set inside an `if` or a `try`."""
+    import (`from .core import GPUPool`) or set inside an `if` or a `try`. One that is proven to be as it was at the
+    map's commit stays; any other gets the answer it had."""
 
-    FILE = "src/api.py"
     IMPORTED = "from .core import Name\n"
     TRIED = "try:\n    from fast import Name\nexcept ImportError:\n    Name = None\n"
     BRANCHED = "if fast:\n    Name = fast.Name\nelse:\n    Name = None\n"
     DECLARED = "def Name(a: int) -> int:\n    return a\n"
+    IN_AN_IF = "if fast:\n    def Name(a): return 1\n"
     AT_TWO = {"line": 2, "module": ".core"}
 
-    def _unchecked(self, tmp_path: Path, before: str, after: str, *more: dict, files: dict | None = None,
-                   **entry: object) -> list:
-        for file, text in (files or {}).items():
-            (tmp_path / "repo" / file).parent.mkdir(parents=True, exist_ok=True)
-            (tmp_path / "repo" / file).write_text(text, encoding="utf-8")
-        known = entry.pop("known", True)
-        gaps, unchecked = TestANameAPackageStarPassesOn()._unchecked(
-            tmp_path, after, {"export_name": "Name", "source_line": 1, **entry}, *more, before=before, known=known,
-            file=self.FILE)
-        assert gaps == []
-        return unchecked
-
-    def _item(self, passed_on: dict | None) -> dict:
-        return {"name": "Name", "file": self.FILE, "export_type": "type",
-                **({"passed_on": passed_on} if passed_on else {})}
-
-    @pytest.mark.parametrize("before, after, passed_on", [
-        (IMPORTED, "# new\n" + IMPORTED, AT_TWO),
-        (TRIED, "# new\n" + TRIED, {"line": 3, "module": "fast"}),
-        ("from fast import Name\n", "try:\n    Name = None\nfinally:\n    from fast import Name\n",
-         {"line": 4, "module": "fast"}),
-        (TRIED, "from fast import Name\nfrom .slow import Name\n", {"line": 1, "module": "fast"}),
-        ("if TYPE_CHECKING:\n    from ..core import Name\n",
-         "if TYPE_CHECKING:\n    from ..core import (\n        Other,\n        Name,\n    )\n",
-         {"line": 4, "module": "..core"}),
-        ("from . import Name\n", "x = 1\nfrom . import Name\n", {"line": 2, "module": "."}),
-        ("try:\n    import Name.sub\nexcept ImportError:\n    pass\n", "try:\n    import Name.sub\nfinally:\n    pass\n",
-         {"line": 2, "module": "Name.sub"}),
-        ("try:\n    from fast import quick as Name\nexcept ImportError:\n    pass\n",
-         "try:\n    from fast import quick as Name\nfinally:\n    pass\n", {"line": 2, "module": "fast"}),
-        (IMPORTED, "def helper():\n    return __name__\n" + IMPORTED, {"line": 3, "module": ".core"}),
-        (IMPORTED, "if fast:\n    from .core import Name\n    log = logger(__name__)\n", AT_TWO),
-        (BRANCHED, "# new\n" + BRANCHED, None),
-        (DECLARED, "if fast:\n    def Name(a): ...\n", None),
-        (DECLARED, "with quiet():\n    class Name: ...\n", None),
-    ], ids=["imported", "in-a-try", "an-import-goes-first", "the-first-import", "for-types-only", "a-submodule",
-            "a-package-import", "an-import-as", "beside-dunder-name", "in-an-if-with-dunder-name", "set-in-an-if",
-            "a-def-in-an-if", "a-class-in-a-with"])
-    @pytest.mark.parametrize("known", [True, False], ids=["commit-read", "commit-not-read"])
-    def test_a_name_bound_at_module_level_is_read_by_eye(self, tmp_path: Path, before: str, after: str,
-                                                         passed_on: dict | None, known: bool) -> None:
-        assert self._unchecked(tmp_path, before, after, known=known) == [self._item(passed_on)]
-
-    @pytest.mark.parametrize("before, after", [
-        (IMPORTED, "from .core import Other\n"),
-        (TRIED, "try:\n    import fast\nexcept ImportError:\n    fast = None\n"),
-        (IMPORTED, "from .core import *\n"),
-        (IMPORTED, IMPORTED + "del Name\n"),
-        (IMPORTED, "def other():\n    from .core import Name\n    return Name\n"),
-        (IMPORTED, "class Other:\n    from .core import Name\n"),
-        (DECLARED, 'if __name__ == "__main__":\n    Name = 1\n'),
-        (IMPORTED, "from .core import Name\ndef (\n"),
-        (DECLARED, IMPORTED),
-        ("if fast:\n    def Name(a): ...\n", IMPORTED),
-        ("__all__ = ['Name', 'Other']\n" + IMPORTED, "__all__ = ['Other']\n" + IMPORTED),
-        ("__all__: list = []\n__all__ += ['Name']\n" + IMPORTED, "__all__ = ('Other',)\n" + IMPORTED),
-        ("__all__ = ['Name']\n__all__ += ['Other']\n" + IMPORTED, "__all__ = ('Other',)\n" + IMPORTED),
-    ], ids=["import-gone", "try-import-gone", "a-star", "del", "in-a-function-only", "in-a-class-only",
-            "in-the-main-guard-only", "does-not-parse", "declared-before", "declared-in-an-if-before", "out-of-all",
-            "out-of-an-all-added-to", "out-of-the-first-of-two-alls"])
-    def test_a_name_that_went_stays_gone(self, tmp_path: Path, before: str, after: str) -> None:
-        assert self._unchecked(tmp_path, before, after) == []
-
-    @pytest.mark.parametrize("before, after", [
-        ("__all__ = ['Name', 'Other']\n" + IMPORTED, "__all__ = names()\n" + IMPORTED),
-        ("__all__ = ['Other']\n" + IMPORTED, "__all__ = ['Other', 'more']\n" + IMPORTED),
-        ("__all__ = ['Name']\n" + IMPORTED, "__all__ = ['Name', 'more']\n" + IMPORTED),
-    ], ids=["a-list-that-cannot-be-read", "never-listed", "still-listed"])
-    def test_an_all_that_dropped_nothing_keeps_the_name(self, tmp_path: Path, before: str, after: str) -> None:
-        assert self._unchecked(tmp_path, before, after) == [self._item(self.AT_TWO)]
-
-    def test_without_the_commit_an_all_that_dropped_the_name_cannot_be_seen(self, tmp_path: Path) -> None:
-        listed = "__all__ = ['Name', 'Other']\n" + self.IMPORTED
-        assert self._unchecked(tmp_path, listed, listed.replace("'Name', ", ""), known=False) == [
-            self._item(self.AT_TWO)]
-
-    def test_a_declaration_the_runner_matched_and_the_file_now_imports_went(self, tmp_path: Path) -> None:
-        assert self._unchecked(tmp_path, self.IMPORTED, self.IMPORTED, known=False, extraction_method="ast-grep") == []
-
-    def test_a_declaration_the_runner_matched_and_an_if_now_holds_is_read_by_eye(self, tmp_path: Path) -> None:
-        assert self._unchecked(tmp_path, self.DECLARED, "if fast:\n    def Name(a): ...\n",
-                               extraction_method="ast-grep") == [self._item(None)]
-
-    @pytest.mark.parametrize("mapped, kept", [(False, False), (True, True)], ids=["it-moved", "the-map-has-both"])
-    def test_a_name_the_run_reads_in_another_file(self, tmp_path: Path, mapped: bool, kept: bool) -> None:
-        """Read where the map does not have it, it moved there; an entry of its own there says nothing about it."""
-        root, verifier = tmp_path, mod._baseline_verifier()
-        (root / "api.py").write_text(self.IMPORTED, encoding="utf-8")
-        (root / "core.py").write_text(self.DECLARED, encoding="utf-8")
-        entries = [{"export_name": "Name", "export_type": "class", "source_file": f, "source_line": 1,
-                    "extraction_method": "source-read"} for f in ("api.py", "core.py")[:1 + mapped]]
-        out = mod.baseline_gaps({"entries": entries},
-                                {"exports": [{"export_name": "Name", "source_file": "core.py", "source_line": 1}]},
-                                ["api.py", "core.py"], root, verifier)
-        assert out == {"gaps": [], "unchecked": [{"name": "Name", "file": "api.py", "export_type": "class",
-                                                  "passed_on": {"line": 1, "module": ".core"}}] if kept else []}
-
-    @pytest.mark.parametrize("now, read_in, passed_on", [
-        ("from .sub.base import Name\n", "sub/base.py", {"line": 1, "module": ".sub.base"}),
-        (BRANCHED, "sub/base.py", None),
-        ("from .new import Name\n", "new.py", False),
-        ("import os\n", "sub/base.py", False),
-    ], ids=["its-module-moved", "set-in-an-if", "the-name-moved", "its-module-moved-and-it-went"])
-    def test_a_file_that_only_moved_took_no_name(self, tmp_path: Path, now: str, read_in: str,
-                                                 passed_on: dict | None | bool) -> None:
-        """A renamed package folder: the file that imports from it changed, and the module it imports from did not."""
+    def _run(self, tmp_path: Path, before: dict, now: dict, *, cited: tuple = ("src/api.py",), found: tuple = (),
+             public: tuple | None = None, key: str = "public", moved: dict | None = None, known: bool = True,
+             quick: bool = False) -> dict:
+        """{file: its item's `passed_on`} for a map that cites `Name` at each file of `cited`. `before` and `now` are
+        the files that differ, None for one that is not there; `src/core.py` declares `Name` in both unless said
+        otherwise. `public` holds the run's public names (None: it does not know them), whose entry point is
+        `src/__init__.py`."""
+        root, git = tmp_path / "repo" / "lib", TestANameAPackageStarPassesOn._git
+        before, now = ({"src/core.py": self.DECLARED, "src/__init__.py": "", **files} for files in (before, now))
+        for files in (before, now):
+            for file in {**before, **now}:
+                (root / file).parent.mkdir(parents=True, exist_ok=True)
+                if files.get(file) is None:
+                    (root / file).unlink(missing_ok=True)
+                else:
+                    (root / file).write_bytes(files[file].encode("utf-8"))
+            if files is before:
+                git(root, "init", "-q")
+                git(root, "add", "-A")
+                git(root, "commit", "-qm", "before")
+        was, there = ({file for file, text in files.items() if text is not None} for files in (before, now))
+        new_paths = set((moved or {}).values())
         paths = {key: tmp_path / f"{key}.json" for key in ("map", "extraction", "files", "out")}
-        entry = {"export_name": "Name", "export_type": "class", "source_line": 1, "extraction_method": "source-read"}
         for key, value in {
-            "map": {"entries": [{**entry, "source_file": "core.py"}, {**entry, "source_file": "base.py"}]},
-            "extraction": {"exports": [{"export_name": "Name", "source_file": read_in, "source_line": 1}]},
-            "files": {"category_a": {"modified": ["core.py"], "added": ["new.py"], "deleted": []},
-                      "moved_files": [{"old_path": "base.py", "new_path": "sub/base.py"}]},
+            "map": {"source_commit": git(root, "rev-parse", "HEAD") if known else "0" * 40, "entries": [
+                {"export_name": "Name", "export_type": "class", "source_file": file, "source_line": 1,
+                 "extraction_method": "source-read"} for file in cited]},
+            "extraction": {
+                "exports": [] if quick else [{"export_name": name, "source_file": file, "source_line": 1}
+                                             for name, file in (("fn", "src/fn.py"), *(("Name", f) for f in found))],
+                "entry_points": {"files": [{"language": "python", "file": "src/__init__.py"}]},
+                "entry_point_diff": None if public is None else {key: [{"name": name} for name in public]}},
+            "files": {"category_a": {"modified": [f for f in sorted(was & there) if before[f] != now[f]],
+                                     "added": sorted(there - was - new_paths), "deleted": []},
+                      "moved_files": [{"old_path": old, "new_path": new} for old, new in (moved or {}).items()]},
         }.items():
             paths[key].write_text(json.dumps(value), encoding="utf-8")
-        (tmp_path / "src").mkdir()
-        (tmp_path / "src" / "core.py").write_text(now, encoding="utf-8")
-        result = _baseline_gaps({**paths, "root": tmp_path / "src"})
+        result = _baseline_gaps({**paths, "root": root})
         assert result.returncode == 0, result.stderr
-        item = {"name": "Name", "file": "core.py", "export_type": "class"}
-        assert json.loads(paths["out"].read_bytes()) == {"gaps": [], "unchecked": [] if passed_on is False else [
-            {**item, **({"passed_on": passed_on} if passed_on else {})}]}
+        out = json.loads(paths["out"].read_bytes())
+        assert all(item["name"] == "Name" and item["export_type"] == "class" for item in out["unchecked"])
+        return {item["file"]: item["passed_on"] for item in out["unchecked"]}
+
+    @pytest.mark.parametrize("key", ["extraction_gaps", "outside_scope"])
+    def test_a_public_name_the_run_did_not_find_or_the_brief_leaves_out_is_public(self, tmp_path: Path, key: str) -> None:
+        out = self._run(tmp_path, {"src/api.py": self.IMPORTED, "src/__init__.py": "from .api import Name\n"},
+                        {"src/api.py": "# new\n" + self.IMPORTED, "src/__init__.py": "from .api import *\n"},
+                        public=("Name",), key=key)
+        assert out == {"src/api.py": self.AT_TWO}
+
+    def _api(self, tmp_path: Path, before: str, now: str, **more: object) -> dict | None:
+        return self._run(tmp_path, {"src/api.py": before}, {"src/api.py": now}, **more).get("src/api.py")
+
+    @pytest.mark.parametrize("text, passed_on", [
+        (IMPORTED, AT_TWO),
+        ("from src.core import Name\n", {"line": 2, "module": "src.core"}),
+        ("from fast import Name\n", {"line": 2, "module": "fast"}),
+        ("from ._compiled import Name\n", {"line": 2, "module": "._compiled"}),
+        ("from .core import (\n    Other,\n    Name,\n)\n", {"line": 4, "module": ".core"}),
+        ("import fast.Name as Name\n", {"line": 2, "module": "fast.Name"}),
+        ("try:\n    import Name.sub\nexcept ImportError:\n    pass\n", {"line": 3, "module": "Name.sub"}),
+        (TRIED, {"line": 3, "module": "fast"}),
+        ("try:\n    Name = None\nfinally:\n    from fast import Name\n", {"line": 5, "module": "fast"}),
+        ("try:\n    from fast import Name\n    from .core import Name\nfinally:\n    pass\n", {"line": 3, "module": "fast"}),
+        ("from ....core import Name\n", {"line": 2, "module": "....core"}),
+        ("if TYPE_CHECKING:\n    from .core import Name\n", {"line": 3, "module": ".core"}),
+        (BRANCHED, {"line": 3, "module": None}),
+        (IN_AN_IF, {"line": 3, "module": None}),
+        ("with quiet() as q:\n    class Name: ...\n", {"line": 3, "module": None}),
+        ("match fast:\n    case 1:\n        Name = 1\n", {"line": 4, "module": None}),
+        ("if a:\n    pass\n" + "".join(f"elif a == {i}:\n    Name = {i}\n" for i in range(600)),
+         {"line": 5, "module": None}),
+    ], ids=["imported", "by-the-package's-name", "another-library's", "a-module-git-has-no-text-of", "on-a-line-of-its-own",
+            "an-import-as", "a-package-import", "in-a-try", "an-import-goes-first",
+            "the-first-import", "above-the-root", "for-types-only", "set-in-an-if",
+            "a-def-in-an-if", "a-class-in-a-with", "in-a-case", "in-many-branches"])
+    def test_a_name_bound_as_before_stays_at_its_new_line(self, tmp_path: Path, text: str, passed_on: dict) -> None:
+        assert self._api(tmp_path / "1", text, "# new\n" + text) == passed_on
+        assert self._api(tmp_path / "2", text, "# new\n" + text, known=False) is None  # nothing to compare with
+
+    @pytest.mark.parametrize("before, now", [
+        (IMPORTED, "from .core import Other\n"),
+        (IMPORTED, "from .core import *\n"),
+        ("from .core import *\n", "# new\nfrom .core import *\n"),
+        (IMPORTED, "from fast import Name\n"),
+        (IMPORTED, "from .core import Other as Name\n"),
+        (IMPORTED, IMPORTED + "del Name\n"),
+        (IMPORTED, IMPORTED + "del (Name, Other)\n"),
+        (IMPORTED, "def other():\n    from .core import Name\n"),
+        (IMPORTED, "class Other:\n    from .core import Name\n"),
+        (IMPORTED, IMPORTED + "def (\n"),
+        (IMPORTED, "if TYPE_CHECKING:\n    from .core import Name\n"),
+        (IMPORTED, "try:\n    from .core import Name\nexcept ImportError:\n    Name = None\n"),
+        (DECLARED, IMPORTED),
+        (DECLARED, 'if fast:\n    if __name__ == "__main__":\n        Name = 1\n'),
+        (DECLARED, IN_AN_IF),
+        (IN_AN_IF, IN_AN_IF.replace("(a)", "(a, b)")),
+        (IN_AN_IF, IN_AN_IF.replace("fast", "slow")),
+        (BRANCHED, "if fast:\n    Name = None\nelse:\n    Name = fast.Name\n"),
+        (BRANCHED, "if fast:\n    pass\nelse:\n    Name = fast.Name\n    Name = None\n"),
+        ("if a:\n    Name = 1\n    Name = 2\n", "if a:\n    Name = 1\nName = 2\n"),
+        ("if a:\n    Name = 1\nelif b:\n    Name = 2\n    Name = 3\n",
+         "if a:\n    Name = 1\n    Name = 2\nelif b:\n    Name = 3\n"),
+        (TRIED, TRIED.replace("ImportError", "Exception")),
+        (TRIED, "try:\n    import fast\nexcept ImportError:\n    fast = None\n"),
+        ("with quiet():\n    Name = 1\n", "with loud():\n    Name = 1\n"),
+        ("if a:\n    if b:\n        Name = 1\n", "if c:\n    if b:\n        Name = 1\n"),
+    ], ids=["import-gone", "a-star-now", "a-star-as-before",
+            "another-library's-now", "another-name-of-it", "del", "del-in-brackets",
+            "in-a-function-only", "in-a-class-only", "does-not-parse", "for-types-only-now", "in-a-try-now",
+            "declared-before", "in-a-nested-main-guard-only", "in-an-if-now", "another-signature", "another-test",
+            "branches-swapped", "another-branch", "out-of-its-block",
+            "into-the-block-before", "another-except", "try-import-gone", "another-with", "another-outer-test"])
+    def test_a_name_bound_in_another_way_gets_the_answer_it_had(self, tmp_path: Path, before: str, now: str) -> None:
+        assert self._api(tmp_path, before, now) is None
+
+    def test_what_else_its_blocks_hold_says_nothing_of_the_name(self, tmp_path: Path) -> None:
+        now = self.BRANCHED.replace("else:", "    log()\nelse:\n    Other = 1") + "elif_later = 1\n"
+        assert self._api(tmp_path, self.BRANCHED, now) == {"line": 2, "module": None}
+
+    @pytest.mark.parametrize("now, kept", [
+        ("__all__ = ['Name', 'more']\n", True),
+        ("__all__: list = ['more'] + ['Name']\n", True),
+        ("__all__ = ('more',)\n__all__ += ('Name',)\n", True),
+        ("__all__ = []\n__all__.extend(['more', 'Name'])\n", True),
+        ("__all__ = []\n__all__.append('Name')\n", True),
+        ("__all__ = [*more, 'Name']\n", True),
+        ("__all__ = ['more']\n", False),
+        ("__all__ = []\n", False),
+        ("__all__ = ['Name']\n__all__ = ['more']\n", False),
+        ("__all__ = ['more']\n__all__.extend(['less'])\n", False),
+        ("__all__ = [*more]\n", False),
+        ("__all__ = names()\n", False),
+        ("__all__ = ['Name']\n__all__.remove('Name')\n", False),
+        ("__all__ = ['Name']\n__all__ -= ['Name']\n", False),
+        ("__all__ = ['Name']\nif slow:\n    __all__ = []\n", False),
+        ("__all__ = ['more']\nif slow:\n    __all__ = ['Name']\n", False),
+        ("", False),
+    ], ids=["still-listed", "in-a-sum", "in-an-added-list", "extended-by-it", "appended", "beside-a-star", "dropped",
+            "emptied", "dropped-by-a-second-list", "dropped-and-extended", "a-star-only", "a-call", "removed",
+            "subtracted", "emptied-in-an-if", "listed-in-an-if", "no-list-now"])
+    def test_a_changed_all_keeps_a_name_it_is_known_to_hold(self, tmp_path: Path, now: str, kept: bool) -> None:
+        listed = "__all__ = ['Name']\n"
+        assert (self._api(tmp_path, listed + self.IMPORTED, now + self.IMPORTED) is not None) == kept
+
+    def test_an_all_as_before_says_nothing_of_the_name(self, tmp_path: Path) -> None:
+        text = "__all__ = names() + ['more']\n" + self.IMPORTED
+        assert self._api(tmp_path, text, "# new\n" + text) == {"line": 3, "module": ".core"}
+
+    @pytest.mark.parametrize("before, now, kept", [
+        ({}, {"src/core.py": None}, False),
+        ({}, {"src/core.py": "def Other(): ...\n"}, False),
+        ({}, {"src/core.py": "def (\n"}, False),
+        ({}, {"src/core.py": None, "src/core/__init__.py": "from .deep import Name\n"}, True),
+        ({}, {"src/core.py": None, "src/core.pyi": "class Name: ...\n"}, True),
+        ({}, {"src/core.py": None, "src/core/__init__.pyi": "class Name: ...\n"}, True),
+        ({}, {"src/core.py": "from .deep import *\n"}, True),
+        ({}, {"src/core.py": "def __getattr__(name): ...\n"}, True),
+        ({}, {"src/core.py": "if fast:\n    Name = 1\n"}, True),
+        ({"src/core.py": "x = 1\n"}, {"src/core.py": "x = 2\n"}, True),
+    ], ids=["its-module-went", "its-module-dropped-it", "its-module-does-not-parse", "a-package-now", "a-stub-now",
+            "a-stub-package-now",
+            "behind-a-star-now", "behind-getattr-now", "in-an-if-now", "its-module-never-showed-it"])
+    @pytest.mark.parametrize("text", [IMPORTED, "from src.core import Name\n"], ids=["relative", "by-the-package's-name"])
+    def test_a_module_of_the_library_still_has_what_is_imported_from_it(
+            self, tmp_path: Path, text: str, before: dict, now: dict, kept: bool) -> None:
+        out = self._run(tmp_path, {"src/api.py": text, **before}, {"src/api.py": "# new\n" + text, **now})
+        assert ("src/api.py" in out) == kept
+
+    @pytest.mark.parametrize("text", ["", "x = 1\n"], ids=["empty", "with-text"])
+    def test_a_submodule_that_went_takes_its_name_along(self, tmp_path: Path, text: str) -> None:
+        for now, kept in ((None, False), (text + "# new\n", True)):
+            out = self._run(tmp_path / str(kept), {"src/api.py": "from . import Name\n", "src/Name.py": text},
+                            {"src/api.py": "# new\nfrom . import Name\n", "src/Name.py": now})
+            assert ("src/api.py" in out) == kept
+
+    def test_one_module_named_in_two_ways_is_the_same(self, tmp_path: Path) -> None:
+        before, now = {"src/sub/api.py": "from ..core import Name\n"}, {"src/sub/api.py": "from src.core import Name\n"}
+        assert self._run(tmp_path, before, now, cited=("src/sub/api.py",)) == {
+            "src/sub/api.py": {"line": 1, "module": "src.core"}}
+
+    def test_a_module_at_the_root_that_went_takes_its_name_along(self, tmp_path: Path) -> None:
+        for now, kept in ((None, False), ("x = 1\n", True)):
+            out = self._run(tmp_path / str(kept), {"api.py": "import Name\n", "Name.py": ""},
+                            {"api.py": "# new\nimport Name\n", "Name.py": now}, cited=("api.py",))
+            assert ("api.py" in out) == kept
+
+    @pytest.mark.parametrize("before, now, public, kept", [
+        ("from .api import Name\n", "", (), False),
+        ("from .api import *\n", "", (), False),
+        ("from .api import *\n__all__ = ['Name']\n", "from .api import *\n__all__ = []\n", (), False),
+        ("from .api import *\n__all__ = names()\n", "from .api import *\n__all__ = []\n", (), False),
+        ("from .api import Name\n", "from .api import *\n", ("Name",), True),
+        ("from .api import Name\n", "# new\nfrom .api import Name\n", (), True),
+        ("from .api import *\n__all__ = ['Other']\n", "", (), True),
+        ("x = 1\n", "", (), True),
+        ("from .api import Name\n", "", None, True),
+    ], ids=["import-gone", "star-gone", "out-of-its-all", "out-of-an-all-nobody-can-read", "public-still",
+            "said-as-before", "never-in-its-all", "never-public", "a-run-without-public-names"])
+    def test_a_name_the_package_no_longer_gives_went(self, tmp_path: Path, before: str, now: str,
+                                                     public: tuple | None, kept: bool) -> None:
+        """`src/api.py` still imports the name, now for its own use alone."""
+        out = self._run(tmp_path, {"src/api.py": self.IMPORTED, "src/__init__.py": before},
+                        {"src/api.py": "# new\n" + self.IMPORTED, "src/__init__.py": now}, public=public)
+        assert ("src/api.py" in out) == kept
+
+    @pytest.mark.parametrize("quick", [False, True], ids=["forge", "quick"])
+    @pytest.mark.parametrize("before, core, cited, kept", [
+        ("x = 1\n", DECLARED, ("src/api.py",), False),
+        (None, DECLARED, ("src/api.py",), False),
+        (DECLARED, DECLARED, ("src/api.py", "src/core.py"), True),
+    ], ids=["it-moved-to-a-changed-file", "it-moved-to-a-new-file", "the-map-has-both"])
+    def test_a_name_the_run_reads_in_another_file(self, tmp_path: Path, before: str | None, core: str, cited: tuple,
+                                                  kept: bool, quick: bool) -> None:
+        """Read where the map does not have it, it moved there. At Quick tier no export is at hand, and the files
+        step 2 reads show it."""
+        out = self._run(tmp_path, {"src/api.py": self.IMPORTED, "src/core.py": before},
+                        {"src/api.py": "# new\n" + self.IMPORTED, "src/core.py": "# new\n" + core},
+                        cited=cited, quick=quick, found=() if quick else ("src/core.py",))
+        assert ("src/api.py" in out) == kept
+
+    def test_a_name_set_in_an_if_of_another_file_moved_only_when_no_export_is_at_hand(self, tmp_path: Path) -> None:
+        for quick in (False, True):  # the runner does not report it, and step 2's reader of the whole file does
+            out = self._run(tmp_path / str(quick), {"src/api.py": self.IMPORTED, "src/core.py": self.BRANCHED},
+                            {"src/api.py": "# new\n" + self.IMPORTED, "src/core.py": "# new\n" + self.BRANCHED},
+                            quick=quick)
+            assert out == ({} if quick else {"src/api.py": self.AT_TWO})
+
+    def test_a_file_that_only_imports_the_name_too_did_not_take_it(self, tmp_path: Path) -> None:
+        text = "from .deep import Name\n"
+        assert self._run(tmp_path, {"src/api.py": self.IMPORTED, "src/core.py": text},
+                         {"src/api.py": "# new\n" + self.IMPORTED, "src/core.py": "# new\n" + text}, quick=True) == {
+            "src/api.py": self.AT_TWO}
+
+    @pytest.mark.parametrize("quick", [False, True], ids=["forge", "quick"])
+    @pytest.mark.parametrize("before, now, passed_on", [
+        ("from .base import Name\n", "from .sub.base import Name\n", {"line": 1, "module": ".sub.base"}),
+        (BRANCHED, "# new\n" + BRANCHED, {"line": 3, "module": None}),
+        ("from .base import Name\n", "from .new import Name\n", None),
+        ("from .base import Name\n", "import os\n", None),
+    ], ids=["its-module-moved", "set-in-an-if", "the-name-moved", "its-module-moved-and-it-went"])
+    @pytest.mark.parametrize("end", [".py", "/__init__.py"], ids=["a-file", "a-package"])
+    def test_a_file_that_only_moved_took_no_name(self, tmp_path: Path, before: str, now: str, passed_on: dict | None,
+                                                 quick: bool, end: str) -> None:
+        """A renamed package folder: the file that imports from it changed, and the module it imports from did not."""
+        more = {"src/new.py": self.DECLARED} if ".new" in now else {}
+        out = self._run(tmp_path, {"src/api.py": before, f"src/base{end}": self.DECLARED},
+                        {"src/api.py": now, f"src/base{end}": None, f"src/sub/base{end}": self.DECLARED, **more},
+                        cited=("src/api.py", f"src/base{end}"), moved={f"src/base{end}": f"src/sub/base{end}"}, quick=quick,
+                        found=() if quick else (f"src/sub/base{end}", *more))
+        assert out == ({"src/api.py": passed_on} if passed_on else {})
+
+    def test_a_block_too_deep_to_compare_is_no_error(self, tmp_path: Path) -> None:
+        text = f"if {'+'.join(['1'] * 900)}:\n    Name = 1\n"
+        assert self._api(tmp_path, text, "# new\n" + text) in (None, {"line": 3, "module": None})
+
+    def test_the_comparison_takes_time_in_step_with_the_branches(self, cpu_growth) -> None:
+        verifier = mod._baseline_verifier()
+
+        def text(n: int) -> list[str]:
+            return ["if a:", "    Name = 0", *(x for i in range(n) for x in (f"elif a == {i}:", f"    Name = {i}"))]
+
+        def run(lines: list[str]) -> None:
+            assert verifier.same_bindings(*(verifier.module_bindings(lines)["Name"] for _ in range(2)))
+
+        assert cpu_growth(run, text(50), text(400)) < 24
 
     def test_each_text_is_read_once(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        reads, verifier = [], mod._baseline_verifier()
-        monkeypatch.setattr(mod, "_git_lines", lambda root, commit, path: reads.append(path))
-        names = [f"N{i}" for i in range(20)]
-        (tmp_path / "a.py").write_text(f"from .core import {', '.join(names)}\n", encoding="utf-8")
-        (tmp_path / "b.py").write_text("if fast:\n    Own = 1\n", encoding="utf-8")
-        entries = [{"export_name": n, "export_type": "type", "source_file": f, "source_line": 1,
-                    "extraction_method": "source-read"} for n, f in [*((n, "a.py") for n in names), ("Own", "b.py")]]
-        parsed, names_of = [], verifier.module_names
-        monkeypatch.setattr(verifier, "module_names", lambda lines: parsed.append(lines) or names_of(lines))
-        out = mod.baseline_gaps({"entries": entries}, {"exports": []}, ["a.py", "b.py"], tmp_path, verifier)
-        assert len(out["unchecked"]) == 21 and reads == ["a.py"] and len(parsed) == 3
+        reads, parsed, verifier = [], [], mod._baseline_verifier()
+        names, core = [f"N{i}" for i in range(20)], "".join(f"N{i} = {i}\n" for i in range(20))
+        text = f"from .core import {', '.join(names)}\n"
+        monkeypatch.setattr(mod, "_git_lines", lambda root, commit, path: reads.append(path) or text.splitlines())
+        (tmp_path / "a.py").write_text("# new\n" + text, encoding="utf-8")
+        (tmp_path / "core.py").write_text(core, encoding="utf-8")
+        entries = [{"export_name": n, "export_type": "type", "source_file": "a.py", "source_line": 1,
+                    "extraction_method": "source-read"} for n in names]
+        bindings_of = verifier.module_bindings
+        monkeypatch.setattr(verifier, "module_bindings", lambda lines: parsed.append(lines) or bindings_of(lines))
+        out = mod.baseline_gaps({"entries": entries}, {"exports": [{"export_name": "x", "source_file": "x.py"}]},
+                                ["a.py"], tmp_path, verifier)
+        assert len(out["unchecked"]) == 20 and reads == ["a.py"] and len([p for p in parsed if p]) == 3
 
     def test_the_update_no_longer_calls_it_deleted(self, tmp_path: Path) -> None:
-        """Read by eye as the step says, the name keeps its entry, at its new line."""
-        [item] = self._unchecked(tmp_path, self.IMPORTED, "# new\n" + self.IMPORTED)
+        """Recorded as step 2 says, the name keeps its entry, at its new line."""
+        passed_on = self._api(tmp_path, self.IMPORTED, "# new\n" + self.IMPORTED)
         extra, out = tmp_path / "extra.json", tmp_path / "diff.json"
         extra.write_text(json.dumps({"exports": [{
-            "export_name": item["name"], "export_type": item["export_type"], "source_file": item["file"],
-            "source_line": item["passed_on"]["line"], "params": None, "return_type": None, "confidence": "T1-low",
+            "export_name": "Name", "export_type": "class", "source_file": "src/api.py",
+            "source_line": passed_on["line"], "params": None, "return_type": None, "confidence": "T1-low",
             "extraction_method": "source-read"}]}), encoding="utf-8")
+        (tmp_path / "modified.json").write_text(json.dumps(["src/api.py"]), encoding="utf-8")
         subprocess.run([sys.executable, str(SCRIPT_PATH.parent / "skf-structural-diff.py"), str(tmp_path / "map.json"),
-                        str(tmp_path / "x.json"), "--current-extra", str(extra), "--files", str(tmp_path / "a.json"),
-                        "-o", str(out)], capture_output=True, text=True, encoding="utf-8", check=False)
+                        str(tmp_path / "extraction.json"), "--current-extra", str(extra),
+                        "--files", str(tmp_path / "modified.json"), "-o", str(out)],
+                       capture_output=True, text=True, encoding="utf-8", check=False)
         diff = json.loads(out.read_bytes())
         assert diff["removed"] == []
         assert [(c["name"], c["field"], c["current_value"]) for c in diff["changed"]] == [("Name", "line", 2)]
