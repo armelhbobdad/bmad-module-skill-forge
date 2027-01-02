@@ -158,21 +158,24 @@ def test_the_old_line_tells_which_of_two_entries_was_renamed(path: str, added: t
     """The map may hold a name twice in one file (overloads); the verifier then names the one that is left as stale."""
     _found, manifest, new, summary = _update(
         [_entry("load", 5), _entry("load", 7, note="note on the other"), _entry("keep", 1, params=OTHER)],
-        [_read("load_item", 5, path), _read("keep", 1, params=OTHER)], added=added)
+        [_read("load_item", 7, path), _read("keep", 1, params=OTHER)], added=added)
     assert [(r["old_name"], r["name"], r["old_line"]) for r in _told(manifest)] == [("load", "load_item", 5)]
-    assert ("load_item", path, 5, "note on load") in _names(new) and len(new["entries"]) == 3
-    assert not any("the map" in warning for warning in summary["warnings"])
+    assert ("load_item", path, 7, "note on load") in _names(new) and len(new["entries"]) == 3
+    assert not any("not renamed in the map" in warning for warning in summary["warnings"])
 
 
 @pytest.mark.parametrize("path, added", [(OPS, ()), (IO, (IO,))], ids=["same-file", "new-file"])
 def test_a_rename_no_entry_can_take_is_said(path: str, added: tuple) -> None:
-    held = [_entry("load", 5), _entry("load", 5)]
-    _found, manifest, new, summary = _update(held, [_read("load_item", 5, path)], added=added)
-    assert [(r["old_name"], r["name"]) for r in _told(manifest)] == [("load", "load_item")]
+    """And a pair that may be two exports is named for that as well: merge wrote its text either way."""
+    held = [_entry("rollback", 5), _entry("rollback", 5)]
+    _found, manifest, new, summary = _update(held, [_read("vacuum", 5, path)], added=added)
+    assert [(r["old_name"], r["name"]) for r in _told(manifest)] == [("rollback", "vacuum")]
     assert new["entries"][:2] == held
-    assert summary["warnings"] == [
-        f"provenance: 1 renamed export keeps its old name in the map, which has no single entry of it at the old line: "
-        f"load is now load_item ({path}). SKILL.md has the new name, so correct the map's entries by hand"]
+    doubtful, unfound = summary["warnings"]
+    assert f"as the names are not alike: rollback is now vacuum ({path}). Each" in doubtful
+    assert unfound == (
+        f"provenance: 1 renamed export was not renamed in the map, as this run could not tell which entry is the old "
+        f"one: rollback is now vacuum ({path}). SKILL.md has the new name, so correct the map by hand")
 
 
 def test_a_pair_merge_is_not_told_of_warns_of_no_entry() -> None:
@@ -291,15 +294,21 @@ def test_a_name_that_only_ends_like_the_old_one_is_doubtful() -> None:
     assert f"not alike: background_load is now load ({OPS}). Each" in warning
 
 
-def test_one_warning_holds_them_all_and_names_ten() -> None:
+@pytest.mark.parametrize("held", [1, 2], ids=["an-entry-each", "two-on-one-line"])
+def test_one_warning_holds_them_all_and_names_ten(held: int) -> None:
     shapes = _shapes(12)
     old, new = ([f"{letters[i % 4] * (i + 2)}" for i in range(12)] for letters in ("abcd", "wxyz"))
-    _found, manifest, _new, summary = _update([_entry(name, 5 + i, params=shapes[i]) for i, name in enumerate(old)],
-                                              [_read(name, 5 + i, params=shapes[i]) for i, name in enumerate(new)])
+    _found, manifest, _new, summary = _update(
+        [_entry(name, 5 + i, params=shapes[i]) for i, name in enumerate(old) for _ in range(held)],
+        [_read(name, 5 + i, params=shapes[i]) for i, name in enumerate(new)])
     assert len(_told(manifest)) == 12
-    [warning] = summary["warnings"]
+    warning, *unfound = summary["warnings"]
     assert warning.startswith("provenance: 12 exports were taken as renamed for an equal signature alone")
     assert warning.count(" is now ") == 10 and "and 2 more. Each keeps" in warning
+    assert len(unfound) == held - 1
+    for left in unfound:
+        assert left.startswith("provenance: 12 renamed exports were not renamed in the map, as this run could not tell")
+        assert left.count(" is now ") == 10 and "and 2 more. SKILL.md has" in left
 
 
 # --------------------------------------------------------------------------

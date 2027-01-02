@@ -3912,11 +3912,14 @@ def test_an_export_the_source_renamed_is_written_anew_under_its_new_name():
                   "when it has none)",
                   "Never replace it in a citation's path, inside a longer word, or in text about another entry the map "
                   "holds under `old_name`",
+                  "In code a dotted `old_name` stands as its last part (`Box.open` in `box.open()`), so replace that "
+                  "part alone, by the last part of `name`; with an `old_file`, correct the module an import names too",
                   "Write the export's own content as Priority 4 does, from its record under the new name, never from "
                   "the old text",
                   "merge-write.md §6b moves its other citations by script"):
         assert token in told, token
-    assert check == "- Check if [MANUAL] blocks reference old identifier name and mean this export, by the same bound"
+    assert check == ("- Check if [MANUAL] blocks reference old identifier name (a dotted one by its last part) and "
+                     "mean this export, by the same bound")
     assert flag.startswith("- If referenced: flag as STALE_REFERENCE conflict. In `{headless_mode}` flag none: leave "
                            "the block as it is and add `manual-names-renamed-export: [MANUAL:{block}] names {old_name}, "
                            "which is now {name}` to `warnings[]`")

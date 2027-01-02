@@ -2500,6 +2500,9 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
         path = _norm_path(rename.get("file"))
         if not (isinstance(old_name, str) and isinstance(new_name, str) and path):
             continue
+        if rename.get("rule") == "signature-equal" and not old_name.endswith("." + new_name) \
+                and _name_likeness(old_name, new_name) <= RENAME_SIMILARITY:
+            unlike.append(f"{old_name} is now {new_name} ({path})")
         index = renamed_from(rename)
         record = fresh.record(new_name, path)
         if index is None:
@@ -2520,9 +2523,6 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
         # the `async` of each rename merge is told of follows the source, as a refresh's does
         drop = fresh.async_drop(new_name, path) if "new_line" in rename else ()
         pmap.update(index, fields, drop=drop, signed=record is not None and not stays)
-        if rename.get("rule") == "signature-equal" and not old_name.endswith("." + new_name) \
-                and _name_likeness(old_name, new_name) <= RENAME_SIMILARITY:
-            unlike.append(f"{old_name} is now {new_name} ({path})")
     if unlike:
         count = len(unlike)
         warnings.append(f"provenance: {count} export{' was' if count == 1 else 's were'} taken as renamed for an equal "
@@ -2531,9 +2531,9 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
                         f"in SKILL.md and references/*.md that now says the new name. Check that it is the same export; "
                         f"when they are two different ones, correct or delete all of that")
     if unfound:
-        warnings.append(f"provenance: {len(unfound)} renamed export{' keeps its' if len(unfound) == 1 else 's keep their'} "
-                        f"old name in the map, which has no single entry of it at the old line: {_capped(unfound)}. "
-                        f"SKILL.md has the new name, so correct the map's entries by hand")
+        warnings.append(f"provenance: {len(unfound)} renamed export{' was' if len(unfound) == 1 else 's were'} not renamed "
+                        f"in the map, as this run could not tell which entry is the old one: {_capped(unfound)}. "
+                        f"SKILL.md has the new name, so correct the map by hand")
     files = len(per_file)
     total = manifest.get("total_export_changes") if isinstance(manifest, dict) else None
     return files, total if isinstance(total, int) else 0
