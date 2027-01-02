@@ -314,8 +314,13 @@ Apply (update-skill write.md §3):
   that lists each unrecognized value replaced (name: old -> new, the
   first 10, then "and N more"); their names are not in its `updated`. A
   rewritten entry keeps any key the update does not set (notes,
-  deprecated), except in a docs-only run (below). A new entry's
-  source_library is the map's library when its entries name one
+  deprecated), except in a docs-only run (below). An entry that goes with
+  such a key that is not empty, and that no rewrite carries on, is named
+  in one warning with those keys (the first 10 entries, then "and N
+  more") and with the earlier map, which still holds them, unless -o
+  writes over it; a docs-only run names none, and the quote or the
+  description of a documentation page's entry is no such key. A new
+  entry's source_library is the map's library when its entries name one
   (--skill-name when they name none). When they name
   several, it is the library the entries of its file settle, else the one
   the entries under the nearest folder above the file that holds entries
@@ -1663,6 +1668,32 @@ def _params(value) -> tuple | None:
             item = f"{name}: {kind}" if kind else str(name)
         out.append("".join(str(item).split()))
     return tuple(out)
+
+
+# the key that marks an entry with a field SKF does not write while `apply` works: a rewrite keeps the mark, so an entry
+# without one at the end went. No map is written with it, and none can hold it, as it is no string
+_OWN = object()
+
+
+def _mark_own(entries: list[dict]) -> list[str]:
+    """Mark each entry that holds a field of someone's own (a note, `deprecated`; an empty one says nothing, and a quote
+    or a description of a documentation page is SKF's). Returns what a warning says of each, in the order of the marks."""
+    said = []
+    for entry in entries:
+        of_a_page = "://" in (_file_of(entry) or "") or _tier(entry.get("confidence")) == "T3"
+        written = (*_ENTRY_KEYS, "internal", *(("quote", "description") if of_a_page else ()))
+        own = [key for key, value in entry.items() if key not in written and value not in (None, "", [], {})]
+        if own:
+            entry[_OWN] = len(said)
+            said.append(f"{_name_of(entry) or '(no name)'} "
+                        + (f"in {_file_of(entry)} ({', '.join(own)})" if _file_of(entry) else f"(no file; {', '.join(own)})"))
+    return said
+
+
+def _own_lost(entries: list[dict], said: list[str]) -> list[str]:
+    """What `said` holds of the entries that are gone; the marks go."""
+    kept = {entry.pop(_OWN, None) for entry in entries}
+    return [each for mark, each in enumerate(said) if mark not in kept]
 
 
 def _as_extracted(entry: dict) -> dict:
@@ -3110,9 +3141,11 @@ def apply_update(*, update_type: str, provenance: dict | None, skill_name: str, 
                  generation_date: str, test_report_run_id: str | None, confidence_tier: str,
                  manual_sections_preserved: int, source_commit: str | None = None,
                  source_ref: str | None = None, drift: tuple | None = None,
-                 metadata: dict | None = None, project_root: str | Path | None = None) -> tuple[dict, dict]:
+                 metadata: dict | None = None, project_root: str | Path | None = None,
+                 earlier_map: str | None = None) -> tuple[dict, dict]:
     """(new map, summary) of one update (see "Apply" in the module docstring). With `metadata` (the skill's
     metadata.json), the summary's `lists` holds the exports[], scripts[] and assets[] it takes after the update.
+    `earlier_map` names the file of `provenance`, when the new map does not replace it.
 
     A refusal returns ({}, summary) with status "refused" and no map.
     Raises ValueError for inputs it cannot read.
@@ -3127,6 +3160,7 @@ def apply_update(*, update_type: str, provenance: dict | None, skill_name: str, 
     not_public: list[dict] = []
     relabeled: list[dict] = []
     mode = records.get("mode")
+    own = [] if mode == "docs-only" else _mark_own(_entries_of(pmap.doc))
     if update_type == "gap-driven":
         outcome = _apply_gap_driven(pmap, records, merge_records, drift, warnings, relabeled, manifest)
         if isinstance(outcome, list):
@@ -3151,6 +3185,11 @@ def apply_update(*, update_type: str, provenance: dict | None, skill_name: str, 
             if fresh.surface_problem:
                 warnings.append(f"provenance: the public surface of this public-api skill could not be applied "
                                 f"({fresh.surface_problem}): every new export was added")
+    if lost := _own_lost(_entries_of(pmap.doc), own):
+        where = f"; the earlier map still holds them: {earlier_map}" if earlier_map else ""
+        said = (f"provenance: {len(lost)} dropped entr{'y' if len(lost) == 1 else 'ies'} held fields SKF does not "
+                f"write: {_capped(lost)}{where}")
+        warnings.append(said.encode("utf-8", "replace").decode("utf-8"))  # a lone surrogate would stop the result line
     if not_public:
         warnings.append(_not_public_warning(not_public))
     if pmap.library_unresolved:
@@ -4895,6 +4934,7 @@ def _cmd_apply(args: argparse.Namespace) -> int:
         if promoted is not None and not isinstance(promoted, list):
             raise ValueError("--promoted-docs file must hold a JSON array")
         metadata = _metadata_in(args.metadata_in)
+        in_place = not args.provenance_map or os.path.realpath(args.provenance_map) == os.path.realpath(args.output)
         doc, summary = apply_update(
             update_type=args.update_type,
             provenance=_optional_json(args.provenance_map, "--provenance-map file"),
@@ -4919,6 +4959,7 @@ def _cmd_apply(args: argparse.Namespace) -> int:
             if args.drift_head else None,
             metadata=metadata,
             project_root=args.project_root,
+            earlier_map=None if in_place else _source_root().record(args.provenance_map, args.project_root),
         )
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
