@@ -9435,6 +9435,7 @@ class TestPackageNameWithABrief:
         ({**PRIVATE, "package.json": '{"name": "lib", "version": "0.0.0-development"}'}, (None, "package.json")),
         # none above the files states one: no version, never that of a package they are not in
         (BARE, (None, "packages/in/package.json")),
+        ({**BARE, "package.json": '{"name": "all"}'}, (None, "packages/in/package.json")),
         ({"packages/in/package.json": '{"name": "in", "version": "workspace:*"}'}, (None, "packages/in/package.json")),
         # a folder whose name only starts the same is another package
         ({**BARE, "packages/i/package.json": '{"name": "i", "version": "5.0.0"}'}, (None, "packages/in/package.json")),
@@ -9442,7 +9443,7 @@ class TestPackageNameWithABrief:
         ({"packages/in/package.json": '{"name": "in", "version": "2.0.0"}', "packages/in/src/dist/b.js": "",
           "packages/in/src/dist/package.json": '{"name": "d", "version": "1.1.1"}'}, ("2.0.0", "packages/in/package.json")),
     ], ids=["public-in-public", "private-in-public", "no-version-inside", "placeholder-in-public", "placeholder-in-private",
-            "private-in-placeholder", "placeholder", "workspace", "same-start", "dist"])
+            "private-in-placeholder", "placeholder", "placeholder-in-placeholder", "workspace", "same-start", "dist"])
     def test_the_nearest_public_package_that_states_a_version(self, tmp_path, capsys, files, expected):
         repo = {**self.REPO, **files, "packages/in/src/b.ts": ""}
         assert self._pick(tmp_path, capsys, repo, ["packages/in/**"]) == ((*expected, "scope"), [])
@@ -9517,6 +9518,13 @@ class TestPackageNameWithABrief:
         _, [warning] = self._pick(tmp_path, capsys, files, [*include, "packages/x/**", "packages/y/**", "packages/z/**"])
         assert ("(packages/core/package.json: 19.0.0, packages/two/package.json: 3.0.0, packages/x/package.json: 30.0.0 "
                 "and 2 more)") in warning
+
+    def test_the_version_of_a_private_root_above_them_is_a_warning_too(self, tmp_path, capsys):
+        """The root holds the files, but it is not the package nearest to them."""
+        files = {**self.CORE, **self.TWO, "package.json": '{"name": "all", "private": true, "version": "1.0.0"}'}
+        picked, [warning] = self._pick(tmp_path, capsys, files, ["packages/**"])
+        assert picked == ("1.0.0", "package.json", "root")
+        assert warning.startswith("version 1.0.0 is that of package.json, not of a public package nearest the brief's files")
 
     def test_a_package_of_the_files_without_a_version_is_named_too(self, tmp_path, capsys):
         files = {**self.REPO, "packages/core/package.json": '{"name": "core"}', "packages/core/a.ts": ""}
