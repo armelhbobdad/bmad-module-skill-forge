@@ -219,7 +219,7 @@ SKF_JSON
 
 #### 2.2 Major-Version Scope Reconciliation (Post-Detection)
 
-**Purpose:** the safety net when no audit report named the restructure.
+**Purpose:** the safety net when no audit drift report named the restructure.
 
 **Trigger computation:** skip §2.2 in degraded mode (there is no map). Otherwise invoke the helper with the files §3 reads, plus the provenance map:
 
