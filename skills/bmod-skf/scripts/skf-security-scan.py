@@ -645,9 +645,9 @@ def _is_unquoted_secret(value: str, in_header: bool = False) -> bool:
             and not (_counts_up(value) or _is_name(value) or _is_sample(value)))
 
 
-def _unquoted_spans(text: str, folded: str, named: bool) -> list[tuple]:
+def _unquoted_spans(text: str, folded: str, named: bool) -> list[tuple[int, int, str, str]]:
     """The spans of the forms that need no quotes: a value after a name, one in a header, one in an address, one in the
-    cell of a table behind its name's, with the place of that name."""
+    cell of a table behind its name's. That name may itself be a value the excerpt hides, so its finding names none."""
     spans = []
     for pattern in UNQUOTED_SECRET if named else ():
         for m in pattern.finditer(text):
@@ -667,9 +667,8 @@ def _unquoted_spans(text: str, folded: str, named: bool) -> list[tuple]:
         key, header = m.group("key") or "", bool(m.group("header"))
         value = (AUTH_TOKEN if header else CELL_VALUE).match(text, m.end())
         if value and _is_unquoted_secret(value.group(0), in_header=header) and not NO_SECRET_NAME.search(key):
-            name = "secret" if _is_unquoted_secret(key) else key.lower()
-            kind = "a value in an Authorization header" if header else f"generic {name}"
-            spans.append((*value.span(), kind, "review", *(() if header else m.span("key"))))
+            kind = "a value in an Authorization header" if header else "generic secret"
+            spans.append((*value.span(), kind, "review"))
     return spans
 
 
@@ -699,9 +698,10 @@ def _secret_spans(text: str) -> list[tuple[int, int, str, str]]:
     taken = bytearray(len(text)) if more else b""  # one mark for each sign: a line may hold thousands of values
     for start, end, *_rest in spans if more else ():
         taken[start:end] = b"\1" * (end - start)
-    for start, end, kind, severity, *name in more:  # a value found already keeps its one kind, and is no name to show
+    for span in more:  # a value found already keeps its one kind
+        start, end = span[:2]
         if taken.find(1, start, end) == -1:
-            spans.append((start, end, "generic secret" if name and taken.find(1, *name) != -1 else kind, severity))
+            spans.append(span)
             taken[start:end] = b"\1" * (end - start)
     return spans
 
