@@ -82,11 +82,12 @@ Modes, from the statuses:
                     and in neither added nor deleted
         A DELETED file whose contents no ADDED file holds, and exactly one
         other file that is new since the skill's commit, moved out of the
-        brief's scope. It stays DELETED, and a `moved-out-of-scope` warning
-        names both paths (the first 10 files, then "and N more"). None is
-        given for an empty file, which is like every other, or for a new
-        file the map names, --exclude names or a vendored folder holds, nor
-        without a brief that has a scope. Both checks ask git for the
+        brief's scope, when no other file that is gone held them. It stays
+        DELETED, and a `moved-out-of-scope` warning names both paths (the
+        first 10 files, then "and N more"). None is given for an empty file,
+        which is like every other, or for a new file the map names,
+        --exclude names or a vendored folder holds, nor without a brief
+        that has a scope. Both checks ask git for the
         contents, so `moved-check-skipped` can come of either.
   tree-without-diff  --tree-status ready or offline, the diff unavailable:
         the skill's commit could not be read, so
@@ -554,25 +555,27 @@ _EMPTY_BLOBS = ("e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
 
 
 def same_content_moves(
-    tree: Path, base: str, target: str, deleted: set[str], added: set[str], outside: set[str] = frozenset()
+    tree: Path, base: str, target: str, deleted: set[str], added: set[str], outside: set[str] = frozenset(),
+    untracked: set[str] = frozenset()
 ) -> tuple[list[dict], list[dict]]:
     """Two lists of {old_path, new_path}: each deleted file whose blob at
     base is the blob of exactly one added file at target, and no other
     deleted file's; and each whose blob no added file has but exactly one
-    file of `outside` (an empty file is never one of these).
+    file of `outside`, and no file of `untracked` had, which are gone too
+    (an empty file is never one of these).
     Raises RuntimeError when git cannot list either commit."""
     if not deleted or not (added or outside):
         return [], []
-    by_blob: dict[str, tuple[list[str], list[str], list[str]]] = {}
-    for path, blob in _blobs(tree, base, deleted).items():
-        by_blob.setdefault(blob, ([], [], []))[0].append(path)
+    by_blob: dict[str, tuple[list[str], list[str], list[str], list[str]]] = {}
+    for path, blob in _blobs(tree, base, deleted | untracked).items():
+        by_blob.setdefault(blob, ([], [], [], []))[3 if path in untracked else 0].append(path)
     for path, blob in _blobs(tree, target, added | outside).items():
-        by_blob.setdefault(blob, ([], [], []))[2 if path in outside else 1].append(path)
+        by_blob.setdefault(blob, ([], [], [], []))[2 if path in outside else 1].append(path)
     moved, left = [], []
-    for blob, (old, new, out) in by_blob.items():
+    for blob, (old, new, out, others) in by_blob.items():
         if len(old) == len(new) == 1:
             moved.append({"old_path": old[0], "new_path": new[0]})
-        elif len(old) == len(out) == 1 and not new and blob not in _EMPTY_BLOBS:
+        elif len(old) == len(out) == 1 and not (new or others) and blob not in _EMPTY_BLOBS:
             left.append({"old_path": old[0], "new_path": out[0]})
     return sorted(moved, key=lambda move: move["new_path"]), sorted(left, key=lambda move: move["old_path"])
 
@@ -580,11 +583,13 @@ def same_content_moves(
 def _left_warning(left: list[dict]) -> str:
     said = ", ".join(f"{move['old_path']} to {move['new_path']}" for move in left[:10])
     more = f" and {len(left) - 10} more" if len(left) > 10 else ""
-    files, their = ("1 file", "its") if len(left) == 1 else (f"{len(left)} files", "their")
-    warning = (f"moved-out-of-scope: {files} of this skill moved, unchanged, out of your skill brief's scope, so this "
-               f"update treats {their} exports as deleted: {said}{more}. To keep them, widen that scope before the update "
-               "writes; afterwards, run Audit Skill, and Update Skill then asks about each file that still holds public "
-               "exports")
+    one = len(left) == 1
+    files = "1 file" if one else f"{len(left)} files"
+    them, their, paths = ("it", "its", "path") if one else ("them", "their", "paths")
+    warning = (f"moved-out-of-scope: {files} of this skill moved, unchanged, to where your skill brief's scope does "
+               f"not reach: {said}{more}. This update does not follow {them}. To keep {their} exports, change that "
+               f"scope so that it takes the new {paths} before an update writes; a --detect-only run shows this "
+               "without writing")
     return warning.encode("utf-8", "replace").decode("utf-8")  # a path that is no UTF-8 would stop the result line
 
 
@@ -858,12 +863,13 @@ def classify(
         new = {rel for rel in added if rows.get(rel) == "A"}
         outside = {rel for rel, status in rows.items() if status == "A" and unnamed(rel) and not candidate(rel)} \
             if gone and (includes or scope_excludes) else set()
+        lost = {rel for rel, status in rows.items() if status == "D"} - gone
         left: list[dict] = []
         if gone and (new or outside):
             try:
                 if not (base and target):
                     raise RuntimeError("the changed-files list names no base or target commit")
-                moved, left = same_content_moves(source_root, base, target, gone, new, outside)
+                moved, left = same_content_moves(source_root, base, target, gone, new, outside, lost)
             except RuntimeError as exc:
                 warnings.append(f"moved-check-skipped: {exc}")
         if left:

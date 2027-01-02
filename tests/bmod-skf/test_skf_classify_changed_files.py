@@ -339,10 +339,9 @@ class TestMovedOutOfScope:
     def test_the_warning_names_both_paths_and_what_to_do(self, tmp_path: Path) -> None:
         r = self._update(tmp_path, {"src/a.py": self.CODE}, {"lib/a.py": self.CODE})
         assert r["warnings"] == [
-            "moved-out-of-scope: 1 file of this skill moved, unchanged, out of your skill brief's scope, so this update "
-            "treats its exports as deleted: src/a.py to lib/a.py. To keep them, widen that scope before the update "
-            "writes; afterwards, run Audit Skill, and Update Skill then asks about each file that still holds public "
-            "exports"
+            "moved-out-of-scope: 1 file of this skill moved, unchanged, to where your skill brief's scope does not "
+            "reach: src/a.py to lib/a.py. This update does not follow it. To keep its exports, change that scope so that "
+            "it takes the new path before an update writes; a --detect-only run shows this without writing"
         ]
         assert r["moved_files"] == [] and _a(r) == {"modified": [], "added": [], "deleted": ["src/a.py"]}
         assert r["summary"]["deleted"] == 1 and r["summary"]["moved"] == 0
@@ -377,8 +376,21 @@ class TestMovedOutOfScope:
         (warning,) = self._update(tmp_path, {f"src/{k}": v for k, v in files.items()},
                                   {f"lib/{k}": v for k, v in files.items()},
                                   tracked=[f"src/{k}" for k in files])["warnings"]
-        assert f"{count} files of this skill moved" in warning and "treats their exports" in warning
+        assert warning.startswith(f"moved-out-of-scope: {count} files of this skill moved, unchanged, to where")
+        assert warning.endswith("This update does not follow them. To keep their exports, change that scope so that it takes "
+                                "the new paths before an update writes; a --detect-only run shows this without writing")
         assert said in warning and warning.count(" to lib/") == 10
+
+    def test_a_lost_twin_the_map_does_not_name_keeps_a_move_inside_the_scope(self, tmp_path: Path) -> None:
+        """Only the warning counts it: which of the two files went outside the scope, nothing says."""
+        both = {"src/a.py": self.CODE, "examples/a.py": self.CODE}
+        r = self._update(tmp_path, both, {"src/b.py": self.CODE, "lib/new.py": "n = 1\n"})
+        assert r["moved_files"] == [{"old_path": "src/a.py", "new_path": "src/b.py"}] and r["warnings"] == []
+
+    def test_a_twin_that_only_changed_did_not_leave(self, tmp_path: Path) -> None:
+        r = self._update(tmp_path, {"src/a.py": self.CODE, "examples/a.py": self.CODE},
+                         {"lib/a.py": self.CODE, "examples/a.py": "b = 1\n"})
+        assert "src/a.py to lib/a.py. " in r["warnings"][0]
 
     def test_beside_a_move_inside_the_scope(self, tmp_path: Path) -> None:
         r = self._update(tmp_path, {"src/a.py": self.CODE, "src/b.py": "b = 1\n"},
@@ -392,6 +404,7 @@ class TestMovedOutOfScope:
         ({"src/a.py": ""}, {"lib/a.py": ""}, {}),
         ({"src/a.py": CODE}, {"lib/a.py": CODE + "b = 1\n"}, {}),
         ({"src/a.py": CODE, "src/b.py": CODE}, {"lib/a.py": CODE}, {"tracked": ("src/a.py", "src/b.py")}),
+        ({"src/a.py": CODE, "examples/a.py": CODE}, {"samples/a.py": CODE}, {}),
         ({"src/a.py": CODE}, {"lib/a.py": CODE, "lib/b.py": CODE}, {}),
         ({"src/a.py": CODE}, {"lib/a.py": CODE, "src/b.py": CODE}, {}),
         ({"src/a.py": CODE}, {"lib/a.py": CODE, "src/b.py": CODE, "src/c.py": CODE}, {}),
@@ -404,7 +417,7 @@ class TestMovedOutOfScope:
         ({"src/a.py": CODE}, {"lib/a.py": CODE}, {"file_entries": ("lib/a.py",)}),
         ({"src/a.py": CODE}, {"lib/a.py": CODE}, {"excludes": ["lib/a.py"]}),
         ({"src/a.py": CODE}, {"node_modules/a.py": CODE}, {}),
-    ], ids=["empty-file", "edited", "two-gone", "two-new", "one-in-scope", "two-in-scope", "always-there",
+    ], ids=["empty-file", "edited", "two-gone", "a-twin-the-map-does-not-name", "two-new", "one-in-scope", "two-in-scope", "always-there",
             "onto-an-existing-file", "gone-file-not-tracked", "no-scope", "no-brief", "named-by-an-entry",
             "named-by-a-file-entry", "left-out", "vendored"])
     def test_what_keeps_it_quiet(self, tmp_path: Path, before: dict, after: dict, options: dict) -> None:

@@ -219,7 +219,7 @@ SKF_JSON
 
 #### 2.2 Major-Version Scope Reconciliation (Post-Detection)
 
-**Purpose:** the safety net when no audit drift report named the restructure.
+**Purpose:** the safety net when no audit report named the restructure.
 
 **Trigger computation:** skip §2.2 in degraded mode (there is no map). Otherwise invoke the helper with the files §3 reads, plus the provenance map:
 
@@ -235,7 +235,7 @@ uv run {buildChangeManifestHelper} deletion-ratio \
 
 Pass `--category-b-diff`, `--category-c` and `--ccc-pairs` when Category B, Category C and the CCC check wrote them.
 
-If `skip_reason` is non-null OR `should_trigger` is false, skip the prompt and continue to §3. If `should_trigger` is true, present the prompt below.
+If `skip_reason` is non-null OR `should_trigger` is false, skip the prompt and continue to §3. Otherwise present the prompt below.
 
 **Prompt:**
 
@@ -247,8 +247,10 @@ Deleted files:          {deleted_file_count}
 Added files (in scope): {added_in_scope_count}
 Renamed/moved exports:  {renamed_or_moved_count}
 
-The upstream surface appears to have been substantially replaced. The brief's
-`scope.include` patterns may no longer reflect the real public API.
+{§2.1's `moved-out-of-scope` warning, if any}
+
+Most of the upstream surface appears to have been replaced. The brief's
+`scope.include` may no longer reflect the public API.
 
 [C] Continue: proceed with re-extraction; the deletion is intentional
 [B] Brief:    halt and re-run skf-brief-skill to refine scope first
