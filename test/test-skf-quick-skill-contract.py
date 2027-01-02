@@ -1522,7 +1522,7 @@ def test_a_found_url_and_a_dist_tag_go_through_the_parser():
 
 def test_an_ambiguous_name_offers_every_candidate_and_headless_keeps_the_pick():
     """The maintainer's resolver decision: interactive runs choose among every candidate,
-    headless runs keep the first registry's pick and record also_found_in, never halting."""
+    headless runs keep the first registry's pick and record also_found_in, when each registry before it was read."""
     registry = _step("### 3. Registry Resolution", "### 3a. ")
     gate = registry[registry.index("**Ambiguous-name gate**"):registry.index("**If all methods fail")]
     assert "Select: [C] Continue with 1 · [2] to [n] Use that candidate · [U] Use another GitHub URL · " \
@@ -1533,7 +1533,9 @@ def test_an_ambiguous_name_offers_every_candidate_and_headless_keeps_the_pick():
         [line] = [line for line in gate.splitlines() if line.startswith(f"- **IF {option}**")]
         assert needle in line, option
     [headless] = [line for line in gate.splitlines() if line.startswith("- **GATE [default: C]**")]
-    for needle in ("keep the chain's pick and never halt", "(`also_found_in: ...`): write it to `{run_dir}/warning.txt` with a file write, then run",
+    for needle in ("keep the chain's pick and never halt",
+                   "(`also_found_in: ...`): write it to `{run_dir}/warning.txt` with a file write, then run",
+                   "when `halts_headless` names a registry, run the headless stop above. Otherwise keep the chain's pick",
                    '--warning "$(cat "{run_dir}/warning.txt")"`. Record the decision:',
                    '"gate": "resolve-target.ambiguous-package"', 'continue as on `status: "ok"`'):
         assert needle in headless, needle
@@ -1561,6 +1563,76 @@ def test_an_ambiguous_name_offers_every_candidate_and_headless_keeps_the_pick():
     doc = resolver.__doc__[resolver.__doc__.index("resolve output"):]
     for field in ("also_found_in", "warning"):
         assert f"  {field}:" in doc, field
+
+
+def test_an_interactive_run_asks_before_it_searches_for_what_an_unread_registry_may_hold():
+    """No registry gives a repository and one could not be read: the docs promise a question, and the step waits for it."""
+    registry = _step("### 3. Registry Resolution", "### 3a. ")
+    [fallthrough] = [line for line in registry.splitlines() if line.startswith('- **On `status: "fallthrough"`**')]
+    assert "in interactive mode ask the unread-registry question below it and wait" in fallthrough[:fallthrough.index("search the web for")]
+    question = registry[registry.index("**Unread-registry question**"):registry.index("**Ambiguous-name gate**")]
+    assert question == (
+        "**Unread-registry question** (in interactive mode, when no registry gives a GitHub URL, `other_host` is not set and "
+        "`halts_headless` names a registry). Under the line that names it, show this and wait: make no web search before the answer.\n\n"
+        '"Select: [R] Ask the registries again · [S] Search the web instead · [X] Cancel and exit, or paste the project\'s GitHub URL or '
+        'its registry page\'s URL"\n\n'
+        "- **IF R**: run the resolver again with the same command, and go on by the `status` it gives now.\n"
+        "- **IF a URL**: take it as the target and go back to §1b.\n"
+        "- **IF S**: go on with the web search above.\n"
+        "- **IF X**: cancel as the ambiguous-name gate's **IF X** below does.\n\n")
+    [gates] = [line for line in _read(INVOCATION_CONTRACT).splitlines() if line.startswith("| **Gates** |")]
+    assert ("unread registry [R/S/X] (if one could not be read and none gives a pick; headless halts with exit 3)") in gates
+
+
+def _unread_halt() -> dict:
+    """What a headless run stages when a registry could not be read."""
+    staged = re.search(r'Stage `(\{[^`]*"cause": "registry-not-read", "registries"[^`]*\})` as `\{run_dir\}/halt\.json`',
+                       _read(RESOLVE_TARGET))[1]
+    return json.loads(staged.replace("[<halts_headless>]", "[]").replace('"<resolved_url, or null>"', "null"))
+
+
+@pytest.mark.parametrize("fail_fast", [False, True])
+def test_a_registry_that_was_not_read_stops_its_target_and_no_other_of_a_batch(tmp_path, capsys, fail_fast):
+    """Through the batch's helper: the next target still runs, unless --fail-fast asks for an end."""
+    helper = _load(SCRIPTS / "skf-quick-batch.py", "skf_quick_batch_for_the_unread_registry")
+
+    def run(*argv) -> dict:
+        assert helper.main([*argv, "--run-dir", str(tmp_path / "run")]) == 0
+        return json.loads(capsys.readouterr().out)
+
+    (tmp_path / "targets.txt").write_text("alpha\nbeta\n", encoding="utf-8")
+    (tmp_path / "run").mkdir()
+    run("start", str(tmp_path / "targets.txt"), *["--fail-fast"] * fail_fast)
+    first = run("next")
+    (Path(first["run_dir"]) / "halt.json").write_text(json.dumps(_unread_halt()), encoding="utf-8")
+    event = run("record", "--batch", str(first["batch"]))
+    assert (event["status"], event["exit"], event["error_code"]) == ("fail", 3, "resolution-failure")
+    second = run("next")
+    assert (second["status"], second.get("target")) == (("done", None) if fail_fast else ("next", "beta"))
+
+
+def test_a_headless_run_builds_nothing_in_place_of_a_registry_it_could_not_read():
+    """With a pick and without one. The resolver names the registries, so which ones stop a run is decided there."""
+    registry = _step("### 3. Registry Resolution", "### 3a. ")
+    [stop] = [line for line in registry.splitlines() if line.startswith("**Headless stop for a registry that was not read**")]
+    assert "(in headless mode, when `halts_headless` names a registry)" in stop
+    assert "build none in its place: make no web search, and HARD HALT with **exit code 3 (resolution-failure)**" in stop
+    for way in ("Try again later", "pass the project's GitHub URL or its registry page's URL", "name its language (`--language-hint`, or "
+                "`language=` on a batch line)"):
+        assert way in stop, way
+    staged = _unread_halt()
+    assert (staged["halt_reason"], staged["details"]) == (
+        "resolution-failure", {"cause": "registry-not-read", "registries": [], "other_project": None})
+    [without] = [line for line in registry.splitlines() if line.startswith('- **On `status: "fallthrough"`**')]
+    # A project on another host is shown first, and stops a headless run by itself.
+    assert ("run §2's GATE. Otherwise, when `halts_headless` names a registry, run the headless stop below in headless mode, and in "
+            "interactive mode ask the unread-registry question below it and wait. Otherwise search the web for "
+            '`"{package_name} github repository"`') in without
+    assert ("When `registries_tried` holds one registry, end with \"Try again later, or pass the project's GitHub URL.\" instead: "
+            "the other ways ask that registry again. Stage") in stop
+    [asked] = [line for line in registry.splitlines() if line.startswith('- **On `status: "ambiguous"`**')]
+    assert "or one before `registry_used` in the chain did not answer in time" in asked
+    assert "  halts_headless:" in _resolver().__doc__
 
 
 def test_the_tag_check_reads_the_github_probe_listing():
@@ -1674,9 +1746,11 @@ def test_the_new_step_1_halts_name_their_codes():
     [cancel] = [line for line in gate.splitlines() if line.startswith("- **IF X**")]
     assert "HARD HALT with **exit code 6 (user-cancelled)**" in cancel
     [headless] = [line for line in gate.splitlines() if line.startswith("- **GATE [default: C]**")]
-    assert "HARD HALT" not in headless, "a headless run keeps the first registry's pick of an ambiguous name"
+    assert "HARD HALT" not in headless, "another registry that answered stops no headless run"
     [gates] = [line for line in _read(INVOCATION_CONTRACT).splitlines() if line.startswith("| **Gates** |")]
-    assert "ambiguous package name [C/n/U/X]" in gates and "headless keeps the first registry's pick" in gates
+    assert ("ambiguous package name [C/n/U/X] (if another registry also holds the name, or one before the pick could not be read; "
+        "headless keeps the first registry's pick, and halts with exit 3 when a registry before it, or any of them when none "
+        "gives a pick, could not be read") in gates
 
 
 # --------------------------------------------------------------------------
@@ -1772,9 +1846,10 @@ def test_the_scan_finds_every_hard_halt():
     # batch-mode.md gained the halts for a failing next, a second failing record and a failing summarize (#903).
     # ecosystem-check.md lost its two, which no input reached until agentskills.io has a registry API (#1173).
     # compile.md gained the halts for a metadata renderer that is missing or fails twice (#1174).
-    # resolve-target.md gained the [X] cancel of the missing-tag gate (#1175).
+    # resolve-target.md gained the [X] cancel of the missing-tag gate (#1175), and the headless stop for a registry that
+    # was not read.
     assert per_file == {"SKILL.md": 5, "batch-mode.md": 6, "compile.md": 3, "finalize.md": 1,
-                        "quick-extract.md": 5, "resolve-target.md": 13, "write-and-validate.md": 7}
+                        "quick-extract.md": 5, "resolve-target.md": 14, "write-and-validate.md": 7}
     assert set(per_file) - {"SKILL.md", "batch-mode.md"} == set(STAGES) - {"ecosystem-check.md"}
 
 
@@ -1813,13 +1888,13 @@ def test_no_stage_halts_without_an_exit_code():
     assert '"reason": "Headless mode requires a target argument."' in gate
 
 
-@pytest.mark.parametrize("site", range(40), ids=lambda i: f"halt-{i}")
+@pytest.mark.parametrize("site", range(41), ids=lambda i: f"halt-{i}")
 def test_every_hard_halt_emits_through_the_emitter(site):
     """#593: each HARD HALT runs the emitter, and its payload builds the envelope it names, except the runtime
     halt, which no emitter can serve (test_a_missing_runtime_halts_before_the_run_folder). #1173: a site that
     names no command of its own stages `{run_dir}/halt.json` for the standard command its file's Rules state."""
     sites = _halt_sites()
-    assert len(sites) == 40
+    assert len(sites) == 41
     name, code, reason, segment = sites[site]
     if _runtime_halt(segment):
         assert name == "SKILL.md"

@@ -725,12 +725,14 @@ def test_quick_skill_searches_the_web_for_package_sites_and_maven_coordinates_al
         "it finds no repository, §3's \"Resolution failed\" message follows in place of a redirect. When a version follows it, "
         'log "the version `{version}` of a Maven coordinate is not used; auto-detecting it".\n')
     assert route.count("web-search step") == 1
-    # The whole step: no other sentence speaks of a search, nor of the web by these words.
+    # The whole step: no other sentence speaks of a search, nor of the web by these words. The user is asked before one that
+    # a registry nobody could read leads to.
     text = _read("skf-quick-skill/references/resolve-target.md")
     assert re.findall(r"[\w-]*search[\w-]*(?!\.maven)(?=(.{0,12}))", text, re.I) == [
-        " step of §3'", ". When it fi", " and ask tha", ", and show t", ", and show §", " the web for", " also finds ", " the file fo"]
+        " step of §3'", ". When it fi", " and ask tha", ", and show t", ", and show §", " the web for", " also finds ",
+        ", and HARD H", " before the ", " the web ins", " above.", " the file fo"]
     assert re.findall(r"(.{0,11})\b(?:web(?!.search)|internet|online|google(?!/|\.guava))\b(?=(.{0,12}))", text, re.I) == [
-        ("search the ", ' for `"{pack')]
+        ("search the ", ' for `"{pack'), ("Search the ", " instead · [")]
     resolver = _load(SCRIPTS / "skf-resolve-package.py")
     assert CODE_HOSTS == ["github.com", *resolver.CODE_HOSTS]
     for page in (*PACKAGE_SITES, *PACKAGE_FOLDERS):
@@ -795,11 +797,13 @@ def test_quick_skill_searches_for_no_package_whose_entry_names_another_host():
     [branch] = [line for line in _read("skf-quick-skill/references/resolve-target.md").splitlines()
                 if line.startswith('- **On `status: "fallthrough"`**')]
     assert branch == (
-        '- **On `status: "fallthrough"`**: no registry gave a GitHub URL. When `other_host` is set, the package\'s own entry on '
+        '- **On `status: "fallthrough"`**: no registry gave a GitHub URL. When `registry_outcomes` holds a `timeout` or an `error`, '
+        'say first: "{each such registry} could not be read, and may hold a package of this name. Try again later, or paste the '
+        'GitHub URL." When `other_host` is set, the package\'s own entry on '
         "`other_host.registry` names its repository, and it is on another host: make no web search, and show §2's `other-host` "
-        "redirect with `other_host.url` as `{url}` and `other_host.host` as `{host}`. When `registry_outcomes` holds a `timeout` or an "
-        '`error`, add to it: "{each such registry} could not be read, and may hold a package of this name too. Try again later, or '
-        "paste the GitHub URL.\" Then, as in §2, wait for new input and go back to §1b, or in headless mode run §2's GATE. Otherwise "
+        "redirect with `other_host.url` as `{url}` and `other_host.host` as `{host}`. Then, as in §2, wait for new input and go back "
+        "to §1b, or in headless mode run §2's GATE. Otherwise, when `halts_headless` names a registry, run the headless stop below in "
+        "headless mode, and in interactive mode ask the unread-registry question below it and wait. Otherwise "
         'search the web for `"{package_name} github repository"`, spending at most 15 seconds, and read the top results for a '
         "`github.com/<owner>/<repo>` URL. Take a URL only when that repository is the package's source: its name, or the package or "
         "module name its page shows, matches `{package_name}` (`serde-rs/serde` for `docs.rs/serde`, `google/guava` for "
