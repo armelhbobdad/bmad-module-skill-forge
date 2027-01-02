@@ -56,12 +56,13 @@ def _param(name: str, kind: str | None = None) -> dict:
 
 def _update(entries: list, exports: list, tier: str = "Forge", *, moved: str | None = None) -> tuple[dict, dict, dict, dict]:
     """(rename-candidates' output, the manifest, the new map, apply's summary) of an update that read `exports` in
-    the files the map's entries and the exports name, or found `TEXT` gone and the file `moved` new."""
+    the files the map's entries and the exports name, or found the entries' files gone and `moved` new."""
     old = {"provenance_version": "2.0", "signature_format": 2, "skill_name": "lib", "skill_type": "single",
            "entries": entries}
     before, extraction = copy.deepcopy(old), {"exports": exports}
     files = sorted({record["source_file"] for record in (*entries, *exports)})
-    changed = {"category_a": {"deleted": [TEXT], "added": [moved]} if moved else {"modified": files}}
+    gone = sorted({entry["source_file"] for entry in entries})
+    changed = {"category_a": {"deleted": gone, "added": [moved]} if moved else {"modified": files}}
     diff = diffs.diff_inventories(entries, exports, files=[] if moved else files, signature_format=2)
     found = manifests.rename_candidates(changed, diff, old, extraction, None, tier)
     payload = {"category_c": found["category_c"]}
@@ -411,6 +412,8 @@ TWO_FILES = {  # the map's entries of the deleted file, and the names the added 
                                    _entry("text.f4", 9, params=["a4: int"])], ["f1", "f2", "f3", "f4"]),
     "two-forms-held": ([*FOUR, _entry("ops.text.f5", 5, params=["a5: int"])],
                        ["f1", "f2", "f3", "f4", "text.f5", "f5"]),
+    "a-member-that-has-it-too": ([*FOUR, _entry("ops.text.f5", 5, params=["a5: int"]), _entry("text.f5", 9, "method")],
+                                 ["f1", "f2", "f3", "f4", "f5"]),
     "a-path-of-another-file": (_numbered(3, 0)[0] + [_entry(f"ops.cut.f{n}", n, params=[f"a{n}: int"]) for n in (4, 5)],
                                ["f1", "f2", "f3", "f4", "f5"]),
 }
@@ -426,6 +429,41 @@ def test_two_files_with_too_little_in_common_stay_apart(case: str, tier: str) ->
     found, _manifest, new, _summary = _update(entries, today, tier, moved="pkg/ops/cut.py")
     assert (found["category_c"]["renamed_files"], found["unpaired"]["deleted_files"]) == ([], [TEXT])
     assert not any(e.get("note") for e in new["entries"])
+
+
+@pytest.mark.parametrize("tier", ["Quick", "Forge"])
+def test_commands_beside_the_group_that_has_their_modules_name_are_the_same_file(tier: str) -> None:
+    """cocoindex's cli.py: the map names `cli.show` and its like beside `cli`, a Python function."""
+    entries, today = _numbered(5, 5, "pkg/ops/cut.py", plus=1)
+    found, *_rest = _update([*entries, _entry("text", 20)], [*today, _read("text", 21, path="pkg/ops/cut.py")], tier,
+                            moved="pkg/ops/cut.py")
+    assert found["category_c"]["renamed_files"] == [{"old_path": TEXT, "new_path": "pkg/ops/cut.py"}]
+
+
+CALLS = ("get", "post", "put", "remove", "head", "patch")
+OWNED = {  # a deleted file, what its entries' names begin with, that one's own kind, their kind, and the added file
+    "a-class's-methods": ("src/Client.ts", "Client", "class", "method", "src/http.ts"),
+    "methods-of-a-class-with-no-entry": ("src/Client.ts", "Client", None, "method", "src/http.ts"),
+    "a-module": ("pkg/ops/__init__.py", "pkg", None, "module", "lib/ops/__init__.py"),
+}
+
+
+@pytest.mark.parametrize("tier", ["Quick", "Forge"])
+@pytest.mark.parametrize("case", sorted(OWNED))
+def test_a_file_of_members_is_not_the_one_that_has_exports_of_their_names(case: str, tier: str) -> None:
+    """Such a map names no module path: the two files stay two, and the many deleted exports are asked about."""
+    old, owner, own_kind, kind, to = OWNED[case]
+    names = ("ops",) if kind == "module" else CALLS
+    entries = [_entry(f"{owner}.{name}", line, kind, old) for line, name in enumerate(names, 2)]
+    entries += [_entry(owner, 1, own_kind, old)] if own_kind else []
+    found, manifest, new, _summary = _update(entries, [_read(name, 9, kind, to) for name in names], tier, moved=to)
+    assert (found["category_c"]["renamed_files"], found["unpaired"]["deleted_files"]) == ([], [old])
+    counts = manifest["counts"]
+    assert (counts["files_deleted"], counts["files_added"], counts["files_moved"]) == (1, 1, 0)
+    asked = manifests.compute_deletion_ratio(
+        {"category_a": {"deleted": [old], "added": [to]}, "category_c": found["category_c"]}, {"entries": entries})
+    assert (asked["deleted_export_count"], asked["should_trigger"]) == (len(entries), True)
+    assert {(e["export_name"], e["source_file"]) for e in new["entries"]} == {(name, to) for name in names}
 
 
 @pytest.mark.parametrize(("source", "params", "after"), [
@@ -516,6 +554,30 @@ def test_a_name_the_file_declares_may_own_the_plain_one(tmp_path: Path, case: st
 # --------------------------------------------------------------------------
 # What a pair keeps of its entry
 # --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("same", [True, False], ids=["same-content", "changed-content"])
+@pytest.mark.parametrize(("source", "names", "kept"), [
+    ("def show(): ...\n", ["cli.show"], True), ("def cli(): ...\ndef show(): ...\n", ["cli.show"], True),
+    ("cli = typer.Typer()\ndef show(): ...\n", ["cli.show"], False),
+    ("def show(): ...\n", ["pkg.cli.show", "cli.show"], False)], ids=["path", "function", "object", "two-entries"])
+def test_an_export_off_the_public_surface_goes_on_by_the_rule_merge_states(
+        tmp_path: Path, source: str, names: list, kept: bool, same: bool) -> None:
+    """merge.md documents it when the map holds it `in one entry under its module path`, and apply lists no other."""
+    old, to = "pkg/cli.py", "pkg/commands/cli.py"
+    (tmp_path / to).parent.mkdir(parents=True)
+    (tmp_path / to).write_text(source, encoding="utf-8")
+    extraction = {"exports": [_read("show", 2, path=to)]}
+    records, _ = manifests.build_records(extraction, None, [to], [])
+    for block in records["files"]:
+        block["exports"] = [{**export, "public": False} for export in block["exports"]]
+    item = {"file_path": to, "old_path": old, "status": "MOVED", "exports_affected": [], "same_content": same}
+    new, summary = manifests.apply_update(
+        update_type="incremental", provenance={"signature_format": 2, "entries": [_entry(name, 2, path=old) for name in names]},
+        skill_name="lib", manifest={"per_file": [item]}, source_root=tmp_path, extraction=extraction, records=records,
+        test_report_run_id=None, **BLOCK)
+    assert ([e["export_name"] for e in new["entries"]], [item["name"] for item in summary.get("not_public", [])]) == \
+        ((["show"], []) if kept else ([], ["show"]))
 
 
 def test_an_export_whose_line_alone_changed_keeps_its_type_word() -> None:
