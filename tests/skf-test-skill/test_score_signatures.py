@@ -8607,6 +8607,55 @@ def test_a_signature_documented_under_a_listed_default_is_not_compared(tmp_path,
     assert [w for w in out["warnings"] if "leaves out" in w] == [_ONLY_LISTED]
 
 
+_TYPED = "(options: Options, callback?: Done): Foo;\n"
+
+
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+@pytest.mark.parametrize("cites", ["index.js:L1", "index.d.ts:L1", "src/core.js:L1"])
+@pytest.mark.parametrize("params", ["options, callback", "nope", "options: Options, callback?: Done"],
+                         ids=["right", "wrong", "typed"])
+@pytest.mark.parametrize("beside", [{}, {"one": "a"}], ids=["alone", "beside-a-name"])
+@pytest.mark.parametrize("typings, line, internal", [
+    ("// types\nexport { default } from './src/core.js';\n", 2, False),
+    (f"declare function createFoo{_TYPED}export {{ createFoo as default }};\n", 1, True),
+], ids=["passed-on", "listed"])
+def test_a_default_an_index_d_ts_gives_too_is_compared_at_that_file(tmp_path, typings, line, internal, beside, params, cites):
+    """remark-gfm and rehype-raw: every release read the `default` of the `index.d.ts` beside the `.js` file that lists
+    it, and compares a signature with it. Beside another public name only a declaration is read, and no name passed on."""
+    tree = {"index.js": _LISTS + ("export function one(a) {}\n" if beside else ""), "index.d.ts": typings,
+            "src/core.js": f"export default function createFoo{_TAKES}"}
+    plan, out, _, surface = _from_source(tmp_path, tree, {"default": params, **beside}, cites=cites)
+    compared = internal or not beside
+    checks = [("default", "index.d.ts", line)] * compared + [("one", "index.js", 3)] * len(beside)
+    assert (sorted(_planned(plan)), plan["notCompared"]) == (checks, [] if compared else ["default"])
+    assert (out["totalDocumented"], out["matchingSignatures"]) == (len(checks), 0)
+    assert sorted(g["title"] for g in out["gapRecords"]) == [f"Signature mismatch: {name}" for name, *_ in checks]
+    assert (_ONLY_LISTED in out["warnings"]) is not compared
+    read = json.loads(Path(surface).read_text(encoding="utf-8"))
+    assert sorted((r["file"], r["origin"]) for r in read["exports"] if r["name"] == "default") == [
+        ("index.d.ts", "extraction")] * (not beside) + [("src/core.js", "listed-default")]
+    assert read["sets"]["all"] == ["default", *beside]
+
+
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+def test_a_default_listed_in_the_typescript_file_it_is_traced_to_is_compared_there(tmp_path):
+    tree = {"index.js": "export { default } from './src/core.ts';\nexport function one(a) {}\n",
+            "src/core.ts": f"function createFoo{_TYPED.strip()[:-1]} {{}}\nexport {{ createFoo as default }};\n"}
+    plan, out, *_ = _from_source(tmp_path, tree, {"default": "nope"})
+    assert (_planned(plan), plan["notCompared"], len(out["gapRecords"])) == ([("default", "src/core.ts", 1)], [], 1)
+
+
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+def test_a_listed_default_has_no_other_declaration(tmp_path):
+    """Split-Body Sources sets two forms of `default` against its records and other declarations: a namesake of the name
+    its file gives it is neither, so it settles no pair."""
+    tree = {"index.js": _LISTS, "src/core.js": f"export default function createFoo{_TAKES}",
+            "src/old.js": "export function createFoo(opts) {}\n"}
+    *_, surface = _from_source(tmp_path, tree, {"default": "opts"})
+    read = json.loads(Path(surface).read_text(encoding="utf-8"))
+    assert [d for d in read["otherDeclarations"] + read["internalDeclarations"] if d["name"] == "default"] == []
+
+
 @pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 @pytest.mark.parametrize("entry, text, at", [
     ("index.js", f"export default function createFoo{_TAKES}", 1),

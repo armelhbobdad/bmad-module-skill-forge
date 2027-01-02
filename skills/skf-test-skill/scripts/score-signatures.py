@@ -1496,6 +1496,14 @@ def _records_or_internal(exports: list[dict], internal: list[dict] | None) -> di
     return {**_records_by_name(internal or []), **_records_by_name(exports)}
 
 
+def _less_listed(names: list[str] | None, exports: list[dict], internal: list[dict] | None) -> tuple:
+    """`names` and `exports` less a `default` that only a .js file's export list names (origin `listed-default`), which
+    gives no certain declaration to compare with, and the names that leaves with nothing to compare."""
+    kept = [e for e in exports if e.get("origin") != "listed-default"]
+    listed = set(_records_by_name(exports)) - set(_records_by_name(kept))
+    return names and [n for n in names if n not in listed], kept, listed - set(_records_by_name(internal or []))
+
+
 def _path(file: str) -> str:
     """A path as a citation, a candidate and a surface record compare (validate-inventory.py's _cited_path)."""
     return _inventory()._cited_path(file)
@@ -1943,9 +1951,7 @@ def plan(inventory: list[dict], names: list[str] | None, exports: list[dict], sk
     the plan lists where each of its records and internal declarations is,
     as `declarations`, the internal ones marked: those in a file a check
     names, where its judge reads."""
-    every, exports = exports, [e for e in exports if e.get("origin") != "listed-default"]
-    listed = set(_records_by_name(every)) - set(_records_by_name(exports))  # no certain declaration to compare with
-    names = names and [n for n in names if n not in listed]
+    names, exports, listed = _less_listed(names, exports, internal)
     forms = _forms_and_places(inventory)
     spots = _places_by_name(inventory)
     shared = _shared_places(inventory)
@@ -3279,9 +3285,7 @@ def score(inventory: list[dict], names: list[str], exports: list[dict], results:
     #1084) gives its name, else of a documented name; they change no
     count."""
     bound = bound or {}
-    every, exports = exports, [e for e in exports if e.get("origin") != "listed-default"]
-    listed = set(_records_by_name(every)) - set(_records_by_name(exports))  # no certain declaration to compare with
-    names = [n for n in names if n not in listed]
+    names, exports, listed = _less_listed(names, exports, internal)
     by_name = _records_by_name(exports)
     methods = method_keys(inventory)
     # The declarations the judges read: each the plan lists, else those it offered a check at.

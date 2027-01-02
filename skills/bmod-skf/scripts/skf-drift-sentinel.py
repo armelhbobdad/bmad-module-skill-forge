@@ -232,8 +232,8 @@ becoming `'./constants.ts'` is no change.
     pattern that matches files in scope in that package's folder does so on the
     first side alone (in Go and in a language with no entry point, where only files
     in scope are read, a file whose include pattern matches on the first side alone);
-  - a `default` that one side leaves out only because the brief does not cover it there
-    (the extractor's `default_left_out`).
+  - a `default` that one side leaves out only because the brief does not cover it there,
+    or because another entry point gives a whole module (the extractor's `default_left_out`).
 
 `not_followed` names each entry point and the module in it that a side could not
 follow (an `export *` or a namespace of another package, or null for a subpath
@@ -598,7 +598,7 @@ def _unmatched(pinned: dict, upstream: dict) -> list[dict]:
 
 def _may_hold(extraction: dict, other: dict) -> Callable[[str, dict], bool]:
     """Whether a name that only `other` shows may be public in `extraction` too,
-    in what it did not read, or is a default the brief leaves out of it."""
+    in what it did not read, or is a default left out of it (`default_left_out`)."""
     glob_match = _sibling("skf-resolve-authoritative-files.py").glob_match
     places = {place for place, _ in _unfollowed(extraction).keys() - _unfollowed(other).keys()}
     half_read = {place[1] for place in places if place[0] == "subpath"}  # packages with a subpath, or a pattern, of no file

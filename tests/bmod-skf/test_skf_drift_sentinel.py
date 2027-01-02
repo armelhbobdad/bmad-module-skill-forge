@@ -855,6 +855,20 @@ def test_a_default_that_only_left_the_brief_is_not_gone(tmp_path, flags, moved_t
     assert (_names(back, "added"), _names(back, "unread")) == (["two"] if moved_to else ["default", "two"], unread)
 
 
+@needs_ast_grep
+@pytest.mark.parametrize("index", ["function make(a) {}\nexport { make as default };\n", "export { default } from './src/core.js';\n"],
+                         ids=["its-own", "passed-on"])
+def test_a_default_beside_an_added_whole_module_is_not_gone(tmp_path, index):
+    """An added entry point whose default is a whole module leaves the library with no one default, as in TypeScript:
+    `default` is not compared, though index.js lists it as before."""
+    old = {"package.json": '{"name": "lib", "exports": {".": "./index.js"}}', "index.js": index, "src/core.js": _MAKES}
+    new = {**old, "package.json": '{"name": "lib", "exports": {".": "./index.js", "./all": "./all.js"}}',
+           "all.js": "import * as all from './index.js';\nexport { all as default };\n"}
+    for name, before, after in (("there", old, new), ("back", new, old)):
+        out = _compare(tmp_path / name, before, after, skill="Call `default(a)`.\n")
+        assert (_names(out, "removed"), _names(out, "added"), _names(out, "unread")) == ([], [], ["default"])
+
+
 def _plain_extraction(**changes) -> dict:
     """The least of an extraction that compare() gives counts for."""
     return {

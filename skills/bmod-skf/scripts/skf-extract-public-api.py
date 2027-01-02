@@ -666,7 +666,8 @@ None is added when an entry point gives a whole module (`import * as all`, then 
 default }`), which is many names, nor for a component library (by recipe
 set or scope type). With --files-from, --default-brief is that brief, and
 with none, or one that cannot be read (a warning), every file is covered.
-When the brief alone leaves one out, `entry_points.default_left_out` says so.
+When an entry point lists one and it is left out for the brief or for a whole
+module, `entry_points.default_left_out` says so.
 It gives way to CommonJS names: a run that finds nothing else adds it only
 when the CommonJS modules give no name, and with --commonjs when that
 found none. Where no entry point gives another name it is the only public
@@ -861,7 +862,7 @@ Output JSON (stdout, or -o):
                                     | {"entry", "name", "from", "file",
                                        "via"}, ...],  # via: namespace or commonjs only
                      "commonjs": true | false,      # only with --commonjs: whether it read CommonJS modules
-                     "default_left_out": true},     # only when the brief leaves out a listed default
+                     "default_left_out": true},     # only when the brief, or a whole module, leaves out a listed default
     "entry_point_diff": {
         "public": [{"name", "language", "entry", "via", "from", "local",
                     "file", "line",
@@ -6760,9 +6761,9 @@ def _listed_default(root: Path, args: argparse.Namespace, facts: dict, forms: di
     """A surface that holds one name, the `default` an entry point names in its own export list, for a run whose
     surface has no `default`: the first whose two files, the one that lists it and the one that defines it, the brief
     covers, the second in tier A when one is given; `others` holds the other entry points' the brief covers. None when
-    one is a whole module, when there is none (`facts["default_left_out"]` then says
-    that the brief alone left one out), or when the run found nothing at all (`nothing_found`) and the CommonJS modules
-    give names, which a run with --commonjs then reads. A file list can hold no export where the brief's files do, so
+    one is a whole module or when there is none (`facts["default_left_out"]` then says that an entry point lists one all
+    the same), or when the run found nothing at all (`nothing_found`) and the CommonJS modules give names, which a run
+    with --commonjs then reads. A file list can hold no export where the brief's files do, so
     there the brief's files say whether nothing was found."""
     listing = scan(sorted({e["file"] for e in facts["js_entries"]}))
     entries = [e for e in facts["js_entries"] if any(m["rule"] == LISTED_RULE for m in listing[e["file"]])]
@@ -6772,10 +6773,11 @@ def _listed_default(root: Path, args: argparse.Namespace, facts: dict, forms: di
     surface, read, warnings = _Defaults(set(facts["in_scope"])), [dict(e) for e in entries], []
     _js_surface(root, read, facts["tree_set"], {**forms, (LISTED_RULE, "javascript"): _LISTED_FORM},
                 barrel_ids | {LISTED_RULE}, scan, surface, warnings)
+    given = [info for info in surface.given if info["via"] != "namespace" and info["file"] is not None]
     # a whole module (`import * as all`, then `export { all as default }`) is no one name
     if any(info["via"] == "namespace" for info in surface.given):
+        facts["default_left_out"] = bool(given)
         return None
-    given = [info for info in surface.given if info["file"] is not None]
     held = [info for info in given if info["entry"] in covered and info["file"] in covered]
     counting = [info for info in held if info["file"] in counted]
     if not counting:

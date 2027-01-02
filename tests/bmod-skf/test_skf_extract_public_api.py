@@ -6092,8 +6092,11 @@ class TestADefaultInAnExportList:
         ("a-default-elsewhere", ("--exclude", "src/core.js"), False),
         ("core-with-helpers", ("--scope-type", "component-library"), False),
         ("commonjs-names", (), False),
+        ("a-whole-module", (), False),
+        ("a-whole-module-then-one-name", (), True),
+        ("one-name-then-a-whole-module", (), True),
     ], ids=lambda v: " ".join(v) if isinstance(v, tuple) else v)
-    def test_a_run_says_when_the_brief_alone_leaves_it_out(self, tmp_path, capsys, tree, flags, left_out) -> None:
+    def test_a_run_says_when_it_leaves_out_one_an_entry_point_lists(self, tmp_path, capsys, tree, flags, left_out) -> None:
         points = _full(capsys, _tree(tmp_path, _TREES[tree]), *flags)[1]["entry_points"]
         assert points.get("default_left_out", False) is left_out and ("default_left_out" in points) is left_out
 
