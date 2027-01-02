@@ -6407,10 +6407,10 @@ class TestANameAPythonFileHasAsBefore:
     ], ids=["of-its-own-package", "by-the-package's-name", "a-plain-import", "a-plain-import-elsewhere", "two-at-once"])
     def test_an_import_of_a_module_that_went_is_no_proof_of_itself(self, tmp_path: Path, file: str, text: str) -> None:
         text = f"try:\n    {text}\nexcept ImportError:\n    Name = None\n"
-        for now, kept in ((None, False), ("x = 2\n", True)):
-            out = self._run(tmp_path / str(kept), {file: text, "src/Name.py": "x = 1\n"},
+        for i, (was, now) in enumerate([("x = 1\n", None), ("x = 1\n", "x = 2\n"), ("from os import *\n", "x = 2\n")]):
+            out = self._run(tmp_path / str(i), {file: text, "src/Name.py": was},
                             {file: "# new\n" + text, "src/Name.py": now}, cited=(file,))
-            assert (file in out) == kept
+            assert (file in out) == (now is not None)
 
     def test_one_module_named_in_two_ways_is_the_same(self, tmp_path: Path) -> None:
         before, now = {"src/sub/api.py": "from ..core import Name\n"}, {"src/sub/api.py": "from src.core import Name\n"}
