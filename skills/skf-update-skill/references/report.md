@@ -201,7 +201,7 @@ In `{headless_mode}`, print the line as §5b says, with `status: "dry-run"` and 
 | Added (new exports) | {count} |
 | Removed (deleted exports) | {count} |
 | Moved (file relocated) | {count} |
-| Renamed (identifier changed) | {count} |
+| Renamed (identifier, or module path dropped) | {count} |
 
 {when `{run_dir}/warnings.jsonl` holds a line: **Warnings:** {each one, as §1 lists them}}
 
