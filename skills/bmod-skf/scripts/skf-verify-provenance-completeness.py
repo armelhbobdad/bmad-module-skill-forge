@@ -3938,9 +3938,9 @@ def baseline_gaps(
     read by eye: one whose file is neither Python nor TS/JS, one whose file
     the lookup will not read (outside the source root, a test file or a
     minified bundle, a symlink on its path), a dotted `module` or `package`
-    entry (`api.v1`), and a dotted name `_dotted_line` neither finds nor
-    proves gone. The entries are read file by file over one cache, so each
-    file is read and parsed once."""
+    entry its file's path does not end in (`module_entry`), and a dotted
+    name `_dotted_line` neither finds nor proves gone. The entries are read
+    file by file over one cache, so each file is read and parsed once."""
     checkable = PYTHON_EXTENSIONS | TSJS_EXTENSIONS
     renamed = extract_reexport_map(provenance)
     seen = set(listed)

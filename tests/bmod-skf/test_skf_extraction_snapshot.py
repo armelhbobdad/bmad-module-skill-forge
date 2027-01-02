@@ -433,16 +433,16 @@ def test_a_gap_needs_a_read_file_that_declares_the_name(tmp_path):
 
 
 def test_an_entry_the_lookup_will_not_read_is_named_in_the_warning(tmp_path):
-    """A test-named file the declaration lookup skips and a dotted module name have no declaring line it can
+    """A test-named file the declaration lookup skips and a module under another path have no declaring line it can
     give: each is named in the unchecked warning, never dropped in silence (#687 review)."""
     root = _tree(tmp_path / "src", {"pkg/test_util.py": "_helper = 1\n", "pkg/api/v1/__init__.py": ""})
     provenance = {"entries": [_entry("_helper", "pkg/test_util.py", "variable"),
-                              _entry("api.v1", "pkg/api/v1/__init__.py", "module")]}
+                              _entry("core.v1", "pkg/api/v1/__init__.py", "module")]}
     snap = mod.build(root, "Forge", "t", provenance, {"status": "ok", "exports": []}, [], [])
     assert snap["extraction_gaps"] == []
     (warning,) = [w for w in snap["warnings"] if "no rule can check" in w]
     assert warning.startswith("2 map entries the snapshot lacks that no rule can check")
-    assert warning.endswith("may report them removed: _helper (pkg/test_util.py), api.v1 (pkg/api/v1/__init__.py)")
+    assert warning.endswith("may report them removed: _helper (pkg/test_util.py), core.v1 (pkg/api/v1/__init__.py)")
 
 
 @pytest.mark.parametrize("still", [True, False], ids=["still-declared", "gone"])
@@ -841,14 +841,14 @@ def test_a_body_with_no_brace_is_compared_to_its_end(tmp_path, text, was, now):
 @pytest.mark.parametrize("after", ["export const after = 1;\n", ""], ids=["then-a-statement", "at-the-end"])
 def test_the_comments_after_a_body_with_no_brace_are_no_part_of_it(tmp_path, comment, after):
     """71 of the 721 such functions storybook 11.0.7 exports are followed by a comment that ends in a period or a
-    dash, which read as a statement that goes on, so each kept its false row."""
+    dash, which read as a statement that goes on, so each kept its false row. Nor is a comment inside one."""
     text = "export const Card = (a: string) =>\n  // a note\n  a.trim();\n"
     listed = ([{"name": "Card", "file": "src/Card.tsx"}], [])
     assert _same(tmp_path / "same", f"{text}\n{comment}\n{after}", f"{text}\n{comment}\n{after}") == listed
     assert _same(tmp_path / "edited", f"{text}\n{comment}\n{after}", f"{text}\n// Another one.\n{after}") == listed
-    for was, now in (("trim()", "trimEnd()"), ("a note", "a word")):
+    for was, now, rows in (("trim()", "trimEnd()", ([], ["component"])), ("a note", "a word", listed)):
         assert _same(tmp_path / now[:6], f"{text}\n{comment}\n{after}",
-                     f"{text.replace(was, now)}\n{comment}\n{after}") == ([], ["component"])
+                     f"{text.replace(was, now)}\n{comment}\n{after}") == rows
 
 
 @pytest.mark.parametrize("last, now", [
@@ -2648,7 +2648,7 @@ CAUSES = {
     "a constant left to a reader": ({"a.py": "LIMIT = 5\n"}, ("LIMIT", "constant", "a.py", 1), [("removed", None)]),
     "a name of a compiled module": ({"pkg/__init__.py": "from .core import Pool\n"},
                                     ("Pool", "class", "pkg/__init__.py", 1), [("removed", None)]),
-    "a package": ({"pkg/kafka/__init__.py": PY}, ("pkg.kafka", "package", "pkg/kafka/__init__.py", 1),
+    "a package": ({"pkg/kafka/__init__.py": PY}, ("lib.kafka", "package", "pkg/kafka/__init__.py", 1),
                   [("removed", None)]),
     "a name with its module path": ({"ops/text.py": "class Splitter:\n    pass\n"},
                                     ("ops.text.Splitter", "class", "ops/text.py", 1), [("removed", None)]),
