@@ -511,13 +511,17 @@ Subcommands:
     merge writes the claimed exports' citations at their new lines before
     the move runs and a chain (`LIMIT` 6 to 7, `DEFAULT` 7 to 8) must still
     move each citation once. `--earlier-dir`, the package as it was before
-    merge, settles most citations of a line that only `--moves` claims: one
-    on a line merge did not write, which names in backticks an export that
-    moves from there, is that export's and moves. Without it, or for a file
-    it does not hold, they all stay. A citation inside a [MANUAL] block stays
-    (`inside-manual-block`). It writes markdown only, through the atomic
-    helper as above: `--provenance` is read, never written (the map the
-    update started from, which update-skill's `apply` rewrites).
+    merge, settles a citation of a line that only `--moves` claims when
+    merge did not write its text line and that line names in backticks an
+    export that moves from there, and none that `--moves` places there: it
+    moves. Without it, or for a file it does not hold, they all stay. It is
+    for an update, whose source changed: in a gap-driven repair an unchanged
+    text line may be right as it is. A citation inside a [MANUAL] block
+    stays (`inside-manual-block`). It writes markdown only, through the
+    atomic helper as above: `--provenance` is read, never written (the map
+    the update started from, which update-skill's `apply` rewrites).
+    `applied[].export_names` are the exports that move; a `left_as_warn[]`
+    item's, and its warning's, also those that claim the line.
 
     Emit JSON: the keys above, `applied[]` and `left_as_warn[]` holding
     `citation-line` items only, with one more key:
@@ -974,7 +978,7 @@ CLI examples:
   uv run skf-verify-provenance-completeness.py fix \\
       --moves {run_dir}/change-manifest.json \\
       --provenance {provenance_map_path} --skill-dir {staged_package} \\
-      -o {run_dir}/citation-moves.json
+      --earlier-dir {skill_package} -o {run_dir}/citation-moves.json
   uv run skf-verify-provenance-completeness.py definition-lines \\
       --source-root {source_root} --file src/api.py --name search --line 26
   uv run skf-verify-provenance-completeness.py classify-stale \\
@@ -1017,15 +1021,15 @@ Exit codes:
      --skill-dir without a SKILL.md, malformed JSON or YAML, a verify
      result without stale[] and citations[], a --moves file that is
      neither a change manifest nor gap-records' output, --verify and
-     --moves together or neither, relabel with neither --violations nor
-     --node-kinds, a --violations file with no coherence.violations[], a
-     --node-kinds file with no node_kinds[], --names without a list of
-     names, --inventory without an `exports` list, a --brief that is not
-     a YAML mapping, no recipe in --recipes, no PyYAML for kind-at,
-     relabel or --brief, an atomic write that failed, an -o
-     file that cannot be written, or any unexpected failure, such as an
-     unreadable file; once fix has started writing, stderr names the files
-     already written); one line on stderr and no JSON
+     --moves together or neither, --earlier-dir with --verify, relabel
+     with neither --violations nor --node-kinds, a --violations file with
+     no coherence.violations[], a --node-kinds file with no node_kinds[],
+     --names without a list of names, --inventory without an `exports`
+     list, a --brief that is not a YAML mapping, no recipe in --recipes, no
+     PyYAML for kind-at, relabel or --brief, an atomic write that failed,
+     an -o file that cannot be written, or any unexpected failure, such as
+     an unreadable file; once fix has started writing, stderr names the
+     files already written); one line on stderr and no JSON
 """
 
 from __future__ import annotations
@@ -1052,7 +1056,7 @@ import tokenize
 import warnings
 from collections import Counter
 from pathlib import Path
-from typing import Callable, NamedTuple
+from typing import Callable, Iterable, NamedTuple
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
 sys.dont_write_bytecode = True
@@ -6706,7 +6710,12 @@ def _earlier_lines(doc: "_SkillFile", earlier: Path | None) -> dict[int, set[str
     that the same file of the `earlier` package holds letter for letter. Left
     out is a line merge may have written all the same: one that `doc` holds
     more often, or that differs from another line of the earlier file only in
-    the lines its citations name. A part of a path (`find.py`) is no name."""
+    the lines its citations name. A part of a path (`find.py`) is no name.
+
+    Two things are still assumed of a line that names a moved export and no
+    export the run put on its old line: that the earlier package cited the
+    earlier source there, and that merge did not drop it and write the same
+    words for another export. Nothing in the text can show either."""
     try:
         old = _SkillFile(earlier, doc.rel).text if earlier else ""
     except OSError:
@@ -6740,12 +6749,18 @@ def _plan_line_moves(
     citation as it stands, before any move: so a citation moves at most
     once. It stays (`shared-line`) when another export claims its line or
     the moves there go to two targets, and inside a [MANUAL] block
-    (`inside-manual-block`). `placed` gives the names that move from each
-    line this run put another export on, each by its last part: a citation
-    there moves only from one of the `_earlier_lines` that holds one of them.
-    Any other text proves nothing: merge can write a label (`**Source:**`,
-    `Where to find it:`) or a list mark before its own citation too. Returns
-    (the moves, each (file, citation, names), and the citations left)."""
+    (`inside-manual-block`). `placed` gives the exports this run put on a
+    line others move from: a citation there moves only from one of the
+    `_earlier_lines` that holds the name of a moved one and of none of them,
+    each by its last part. Any other text proves nothing: merge can write a
+    label (`**Source:**`, `Where to find it:`) or a list mark before its own
+    citation too, and a line that names both can be either's. Returns (the
+    moves, each (file, citation, names), and the citations left, whose names
+    include the exports put there)."""
+
+    def last_parts(names: Iterable[str]) -> set[str]:
+        return {name.rsplit(".", 1)[-1] for name in names}
+
     line_fixes: list[tuple[_SkillFile, dict, list[str]]] = []
     left: list[dict] = []
     for rel in rels:
@@ -6757,8 +6772,10 @@ def _plan_line_moves(
             if move is None:
                 continue
             targets, names, claimed = move
-            if placed and key in placed:
-                claimed = claimed or not placed[key] & kept.get(cit["line"], set())
+            new_there = (placed or {}).get(key)
+            if new_there is not None:
+                here = kept.get(cit["line"], set())
+                claimed = claimed or not here & last_parts(names) or bool(here & last_parts(new_there))
             if claimed or len(targets) > 1:
                 why = "shared-line"  # it may cite the other export
             elif doc.in_manual(cit["start"]):
@@ -6775,7 +6792,7 @@ def _plan_line_moves(
                 "file": rel,
                 "line": cit["line"],
                 "citation": cit["text"],
-                "export_names": names,
+                "export_names": sorted({*names, *new_there}) if new_there else names,
                 "why": why,
             })
     return line_fixes, left
@@ -7080,8 +7097,8 @@ def plan_moves(moves_doc: dict, prov: dict, skill_dir: Path, earlier: Path | Non
             if n not in movers
         }
         if key in claimed:
-            placed[key] = {name.rsplit(".", 1)[-1] for name in movers}
-        names = sorted(n for n in movers | others | claimed.get(key, set()) if isinstance(n, str) and n)
+            placed[key] = {name for name in claimed[key] if name}
+        names = sorted(n for n in movers | others if isinstance(n, str) and n)
         targets = {(m["to"][0], m["to"][1]) for m in here}
         if len({(normalize_path(p), n) for p, n in targets}) == 1:
             targets = {min(targets)}  # one target, however the input spells its path

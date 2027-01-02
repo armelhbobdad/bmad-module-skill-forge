@@ -3852,10 +3852,9 @@ def test_merge_moves_citations_by_script(tmp_path, capsys):
     staged, in_place = _move_calls()
     assert '--provenance "{provenance_map_path}"' in staged and '--provenance "{provenance_map_path}"' in in_place
     assert '--manual-inventory "{manual_inventory}"' in in_place and "--manual-inventory" not in staged
-    # each run gets the package as it was before merge: the version it updates, or the snapshot `begin` made of it
-    assert '--earlier-dir "{skill_package}"' in staged and '--earlier-dir "{run_dir}/snapshot/package"' in in_place
-    state = _module(SRC / "bmod-skf" / "scripts" / "skf-update-run-state.py", "skf_update_run_state_moves_prose")
-    assert state.SNAPSHOT == "snapshot" and 'snap / "package"' in Path(state.__file__).read_text(encoding="utf-8")
+    # an update gets the package as it was before merge, the version it updates; a repair, whose source is the same, none
+    assert '--earlier-dir "{skill_package}"' in staged and "--earlier-dir" not in in_place
+    assert "Run it once: after a stop, write the merged files again before you repeat it" in _read(MERGE_WRITE)
 
     verifier = _module(VERIFIER, "skf_verify_provenance_moves_prose")
     package = tmp_path / "skills" / "app" / "1.0.1.skf-tmp" / "app"
@@ -3914,6 +3913,89 @@ def test_merge_moves_citations_by_script(tmp_path, capsys):
     out = json.loads((run_dir / "citation-moves.json").read_bytes())
     assert out["manual_verify"]["ok"] is True
     assert (package / "SKILL.md").read_bytes() == b"# app\n\n[AST:src/config.py:L9] [AST:src/config.py:L7]\n"
+
+
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+@pytest.mark.parametrize("snapshot", [False, True], ids=["as-the-step-calls-it", "with-the-snapshot-too"])
+def test_a_repair_moves_no_citation_that_was_right(tmp_path, snapshot):
+    """The map lacks `load` and holds `other` at its line 9, so Test Skill reports both, each with an ordinary gap. The
+    row of `load` was right before the repair, so merge leaves it as it is, and it names `other` too: it stays, with a
+    warning. Each script of the repair runs as its step calls it; only the gaps file and the merge are made by hand."""
+    def run(script, *args, codes=(0, 1)):
+        proc = subprocess.run([sys.executable, str(SRC / "bmod-skf" / "scripts" / script), *map(str, args)],
+                              capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL)
+        assert proc.returncode in codes, (script, args[0], proc.returncode, proc.stdout[-800:], proc.stderr[-800:])
+        return json.loads(proc.stdout) if proc.stdout.strip() else None
+
+    def write(path, text):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes((text if isinstance(text, str) else json.dumps(text)).encode("utf-8"))
+        return path
+
+    package, run_dir = tmp_path / "skills" / "lib" / "1.0.0" / "lib", tmp_path / "run"
+    forge = tmp_path / "forge" / "lib" / "1.0.0"
+    write(tmp_path / "src" / "io.py", '"""io"""\nimport os\n\n\nA = 1\nB = 2\n\n\ndef load(path: str) -> str:\n'
+          "    return other(path)\n\n\ndef other(text: str) -> str:\n    return text\n")
+    text = ("# lib\n\n- `load(path)` reads a file and pads it through `other`. [SRC:src/io.py:L9]\n"
+            "- `other(text)` pads. [SRC:src/io.py:L9]\n")
+    write(package / "SKILL.md", text)
+    metadata = write(package / "metadata.json", {"name": "lib", "version": "1.0.0", "skill_type": "single",
+                                                 "exports": ["load", "other"]})
+    held = write(forge / "provenance-map.json", {
+        "provenance_version": "2.0", "signature_format": 2, "skill_name": "lib", "skill_type": "single", "entries": [
+            {"export_name": "other", "export_type": "function", "params": ["text: str"], "return_type": "str",
+             "source_file": "src/io.py", "source_line": 9, "confidence": "T1-low", "extraction_method": "source-read",
+             "ast_node_type": None}]})
+    checked = ("--metadata", metadata, "--source-root", tmp_path, "--skill-dir", package)
+    found = run(VERIFIER.name, "verify", *checked, "--provenance", held)
+    assert found["missing"] == ["load"] and [(s["export_name"], s["definition_lines"]) for s in found["stale"]] == [
+        ("other", [13])]
+
+    def gap(number, category, severity, name):
+        match = run(PARSE_GAPS.name, "match", "--provenance-map", held, "--name", name, "--citation", "src/io.py:9",
+                    codes=(0, 1, 2))
+        return {"id": f"GAP-00{number}", "title": name, "severity": severity, "category": category, "category_group": None,
+                "source": "src/io.py:9", "source_citation": {"file": "src/io.py", "line": 9}, "export": name,
+                "issue": name, "remediation": "Fix src/io.py", "remediation_paths": ["src/io.py"],
+                "resolved_paths": ["src/io.py"], "rejected_paths": [], "map_match": match.get("map_match", match)}
+
+    gaps = write(run_dir / "gaps.json", {
+        "status": "ok", "read_from": "ledger", "report_path": None, "ledger_path": None, "source_root": str(tmp_path),
+        "gap_count": 2, "counts": {}, "resolved_files": ["src/io.py"], "warnings": [],
+        "gaps": [gap(1, "provenance-completeness", "High", "load"), gap(2, "provenance-line", "Low", "other")]})
+    manifest = run_dir / "change-manifest.json"
+    run(PARSE_GAPS.name, "translate", "--gaps", gaps, "--provenance-map", held, "-o", manifest, codes=(0, 1, 2))
+    judged = write(run_dir / "judgments.json", {"GAP-001": {"reachability": "public", "docstring": None}})
+    run(EXTRACT_PUBLIC_API.name, "--mode", "full", "--source-root", tmp_path, "--language=python", "--head-cap", "0",
+        "-o", run_dir / "extraction.json")
+    run(BUILD_MANIFEST.name, "records", "--extraction", run_dir / "extraction.json", "-o", run_dir / "read.json")
+    records = run_dir / "reextract-records.json"
+    run(BUILD_MANIFEST.name, "gap-records", "--manifest", manifest, "--provenance-map", held, "--source-root", tmp_path,
+        "--drift-status", "ok", "--judgments", judged, "--remediation-records", run_dir / "read.json", "-o", records)
+    assert [(r["export_name"], r["verification"], r["in_map"], r["provenance_citation"], r["new_location"])
+            for r in json.loads(records.read_bytes())["verification"]] == [
+        ("load", "verified", False, "src/io.py:9", None), ("other", "moved", True, "src/io.py:9", "src/io.py:13")]
+    run(RUN_STATE.name, "begin", "--run-dir", run_dir, "--mode", "in-place", "--package", package, "--forge-version", forge)
+    inventory = write(run_dir / "inventory.json", run(HASH_CONTENT.name, "manual-inventory", package / "SKILL.md"))
+
+    call = _argv(_move_calls()[1], "verifyProvenanceCompletenessHelper", {
+        "run_dir": str(run_dir), "provenance_map_path": str(held), "skill_package": str(package),
+        "manual_inventory": str(inventory)})
+    run(VERIFIER.name, *call, *(("--earlier-dir", run_dir / "snapshot" / "package") if snapshot else ()), codes=(1,))
+    moved = json.loads((run_dir / "citation-moves.json").read_bytes())
+    lines = (package / "SKILL.md").read_bytes().decode("utf-8").splitlines()
+    assert lines[2] == text.splitlines()[2]
+    assert "provenance: citation [SRC:src/io.py:L9] at SKILL.md:3 not moved (shared-line): load, other" in moved["warnings"]
+    # with the snapshot the row of `other`, which names it alone, would move: the step gives none, so both wait for a look
+    assert lines[3].endswith("[SRC:src/io.py:L13]" if snapshot else "[SRC:src/io.py:L9]")
+    assert len(moved["warnings"]) == (1 if snapshot else 2)
+    run(BUILD_MANIFEST.name, "apply", "--update-type", "gap-driven", "--provenance-map", held, "--reextract-records", records,
+        "--skill-name", "lib", "--generation-date", "2027-01-02T00:00:00Z", "--confidence-tier", "Forge",
+        "--manual-sections-preserved", "0", "--source-root", tmp_path, "--metadata-in", metadata, "--lists-out",
+        run_dir / "lists.json", "-o", run_dir / "map.json")
+    assert sorted((e["export_name"], e["source_line"]) for e in json.loads((run_dir / "map.json").read_bytes())["entries"]) == [
+        ("load", 9), ("other", 13)]
+    assert run(VERIFIER.name, "verify", *checked, "--provenance", run_dir / "map.json")["missing"] == []
 
 
 def test_an_export_the_source_renamed_is_written_anew_under_its_new_name():

@@ -73,9 +73,12 @@ def test_the_neighbours_citations_move_and_merges_own_stays(tmp_path: Path, chan
     texts, out, code = _fix(tmp_path, before, merged, changes=(change, OTHER))
     assert texts == {"SKILL.md": f"| `other` | pads | {_cite(13)} |\n| `load` | reads | {_cite(9)} |\n",
                      "references/api.md": f"`other` pads. {_cite(13, 'SRC')}\n"}
+    assert [(a["file"], a["line"], a["export_names"]) for a in out["applied"]] == [
+        ("SKILL.md", 1, ["other"]), ("references/api.md", 1, ["other"])]  # `load` did not move
     # the warning names the one that stays, and no other
     assert code == 1 and len(out["warnings"]) == 1 and f"{_cite(9)} at SKILL.md:2 not moved (shared-line)" in (
         out["warnings"][0])
+    assert out["warnings"][0].endswith(f": {change['name']}, other")
 
 
 def test_no_citation_left_gives_no_warning(tmp_path: Path) -> None:
@@ -112,11 +115,37 @@ def test_a_line_that_names_no_moved_export_proves_nothing(tmp_path: Path, line: 
     assert after == text and moved == [] and why == ["shared-line"]
 
 
-@pytest.mark.parametrize("line", ["`other` {}", "| `other` | {} |", "### `other(text: str)` {}", "`x = io.other()` {}", "{} gives `<other />`", "`load` calls `other` {}"])
-def test_a_line_that_names_it_is_its_own(tmp_path: Path, line: str) -> None:
-    """An identifier in code marks is no label: merge writes no such line for another export."""
+@pytest.mark.parametrize("line", ["`other` {}", "| `other` | {} |", "### `other(text: str)` {}", "`x = io.other()` {}",
+                                  "{} gives `<other />`", "`other` can load {}", "`other` reads `src/load.py` {}"])
+def test_a_line_that_names_it_alone_is_its_own(tmp_path: Path, line: str) -> None:
+    """It is taken for an old one of `other`. That is an assumption: the earlier skill may have cited another export's
+    place there already, or merge may have dropped the line and written the same words for another export."""
     after, moved, why = _one(tmp_path, line.format(_cite(9)) + "\n", line.format(_cite(9)) + "\n")
     assert after == line.format(_cite(13)) + "\n" and moved == [1] and why == []
+
+
+@pytest.mark.parametrize("line", ["`load` calls `other` {}", "| `load(path)` | pads it through `other` | {} |",
+                                  "`other` pads what `io.load()` gives {}", "`load(other)` {}"])
+@pytest.mark.parametrize("change", [LOAD, {**LOAD, "change_type": "NEW_EXPORT", "old_line": None},
+                                    {**LOAD, "change_type": "RENAMED_EXPORT", "old_name": "read", "modified": True}],
+                         ids=["modified", "new", "renamed"])
+def test_a_line_that_names_both_can_be_either_s(tmp_path: Path, line: str, change: dict) -> None:
+    """The earlier skill already cited `load` at line 9, where it stands now, so merge writes the same row again. Moved,
+    the right citation of `load` would point at `other`, and nothing would say so."""
+    text = f"{line.format(_cite(9))}\n`other` pads. {_cite(9)}\n"
+    texts, out, code = _fix(tmp_path, {"SKILL.md": text}, {"SKILL.md": text}, changes=(change, OTHER))
+    assert texts["SKILL.md"] == f"{line.format(_cite(9))}\n`other` pads. {_cite(13)}\n"
+    assert code == 1 and out["warnings"] == [
+        f"provenance: citation {_cite(9)} at SKILL.md:1 not moved (shared-line): load, other"]
+
+
+@pytest.mark.parametrize("new, moved", [("open", "Box.open"), ("Box.open", "open"), ("Crate.open", "Box.open")])
+def test_two_exports_with_one_last_part_are_not_told_apart(tmp_path: Path, new: str, moved: str) -> None:
+    """The new one's row can read as the other's did, when merge dropped or reworded that one."""
+    text = f"- `open(path)` opens a file. {_cite(9)}\n"
+    after, lines, why = _one(tmp_path, text, text, entries=[(moved, 9)], changes=(
+        {**LOAD, "name": new, "change_type": "NEW_EXPORT", "old_line": None}, {**OTHER, "name": moved}))
+    assert after == text and lines == [] and why == ["shared-line"]
 
 
 @pytest.mark.parametrize("name", ["AST", "io", "L9"])
@@ -204,18 +233,6 @@ def test_a_dry_run_says_what_the_write_does(tmp_path: Path) -> None:
     apart = {"dry_run", "files_written"}
     assert {k: v for k, v in planned.items() if k not in apart} == {k: v for k, v in done.items() if k not in apart}
     assert code == done_code == 1 and len(done["applied"]) == 1 and done["files_written"] == done["files_changed"]
-
-
-def test_a_gap_driven_run_takes_the_snapshot(tmp_path: Path) -> None:
-    def record(name: str, category: str, old: int, new: int) -> dict:
-        return {"gap_id": name, "export_name": name, "gap_category": category, "verification": "moved",
-                "in_map": True, "provenance_citation": f"{SRC}:{old}", "new_location": f"{SRC}:{new}"}
-
-    moves = {"mode": "gap-driven", "files": [], "verification": [
-        record("load", "MODIFIED_EXPORT", 4, 9), record("other", "MOVED_EXPORT", 9, 13)]}
-    before = f"`other` pads. {_cite(9)}\n"
-    after, moved, why = _one(tmp_path, before, before + f"`load` reads. {_cite(9)}\n", moves=moves)
-    assert after == f"`other` pads. {_cite(13)}\n`load` reads. {_cite(9)}\n" and moved == [1] and why == ["shared-line"]
 
 
 def test_the_option_goes_with_moves_only(tmp_path: Path) -> None:
