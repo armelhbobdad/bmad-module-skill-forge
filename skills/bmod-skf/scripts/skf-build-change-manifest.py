@@ -1105,15 +1105,19 @@ Baseline gaps (update-skill detect-changes Category B, step 1):
   `if`, a `try` or a `with`, when it is proven to have it as it had it at
   the map's source_commit: the same statements in the same blocks bind
   it; `__all__` is the same too, or a list that can be read and holds
-  it; and a module of the library it is imported from still binds it, if
-  it did. Whether the package still passes it on is not asked, as it is
-  not of a declared name. Its `passed_on` is the line of the
+  it; and each module of the library it is imported from still binds it,
+  if it did. What those statements read, such as a flag or a table, is not
+  compared, and whether the package still passes the name on is not asked,
+  as it is not of a declared name. Its `passed_on` is the line of the
   first import of it and that import's module, or the line of the first
   statement and null. Without that proof, or without git's text at that
-  commit, it is not listed, and neither is a name this run found in
-  another file that the map does not have there: it moved. A file that
-  Category A's moved_files names took no name, and when --extraction holds
-  no export, a modified or added Python file counts by what it declares.
+  commit, it is not listed, and neither is a name that moved: one this run
+  found in another Python file, where the map does not have it, when that
+  file did not have it at that commit, or when it is a modified file and the
+  two are the only ones of the name, which the diff calls one move. A file
+  that Category A's moved_files names took no name, and when --extraction
+  holds no export, a modified or added Python file counts by what it
+  declares.
   A module-level name the map writes with a prefix (`ops.text.Splitter`)
   that --extraction holds under its plain name is in neither list.
 
@@ -1132,6 +1136,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import ast
 import contextlib
 import difflib
 import errno
@@ -1145,6 +1150,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections import Counter
 from pathlib import Path, PurePosixPath
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
@@ -5047,8 +5053,8 @@ def _git_lines(source_root: Path, commit: object, path: str) -> list[str] | None
 
 
 class _PythonTexts:
-    """What the Python files below `source_root` bind, now and at the map's `commit`, each read once. `moved` is
-    {old path: new path} of the files that only changed their path."""
+    """What the Python files below `source_root` bind, now and at the map's `commit`. Only names are kept of a file, not
+    its statements. `moved` is {old path: new path} of the files that only changed their path."""
 
     ENDS = ("/__init__.py", ".py", "/__init__.pyi", ".pyi")
 
@@ -5059,43 +5065,63 @@ class _PythonTexts:
     def module(self, file: str) -> PurePosixPath:
         return PurePosixPath(next((file.removesuffix(end) for end in self.ENDS if file.endswith(end)), file))
 
+    def lines(self, file: str) -> list[str] | None:
+        return self.verifier.SourceCache().lines(self.root / file)
+
     def bound(self, file: str, before: bool = False) -> dict[str, list[tuple]]:
         """The verifier's `module_bindings` of a file, with the module of the library in place of an import's words
         (a path without its ending, today's for both texts)."""
-        if (file, before) not in self.seen:
-            lines = _git_lines(self.root, self.commit, file) if before else self.verifier.SourceCache().lines(self.root / file)
-            self.seen[file, before] = {} if lines is None else {"__name__": [], **{name: [
-                (line, source, (where, (self.home(file, what[0], before), what[1]) if source else what))
-                for line, source, (where, what) in hows] for name, hows in self.verifier.module_bindings(lines).items()}}
-        return self.seen[file, before]
+        lines = _git_lines(self.root, self.commit, file) if before else self.lines(file)
+        bound = {} if lines is None else {"__name__": [], **{name: [
+            (line, source, (where, self.home(file, *what, before) if source else what))
+            for line, source, (where, what) in hows] for name, hows in self.verifier.module_bindings(lines).items()}}
+        self.seen[file, before] = frozenset(bound)
+        return bound
 
-    def home(self, file: str, source: str, before: bool) -> PurePosixPath | str:
-        """The module of the library that `from source import` names in `file`, or `source` for another library's. A
-        plain `import` has no source, and names a module at the root."""
+    def names(self, file: str, before: bool) -> frozenset[str]:
+        return self.seen[file, before] if (file, before) in self.seen else frozenset(self.bound(file, before))
+
+    def has(self, file: str, name: str, before: bool) -> bool:
+        """Whether a file binds `name`, perhaps by a star import or a `__getattr__`."""
+        return not self.names(file, before).isdisjoint((name, "*", "__getattr__"))
+
+    def home(self, file: str, source: str, name: str, before: bool) -> tuple[PurePosixPath | str, str]:
+        """(the module an import in `file` names, the name it takes from it, none for a plain `import`). Another
+        library's module stays in words."""
+        if not source:  # a plain `import` with no folder of its name around it names a module at the root
+            source, name = name, ""
         folders, words = PurePosixPath(file).parents, source.lstrip(".").split(".")
         dots = len(source) - len(".".join(words))
         folder = folders[min(dots, len(folders)) - 1] if dots else next(
-            (folder.parent for folder in folders if folder.name == words[0]), None)
+            (folder.parent for folder in folders if folder.name == words[0]), None if name else folders[-1])
         if folder is None:
-            return source
+            return source, name
         home = folder.joinpath(*words)
-        return self.now.get(home, home) if before else home
+        return self.now.get(home, home) if before else home, name
 
-    def gives(self, module: PurePosixPath, name: str, before: bool) -> bool:
-        """Whether a module binds `name`, perhaps by a star import or a `__getattr__`, or is a package that holds it."""
-        return any({name, "*", "__getattr__"} & self.bound(f"{module}{end}", before).keys()
-                   or self.bound(f"{module / name}{end}", before) for end in self.ENDS)
+    def gives(self, module: PurePosixPath, name: str, asks: PurePosixPath, before: bool) -> int:
+        """How a module gives `name` to the module that `asks`: 2 when it binds it (a .py goes before a .pyi), 1 when it
+        is a package that holds a module of that name or, for no name, when it is there, else 0. What `asks` binds
+        itself is no proof."""
+        file = next((f"{module}{end}" for end in self.ENDS if self.names(f"{module}{end}", before)), None)
+        if name and file and module != asks and self.has(file, name, before):
+            return 2
+        return int(any(self.names(f"{module / name}{end}", before) for end in self.ENDS))
 
-    def same(self, file: str, name: str) -> bool:
-        return self.verifier.same_bindings(*(self.bound(file, before).get(name, []) for before in (True, False)))
+    def unchanged(self, file: str, names: list[str]) -> dict[str, tuple[int, str | None]]:
+        """{name: (line, module)} of the `names` that `file` is proven to have as it had them at the commit, by the first
+        import, else the first statement: the same statements in the same blocks bind it, its `__all__` has not dropped
+        it, and each module of the library it is imported from still gives it, if it did."""
+        before, now, asks = self.bound(file, True), self.bound(file), self.module(file)
 
-    def unchanged(self, file: str, name: str) -> bool:
-        """Whether `file` is proven to have `name` as it had it at the commit: the same statements in the same blocks
-        bind it, its `__all__` has not dropped it, and a module of the library it is imported from still gives it."""
-        return name in self.bound(file, True) and self.same(file, name) and (
-            self.same(file, "__all__") or name in self.verifier.listed_names(self.bound(file))) and all(
-            self.gives(*what, False) or not self.gives(*what, True)
-            for _line, source, (_where, what) in self.bound(file)[name] if source and not isinstance(what[0], str))
+        def same(name: str) -> bool:
+            return self.verifier.same_bindings(before.get(name, []), now.get(name, []))
+
+        listed = names if same("__all__") else self.verifier.listed_names(now)
+        return {name: min(((line, module) for line, module, _ in now[name]), key=lambda how: not how[1])
+                for name in names if before.get(name) and name in listed and same(name) and all(
+                    (gives := self.gives(*what, asks, False)) == 2 or gives >= self.gives(*what, asks, True)
+                    for _line, source, (_where, what) in now[name] if source and not isinstance(what[0], str))}
 
 
 def _passed_on(provenance: dict, files: set[str], known: set[tuple], source_root: Path, verifier,
@@ -5107,26 +5133,41 @@ def _passed_on(provenance: dict, files: set[str], known: set[tuple], source_root
         if isinstance(entry, dict) and _name_of(entry) and _file_of(entry) in files:
             entries.setdefault((_name_of(entry), _file_of(entry)), []).append(entry)
     public = _structural_diff().extract_reexport_map(provenance)
-    texts = _PythonTexts(source_root, provenance.get("source_commit"), verifier, moved)
-    elsewhere = set(known)
-    if not extraction["exports"]:  # Quick tier, or no runner: what step 2 finds declared in the files it reads whole
-        elsewhere |= {(name, file) for file in read if file.endswith((".py", ".pyi"))
-                      for name, how in texts.bound(file).items() if any(module is None for _, module, _ in how)}
-    found = {name for name, file in elsewhere  # read elsewhere, where the map has it not
-             if (name, file) not in entries and file not in moved.values()}
-    stars: dict[str, list[tuple]] = {}
-    before: dict[str, tuple] = {}
-    items = []
+    left, python = {}, {}
     for (name, file), held in entries.items():
         kinds = {str(e.get("export_type")).strip().lower() for e in held}
         if "." in name or name == "default" or kinds & verifier.NO_DEFINITION_EXPORT_TYPES \
                 or Path(file).suffix.lower() not in verifier.TSJS_EXTENSIONS | verifier.PYTHON_EXTENSIONS \
                 or (name, file) in known or (public.get(name), file) in known:
             continue
-        item = {"name": name, "file": file, "export_type": held[0].get("export_type")}
+        left[name, file] = held
         if Path(file).suffix.lower() in verifier.PYTHON_EXTENSIONS:
-            if name not in found and texts.unchanged(file, name):
-                line, module, _ = min(texts.bound(file)[name], key=lambda how: not how[1])
+            python.setdefault(file, []).append(name)
+    texts = _PythonTexts(source_root, provenance.get("source_commit"), verifier, moved)
+    kept = {(name, file): how for file, names in python.items() for name, how in texts.unchanged(file, names).items()}
+    names = {name for name, _ in kept}
+    elsewhere = {(name, file) for name, file in known if name in names and file.endswith((".py", ".pyi"))}
+    if names and not extraction["exports"]:  # Quick tier, or no runner: what step 2 finds in the files it reads whole
+        for file in (f for f in read if f.endswith((".py", ".pyi"))):
+            words = set(re.findall(r"\w+", "\n".join(texts.lines(file) or [])))
+            asked = {name for name in names & words if (name, file) not in entries}
+            bound = texts.bound(file) if asked else {}
+            elsewhere |= {(name, file) for name in asked if any(
+                where is None and isinstance(what, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+                or module is None and not texts.has(file, name, True) for _, module, (where, what) in bound.get(name, []))}
+    elsewhere = {(name, file) for name, file in elsewhere if (name, file) not in entries and file not in moved.values()}
+    gone = Counter(name for name, _ in entries.keys() - known)
+    new = Counter(name for name, file in elsewhere if file in files)
+    took = {name for name, file in elsewhere if not texts.has(file, name, True)}
+    took |= {name for name in names if gone[name] == new[name] == 1}  # the diff calls the two one move
+    stars: dict[str, list[tuple]] = {}
+    before: dict[str, tuple] = {}
+    items = []
+    for (name, file), held in left.items():
+        item = {"name": name, "file": file, "export_type": held[0].get("export_type")}
+        if file in python:
+            if (name, file) in kept and name not in took:
+                line, module = kept[name, file]
                 items.append({**item, "passed_on": {"line": line, "module": module}})
             continue
         if any(e.get("extraction_method") in ("ast-grep", "ast_bridge") for e in held):
@@ -5174,7 +5215,11 @@ def _cmd_baseline_gaps(args: argparse.Namespace) -> int:
         if not source_root.is_dir():
             raise ValueError(f"--source-root {args.source_root} is not a folder")
         files = _load_json_file(Path(args.files), "--files file")
-        moved = {m["old_path"]: m["new_path"] for m in _get_list(files, "moved_files")}
+        moved = _get_list(files, "moved_files")
+        if not all(isinstance(m, dict) and isinstance(m.get("old_path"), str) and isinstance(m.get("new_path"), str)
+                   for m in moved):
+            raise ValueError(f"--files file {args.files}: each of its moved_files must hold an old_path and a new_path")
+        moved = {m["old_path"]: m["new_path"] for m in moved}
         added = [f for f in map(_norm_path, _get_list(files, "category_a", "added")) if f]
         if isinstance(files, dict):
             files = files["category_a"].get("modified") if isinstance(files.get("category_a"), dict) else None
