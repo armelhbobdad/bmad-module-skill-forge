@@ -103,7 +103,7 @@ def test_without_the_earlier_text_every_one_stays(tmp_path: Path, before: dict |
     "- {}", "**Source:** {}", "Source: {}", "Defined at {}", "See {}.", "Quelle: {}", "定义于 {}", "| Source | {} |",
     "You can find it in the source file at {}", "In no other file: {}", "| other | {} |", "### other {}",
     "`another` and `other$` and `others` and `other-wise` {}", "Defined in `src/other.py`: {}", "`other.py` {}",
-    "`other/io.py` {}", "`load` {}",
+    "`other/io.py` {}", "Defined in `src/other`: {}", "`any-other` {}", "`load` {}",
 ])
 def test_a_line_that_names_no_moved_export_proves_nothing(tmp_path: Path, line: str) -> None:
     """Merge dropped the neighbour's line and wrote its own, which reads the same: the citation is merge's."""
@@ -119,11 +119,12 @@ def test_a_line_that_names_it_is_its_own(tmp_path: Path, line: str) -> None:
     assert after == line.format(_cite(13)) + "\n" and moved == [1] and why == []
 
 
-def test_a_name_in_the_citations_path_is_not_on_the_line(tmp_path: Path) -> None:
-    """A citation in code marks holds the word `io`, and says nothing of an export of that name."""
+@pytest.mark.parametrize("name", ["AST", "io", "L9"])
+def test_a_name_in_the_citation_is_not_on_the_line(tmp_path: Path, name: str) -> None:
+    """A citation in code marks holds these words, and says nothing of an export of that name."""
     text = f"- `{_cite(9)}`\n"
-    after, moved, why = _one(tmp_path, text, text, entries=[("load", 4), ("io", 9)],
-                             changes=(LOAD, {**OTHER, "name": "io"}))
+    after, moved, why = _one(tmp_path, text, text, entries=[("load", 4), (name, 9)],
+                             changes=(LOAD, {**OTHER, "name": name}))
     assert after == text and moved == [] and why == ["shared-line"]
 
 
@@ -151,6 +152,9 @@ def test_a_line_that_stands_twice_moves_twice_and_one_more_of_it_is_merges(tmp_p
     line = f"`other` pads. {_cite(9)}\n"
     after, moved, why = _one(tmp_path, f"{line}## B\n{line}", f"{line}## B\n{line}")
     assert after == f"{line}## B\n{line}".replace("L9", "L13") and moved == [1, 3] and why == []
+    (tmp_path / "fewer").mkdir()
+    after, moved, why = _one(tmp_path / "fewer", line + line, line)
+    assert after == line.replace("L9", "L13") and moved == [1] and why == []
     (tmp_path / "more").mkdir()
     after, moved, why = _one(tmp_path / "more", line, line + line)
     assert after == line + line and moved == [] and why == ["shared-line"] * 2
@@ -161,6 +165,12 @@ def test_two_lines_that_differ_in_their_cited_line_alone_prove_nothing(tmp_path:
     before = f"`other` pads. {_cite(4)}\n`other` pads. {_cite(9)}\n"
     after, moved, why = _one(tmp_path, before, f"`other` pads. {_cite(9)}\n")
     assert after == f"`other` pads. {_cite(9)}\n" and moved == [] and why == ["shared-line"]
+
+
+def test_the_same_words_on_a_line_that_cites_another_file_are_another_line(tmp_path: Path) -> None:
+    far = "`other` pads. [AST:src/far.py:L30]\n"
+    after, moved, why = _one(tmp_path, f"{far}`other` pads. {_cite(9)}\n", f"{far}`other` pads. {_cite(9)}\n")
+    assert after == f"{far}`other` pads. {_cite(13)}\n" and moved == [2] and why == []
 
 
 def test_a_line_in_another_section_and_with_other_line_ends_is_the_same_line(tmp_path: Path) -> None:
