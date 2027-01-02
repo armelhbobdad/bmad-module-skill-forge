@@ -3222,6 +3222,11 @@ def _module_name(parts: tuple[str, ...]) -> str | None:
     return parts[-2] if len(parts) > 1 else None
 
 
+def module_entry(name: str) -> str:
+    """A `module` or `package` entry's name less the word a map may write behind it: `pkg (package)` is `pkg`."""
+    return re.sub(r" \((?:package|module)\)$", "", name)
+
+
 def _exports_itself(parts: tuple[str, ...], text: str) -> bool:
     """True for a TS/JS file that is itself the export, with a column-0
     `export default` or `module.exports =`: its module so named declares
@@ -3968,7 +3973,8 @@ def baseline_gaps(
                     unchecked.append({"name": name, "file": file, "export_type": kind})
             else:
                 module = isinstance(kind, str) and kind.strip().lower() in NO_DEFINITION_EXPORT_TYPES
-                line = declared_line(file, name, source_root, cache=cache, module_fallback=module)
+                line = declared_line(file, module_entry(name) if module else name, source_root, cache=cache,
+                                     module_fallback=module)
             if line is None:
                 continue
             gap = {"name": name, "file": file, "line": line, "entry": None}

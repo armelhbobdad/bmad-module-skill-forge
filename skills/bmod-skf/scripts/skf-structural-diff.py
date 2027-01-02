@@ -100,7 +100,9 @@ Bookkeeping variants:
   of a base the map also holds at that file, beside the base's own entry; a
   difference two of them share is one row. A name that only looks like a
   variant is never folded: a real `flow_def` the source dropped, or renamed
-  to `flow`, stays removed.
+  to `flow`, stays removed. An entry named with its module's path
+  (`ops.text.Splitter`) is folded the same way, and one of the plain name
+  that names no file is that export too, when its name occurs in one file.
 
 Public surface:
   A current entry may carry `public`, true or false: the mark
@@ -224,14 +226,13 @@ Change detection:
   export whose types it takes as one counts once as `export-type` in
   applied_transforms.
 
-  A baseline `const` or `component` is one type with a current `function`
-  only on proof, since today's signature cannot show what the map's entry
-  was: the current inventory may carry `same_declarations`, the list of
-  {name, file} skf-extraction-snapshot.py build proves declared, at the
-  map's own commit, as the runner reads them today. It counts as
-  `export-type` too. Any other such pair is reported, and so is every pair
-  with `re-export`: an entry read by eye at a re-export and a declaration
-  that has since left the file look the same.
+  Any other two types are one only on proof, since today's signature
+  cannot show what the map's entry was: the current inventory may carry
+  `same_declarations`, the list of {name, file}
+  skf-extraction-snapshot.py build proves declared today as they were at
+  the map's own commit. It counts as `export-type` too. Any other such pair
+  is reported, one with `re-export` included: an entry read by eye at a
+  re-export and a declaration that has since left the file look the same.
 
   A signature has two parts, the parameters and the return type. A side
   carries the parameters as params or in its signature, and the return
@@ -578,9 +579,6 @@ EXPORT_TYPE_FORMS = {
     ("decorator", "function"): lambda signature: _DEF_FORM_RE.match(signature) is not None,
     ("enum", "class"): _enum_class_form,
 }
-# The kinds a map gives a declaration the runner reads as a function when its signature cannot tell that nothing
-# changed: one kind only for an export the snapshot proves declared as it was (same_from_data).
-DECLARED_KINDS = ("const", "component")
 
 
 # --------------------------------------------------------------------------
@@ -1115,7 +1113,7 @@ def _with_declared_parts(rec: dict, legacy: bool, transform_counts: collections.
             "return_type": return_type if rec.get("return_type") is None else rec["return_type"]}
 
 
-def _fold_variants(baseline: dict[tuple, dict], variants: dict[tuple, str]) \
+def _fold_variants(baseline: dict[tuple, dict], variants: dict[tuple, str], current: dict[tuple, dict]) \
         -> tuple[dict[tuple, dict], dict[tuple, list[dict]], list[dict]]:
     """(baseline less the entries `variants` names, those entries' records
     by the key of the base they stand for and under its name, the
@@ -1132,6 +1130,9 @@ def _fold_variants(baseline: dict[tuple, dict], variants: dict[tuple, str]) \
         listed.append({"name": key[0], "base": base, "file": record["file"]})
         seconds[(base, key[1])].append({**record, "name": base})
     for key, records in seconds.items():
+        # An entry that names no file is this export too, where its name is in one file: as it is paired without a variant.
+        if key not in kept and (key[0], None) in kept and sum(name == key[0] for name, _ in current) == 1:
+            kept[key] = kept.pop((key[0], None))
         kept.setdefault(key, records[0])
     return kept, seconds, listed
 
@@ -1300,7 +1301,7 @@ def _diff_records(
 
     # A variant is compared as its base only where the current inventory holds that base.
     baseline, seconds, folded_variants = _fold_variants(
-        baseline, {key: base for key, base in (variants or {}).items() if (base, key[1]) in current})
+        baseline, {key: base for key, base in (variants or {}).items() if (base, key[1]) in current}, current)
     removed_keys = sorted((k for k in baseline if k not in current), key=_key_order)
     added_keys = sorted((k for k in current if k not in baseline), key=_key_order)
 
@@ -1451,9 +1452,7 @@ def _diff_records(
                     continue
                 # A by-eye kind and the runner's base kind of one declaration
                 # are one type: compared pairwise, never rewritten.
-                if field == "type" and (_export_type_collapses(held, now) or (
-                        base_val in DECLARED_KINDS and curr_val == "function" and base_key == curr_key
-                        and curr_key in same)):
+                if field == "type" and (_export_type_collapses(held, now) or (base_key == curr_key and curr_key in same)):
                     transform_counts["export-type"] += 1
                     continue
                 if (field, base_val) in rows:  # two entries of one export that differ from it alike

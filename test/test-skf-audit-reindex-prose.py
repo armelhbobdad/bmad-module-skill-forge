@@ -679,7 +679,7 @@ def test_a_baseline_gap_is_read_with_the_kind_its_declaration_has() -> None:
             "at the line that declares it or, when another file does, names its class, with the `type` and `signature` of "
             "the member's own declaration, wherever it is: only `file` and `line` stay with the entry") in leaves
     for rule in (
-        "as `type`, its `export_type` when the declaration at that line still has that kind, else the kind it has "
+        "for every gap, as `type`, its `export_type` when the declaration at that line still has that kind, else the kind it has "
         "now (a `variable` now declared by a `def` is a `function`, which step 3 reports as a changed kind)",
         "when the gap gives no `export_type`, the kind the declaration has",
         "as `signature`, the declaration on one line, and the import line for an alias that renames "

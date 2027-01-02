@@ -1064,9 +1064,9 @@ class TestGroupBySourceLibrary:
 
 
 class TestDeclaredKinds:
-    """A map entry read by eye records a keyword or a role (`const`, `component`) where the runner records `function`.
-    Today's signature cannot show what the entry was, so the two are one kind only for an export the snapshot's
-    `same_declarations` lists. Without the list, as in Update Skill's diff, the row stays."""
+    """A map entry read by eye records a keyword or a role (`const`, `component`, `dataclass`) where the runner records
+    its own word. Today's signature cannot show what the entry was, so the two are one kind only for an export the
+    snapshot's `same_declarations` lists. Without the list, as in Update Skill's diff, the row stays."""
 
     FILE = "src/Card.tsx"
     SAME = {("Card", "src/Card.tsx")}
@@ -1093,8 +1093,9 @@ class TestDeclaredKinds:
         ("re-export", "function"), ("dataclass", "class"), ("component", "const"), ("class", "function"),
         ("function", "const"), ("function", "component"), ("const", "class"),
     ])
-    def test_the_list_settles_no_other_pair(self, kind, now):
-        r = diff_inventories(*self._pair(kind, now), same=self.SAME)
+    def test_the_list_settles_any_pair_and_nothing_else_does(self, kind, now):
+        assert diff_inventories(*self._pair(kind, now), same=self.SAME)["changed"] == []
+        r = diff_inventories(*self._pair(kind, now))
         assert [(c["baseline_value"], c["current_value"]) for c in r["changed"]] == [(kind, now)]
 
     @pytest.mark.parametrize("file", [None, "src/old.tsx"], ids=["no-file", "moved"])
