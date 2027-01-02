@@ -368,7 +368,8 @@ Apply (update-skill write.md §3):
   and each renamed export takes its new name and fresh fields: one with a
   `rule` as a MODIFIED_EXPORT does, and an ADDED file adds no second entry
   for it. One warning lists those paired by signature-equal whose names
-  are not alike by the Quick rule, for a person to check. A
+  are not alike by the Quick rule, for a person to check (the plain name
+  of an entry named with its module path is alike). A
   `module-path` pair that is not `modified` keeps its export_type, and any
   such pair its signature_source, by the rule of a MOVED_EXPORT. A
   MOVED_EXPORT whose fresh record is the runner's (ast-grep) also takes
@@ -2511,7 +2512,8 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
         # the `async` of each rename merge is told of follows the source, as a refresh's does
         drop = fresh.async_drop(new_name, path) if "new_line" in rename else ()
         pmap.update(index, fields, drop=drop, signed=record is not None and not stays)
-        if rename.get("rule") == "signature-equal" and _name_likeness(old_name, new_name) <= RENAME_SIMILARITY:
+        if rename.get("rule") == "signature-equal" and not old_name.endswith("." + new_name) \
+                and _name_likeness(old_name, new_name) <= RENAME_SIMILARITY:
             unlike.append(f"{old_name} is now {new_name} ({path})")
     if unlike:
         count = len(unlike)

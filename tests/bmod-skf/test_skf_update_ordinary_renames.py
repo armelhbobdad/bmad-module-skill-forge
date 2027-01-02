@@ -198,6 +198,14 @@ def test_pairs_made_by_signature_alone_are_named_for_a_person() -> None:
         f"notes and the [MANUAL] blocks that stood beside the old name"]
 
 
+def test_an_entry_named_with_its_module_path_that_went_to_another_file_is_no_doubtful_pair() -> None:
+    """`ops.load` is `load` in the other file: one name in two forms, which are 67% alike by letters alone."""
+    _found, manifest, new, summary = _update(
+        [_entry("ops.load", 5), _entry("keep", 1, IO, OTHER)], [_read("keep", 1, IO, OTHER), _read("load", 9, IO)])
+    assert [(r["old_name"], r["name"], r["rule"]) for r in _told(manifest)] == [("ops.load", "load", "signature-equal")]
+    assert ("load", IO, 9, "note on ops.load") in _names(new) and summary["warnings"] == []
+
+
 def test_one_warning_holds_them_all_and_names_ten() -> None:
     shapes = _shapes(12)
     old, new = ([f"{letters[i % 4] * (i + 2)}" for i in range(12)] for letters in ("abcd", "wxyz"))
