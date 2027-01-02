@@ -3058,7 +3058,11 @@ def test_report_shows_the_override_once():
     assert "this row is where the report shows §3's override warning" in row
     assert ("(workspace drift accepted: spot-checks read HEAD {head_short_sha}, not pinned {pinned_short_sha}; "
             "no provenance line moved or pinned)") in row
-    assert "WARN, provenance entry left for a person to decide (write.md §3)" in report
+    # a run that writes shows every warning of its run, apply's among them, as a run that found no change does
+    assert "{when `{run_dir}/warnings.jsonl` holds a line: **Warnings:** {each one, as §1 lists them}}" in report
+    assert "each warning the run recorded (`{run_dir}/warnings.jsonl`, one per line)" in _slice(
+        report, "### 1. Handle No-Change Shortcut", "### 1a.")
+    assert "{provenance_spot_check_warnings}" not in report
     warnings = json.loads(_read(SCHEMA))["properties"]["skf_update"]["properties"]["warnings"]["description"]
     assert "workspace_drift_overridden" in warnings
     assert "spot-check entries left for a person to decide" in warnings and "left unchanged" not in warnings
@@ -4647,7 +4651,7 @@ def test_the_no_change_report_points_at_the_unconsumed_report():
     assert "`--from-test-report` (gap-driven mode; " in flags and "§2b" not in flags and "§4b" not in flags
     warnings = json.loads(_read(SCHEMA))["properties"]["skf_update"]["properties"]["warnings"]["description"]
     for token in ("unconsumed-test-report (load-baseline.md §4b", "test-report:", "no-baseline-time",
-                  "moved-check-skipped",
+                  "moved-check-skipped", "moved-out-of-scope",
                   "unknown-language"):
         assert token in warnings, token
 

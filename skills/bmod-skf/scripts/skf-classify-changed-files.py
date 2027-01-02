@@ -80,6 +80,14 @@ Modes, from the statuses:
                     row holding the same contents (one git blob at base and
                     at target, each matched once): listed in moved_files,
                     and in neither added nor deleted
+        A DELETED file whose contents no ADDED file holds, and exactly one
+        other file that is new since the skill's commit, moved out of the
+        brief's scope. It stays DELETED, and a `moved-out-of-scope` warning
+        names both paths (the first 10 files, then "and N more"). None is
+        given for an empty file, which is like every other, or for a new
+        file the map names, --exclude names or a vendored folder holds, nor
+        without a brief that has a scope. Both checks ask git for the
+        contents, so `moved-check-skipped` can come of either.
   tree-without-diff  --tree-status ready or offline, the diff unavailable:
         the skill's commit could not be read, so
           MODIFIED  every tracked file the source holds
@@ -174,7 +182,8 @@ Output JSON (stdout):
     "record_commit": {"from", "to", "reason", "cited_changed"} | null,
                                    (only with --skill-package)
     "warnings": ["file-diff-unavailable: ..." | "no-baseline-time: ..." |
-                 "moved-check-skipped: ..." | "unknown-language: ..." |
+                 "moved-check-skipped: ..." | "moved-out-of-scope: ..." |
+                 "unknown-language: ..." |
                  "package-manifest-not-counted: ..." |
                  "git-changes-not-read: ..."]
   }
@@ -539,23 +548,44 @@ def _blobs(tree: Path, commit: str, paths: set[str]) -> dict[str, str]:
     return blobs
 
 
+# git's blob id of an empty file, in a SHA-1 and in a SHA-256 repository
+_EMPTY_BLOBS = ("e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+                "473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813")
+
+
 def same_content_moves(
-    tree: Path, base: str, target: str, deleted: set[str], added: set[str]
-) -> list[dict]:
-    """{old_path, new_path} for each deleted file whose blob at base is the
-    blob of exactly one added file at target, and no other deleted file's.
+    tree: Path, base: str, target: str, deleted: set[str], added: set[str], outside: set[str] = frozenset()
+) -> tuple[list[dict], list[dict]]:
+    """Two lists of {old_path, new_path}: each deleted file whose blob at
+    base is the blob of exactly one added file at target, and no other
+    deleted file's; and each whose blob no added file has but exactly one
+    file of `outside` (an empty file is never one of these).
     Raises RuntimeError when git cannot list either commit."""
-    if not deleted or not added:
-        return []
-    by_blob: dict[str, tuple[list[str], list[str]]] = {}
+    if not deleted or not (added or outside):
+        return [], []
+    by_blob: dict[str, tuple[list[str], list[str], list[str]]] = {}
     for path, blob in _blobs(tree, base, deleted).items():
-        by_blob.setdefault(blob, ([], []))[0].append(path)
-    for path, blob in _blobs(tree, target, added).items():
-        by_blob.setdefault(blob, ([], []))[1].append(path)
-    return sorted(
-        ({"old_path": old[0], "new_path": new[0]} for old, new in by_blob.values() if len(old) == 1 and len(new) == 1),
-        key=lambda move: move["new_path"],
-    )
+        by_blob.setdefault(blob, ([], [], []))[0].append(path)
+    for path, blob in _blobs(tree, target, added | outside).items():
+        by_blob.setdefault(blob, ([], [], []))[2 if path in outside else 1].append(path)
+    moved, left = [], []
+    for blob, (old, new, out) in by_blob.items():
+        if len(old) == len(new) == 1:
+            moved.append({"old_path": old[0], "new_path": new[0]})
+        elif len(old) == len(out) == 1 and not new and blob not in _EMPTY_BLOBS:
+            left.append({"old_path": old[0], "new_path": out[0]})
+    return sorted(moved, key=lambda move: move["new_path"]), sorted(left, key=lambda move: move["old_path"])
+
+
+def _left_warning(left: list[dict]) -> str:
+    said = ", ".join(f"{move['old_path']} to {move['new_path']}" for move in left[:10])
+    more = f" and {len(left) - 10} more" if len(left) > 10 else ""
+    files, their = ("1 file", "its") if len(left) == 1 else (f"{len(left)} files", "their")
+    warning = (f"moved-out-of-scope: {files} of this skill moved, unchanged, out of your skill brief's scope, so this "
+               f"update treats {their} exports as deleted: {said}{more}. To keep them, widen that scope before the update "
+               "writes; afterwards, run Audit Skill, and Update Skill then asks about each file that still holds public "
+               "exports")
+    return warning.encode("utf-8", "replace").decode("utf-8")  # a path that is no UTF-8 would stop the result line
 
 
 # --------------------------------------------------------------------------
@@ -779,14 +809,12 @@ def classify(
     extensions = {PurePosixPath(p).suffix for p in tracked if PurePosixPath(p).suffix} | spoken
     promoted = promoted_globs(brief, tracked)
 
+    def unnamed(rel: str) -> bool:
+        return rel not in named and rel not in left_out and not _vendored(rel)
+
     def candidate(rel: str) -> bool:
         """An unnamed, in-scope file: ADDED when it changed, MODIFIED in full mode."""
-        return (
-            rel not in named
-            and rel not in left_out
-            and not _vendored(rel)
-            and _in_scope(rel, includes, scope_excludes, extensions)
-        )
+        return unnamed(rel) and _in_scope(rel, includes, scope_excludes, extensions)
 
     def is_promoted(rel: str) -> bool:
         return any(resolver.glob_match(rel, glob) for glob in promoted)
@@ -828,13 +856,18 @@ def classify(
             added.update(rel for rel, _ in walk_source(source_root) if candidate(rel) and is_promoted(rel))
         gone = {rel for rel in deleted if rows.get(rel) == "D"}
         new = {rel for rel in added if rows.get(rel) == "A"}
-        if gone and new:
+        outside = {rel for rel, status in rows.items() if status == "A" and unnamed(rel) and not candidate(rel)} \
+            if gone and (includes or scope_excludes) else set()
+        left: list[dict] = []
+        if gone and (new or outside):
             try:
                 if not (base and target):
                     raise RuntimeError("the changed-files list names no base or target commit")
-                moved = same_content_moves(source_root, base, target, gone, new)
+                moved, left = same_content_moves(source_root, base, target, gone, new, outside)
             except RuntimeError as exc:
                 warnings.append(f"moved-check-skipped: {exc}")
+        if left:
+            warnings.append(_left_warning(left))
         for move in moved:
             deleted.discard(move["old_path"])
             added.discard(move["new_path"])
