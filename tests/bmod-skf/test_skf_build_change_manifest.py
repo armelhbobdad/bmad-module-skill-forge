@@ -6040,12 +6040,13 @@ class TestANameAPythonFileStillBinds:
         ("try:\n    from fast import quick as Name\nexcept ImportError:\n    pass\n",
          "try:\n    from fast import quick as Name\nfinally:\n    pass\n", {"line": 2, "module": "fast"}),
         (IMPORTED, "def helper():\n    return __name__\n" + IMPORTED, {"line": 3, "module": ".core"}),
+        (IMPORTED, "if fast:\n    from .core import Name\n    log = logger(__name__)\n", AT_TWO),
         (BRANCHED, "# new\n" + BRANCHED, None),
         (DECLARED, "if fast:\n    def Name(a): ...\n", None),
         (DECLARED, "with quiet():\n    class Name: ...\n", None),
     ], ids=["imported", "in-a-try", "an-import-goes-first", "the-first-import", "for-types-only", "a-submodule",
-            "a-package-import", "an-import-as", "beside-dunder-name", "set-in-an-if", "a-def-in-an-if",
-            "a-class-in-a-with"])
+            "a-package-import", "an-import-as", "beside-dunder-name", "in-an-if-with-dunder-name", "set-in-an-if",
+            "a-def-in-an-if", "a-class-in-a-with"])
     @pytest.mark.parametrize("known", [True, False], ids=["commit-read", "commit-not-read"])
     def test_a_name_bound_at_module_level_is_read_by_eye(self, tmp_path: Path, before: str, after: str,
                                                          passed_on: dict | None, known: bool) -> None:
@@ -6064,9 +6065,10 @@ class TestANameAPythonFileStillBinds:
         ("if fast:\n    def Name(a): ...\n", IMPORTED),
         ("__all__ = ['Name', 'Other']\n" + IMPORTED, "__all__ = ['Other']\n" + IMPORTED),
         ("__all__: list = []\n__all__ += ['Name']\n" + IMPORTED, "__all__ = ('Other',)\n" + IMPORTED),
+        ("__all__ = ['Name']\n__all__ += ['Other']\n" + IMPORTED, "__all__ = ('Other',)\n" + IMPORTED),
     ], ids=["import-gone", "try-import-gone", "a-star", "del", "in-a-function-only", "in-a-class-only",
             "in-the-main-guard-only", "does-not-parse", "declared-before", "declared-in-an-if-before", "out-of-all",
-            "out-of-an-all-added-to"])
+            "out-of-an-all-added-to", "out-of-the-first-of-two-alls"])
     def test_a_name_that_went_stays_gone(self, tmp_path: Path, before: str, after: str) -> None:
         assert self._unchecked(tmp_path, before, after) == []
 
