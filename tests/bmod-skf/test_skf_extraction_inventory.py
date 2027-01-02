@@ -401,6 +401,29 @@ def test_init_reads_what_the_runner_writes(tmp_path):
 
 
 @pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
+@pytest.mark.parametrize("beside", ["export const one = 1;\n", ""], ids=["beside-a-name", "alone"])
+def test_what_a_listed_default_stands_for_is_no_internal_export(tmp_path, beside):
+    """The runner keeps `createFoo` among its internal names, where Test Skill looks for a documented signature. Create
+    Skill stores it as the default's record all the same, and leaves out what no entry point gives."""
+    src = tmp_path / "lib"
+    src.mkdir()
+    (src / "package.json").write_text('{"name": "foo-bar", "main": "./index.js"}', encoding="utf-8")
+    (src / "index.js").write_text("import createFoo from './core.js';\nexport { createFoo as default };\n" + beside,
+                                  encoding="utf-8")
+    (src / "core.js").write_text("export default function createFoo(options) {}\nexport function helper() {}\n",
+                                 encoding="utf-8")
+    ran = subprocess.run([sys.executable, str(RUNNER), "--mode", "full", "--source-root", str(src), "--tier", "Forge",
+                          "-o", str(tmp_path / "x.json")], capture_output=True, text=True, encoding="utf-8",
+                         timeout=300, check=False)
+    assert ran.returncode == 0, ran.stderr
+    assert {i["name"] for i in _load(tmp_path / "x.json")["entry_point_diff"]["internal"]} == {"createFoo", "helper"}
+    _ok(_run("init", "--inventory", str(tmp_path / "i.json"), "--skill", "demo", "--mode", "source", "--tier", "Forge",
+             "--extraction", str(tmp_path / "x.json")))
+    marks = {e["export_name"]: e.get("internal", False) for e in _load(tmp_path / "i.json")["exports"]}
+    assert marks == {"createFoo": False, "helper": True, **({"one": False} if beside else {})}
+
+
+@pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
 @pytest.mark.skipif(os.name == "nt", reason="the shim is a POSIX script")
 def test_a_call_cut_while_it_prints_is_read_by_eye_and_merged(tmp_path):
     """#731: a shim first on PATH runs the real ast-grep, prints every match

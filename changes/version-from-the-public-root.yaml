@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-create-skill, skf-update-skill
+prs: [1561]
+summary: |
+  When no `package.json` of a JavaScript or TypeScript repository has the skill's name, Create Skill and Update Skill took the version from the package with a `bin` field nearest the root, even when that was a private script package with a version of its own. They now take the version of the first of these that states one: the root `package.json` when it is not private, the nearest package with a `bin` field that is not private, the root `package.json`, a private package with a `bin` field. The version of such a skill can change the next time you create or update it: one that got `0.0.1` from a repository's own scripts now gets the library's `1.1.0`. Nothing changes when a package has the skill's name, or for another language, and there is nothing to do.
