@@ -5277,7 +5277,7 @@ def test_category_b_reads_the_baseline_gaps(tmp_path, capsys):
                   "or a class member (`App.update`), and step 3's diff would read each as a deleted export",
                   "a member by its own class or one of the file it extends",
                   "or a member the file neither declares nor proves gone), which step 2 reads by eye, or that the file "
-                  "may pass on from a package (`passed_on`: its `export *` line). A member in neither list is gone.",
+                  "may still have (`passed_on`: its line). A member in neither list is gone.",
                   "a `skf-verify-provenance-completeness.py` beside it that cannot be loaded",
                   'phase: "detect-changes:category-b"', "Never add a gap or drop one by eye",
                   '"unchecked": [{name, file, export_type}]', "which step 2 reads by eye"):
@@ -5285,7 +5285,7 @@ def test_category_b_reads_the_baseline_gaps(tmp_path, capsys):
     assert "Never pick these names by eye" not in step_1
     call = _fence(step_1, "uv run {buildChangeManifestHelper} baseline-gaps")
     for token in ('--provenance-map "{provenance_map_path}"', '--extraction "{run_dir}/extraction.json"',
-                  '--files "{run_dir}/modified-files.json"', '--source-root "{source_root}"',
+                  '--files "{run_dir}/category-a.json"', '--source-root "{source_root}"',
                   '-o "{run_dir}/baseline-gaps.json"'):
         assert token in call, token
     workers = _slice(detect, "2. **What the recipes do not record.**", "\n")
@@ -5324,6 +5324,8 @@ def test_category_b_reads_the_baseline_gaps(tmp_path, capsys):
         {"export_name": "run", "export_type": "function", "source_file": "pkg/__init__.py",
          "source_line": 4}]}).encode("utf-8"))
     (run_dir / "modified-files.json").write_bytes(json.dumps(["pkg/__init__.py"]).encode("utf-8"))
+    (run_dir / "category-a.json").write_bytes(json.dumps(
+        {"category_a": {"modified": ["pkg/__init__.py"], "added": [], "deleted": []}, "moved_files": []}).encode("utf-8"))
     manifest = _module(BUILD_MANIFEST, "skf_build_change_manifest_baseline_gaps")
     values = {"provenance_map_path": str(provenance), "run_dir": str(run_dir), "source_root": str(source)}
     assert manifest.main(_call_args(call, "buildChangeManifestHelper", values)) == 0
