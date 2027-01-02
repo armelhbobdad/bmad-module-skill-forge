@@ -139,6 +139,14 @@ def test_a_line_that_names_both_can_be_either_s(tmp_path: Path, line: str, chang
         f"provenance: citation {_cite(9)} at SKILL.md:1 not moved (shared-line): load, other"]
 
 
+@pytest.mark.parametrize("line", ["`load` calls `other` {}", "`save` calls `other` {}", "`load`, `save` and `other` {}"])
+def test_one_of_two_new_exports_on_that_line_is_enough(tmp_path: Path, line: str) -> None:
+    text = f"{line.format(_cite(9))}\n`other` pads. {_cite(9)}\n"
+    after, moved, why = _one(tmp_path, text, text, changes=(
+        LOAD, {**LOAD, "name": "save", "change_type": "NEW_EXPORT", "old_line": None}, OTHER))
+    assert after == f"{line.format(_cite(9))}\n`other` pads. {_cite(13)}\n" and moved == [2] and why == ["shared-line"]
+
+
 @pytest.mark.parametrize("new, moved", [("open", "Box.open"), ("Box.open", "open"), ("Crate.open", "Box.open")])
 def test_two_exports_with_one_last_part_are_not_told_apart(tmp_path: Path, new: str, moved: str) -> None:
     """The new one's row can read as the other's did, when merge dropped or reworded that one."""
