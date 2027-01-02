@@ -139,8 +139,9 @@ def test_baseline_takes_a_docs_only_version_from_the_flag_or_the_brief():
                   "keeps the patch-version rule",
                   "a version read from the brief adds no warning"):
         assert token in paragraph, token
-    # a skill built from source never reads the brief for its version: only the docs-only paragraph names it
-    assert six_c.count("skill-brief.yaml") == paragraph.count("skill-brief.yaml") == 1
+    # a skill built from source takes no version from the brief: its call reads the scope there, to find the package
+    assert "`{forge_data_folder}/{skill_name}/skill-brief.yaml` as `{brief_path}`" in opening
+    assert opening.count("skill-brief.yaml") == paragraph.count("skill-brief.yaml") == 1
     # one comparison, the one the source's version already takes: never a second call or a comparison by hand
     assert six_c.count(ORDER_CALL) == 1
 
