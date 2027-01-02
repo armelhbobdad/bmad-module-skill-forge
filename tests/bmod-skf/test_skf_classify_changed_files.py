@@ -8,7 +8,8 @@ Covers:
     an include, the tracked-extension fallback of an empty include
   - what is never added: file_entries paths, --exclude paths, vendored
     folders; promoted scope-expansion globs, changed or not
-  - the same-content move check, through a real git repository
+  - the same-content move check, through a real git repository, and the
+    warning for a file that moved out of the brief's scope
   - tree-without-diff and local modes, with the provenance map's time
   - no brief (an empty scope), --language's extensions, and full mode (no
     provenance map: every in-scope file is modified)
@@ -309,6 +310,134 @@ class TestSameContentMoves:
         _write(tmp_path, "src/new.py")
         r = _diff(tmp_path, _provenance(), _brief(), ("A", "src/new.py"))
         assert r["warnings"] == []
+
+
+class TestMovedOutOfScope:
+    """A tracked file that moved, unchanged, to where the brief's scope does not reach stays DELETED, and one
+    warning says where it went."""
+
+    CODE = "def a():\n    return 1\n"
+
+    def _update(self, tmp_path: Path, before: dict, after: dict, *, brief: dict | None = None, tracked=("src/a.py",),
+                file_entries=(), edit=lambda changed: changed, **kwargs) -> dict:
+        """classify() of an update from a commit that holds `before` to one that holds `after` ({path: content})."""
+        repo = tmp_path / "tree"
+        commits = []
+        for files in (before, after):
+            for old in [p for p in repo.rglob("*") if p.is_file() and ".git" not in p.relative_to(repo).parts]:
+                old.unlink()
+            for rel, content in {"keep.txt": "keep\n", **files}.items():
+                _write(repo, rel, content)
+            if not commits:
+                _git(repo, "init", "-q")
+            commits.append(_commit(repo, "c"))
+        fields = _git(repo, "diff", "--name-status", "--no-renames", "-z", *commits).split("\0")
+        changed = _changed(*zip(fields[::2], fields[1::2]), base=commits[0], target=commits[1])
+        return mod.classify(repo, _provenance(entries=tracked, file_entries=file_entries),
+                            _brief() if brief is None else brief, diff_status="ok", changed=edit(changed), **kwargs)
+
+    def test_the_warning_names_both_paths_and_what_to_do(self, tmp_path: Path) -> None:
+        r = self._update(tmp_path, {"src/a.py": self.CODE}, {"lib/a.py": self.CODE})
+        assert r["warnings"] == [
+            "moved-out-of-scope: 1 file of this skill moved, unchanged, to where your skill brief's scope does not "
+            "reach: src/a.py to lib/a.py. This update does not follow it. If the skill should cover it there, change that "
+            "scope so that it takes the new path before an update writes; a --detect-only run shows this without writing"
+        ]
+        assert r["moved_files"] == [] and _a(r) == {"modified": [], "added": [], "deleted": ["src/a.py"]}
+        assert r["summary"]["deleted"] == 1 and r["summary"]["moved"] == 0
+
+    def test_a_wider_scope_before_the_update_makes_it_a_move(self, tmp_path: Path) -> None:
+        r = self._update(tmp_path, {"src/a.py": self.CODE}, {"lib/a.py": self.CODE}, brief=_brief(["src/**", "lib/**"]))
+        assert r["moved_files"] == [{"old_path": "src/a.py", "new_path": "lib/a.py"}] and r["warnings"] == []
+
+    @pytest.mark.parametrize(("new", "brief"), [
+        ("src/old/a.py", _brief(exclude=["src/old/**"])),
+        ("old/a.py", _brief(include=(), exclude=["old/**"])),
+        ("lib/my file.py", _brief()),
+        ("lib/\u00fcbung/\u6587.py", _brief()),
+    ], ids=["excluded", "excluded-without-an-include", "space", "not-ascii"])
+    def test_where_a_file_can_go(self, tmp_path: Path, new: str, brief: dict) -> None:
+        (warning,) = self._update(tmp_path, {"src/a.py": self.CODE}, {new: self.CODE}, brief=brief)["warnings"]
+        assert f"src/a.py to {new}. " in warning
+
+    def test_backslashes_in_the_changed_files_list(self, tmp_path: Path) -> None:
+        def windows(changed: dict) -> dict:
+            return {**changed, "files": [{**row, "path": row["path"].replace("/", "\\")} for row in changed["files"]]}
+        (warning,) = self._update(tmp_path, {"src/a.py": self.CODE}, {"lib/a.py": self.CODE}, edit=windows)["warnings"]
+        assert "src/a.py to lib/a.py. " in warning
+
+    def test_a_path_that_is_no_utf_8_does_not_stop_the_result_line(self) -> None:
+        warning = mod._left_warning([{"old_path": "src/a.py", "new_path": "lib/\udcff.py"}])
+        assert "src/a.py to lib/?.py. " in warning
+
+    @pytest.mark.parametrize(("count", "said"), [(10, "src/9.py to lib/9.py. "), (12, "src/7.py to lib/7.py and 2 more. ")])
+    def test_ten_files_are_named_and_the_rest_counted(self, tmp_path: Path, count: int, said: str) -> None:
+        files = {f"{n}.py": f"x = {n}\n" for n in range(count)}
+        (warning,) = self._update(tmp_path, {f"src/{k}": v for k, v in files.items()},
+                                  {f"lib/{k}": v for k, v in files.items()},
+                                  tracked=[f"src/{k}" for k in files])["warnings"]
+        assert warning.startswith(f"moved-out-of-scope: {count} files of this skill moved, unchanged, to where")
+        assert warning.endswith("This update does not follow them. If the skill should cover them there, change that scope so "
+                                "that it takes the new paths before an update writes; a --detect-only run shows this "
+                                "without writing")
+        assert said in warning and warning.count(" to lib/") == 10
+
+    def test_a_lost_twin_the_map_does_not_name_keeps_a_move_inside_the_scope(self, tmp_path: Path) -> None:
+        """Only the warning counts it: which of the two files went outside the scope, nothing says."""
+        both = {"src/a.py": self.CODE, "examples/a.py": self.CODE}
+        r = self._update(tmp_path, both, {"src/b.py": self.CODE, "lib/new.py": "n = 1\n"})
+        assert r["moved_files"] == [{"old_path": "src/a.py", "new_path": "src/b.py"}] and r["warnings"] == []
+
+    def test_a_twin_that_only_changed_did_not_leave(self, tmp_path: Path) -> None:
+        r = self._update(tmp_path, {"src/a.py": self.CODE, "examples/a.py": self.CODE},
+                         {"lib/a.py": self.CODE, "examples/a.py": "b = 1\n"})
+        assert "src/a.py to lib/a.py. " in r["warnings"][0]
+
+    def test_beside_a_move_inside_the_scope(self, tmp_path: Path) -> None:
+        r = self._update(tmp_path, {"src/a.py": self.CODE, "src/b.py": "b = 1\n"},
+                         {"lib/a.py": self.CODE, "src/c.py": "b = 1\n"}, tracked=("src/a.py", "src/b.py"))
+        assert r["moved_files"] == [{"old_path": "src/b.py", "new_path": "src/c.py"}]
+        assert _a(r)["deleted"] == ["src/a.py"] and _a(r)["added"] == []
+        (warning,) = r["warnings"]
+        assert "1 file of this skill" in warning and "src/b.py" not in warning
+
+    @pytest.mark.parametrize(("before", "after", "options"), [
+        ({"src/a.py": ""}, {"lib/a.py": ""}, {}),
+        ({"src/a.py": CODE}, {"lib/a.py": CODE + "b = 1\n"}, {}),
+        ({"src/a.py": CODE, "src/b.py": CODE}, {"lib/a.py": CODE}, {"tracked": ("src/a.py", "src/b.py")}),
+        ({"src/a.py": CODE, "examples/a.py": CODE}, {"samples/a.py": CODE}, {}),
+        ({"src/a.py": CODE}, {"lib/a.py": CODE, "lib/b.py": CODE}, {}),
+        ({"src/a.py": CODE}, {"lib/a.py": CODE, "src/b.py": CODE}, {}),
+        ({"src/a.py": CODE}, {"lib/a.py": CODE, "src/b.py": CODE, "src/c.py": CODE}, {}),
+        ({"src/a.py": CODE, "lib/a.py": CODE}, {"lib/a.py": CODE}, {}),
+        ({"src/a.py": CODE, "lib/a.py": "b = 1\n"}, {"lib/a.py": CODE}, {}),
+        ({"src/a.py": CODE, "lib/b.py": CODE}, {"lib/a.py": CODE}, {"tracked": ("src/b.py",)}),
+        ({"src/a.py": CODE}, {"lib/a.txt": CODE}, {"brief": _brief(include=())}),
+        ({"src/a.py": CODE}, {"lib/a.txt": CODE}, {"brief": {}}),
+        ({"src/a.py": CODE}, {"lib/a.py": CODE}, {"tracked": ("src/a.py", "lib/a.py")}),
+        ({"src/a.py": CODE}, {"lib/a.py": CODE}, {"file_entries": ("lib/a.py",)}),
+        ({"src/a.py": CODE}, {"lib/a.py": CODE}, {"excludes": ["lib/a.py"]}),
+        ({"src/a.py": CODE}, {"node_modules/a.py": CODE}, {}),
+    ], ids=["empty-file", "edited", "two-gone", "a-twin-the-map-does-not-name", "two-new", "one-in-scope", "two-in-scope", "always-there",
+            "onto-an-existing-file", "gone-file-not-tracked", "no-scope", "no-brief", "named-by-an-entry",
+            "named-by-a-file-entry", "left-out", "vendored"])
+    def test_what_keeps_it_quiet(self, tmp_path: Path, before: dict, after: dict, options: dict) -> None:
+        assert self._update(tmp_path, before, after, **options)["warnings"] == []
+
+    @pytest.mark.parametrize("base", ["", "d" * 40], ids=["no-commit", "commit-not-there"])
+    def test_a_commit_that_cannot_be_read_says_so(self, tmp_path: Path, base: str) -> None:
+        r = self._update(tmp_path, {"src/a.py": self.CODE}, {"lib/a.py": self.CODE},
+                         edit=lambda changed: {**changed, "base": base})
+        (warning,) = r["warnings"]
+        assert warning.startswith("moved-check-skipped: ") and _a(r)["deleted"] == ["src/a.py"]
+
+    @pytest.mark.parametrize("rows", [
+        (("A", "lib/a.py"),),
+        (("D", "src/a.py"), ("M", "lib/a.py"), ("D", "lib/b.py")),
+    ], ids=["nothing-gone", "nothing-new"])
+    def test_git_is_asked_only_for_a_gone_and_a_new_file(self, tmp_path: Path, monkeypatch, rows) -> None:
+        monkeypatch.setattr(mod, "_blobs", lambda *args: pytest.fail("git was asked"))
+        assert _diff(tmp_path, _provenance(entries=["src/a.py"]), _brief(), *rows)["warnings"] == []
 
 
 # --------------------------------------------------------------------------
