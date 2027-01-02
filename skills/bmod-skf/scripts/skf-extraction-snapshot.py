@@ -487,7 +487,7 @@ WORD_RE = re.compile(r"[\w$]+")
 MOST_FILES = 400  # that one name is followed through, both sides together
 # A row whose comments cannot be told from its code for sure: a template literal, or a `//` or `/*` that may stand in
 # a string, a regular expression or the text of an element.
-JS_UNSURE_RE = re.compile(r"`|[^\s(,;{]/[/*]|[\[/].*/[/*]|//.*(?:</|/>)")
+JS_UNSURE_RE = re.compile(r"`|[^\s(,;{]/[/*]|/.*/[/*]|//.*(?:</|/>)")
 # The run's timestamp, which audit-skill stamps in UTC.
 RUN_STAMP_RE = re.compile(r"(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})")
 EXIT_ERROR = 2

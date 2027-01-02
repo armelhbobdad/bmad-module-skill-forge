@@ -188,6 +188,11 @@ SAME_KIND = {
     "from-its-own-package-beside-a-file-of-that-name": ("go", "tool", "function", *({
         "lib/x.py": "from . import go\n", "lib/__init__.py": "def go(a): pass\n", "lib.py": "k = 1\n"},) * 2),
     "a-member-of-the-files-own-class": ("go", "tool", "variable", *_same("lib.py", "class Made:\n    go = 1\n\n\ngo = Made.go\n")),
+    "a-member-of-the-files-own-object": ("Opts", "schema", "const", *_same("lib.ts", "const Made = { Opts: 1 };\nexport const Opts = Made.Opts;\n")),
+    "a-second-name-in-typescript": ("Opts", "schema", "const", *_same("lib.ts", "class Impl {}\nexport const Opts = Impl;\n")),
+    "a-number": ("Opts", "schema", "const", *({"lib.ts": f"export const Opts: number = 1;\nexport const k = [1, {k}];\n"} for k in "23")),
+    **{f"an-import-of-{module}-in-{file}": ("go", "tool", "function", *({file: f"{line}@tool\ndef go(a): pass\n"} for line in (
+        "", f"from {module} import k\n\n\n"))) for file, module in (("lib/__init__.py", "other.go"), ("lib/x.py", ".go"))},
     "an-annotated-value": ("Opts", "schema", "const", *(
         {"lib.ts": f"export const Opts: boolean = true;\nexport const k: number = 1;\nexport const {name} = true, n = 1;\n"}
         for name in ("one", "two"))),
@@ -313,6 +318,16 @@ OTHER_KIND = {
         {"lib.tsx": "export const { go } = <p>http://x</p>;\n"}),
     "a-member-of-an-imported-module": ("go", "function", "variable", *({
         "lib/__init__.py": "from . import _impl\n\ngo = _impl.go\n", "lib/_impl.py": made} for made in ("def go(a): pass\n", "class go: pass\n"))),
+    "a-member-of-a-module-under-another-name": ("go", "function", "variable", *_same("lib.py", "import ext as _x\n\ngo = _x.go\n")),
+    "a-member-of-an-imported-class": ("go", "function", "variable", *_same(
+        "lib.py", "from .x import Made\n\ngo = Made.go\n", {"x.py": "class Made:\n    go = 1\n"})),
+    "a-member-of-an-imported-class-in-typescript": ("Opts", "class", "const", *_same(
+        "lib.ts", "import { Made } from './x';\nexport const Opts = Made.Opts;\n", {"x.ts": "export class Made {}\n"})),
+    "a-member-of-a-member": ("Opts", "class", "const", *_same("lib.ts", "import * as x from 'x';\nexport const Opts = x.y.Opts;\n")),
+    "a-name-that-starts-like-a-value": ("Opts", "class", "const", *_either(
+        "export const Opts = trueOpts;\n", "class trueOpts {}\n", "function trueOpts() {}\n", file="lib.ts")),
+    "a-name-with-another-second-name": ("Impl", "component", "class", *_either(
+        "export class Impl {}\n", "export const Opts = Impl;\n", "export const Alt = Impl;\n", file="lib.ts")),
     "a-member-of-a-module-under-its-own-name": ("go", "function", "variable", *_same("lib.py", "import ext.impl\n\ngo = ext.impl.go\n")),
     "a-member-of-a-namespace": ("Opts", "class", "const", *_same(
         "lib.ts", "export const Opts = x.Opts;\nimport * as x from './x';\n", {"x.ts": "export class Opts {}\n"})),
