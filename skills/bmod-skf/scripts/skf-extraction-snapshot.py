@@ -1186,7 +1186,7 @@ class _Alike:
             tried = {each: _module_files(file, each) for _, _, takes in self.statements(side, file)[0]
                      for *_, each in takes if each and each.startswith(".")}
             paths = [path for each in tried.values() for path in each]
-            there = {path for path in paths if (self.root / path).is_file()} if side else self.pinned.recorded(paths)
+            there = {path for path in paths if os.path.isfile(self.root / path)} if side else self.pinned.recorded(paths)
             self.modules[side, file] = {each: [path for path in tried[each] if path in there] for each in tried}
         found = self.modules[side, file].get(module, ())
         if len(found) != 1:

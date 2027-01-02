@@ -179,6 +179,8 @@ SAME_KIND = {
     "from-the-package-above": ("go", "tool", "function", *({"lib/a/b.py": "from ..x import go\n", "lib/x.py": X},) * 2),
     "from-its-own-package-beside-a-file-of-that-name": ("go", "tool", "function", *({
         "lib/x.py": "from . import go\n", "lib/__init__.py": "def go(a): pass\n", "lib.py": "k = 1\n"},) * 2),
+    "from-a-folder-named-as-a-file": ("Opts", "class", "re-export", *(
+        {"lib.ts": "export { Opts } from './x.ts';\n", "x.ts/index.ts": "export class Opts {}\n"},) * 2),
     "from-the-folder-above": ("Opts", "class", "re-export", *(
         {"lib/a/b.ts": "export { Opts } from '../x';\n", "lib/x.ts": "export class Opts {}\n"},) * 2),
     "through-python": ("go", "tool", "function", {"lib/__init__.py": "from .x import go\n", "lib/x.py": X},
@@ -367,6 +369,8 @@ OTHER_KIND = {
         "lib.ts": f"import {{ '{name}' as Opts }} from './x';\nexport {{ Opts }};\n", "x.ts": "export class A {}\n"} for name in ("a b", "b c"))),
     "after-a-text-that-looks-like-a-comment": ("Opts", "component", "class", *({
         "lib.ts": f"export class Opts {{}}\nconst k = `\n/* `;\nlet a = Opts.{name};\n"} for name in ("one", "two"))),
+    "a-path-no-folder-can-hold": ("Opts", "class", "re-export", {**PASSED, "x.ts": "export class Opts {}\n"},
+                                  {"lib.ts": f"export {{ Opts }} from './{'x' * 300}';\n", "x.ts": "export class Opts {}\n"}),
     "a-namespace-of-a-file-with-a-star": ("Opts", "namespace", "re-export", *({
         "lib.ts": "export * as Opts from './x';\n", "x.ts": "export * from './y';\n" + text, "y.ts": "export const b = 1;\n"}
         for text in ("export const a = 1;\n", ""))),
@@ -519,6 +523,23 @@ def test_a_plain_entry_with_no_file_beside_the_pair_is_the_same_export(tmp_path)
     """cocoindex's map holds `Chunk` with no file and `resources.chunk.Chunk`: one export under two entries."""
     snap, diff, score = _splitter(tmp_path, more=[_entry("Splitter", None, "class")])
     assert (len(snap["variants"]), diff["removed"], diff["added"], score["drift_score"]) == (1, [], [], "CLEAN")
+
+
+@pytest.mark.parametrize("name", ["ops.text.Splitter", "Splitter_def"])
+@pytest.mark.parametrize("kind", [None, "", ["class"], 5])
+@pytest.mark.parametrize("more", [[], [("Splitter", None, "class")], [("Splitter", None, None)], [("Splitter", None, "")],
+                                  [("Splitter", "lib/ops/text.py", None)]],
+                         ids=["alone", "beside-one-with-no-file", "neither-with-a-type", "beside-an-empty-type", "beside-the-plain-one"])
+def test_an_entry_with_no_type_word_is_folded_without_a_stop(tmp_path, name, kind, more):
+    """A map may lack a type or hold no text there: no entry without a file is this export on that alone."""
+    snap, diff, _ = _splitter(tmp_path, name=name, kind=kind, more=[_entry(*each) for each in more])
+    assert [item["name"] for item in snap["variants"]] == [name] and diff["added"] == []
+    assert _names(diff, "removed") == [each[0] for each in more if each[1] is None]
+
+
+def test_a_plain_entry_with_no_file_is_not_the_one_the_map_gives_a_file(tmp_path):
+    _, diff, _ = _splitter(tmp_path, more=[_entry("Splitter", "lib/ops/text.py", "class"), _entry("Splitter", None, "class")])
+    assert (_names(diff, "removed"), diff["added"]) == (["Splitter"], [])
 
 
 def test_a_plain_entry_of_another_type_with_no_file_is_not_the_pair(tmp_path):
