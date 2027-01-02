@@ -861,7 +861,7 @@ def test_a_default_that_only_left_the_brief_is_not_gone(tmp_path, flags, moved_t
 def test_a_default_beside_an_added_whole_module_is_not_gone(tmp_path, index):
     """An added entry point whose default is a whole module leaves the library with no one default, as in TypeScript:
     `default` is not compared, though index.js lists it as before."""
-    old = {"package.json": '{"name": "lib", "exports": {".": "./index.js"}}', "index.js": index, "src/core.js": _MAKES}
+    old = {"package.json": '{"name": "lib", "exports": {".": "./index.js"}}', "index.js": index + "export const one = 1;\n", "src/core.js": _MAKES}
     new = {**old, "package.json": '{"name": "lib", "exports": {".": "./index.js", "./all": "./all.js"}}',
            "all.js": "import * as all from './index.js';\nexport { all as default };\n"}
     for name, before, after in (("there", old, new), ("back", new, old)):
