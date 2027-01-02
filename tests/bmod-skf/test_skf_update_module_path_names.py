@@ -388,82 +388,24 @@ def _numbered(count: int, dotted: int, at: str = TEXT, plus: int = 0) -> tuple[l
 
 
 @pytest.mark.parametrize("tier", ["Quick", "Forge"])
-@pytest.mark.parametrize(("count", "dotted", "to"), [
-    (9, 1, "pkg/ops/cut.py"), (9, 2, "pkg/ops/cut.py"), (9, 9, "pkg/ops/cut.py"), (5, 4, "pkg/ops/text/__init__.py")])
-def test_a_moved_file_with_one_line_more_is_the_same_file(count: int, dotted: int, to: str, tier: str) -> None:
-    """Through the whole chain: the two files pair as they do for a map of plain names, and every note stays."""
+@pytest.mark.parametrize(("count", "dotted", "to", "one_file"), [
+    (9, 0, "pkg/ops/cut.py", True), (9, 1, "pkg/ops/cut.py", True), (9, 2, "pkg/ops/cut.py", False),
+    (9, 9, "pkg/ops/cut.py", False), (5, 4, "pkg/ops/text/__init__.py", False)])
+def test_a_file_that_moved_and_was_edited_is_compared_by_the_names_the_map_has(
+        count: int, dotted: int, to: str, one_file: bool, tier: str) -> None:
+    """As before this rule: the citations of a file paired by its likeness stay at its old path (merge.md, Priority 2),
+    so no more files pair that way. Two files that stay two are deleted and added, and the deletion is asked about."""
     entries, today = _numbered(count, dotted, to, plus=1)
-    found, manifest, new, summary = _update(entries, today, tier, moved=to)
-    assert found["category_c"]["renamed_files"] == [{"old_path": TEXT, "new_path": to}]
-    assert (found["evidence"]["files"][0]["similarity"], found["unpaired"]["deleted_files"]) == (1.0, [])
-    counts = manifest["counts"]
-    assert (counts["files_moved"], counts["files_deleted"], counts["files_added"]) == (1, 0, 0)
+    found, manifest, new, _summary = _update(entries, today, tier, moved=to)
+    pairs = [{"old_path": TEXT, "new_path": to}] if one_file else []
+    assert (found["category_c"]["renamed_files"], found["category_c"]["renamed_exports"]) == (pairs, [])
+    assert [(item["file_path"], item["status"], item["exports_affected"]) for item in manifest["per_file"]] == (
+        [(to, "MOVED", [])] if one_file else [(to, "ADDED", []), (TEXT, "DELETED", [])])
+    asked = manifests.compute_deletion_ratio({"category_a": {"deleted": [] if one_file else [TEXT], "added": [to]},
+                                              "category_c": found["category_c"]}, {"entries": entries})
+    assert asked["should_trigger"] is not one_file
     assert {(e["export_name"], e["source_file"], e["source_line"], e.get("note")) for e in new["entries"]} == {
-        (f"f{n}", to, n + 1, f"n{n}") for n in range(1, count + 1)}
-    assert summary["warnings"] == []
-
-
-FOUR = _numbered(4, 0)[0]
-TWO_FILES = {  # the map's entries of the deleted file, and the names the added one holds
-    "a-larger-file-that-holds-them-all": (_numbered(4, 4)[0], [f"f{n}" for n in range(1, 10)]),
-    "two-names-in-common": (_numbered(6, 6)[0], ["f1", "f2", "other", "more", "again", "last"]),
-    "an-entry-that-has-the-plain-name": ([*FOUR, _entry("ops.text.f4", 9, params=["a4: int"])], ["f1", "f2", "f3", "f4"]),
-    "two-entries-that-reach-it": ([*FOUR[:3], _entry("ops.text.f4", 4, params=["a4: int"]),
-                                   _entry("text.f4", 9, params=["a4: int"])], ["f1", "f2", "f3", "f4"]),
-    "two-forms-held": ([*FOUR, _entry("ops.text.f5", 5, params=["a5: int"])],
-                       ["f1", "f2", "f3", "f4", "text.f5", "f5"]),
-    "a-member-that-has-it-too": ([*FOUR, _entry("ops.text.f5", 5, params=["a5: int"]), _entry("text.f5", 9, "method")],
-                                 ["f1", "f2", "f3", "f4", "f5"]),
-    "a-path-of-another-file": (_numbered(3, 0)[0] + [_entry(f"ops.cut.f{n}", n, params=[f"a{n}: int"]) for n in (4, 5)],
-                               ["f1", "f2", "f3", "f4", "f5"]),
-}
-
-
-@pytest.mark.parametrize("tier", ["Quick", "Forge"])
-@pytest.mark.parametrize("case", sorted(TWO_FILES))
-def test_two_files_with_too_little_in_common_stay_apart(case: str, tier: str) -> None:
-    entries, names = TWO_FILES[case]
-    today = [_read(name, 7, path="pkg/ops/cut.py", params=[_param(f"a{name[-1]}", "int")]) for name in names]
-    if case != "two-names-in-common" and tier == "Quick":  # 4 of 5 names are enough there, so one more that is new
-        today.append(_read("one_more", 90, path="pkg/ops/cut.py"))
-    found, _manifest, new, _summary = _update(entries, today, tier, moved="pkg/ops/cut.py")
-    assert (found["category_c"]["renamed_files"], found["unpaired"]["deleted_files"]) == ([], [TEXT])
-    assert not any(e.get("note") for e in new["entries"])
-
-
-@pytest.mark.parametrize("tier", ["Quick", "Forge"])
-def test_commands_beside_the_group_that_has_their_modules_name_are_the_same_file(tier: str) -> None:
-    """cocoindex's cli.py: the map names `cli.show` and its like beside `cli`, a Python function."""
-    entries, today = _numbered(5, 5, "pkg/ops/cut.py", plus=1)
-    found, *_rest = _update([*entries, _entry("text", 20)], [*today, _read("text", 21, path="pkg/ops/cut.py")], tier,
-                            moved="pkg/ops/cut.py")
-    assert found["category_c"]["renamed_files"] == [{"old_path": TEXT, "new_path": "pkg/ops/cut.py"}]
-
-
-CALLS = ("get", "post", "put", "remove", "head", "patch")
-OWNED = {  # a deleted file, what its entries' names begin with, that one's own kind, their kind, and the added file
-    "a-class's-methods": ("src/Client.ts", "Client", "class", "method", "src/http.ts"),
-    "methods-of-a-class-with-no-entry": ("src/Client.ts", "Client", None, "method", "src/http.ts"),
-    "a-module": ("pkg/ops/__init__.py", "pkg", None, "module", "lib/ops/__init__.py"),
-}
-
-
-@pytest.mark.parametrize("tier", ["Quick", "Forge"])
-@pytest.mark.parametrize("case", sorted(OWNED))
-def test_a_file_of_members_is_not_the_one_that_has_exports_of_their_names(case: str, tier: str) -> None:
-    """Such a map names no module path: the two files stay two, and the many deleted exports are asked about."""
-    old, owner, own_kind, kind, to = OWNED[case]
-    names = ("ops",) if kind == "module" else CALLS
-    entries = [_entry(f"{owner}.{name}", line, kind, old) for line, name in enumerate(names, 2)]
-    entries += [_entry(owner, 1, own_kind, old)] if own_kind else []
-    found, manifest, new, _summary = _update(entries, [_read(name, 9, kind, to) for name in names], tier, moved=to)
-    assert (found["category_c"]["renamed_files"], found["unpaired"]["deleted_files"]) == ([], [old])
-    counts = manifest["counts"]
-    assert (counts["files_deleted"], counts["files_added"], counts["files_moved"]) == (1, 1, 0)
-    asked = manifests.compute_deletion_ratio(
-        {"category_a": {"deleted": [old], "added": [to]}, "category_c": found["category_c"]}, {"entries": entries})
-    assert (asked["deleted_export_count"], asked["should_trigger"]) == (len(entries), True)
-    assert {(e["export_name"], e["source_file"]) for e in new["entries"]} == {(name, to) for name in names}
+        (f"f{n}", to, n + 1, f"n{n}" if one_file else None) for n in range(1, count + 1)}
 
 
 @pytest.mark.parametrize(("source", "params", "after"), [

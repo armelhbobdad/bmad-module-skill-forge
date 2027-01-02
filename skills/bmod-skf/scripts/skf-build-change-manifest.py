@@ -262,10 +262,7 @@ Rename candidates (update-skill detect-changes Category C):
                         return_type, a parameter list or a return type
                         given) and the names differ
   A deleted file's exports come from the provenance map, an added file's
-  from --extraction and --export-details. Between two files, an entry the
-  map names with its module path counts under the plain name the added file
-  holds, when no other entry of the file has or reaches it (a module's or a
-  member's never does). When the map has no
+  from --extraction and --export-details. When the map has no
   signature_format of 2 or more (one written before it), both sides'
   signatures compare in the older shape skf-structural-diff.py gives them
   (no bare `/` or `*` parameter, no one-line body in a return type), as
@@ -286,10 +283,11 @@ Rename candidates (update-skill detect-changes Category C):
   member of a class or object (`Foo.bar`), or when the word before the
   plain name is another export of the file, or a name that it declares
   itself (in Python, JavaScript or TypeScript, under --source-root) at its
-  top level, other than a Python function. A member is known by that word or by its
-  export_type alone: one typed `function` of an object no line names (an
-  `export default {`) pairs. The structural diff pairs first: a plain name
-  another file's entry had, gone from there, is a move of that export.
+  top level, other than a Python function. A member is known by that word
+  or by its export_type alone: one typed `function` of an object no line
+  names (an `export default {`) pairs. The structural diff pairs first: a
+  plain name another file's entry had, gone from there, is a move of that
+  export.
   The pair's renamed_exports item also holds old_line, new_line and
   modified: whether the export changed by Category B's rule (any field but
   the line), so merge renews its content as it does a MODIFIED_EXPORT's.
@@ -1132,7 +1130,6 @@ import shutil
 import subprocess
 import sys
 import time
-from collections import Counter
 from pathlib import Path
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
@@ -1791,15 +1788,6 @@ def _best_pairs(candidates: list[tuple]) -> list[tuple]:
 _MEMBER_TYPE_RE = re.compile(r"method|property|accessor|getter|setter|field|attribute|member|constructor")
 
 
-def _kind(record: dict) -> str:
-    return str(record.get("export_type", record.get("type"))).strip().lower()
-
-
-def _names_no_path(entry: dict) -> bool:
-    """True for a module's entry and a member's (`Foo.bar`, a method): its dotted name holds no module path."""
-    return _kind(entry) in _verifier().NO_DEFINITION_EXPORT_TYPES or bool(_MEMBER_TYPE_RE.search(_kind(entry)))
-
-
 def _holds_members(source_root: Path | None, file: str, name: str, cache) -> bool:
     """True when `file` declares `name` at its top level as anything but a Python function: the class or the object a
     default export names, say, which the recipe runner does not report under that name."""
@@ -1822,38 +1810,32 @@ def _module_path_pairs(removed: list[dict], added: list[dict], provenance: dict,
     if verifier is None:
         return []
 
+    def kind(record: dict) -> str:
+        return str(record.get("export_type", record.get("type"))).strip().lower()
+
     fresh = {new["_key"]: new for new in added}
     reached: dict[tuple, int] = {}  # (name, file) -> how many entries of the file have that name, in full or less a path
     for entry in _entries_of(provenance):
         name, path = _name_of(entry), _file_of(entry)
-        if name and path and _kind(entry) not in verifier.NO_DEFINITION_EXPORT_TYPES:
+        if name and path and kind(entry) not in verifier.NO_DEFINITION_EXPORT_TYPES:
             for form in set(verifier.unprefixed(name, path)):
                 reached[(form, path)] = reached.get((form, path), 0) + 1
     pairs, cache = [], verifier.SourceCache()
     for old in dotted:
         name, path = old["_key"]
         plain = [form for form in verifier.unprefixed(name, path)[1:] if (form, path) in fresh]
-        if len(plain) != 1 or reached.get((plain[0], path)) != 1 or _names_no_path(old):
+        if len(plain) != 1 or reached.get((plain[0], path)) != 1 \
+                or kind(old) in verifier.NO_DEFINITION_EXPORT_TYPES or _MEMBER_TYPE_RE.search(kind(old)):
             continue
         owner = name[:-len(plain[0]) - 1].rsplit(".", 1)[-1]
         today = new_by_file.get(path, {}).get(owner)
         owns_nothing = verifier.NO_DEFINITION_EXPORT_TYPES | (
             {"function"} if Path(path).suffix in verifier.PYTHON_EXTENSIONS else set())
-        if owner != plain[0] and (_kind(today) not in owns_nothing if today is not None else
+        if owner != plain[0] and (kind(today) not in owns_nothing if today is not None else
                                   (owner, path) in reached or _holds_members(source_root, moved_to or path, owner, cache)):
             continue
         pairs.append((old, fresh[(plain[0], path)]))
     return pairs
-
-
-def _under_plain_names(entries: dict[str, dict], forms: dict[str, list[str]], today: dict[str, dict]) -> dict[str, dict]:
-    """A deleted file's entries by name, each under the one of its names (`forms`, the verifier's `unprefixed`) that
-    an added file holds, when no other entry has or reaches that one; any other entry under its own, and so a module's
-    or a member's (`Client.get`, a method), which still counts as one that reaches `get`."""
-    held = {name: [form for form in forms[name] if form in today] for name in entries}
-    reached = Counter(form for names in held.values() for form in names)
-    return {held[name][0] if len(held[name]) == 1 and reached[held[name][0]] == 1 and not _names_no_path(entry)
-            else name: entry for name, entry in entries.items()}
 
 
 def _module_path_renames(pairs: list[tuple[dict, dict]], provenance: dict) -> list[dict]:
@@ -1904,13 +1886,11 @@ def rename_candidates(category_a_doc: dict, diff: dict | None, provenance: dict,
 
     file_candidates = []
     for old in deleted:
-        entries = old_by_file.get(old, {})
-        forms = {name: _verifier().unprefixed(name, old) for name in entries} if any("." in n for n in entries) else None
+        old_exports = old_by_file.get(old, {})
         for new in added:
             new_exports = new_by_file.get(new, {})
-            if not entries or not new_exports:
+            if not old_exports or not new_exports:
                 continue
-            old_exports = _under_plain_names(entries, forms, new_exports) if forms else entries
             if forge:
                 matched = sum(1 for name, e in old_exports.items()
                               if name in new_exports
