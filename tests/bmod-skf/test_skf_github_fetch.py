@@ -10,10 +10,14 @@ raw.githubusercontent.com, and _gh_raw runs a fake gh placed first on PATH
 
 from __future__ import annotations
 
+import http.client
 import http.server
 import importlib.util
+import io
 import json
 import os
+import socketserver
+import ssl
 import subprocess
 import sys
 import threading
@@ -208,6 +212,65 @@ def test_raw_reads_the_bytes_at_the_ref(raw_server):
     assert mod._raw("acme", "lib", "release/1.x", "src/lib.rs") == (TRICKY, "")
     body, detail = mod._raw("acme", "lib", "release/1.x", "src/missing.rs")
     assert body is None and detail.startswith("HTTP 404 from http://127.0.0.1:")
+
+
+# What the server sends before it closes the connection: no file, whatever arrived.
+DROPPED = {
+    "closed at once": b"",
+    "cut in the file": b"HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\nname: lib\n",
+    "cut between two chunks": b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\na\r\nname: lib\n\r\n",
+    "no HTTP": b"SSH-2.0-OpenSSH_9.9\r\n",
+}
+
+
+class _Sender(socketserver.StreamRequestHandler):
+    def handle(self):
+        while self.rfile.readline().strip():
+            pass
+        self.wfile.write(self.server.sends)
+
+
+@pytest.fixture
+def dropping_server(monkeypatch):
+    server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), _Sender)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(mod, "RAW_ROOT", f"http://127.0.0.1:{server.server_address[1]}")
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.mark.parametrize("how", DROPPED)
+def test_a_dropped_connection_leaves_the_file_to_gh(dropping_server, monkeypatch, tmp_path, how):
+    dropping_server.sends = DROPPED[how]
+    monkeypatch.setattr(mod, "_gh_raw", lambda *a: (TRICKY, ""))
+    assert mod.fetch("acme", "lib", "HEAD", ["a.yaml"], tmp_path) == {"fetched": ["a.yaml"], "failed": [], "via": "gh"}
+    assert (tmp_path / "a.yaml").read_bytes() == TRICKY
+
+
+@pytest.mark.parametrize("how", DROPPED)
+def test_a_dropped_connection_without_gh_is_a_file_that_failed(dropping_server, monkeypatch, tmp_path, capsys, how):
+    dropping_server.sends = DROPPED[how]
+    monkeypatch.setattr(mod, "_gh_raw", lambda *a: (None, "gh is not installed"))
+    assert mod.main(["--repo", "acme/lib", "--tree-file", str(_tree(tmp_path)), "--dest", str(tmp_path / "src"), "go.mod"]) == 3
+    out = json.loads(capsys.readouterr().out)
+    [failed] = out["failed"]
+    assert (out["status"], failed["path"]) == ("unavailable", "go.mod")
+    assert failed["detail"].startswith(f"raw: {mod.RAW_ROOT}: ") and failed["detail"].endswith("; gh: gh is not installed")
+    assert "\n" not in out["message"] and "\r" not in out["message"]
+    assert not (tmp_path / "src" / "go.mod").exists()
+
+
+@pytest.mark.parametrize("error", [ConnectionResetError("reset"), ssl.SSLError("bad record"), http.client.LineTooLong("header line")])
+def test_any_other_break_while_a_file_is_read_is_one_that_failed(monkeypatch, error):
+    """One a local server cannot make on every system."""
+    class Broken(io.BytesIO):
+        def read(self, *_args):
+            raise error
+    monkeypatch.setattr(mod.urllib.request, "urlopen", lambda *_a, **_k: Broken())
+    body, detail = mod._raw("acme", "lib", "HEAD", "go.mod")
+    assert body is None and detail.startswith(f"{mod.RAW_ROOT}: ")
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the stand-in gh is a POSIX shell script")
