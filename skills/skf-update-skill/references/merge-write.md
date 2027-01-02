@@ -124,6 +124,7 @@ uv run {runLockHelper} acquire \
        --moves "{run_dir}/change-manifest.json" \
        --provenance "{provenance_map_path}" \
        --skill-dir "{version_staging}/{skill_name}" \
+       --earlier-dir "{skill_package}" \
        -o "{run_dir}/citation-moves.json"
    ```
 
@@ -174,6 +175,7 @@ If `{atomicWriteHelper}` is missing, or the stage, copy, write, publish or forge
        --moves "{run_dir}/reextract-records.json" \
        --provenance "{provenance_map_path}" \
        --skill-dir "{skill_package}" \
+       --earlier-dir "{run_dir}/snapshot/package" \
        --manual-inventory "{manual_inventory}" \
        -o "{run_dir}/citation-moves.json"
    ```

@@ -1,0 +1,5 @@
+type: fixed
+scope: skf-update-skill
+# prs: [<pull request number>]
+summary: |
+  After an update, citations of an export that had only moved could point at another export. When `other` moved from line 9 to line 13 and the update wrote `load` anew at line 9, both the new citation of `load` and the old ones of `other` said line 9. Update Skill could not tell them apart, so it left all of them and named each in a warning. It now compares the text with the skill as it was before the update: when a line is unchanged and names `other` in backticks, its citation is the one of `other` and moves to line 13. The others stay and are named in the warnings as before, such as a citation on a line that does not name its export, or on a line the update wrote. This does not repair a skill that an earlier update left with such a citation, and neither Test Skill nor a later update finds one: correct those that the earlier update's `provenance:` warnings name, or create the skill again.

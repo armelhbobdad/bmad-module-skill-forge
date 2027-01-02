@@ -316,7 +316,8 @@ def test_one_warning_holds_them_all_and_names_ten(held: int) -> None:
 # --------------------------------------------------------------------------
 
 
-def _moved(tmp_path: Path, manifest: dict, entries: list, skill_md: str, api_md: str) -> tuple[str, str, dict]:
+def _moved(tmp_path: Path, manifest: dict, entries: list, skill_md: str, api_md: str,
+           *extra: str) -> tuple[str, str, dict]:
     skill = tmp_path / "skill"
     (skill / "references").mkdir(parents=True)
     (skill / "SKILL.md").write_bytes(skill_md.encode("utf-8"))
@@ -325,15 +326,16 @@ def _moved(tmp_path: Path, manifest: dict, entries: list, skill_md: str, api_md:
         (tmp_path / name).write_bytes(json.dumps(value).encode("utf-8"))
     done = subprocess.run([sys.executable, str(SCRIPTS / "skf-verify-provenance-completeness.py"), "fix", "--moves",
                            str(tmp_path / "manifest.json"), "--provenance", str(tmp_path / "map.json"), "--skill-dir",
-                           str(skill)], capture_output=True, text=True, encoding="utf-8", check=False)
+                           str(skill), *extra], capture_output=True, text=True, encoding="utf-8", check=False)
     assert done.returncode in (0, 1), done.stderr
     return ((skill / "SKILL.md").read_bytes().decode("utf-8"),
             (skill / "references" / "api.md").read_bytes().decode("utf-8"), json.loads(done.stdout))
 
 
 def test_a_neighbour_whose_line_the_renamed_one_took_keeps_its_citation_with_a_warning(tmp_path: Path) -> None:
-    """As with any changed export: merge has just cited the new line for it, and no script can tell that citation from
-    the neighbour's old one. Moving both would take the new export's away without a word."""
+    """As with any changed export: merge has just cited the new line for it, and without the earlier package no script
+    can tell that citation from the neighbour's old one. Moving both would take the new export's away without a word.
+    With it, the neighbour's own line goes to its new place, and only the other is left."""
     entries = [_entry("load", 5), _entry("other", 9, params=OTHER)]
     _found, manifest, _new, _summary = _update(entries, [_read("load_item", 9), _read("other", 13, params=OTHER)])
     text, api, out = _moved(tmp_path, manifest, entries,
@@ -343,6 +345,15 @@ def test_a_neighbour_whose_line_the_renamed_one_took_keeps_its_citation_with_a_w
         ("shared-line", "load_item", "other")}
     assert [f"at SKILL.md:{line} not moved (shared-line): load_item, other" in warning
             for line, warning in zip((2, 5), out["warnings"], strict=True)] == [True, True]
+    (tmp_path / "again").mkdir()
+    earlier = tmp_path / "earlier"
+    earlier.mkdir()
+    (earlier / "SKILL.md").write_bytes(f"- `load` [AST:{OPS}:L5]\n- `other` [AST:{OPS}:L9]\n".encode("utf-8"))
+    text, _api, out = _moved(tmp_path / "again", manifest, entries,
+                             f"- `load_item` [AST:{OPS}:L9]\n- `other` [AST:{OPS}:L9]\n", "", "--earlier-dir",
+                             str(earlier))
+    assert text == f"- `load_item` [AST:{OPS}:L9]\n- `other` [AST:{OPS}:L13]\n"
+    assert [left["line"] for left in out["left_as_warn"]] == [1]
 
 
 @pytest.mark.parametrize("path", [OPS, IO], ids=["same-file", "another-file"])

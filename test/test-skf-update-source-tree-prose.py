@@ -3852,6 +3852,10 @@ def test_merge_moves_citations_by_script(tmp_path, capsys):
     staged, in_place = _move_calls()
     assert '--provenance "{provenance_map_path}"' in staged and '--provenance "{provenance_map_path}"' in in_place
     assert '--manual-inventory "{manual_inventory}"' in in_place and "--manual-inventory" not in staged
+    # each run gets the package as it was before merge: the version it updates, or the snapshot `begin` made of it
+    assert '--earlier-dir "{skill_package}"' in staged and '--earlier-dir "{run_dir}/snapshot/package"' in in_place
+    state = _module(SRC / "bmod-skf" / "scripts" / "skf-update-run-state.py", "skf_update_run_state_moves_prose")
+    assert state.SNAPSHOT == "snapshot" and 'snap / "package"' in Path(state.__file__).read_text(encoding="utf-8")
 
     verifier = _module(VERIFIER, "skf_verify_provenance_moves_prose")
     package = tmp_path / "skills" / "app" / "1.0.1.skf-tmp" / "app"
@@ -3872,8 +3876,9 @@ def test_merge_moves_citations_by_script(tmp_path, capsys):
         {"file_path": "src/config.py", "status": "MODIFIED", "exports_affected": [
             {"name": "LIMIT", "change_type": "MOVED_EXPORT", "old_line": 6, "new_line": 7},
             {"name": "DEFAULT", "change_type": "MOVED_EXPORT", "old_line": 7, "new_line": 8}]}]}).encode("utf-8"))
+    earlier = tmp_path / "skills" / "app" / "1.0.0" / "app"
     values = {"run_dir": str(run_dir), "provenance_map_path": str(prov),
-              "version_staging": str(package.parent), "skill_name": "app"}
+              "version_staging": str(package.parent), "skill_name": "app", "skill_package": str(earlier)}
     assert verifier.main(_argv(staged, "verifyProvenanceCompletenessHelper", values)) == 0
     out = json.loads((run_dir / "citation-moves.json").read_bytes())
     assert out["warnings"] == [] and out["summary"]["citations_moved"] == 5
@@ -3882,6 +3887,17 @@ def test_merge_moves_citations_by_script(tmp_path, capsys):
         b"`App.run` [SRC:src/core/app.py:L4], see [SRC:src/core/app.py].\n")
     assert (package / "references" / "api.md").read_bytes() == b"- `DEFAULT` [SRC:src/config.py:L8-9]\n"
     assert json.loads(prov.read_bytes()) == {"entries": entries}
+    # DEFAULT changed and took the line of LIMIT, which moved: the line merge left as it was is LIMIT's
+    earlier.mkdir(parents=True)
+    (earlier / "SKILL.md").write_bytes(b"- `LIMIT` [AST:src/config.py:L6]\n- `DEFAULT` [AST:src/config.py:L7]\n")
+    (package / "SKILL.md").write_bytes(b"- `LIMIT` [AST:src/config.py:L6]\n- `DEFAULT` anew [AST:src/config.py:L6]\n")
+    (run_dir / "change-manifest.json").write_bytes(json.dumps({"counts": {"exports_moved": 1}, "per_file": [
+        {"file_path": "src/config.py", "status": "MODIFIED", "exports_affected": [
+            {"name": "LIMIT", "change_type": "MOVED_EXPORT", "old_line": 6, "new_line": 9},
+            {"name": "DEFAULT", "change_type": "MODIFIED_EXPORT", "old_line": 7, "new_line": 6}]}]}).encode("utf-8"))
+    assert verifier.main(_argv(staged, "verifyProvenanceCompletenessHelper", values)) == 1
+    assert (package / "SKILL.md").read_bytes() == (
+        b"- `LIMIT` [AST:src/config.py:L9]\n- `DEFAULT` anew [AST:src/config.py:L6]\n")
     # the repair: gap-records' output, the records marked `moved` that the map holds, checked against the inventory
     (package / "SKILL.md").write_bytes(b"# app\n\n[AST:src/config.py:L6] [AST:src/config.py:L7]\n")
     (run_dir / "reextract-records.json").write_bytes(json.dumps({"mode": "gap-driven", "files": [], "verification": [
@@ -3975,7 +3991,7 @@ def test_an_export_named_with_its_module_path_is_renamed_not_deleted(tmp_path, c
                                               "source_line": 10}]}).encode("utf-8"))
     staged, _in_place = _move_calls()
     values = {"run_dir": str(run_dir), "provenance_map_path": str(prov), "version_staging": str(package.parent),
-              "skill_name": "app"}
+              "skill_name": "app", "skill_package": str(tmp_path / "skills" / "app" / "1.0.0" / "app")}
     # exit 1 with JSON, which §6b goes on from: a person's citation is left to the person, with a warning
     assert verifier.main(_argv(staged, "verifyProvenanceCompletenessHelper", values)) == 1
     moves = json.loads((run_dir / "citation-moves.json").read_text(encoding="utf-8"))

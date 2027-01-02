@@ -476,8 +476,8 @@ Subcommands:
     Run `verify` again after it.
 
   fix --moves <moves.json> --provenance <provenance-map.json>
-      --skill-dir <dir> [--manual-inventory <inventory.json>]
-      [--dry-run] [-o <out.json>]
+      --skill-dir <dir> [--earlier-dir <dir>]
+      [--manual-inventory <inventory.json>] [--dry-run] [-o <out.json>]
 
     Moves the citations of a run's moved exports and files, the second input
     `fix` takes in place of `--verify` (exactly one of the two;
@@ -510,7 +510,11 @@ Subcommands:
     `new_location`). A `MOVED_EXPORT`'s own new line is no claim, since
     merge writes the claimed exports' citations at their new lines before
     the move runs and a chain (`LIMIT` 6 to 7, `DEFAULT` 7 to 8) must still
-    move each citation once. A citation inside a [MANUAL] block stays
+    move each citation once. `--earlier-dir`, the package as it was before
+    merge, settles most citations of a line that only `--moves` claims: one
+    on a line merge did not write, which names in backticks an export that
+    moves from there, is that export's and moves. Without it, or for a file it does not
+    hold, they all stay. A citation inside a [MANUAL] block stays
     (`inside-manual-block`). It writes markdown only, through the atomic
     helper as above: `--provenance` is read, never written (the map the
     update started from, which update-skill's `apply` rewrites).
@@ -1046,6 +1050,7 @@ import sys
 import tempfile
 import tokenize
 import warnings
+from collections import Counter
 from pathlib import Path
 from typing import Callable, NamedTuple
 
@@ -6696,10 +6701,32 @@ def _recorded_lines(entries: list) -> dict[tuple[str, int], set[int]]:
     return recorded
 
 
+def _earlier_lines(doc: "_SkillFile", earlier: Path | None) -> dict[int, str]:
+    """{line number: its code, what stands between backticks} of the lines of
+    `doc` that the same file of the `earlier` package holds letter for letter.
+    Left out is a line merge may have written all the same: one that `doc`
+    holds more often, or that differs from another line of the earlier file
+    only in the lines its citations name."""
+    try:
+        old = _SkillFile(earlier, doc.rel).text if earlier else ""
+    except OSError:
+        return {}
+
+    def unnumbered(line: str) -> str:
+        return _FILE_CITATION_RE.sub(r"[\1:\2]", line)
+
+    was, now = ([c.rstrip("\r\n") for c in _LINE_WITH_END_RE.findall(t)] for t in (old, doc.text))
+    lines, before, after = Counter(was), Counter(map(unnumbered, was)), Counter(map(unnumbered, now))
+    return {n: " ".join(re.findall(r"`[^`]+`", _FILE_CITATION_RE.sub("", line))) for n, line in enumerate(now, 1)
+            if lines[line] == before[unnumbered(line)] >= after[unnumbered(line)]}
+
+
 def _plan_line_moves(
     files: dict[str, "_SkillFile"],
     rels: list[str],
     planned: dict[tuple[str, int], tuple[set, list[str], bool]],
+    placed: dict[tuple[str, int], set[str]] | None = None,
+    earlier: Path | None = None,
 ) -> tuple[list[tuple["_SkillFile", dict, list[str]]], list[dict]]:
     """The one-pass citation-line rule `fix` applies to every planned move.
 
@@ -6711,18 +6738,28 @@ def _plan_line_moves(
     citation as it stands, before any move: so a citation moves at most
     once. It stays (`shared-line`) when another export claims its line or
     the moves there go to two targets, and inside a [MANUAL] block
-    (`inside-manual-block`). Returns (the moves, each (file, citation,
-    names), and the citations left)."""
+    (`inside-manual-block`). `placed` gives the names that move from each
+    line this run put another export on: a citation there moves only when it
+    stands on one of the `_earlier_lines` whose code names one of them, not
+    as part of a path (`find.py`). Any other text proves nothing: merge can
+    write a label (`**Source:**`, `Where to find it:`) or a list mark before
+    its own citation too. Returns (the moves, each (file, citation, names),
+    and the citations left)."""
     line_fixes: list[tuple[_SkillFile, dict, list[str]]] = []
     left: list[dict] = []
     for rel in rels:
         doc = files[rel]
+        kept = _earlier_lines(doc, earlier)
         for cit in doc.citations:
             key = (normalize_path(cit["cited_file"]), cit["cited_line"])
             move = planned.get(key)
             if move is None:
                 continue
             targets, names, claimed = move
+            if placed and key in placed:
+                last = "|".join(re.escape(name.rsplit(".", 1)[-1]) for name in placed[key])
+                code = kept.get(cit["line"], "")
+                claimed = claimed or not last or not re.search(rf"(?<![\w$/-])(?:{last})(?![\w$./-])", code)
             if claimed or len(targets) > 1:
                 why = "shared-line"  # it may cite the other export
             elif doc.in_manual(cit["start"]):
@@ -6995,7 +7032,7 @@ def load_moves(doc: dict) -> tuple[list[dict], list[dict]]:
     return moves, claims
 
 
-def plan_moves(moves_doc: dict, prov: dict, skill_dir: Path) -> dict:
+def plan_moves(moves_doc: dict, prov: dict, skill_dir: Path, earlier: Path | None = None) -> dict:
     """Plan the citation moves of a run's moved exports and files
     (`load_moves`). The move of a whole file is planned as one move per line
     its citations name, of every export the map records there, to the same
@@ -7009,8 +7046,9 @@ def plan_moves(moves_doc: dict, prov: dict, skill_dir: Path) -> dict:
     that location, so its citations stay (`shared-line`), when the map
     records an entry there under a name the moves from it do not hold, the
     moves from it go to two targets, or the input places an export there (a
-    claim). A `MOVED_EXPORT`'s own new line is no claim, so a chain (6 to
-    7, then 7 to 8) moves each citation once. The provenance map is read,
+    claim) and `earlier`, the package before merge, does not show whose the
+    citation is. A `MOVED_EXPORT`'s own new line is no claim, so a chain (6
+    to 7, then 7 to 8) moves each citation once. The provenance map is read,
     never changed. Returns {applied, left_as_warn, markdown: {rel: new text},
     provenance: None}; nothing is written."""
     moves, claims = load_moves(moves_doc)
@@ -7035,18 +7073,21 @@ def plan_moves(moves_doc: dict, prov: dict, skill_dir: Path) -> dict:
             names = [entries[i].get("export_name") for i in recorded.get(key, ())] or [None]
             grouped[key] = [{**move, "name": name} for move in whole for name in names]
     planned: dict[tuple[str, int], tuple[set, list[str], bool]] = {}
+    placed: dict[tuple[str, int], set[str]] = {}
     for key, here in grouped.items():
         movers = {m["name"] for m in here if isinstance(m["name"], str)}
         others = {
             n for n in (entries[i].get("export_name") for i in recorded.get(key, set()))
             if n not in movers
-        } | claimed.get(key, set())
-        names = sorted(n for n in movers | others if isinstance(n, str) and n)
+        }
+        if key in claimed:
+            placed[key] = movers
+        names = sorted(n for n in movers | others | claimed.get(key, set()) if isinstance(n, str) and n)
         targets = {(m["to"][0], m["to"][1]) for m in here}
         if len({(normalize_path(p), n) for p, n in targets}) == 1:
             targets = {min(targets)}  # one target, however the input spells its path
         planned[key] = (targets, names, bool(others))
-    line_fixes, left = _plan_line_moves(files, rels, planned)
+    line_fixes, left = _plan_line_moves(files, rels, planned, placed, earlier)
     applied = [
         {
             "kind": FIX_CITATION_LINE,
@@ -7571,6 +7612,9 @@ def _cmd_fix(args: argparse.Namespace) -> int:
     if moving and args.no_line_moves:
         print("error: --no-line-moves goes with --verify, not --moves", file=sys.stderr)
         return 2
+    if args.earlier_dir is not None and not moving:
+        print("error: --earlier-dir goes with --moves, not --verify", file=sys.stderr)
+        return 2
     input_path = Path(args.moves if moving else args.verify)
     input_label = "moves file" if moving else "verify result"
     prov_path = Path(args.provenance)
@@ -7615,7 +7659,7 @@ def _cmd_fix(args: argparse.Namespace) -> int:
 
     try:
         plan = (
-            plan_moves(verify_result, prov, skill_dir) if moving
+            plan_moves(verify_result, prov, skill_dir, args.earlier_dir) if moving
             else plan_fixes(verify_result, prov, skill_dir, not args.no_line_moves)
         )
     except Exception as exc:  # noqa: BLE001 - exit 2, never read as a fix
@@ -7906,6 +7950,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "--skill-dir",
         required=True,
         help="skill package folder holding a SKILL.md and references/",
+    )
+    p.add_argument(
+        "--earlier-dir",
+        type=Path,
+        help="with --moves: the package before merge, which shows whose a shared line's citation is",
     )
     p.add_argument(
         "--manual-inventory",
