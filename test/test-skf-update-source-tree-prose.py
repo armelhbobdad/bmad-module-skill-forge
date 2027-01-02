@@ -5086,7 +5086,7 @@ def test_category_b_reads_the_baseline_gaps(tmp_path, capsys):
                   "or a class member (`App.update`), and step 3's diff would read each as a deleted export",
                   "a member by its own class or one of the file it extends",
                   "or a member the file neither declares nor proves gone), which step 2 reads by eye, or that the file "
-                  "may pass on from a package (`passed_on`: its `export *` line). A member in neither list is gone.",
+                  "may pass on from a package (`passed_on`: its import or `export *` line). A member in neither list is gone.",
                   "a `skf-verify-provenance-completeness.py` beside it that cannot be loaded",
                   'phase: "detect-changes:category-b"', "Never add a gap or drop one by eye",
                   '"unchecked": [{name, file, export_type}]', "which step 2 reads by eye"):

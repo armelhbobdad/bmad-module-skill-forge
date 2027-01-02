@@ -3389,14 +3389,48 @@ def _py_targets(node: ast.stmt) -> list[ast.expr]:
     return [node.name] if isinstance(node, _PY_TYPE_ALIAS) else []
 
 
-def _py_module(lines: list[str]) -> _PyModule | None:
-    """What `_py_member` reads of a whole Python file (`_PyModule`), None
-    when the file does not parse."""
+def _py_tree(lines: list[str]) -> ast.Module | None:
+    """A Python file's syntax tree, None when it does not parse."""
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            tree = ast.parse("\n".join(lines) + "\n")
+            return ast.parse("\n".join(lines) + "\n")
     except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+
+
+def module_names(lines: list[str] | None) -> tuple[dict[str, tuple[int, str | None]], set[str]]:
+    """{name: (line, module)} of what a Python file binds at module level, its
+    `if`, `try` and `with` statements included, and the names its `__all__`
+    lists. The module is the one an import names, None for a name the file
+    declares. An import goes before a declaration (`except ImportError: X =
+    None`), `del` takes a name away, and what stands under `if __name__ ==
+    "__main__"` is no name of the module. A file that does not parse has none."""
+    names, listed, tree = {}, set(), _py_tree(lines or [])
+    for node in _py_block([statement for statement in (tree.body if tree else []) if not (
+            isinstance(statement, ast.If) and "id='__name__'" in ast.dump(statement.test))]):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            source = "." * node.level + (node.module or "") if isinstance(node, ast.ImportFrom) else ""
+            for item in node.names:
+                name = item.asname or item.name.split(".")[0]
+                if not names.get(name, (0, None))[1]:
+                    names[name] = (item.lineno, source or item.name)
+        elif isinstance(node, ast.Delete):
+            for target in node.targets:
+                names.pop(getattr(target, "id", None), None)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) or _py_targets(node):
+            for name, line in _py_bound([node]).items():
+                names.setdefault(name, (line, None))
+        if "__all__" in (getattr(t, "id", None) for t in [*getattr(node, "targets", []), getattr(node, "target", None)]):
+            listed |= {c.value for c in ast.walk(node) if isinstance(c, ast.Constant) and isinstance(c.value, str)}
+    return names, listed
+
+
+def _py_module(lines: list[str]) -> _PyModule | None:
+    """What `_py_member` reads of a whole Python file (`_PyModule`), None
+    when the file does not parse."""
+    tree = _py_tree(lines)
+    if tree is None:
         return None
     classes, origins, targets = [], {}, {}
     for node in _py_block(tree.body):

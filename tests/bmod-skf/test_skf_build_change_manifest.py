@@ -5998,6 +5998,141 @@ class TestANameAPackageStarPassesOn:
                                  mod._baseline_verifier()) == {"gaps": [], "unchecked": []}
 
 
+class TestANameAPythonFileStillBinds:
+    """cocoindex 1.4.0: a line added to `runner.py` made the update call ten exports deleted that the files still
+    import (`from .core import GPUPool`) or set inside an `if` or a `try`."""
+
+    FILE = "src/api.py"
+    IMPORTED = "from .core import Name\n"
+    TRIED = "try:\n    from fast import Name\nexcept ImportError:\n    Name = None\n"
+    BRANCHED = "if fast:\n    Name = fast.Name\nelse:\n    Name = None\n"
+    DECLARED = "def Name(a: int) -> int:\n    return a\n"
+    AT_TWO = {"line": 2, "module": ".core"}
+
+    def _unchecked(self, tmp_path: Path, before: str, after: str, *more: dict, files: dict | None = None,
+                   **entry: object) -> list:
+        for file, text in (files or {}).items():
+            (tmp_path / "repo" / file).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / "repo" / file).write_text(text, encoding="utf-8")
+        known = entry.pop("known", True)
+        gaps, unchecked = TestANameAPackageStarPassesOn()._unchecked(
+            tmp_path, after, {"export_name": "Name", "source_line": 1, **entry}, *more, before=before, known=known,
+            file=self.FILE)
+        assert gaps == []
+        return unchecked
+
+    def _item(self, passed_on: dict | None) -> dict:
+        return {"name": "Name", "file": self.FILE, "export_type": "type",
+                **({"passed_on": passed_on} if passed_on else {})}
+
+    @pytest.mark.parametrize("before, after, passed_on", [
+        (IMPORTED, "# new\n" + IMPORTED, AT_TWO),
+        (TRIED, "# new\n" + TRIED, {"line": 3, "module": "fast"}),
+        ("from fast import Name\n", "try:\n    Name = None\nfinally:\n    from fast import Name\n",
+         {"line": 4, "module": "fast"}),
+        (TRIED, "from fast import Name\nfrom .slow import Name\n", {"line": 1, "module": "fast"}),
+        ("if TYPE_CHECKING:\n    from ..core import Name\n",
+         "if TYPE_CHECKING:\n    from ..core import (\n        Other,\n        Name,\n    )\n",
+         {"line": 4, "module": "..core"}),
+        ("from . import Name\n", "x = 1\nfrom . import Name\n", {"line": 2, "module": "."}),
+        ("try:\n    import Name.sub\nexcept ImportError:\n    pass\n", "try:\n    import Name.sub\nfinally:\n    pass\n",
+         {"line": 2, "module": "Name.sub"}),
+        ("try:\n    from fast import quick as Name\nexcept ImportError:\n    pass\n",
+         "try:\n    from fast import quick as Name\nfinally:\n    pass\n", {"line": 2, "module": "fast"}),
+        (IMPORTED, "def helper():\n    return __name__\n" + IMPORTED, {"line": 3, "module": ".core"}),
+        (BRANCHED, "# new\n" + BRANCHED, None),
+        (DECLARED, "if fast:\n    def Name(a): ...\n", None),
+        (DECLARED, "with quiet():\n    class Name: ...\n", None),
+    ], ids=["imported", "in-a-try", "an-import-goes-first", "the-first-import", "for-types-only", "a-submodule",
+            "a-package-import", "an-import-as", "beside-dunder-name", "set-in-an-if", "a-def-in-an-if",
+            "a-class-in-a-with"])
+    @pytest.mark.parametrize("known", [True, False], ids=["commit-read", "commit-not-read"])
+    def test_a_name_bound_at_module_level_is_read_by_eye(self, tmp_path: Path, before: str, after: str,
+                                                         passed_on: dict | None, known: bool) -> None:
+        assert self._unchecked(tmp_path, before, after, known=known) == [self._item(passed_on)]
+
+    @pytest.mark.parametrize("before, after", [
+        (IMPORTED, "from .core import Other\n"),
+        (TRIED, "try:\n    import fast\nexcept ImportError:\n    fast = None\n"),
+        (IMPORTED, "from .core import *\n"),
+        (IMPORTED, IMPORTED + "del Name\n"),
+        (IMPORTED, "def other():\n    from .core import Name\n    return Name\n"),
+        (IMPORTED, "class Other:\n    from .core import Name\n"),
+        (DECLARED, 'if __name__ == "__main__":\n    Name = 1\n'),
+        (IMPORTED, "from .core import Name\ndef (\n"),
+        (DECLARED, IMPORTED),
+        ("if fast:\n    def Name(a): ...\n", IMPORTED),
+        ("__all__ = ['Name', 'Other']\n" + IMPORTED, "__all__ = ['Other']\n" + IMPORTED),
+        ("__all__: list = []\n__all__ += ['Name']\n" + IMPORTED, "__all__ = ('Other',)\n" + IMPORTED),
+    ], ids=["import-gone", "try-import-gone", "a-star", "del", "in-a-function-only", "in-a-class-only",
+            "in-the-main-guard-only", "does-not-parse", "declared-before", "declared-in-an-if-before", "out-of-all",
+            "out-of-an-all-added-to"])
+    def test_a_name_that_went_stays_gone(self, tmp_path: Path, before: str, after: str) -> None:
+        assert self._unchecked(tmp_path, before, after) == []
+
+    @pytest.mark.parametrize("before, after", [
+        ("__all__ = ['Name', 'Other']\n" + IMPORTED, "__all__ = names()\n" + IMPORTED),
+        ("__all__ = ['Other']\n" + IMPORTED, "__all__ = ['Other', 'more']\n" + IMPORTED),
+        ("__all__ = ['Name']\n" + IMPORTED, "__all__ = ['Name', 'more']\n" + IMPORTED),
+    ], ids=["a-list-that-cannot-be-read", "never-listed", "still-listed"])
+    def test_an_all_that_dropped_nothing_keeps_the_name(self, tmp_path: Path, before: str, after: str) -> None:
+        assert self._unchecked(tmp_path, before, after) == [self._item(self.AT_TWO)]
+
+    def test_without_the_commit_an_all_that_dropped_the_name_cannot_be_seen(self, tmp_path: Path) -> None:
+        listed = "__all__ = ['Name', 'Other']\n" + self.IMPORTED
+        assert self._unchecked(tmp_path, listed, listed.replace("'Name', ", ""), known=False) == [
+            self._item(self.AT_TWO)]
+
+    def test_a_declaration_the_runner_matched_and_the_file_now_imports_went(self, tmp_path: Path) -> None:
+        assert self._unchecked(tmp_path, self.IMPORTED, self.IMPORTED, known=False, extraction_method="ast-grep") == []
+
+    def test_a_declaration_the_runner_matched_and_an_if_now_holds_is_read_by_eye(self, tmp_path: Path) -> None:
+        assert self._unchecked(tmp_path, self.DECLARED, "if fast:\n    def Name(a): ...\n",
+                               extraction_method="ast-grep") == [self._item(None)]
+
+    @pytest.mark.parametrize("mapped, kept", [(False, False), (True, True)], ids=["it-moved", "the-map-has-both"])
+    def test_a_name_the_run_reads_in_another_file(self, tmp_path: Path, mapped: bool, kept: bool) -> None:
+        """Read where the map does not have it, it moved there; an entry of its own there says nothing about it."""
+        root, verifier = tmp_path, mod._baseline_verifier()
+        (root / "api.py").write_text(self.IMPORTED, encoding="utf-8")
+        (root / "core.py").write_text(self.DECLARED, encoding="utf-8")
+        entries = [{"export_name": "Name", "export_type": "class", "source_file": f, "source_line": 1,
+                    "extraction_method": "source-read"} for f in ("api.py", "core.py")[:1 + mapped]]
+        out = mod.baseline_gaps({"entries": entries},
+                                {"exports": [{"export_name": "Name", "source_file": "core.py", "source_line": 1}]},
+                                ["api.py", "core.py"], root, verifier)
+        assert out == {"gaps": [], "unchecked": [{"name": "Name", "file": "api.py", "export_type": "class",
+                                                  "passed_on": {"line": 1, "module": ".core"}}] if kept else []}
+
+    def test_each_text_is_read_once(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        reads, verifier = [], mod._baseline_verifier()
+        monkeypatch.setattr(mod, "_git_lines", lambda root, commit, path: reads.append(path))
+        names = [f"N{i}" for i in range(20)]
+        (tmp_path / "a.py").write_text(f"from .core import {', '.join(names)}\n", encoding="utf-8")
+        (tmp_path / "b.py").write_text("if fast:\n    Own = 1\n", encoding="utf-8")
+        entries = [{"export_name": n, "export_type": "type", "source_file": f, "source_line": 1,
+                    "extraction_method": "source-read"} for n, f in [*((n, "a.py") for n in names), ("Own", "b.py")]]
+        parsed, names_of = [], verifier.module_names
+        monkeypatch.setattr(verifier, "module_names", lambda lines: parsed.append(lines) or names_of(lines))
+        out = mod.baseline_gaps({"entries": entries}, {"exports": []}, ["a.py", "b.py"], tmp_path, verifier)
+        assert len(out["unchecked"]) == 21 and reads == ["a.py"] and len(parsed) == 3
+
+    def test_the_update_no_longer_calls_it_deleted(self, tmp_path: Path) -> None:
+        """Read by eye as the step says, the name keeps its entry, at its new line."""
+        [item] = self._unchecked(tmp_path, self.IMPORTED, "# new\n" + self.IMPORTED)
+        extra, out = tmp_path / "extra.json", tmp_path / "diff.json"
+        extra.write_text(json.dumps({"exports": [{
+            "export_name": item["name"], "export_type": item["export_type"], "source_file": item["file"],
+            "source_line": item["passed_on"]["line"], "params": None, "return_type": None, "confidence": "T1-low",
+            "extraction_method": "source-read"}]}), encoding="utf-8")
+        subprocess.run([sys.executable, str(SCRIPT_PATH.parent / "skf-structural-diff.py"), str(tmp_path / "map.json"),
+                        str(tmp_path / "x.json"), "--current-extra", str(extra), "--files", str(tmp_path / "a.json"),
+                        "-o", str(out)], capture_output=True, text=True, encoding="utf-8", check=False)
+        diff = json.loads(out.read_bytes())
+        assert diff["removed"] == []
+        assert [(c["name"], c["field"], c["current_value"]) for c in diff["changed"]] == [("Name", "line", 2)]
+
+
 class TestAnInheritedMemberKeepsItsLine:
     """cocoindex 1.0.0 to 1.4.0: `DropHandle.stats` and `.watch` moved to a base in another file, and `UpdateHandle`
     still declares a `watch` of its own. The by-eye read records both at the line that names `DropHandle`."""

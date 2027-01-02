@@ -1071,6 +1071,13 @@ Baseline gaps (update-skill detect-changes Category B, step 1):
   extraction_method of any of its entries), and one the file declared, in
   a form the verifier's `declared_line` reads, at the map's
   source_commit, when git can read it there.
+  And it holds each name a Python file binds at module level in a form the
+  rule does not read (the verifier's `module_names`): declared inside an
+  `if`, a `try` or a `with`, or imported, when `passed_on` is the import's
+  line and module. Not listed are a name the extraction found in another
+  file that the map does not have there (it moved), and an imported one that
+  the runner matched in the file, that the file declared itself at the map's
+  source_commit, or that its `__all__` listed there and no longer lists.
   A module-level name the map writes with a prefix (`ops.text.Splitter`)
   that --extraction holds under its plain name is in neither list.
 
@@ -4905,22 +4912,44 @@ def _git_lines(source_root: Path, commit: object, path: str) -> list[str] | None
 
 
 def _passed_on(provenance: dict, files: set[str], known: set[tuple], source_root: Path, verifier) -> list[dict]:
-    """The `unchecked` items of the entries of `files` not in `known` that their file may pass on from a package
-    (see "Baseline gaps" in the module docstring)."""
+    """The `unchecked` items of the entries of `files` not in `known` that their file may pass on from a package, or
+    that a Python file still binds (see "Baseline gaps" in the module docstring)."""
     entries: dict[tuple, list[dict]] = {}
     for entry in _get_list(provenance, "entries"):
         if isinstance(entry, dict) and _name_of(entry) and _file_of(entry) in files:
             entries.setdefault((_name_of(entry), _file_of(entry)), []).append(entry)
     public = _structural_diff().extract_reexport_map(provenance)
+    found = {name for name, file in known if (name, file) not in entries}  # read elsewhere, where the map has it not
     stars: dict[str, list[tuple]] = {}
     before: dict[str, tuple] = {}
+    bound: dict[str, tuple] = {}
     items = []
     for (name, file), held in entries.items():
         kinds = {str(e.get("export_type")).strip().lower() for e in held}
         if "." in name or name == "default" or kinds & verifier.NO_DEFINITION_EXPORT_TYPES \
-                or Path(file).suffix.lower() not in verifier.TSJS_EXTENSIONS \
-                or (name, file) in known or (public.get(name), file) in known \
-                or any(e.get("extraction_method") in ("ast-grep", "ast_bridge") for e in held):
+                or Path(file).suffix.lower() not in verifier.TSJS_EXTENSIONS | verifier.PYTHON_EXTENSIONS \
+                or (name, file) in known or (public.get(name), file) in known:
+            continue
+        matched = any(e.get("extraction_method") in ("ast-grep", "ast_bridge") for e in held)
+        item = {"name": name, "file": file, "export_type": held[0].get("export_type")}
+        if Path(file).suffix.lower() in verifier.PYTHON_EXTENSIONS:
+            if file not in bound:
+                bound[file] = verifier.module_names(verifier.SourceCache().lines(source_root / file))
+            names, listed = bound[file]
+            line, module = names.get(name, (None, None))
+            if line is None or name in found or (module and matched):
+                continue
+            if module:
+                if file not in before:
+                    before[file] = verifier.module_names(
+                        _git_lines(source_root, provenance.get("source_commit"), file))
+                was, was_listed = before[file]
+                if was.get(name, (0, ""))[1] is None or (listed and name in was_listed - listed):
+                    continue  # the file declared it itself at the map's commit, or its `__all__` dropped it
+                item["passed_on"] = {"line": line, "module": module}
+            items.append(item)
+            continue
+        if matched:
             continue
         if file not in stars:
             stars[file] = verifier.star_lines(verifier.SourceCache().lines(source_root / file) or [])
@@ -4934,8 +4963,7 @@ def _passed_on(provenance: dict, files: set[str], known: set[tuple], source_root
                                             import_lists=False):
             continue  # the file declared it itself at the map's commit
         line, module = packages[0]
-        items.append({"name": name, "file": file, "export_type": held[0].get("export_type"),
-                      "passed_on": {"line": line, "module": module if len(stars[file]) == 1 else None}})
+        items.append({**item, "passed_on": {"line": line, "module": module if len(stars[file]) == 1 else None}})
     return items
 
 
