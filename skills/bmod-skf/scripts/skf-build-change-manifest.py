@@ -189,7 +189,7 @@ Input JSON shape (object on stdin or in --input file):
     },
     "category_c": {
       "renamed_files":   [{old_path, new_path}, ...],
-      "renamed_exports": [{old_name, new_name, file}, ...]
+      "renamed_exports": [{old_name, new_name, file, old_file?, old_line?, new_line?, modified?}, ...]
     },
     "category_d": {
       "scripts_modified": ["path", ...], "scripts_added": [...], "scripts_deleted": [...],
@@ -214,7 +214,10 @@ Manifest (build's output):
 
   Each per_file item's exports_affected holds {name, change_type,
   old_line, new_line}, and old_file for an export that moved across files
-  (a MOVED_EXPORT, or a MODIFIED_EXPORT that also changed). A MOVED item
+  (a MOVED_EXPORT, or a MODIFIED_EXPORT that also changed). A
+  RENAMED_EXPORT is an entry the map named with its module path, now under
+  its plain `name` (see "Rename candidates"): it holds old_name and
+  modified as well. Any other rename is in the counts alone. A MOVED item
   has `same_content: true` when it is one of classify's moved_files, whose
   content is as it was, and lacks the key when Category C paired its files.
 
@@ -270,6 +273,26 @@ Rename candidates (update-skill detect-changes Category C):
   with old_file only when it differs from file. evidence lists each pair
   with its rule and similarity, and unpaired the deleted and added files
   and the removed and added exports left over, for the judgment step.
+
+  Before these rules, at every tier, an entry the map names with its module
+  path (`ops.text.Splitter`) pairs with the plain name (`Splitter`) its own
+  file exports today, by the evidence rule `module-path`:
+  skf-verify-provenance-completeness.py's `unprefixed` gives the names, and
+  nothing looser does. No such pair is made when two entries of the file
+  reach the plain name (an entry that has it included), for a module or a
+  member of a class or object (`Foo.bar`), or when the word before the
+  plain name is another export of the file, or a name that it declares
+  itself (in Python, JavaScript or TypeScript, under --source-root) at its
+  top level, other than a Python function. A member is known by that word
+  or by its export_type alone: one typed `function` of an object no line
+  names (an `export default {`) pairs. The structural diff pairs first: a
+  plain name another file's entry had, gone from there, is a move of that
+  export. The rules above still judge both sides of such a pair with all
+  other exports, so a tie stays a tie, and a pair they make with either
+  side is left out.
+  The pair's renamed_exports item also holds old_line, new_line and
+  modified: whether the export changed by Category B's rule (any field but
+  the line), so merge renews its content as it does a MODIFIED_EXPORT's.
 
 Apply (update-skill write.md §3):
 
@@ -331,10 +354,16 @@ Apply (update-skill write.md §3):
               is the same, and is removed with a warning when it is not
               known to be. A `module` or `package` entry named after the
               old path and not after the new one is removed with a
-              warning either way. With the same content, a record at the
+              warning either way. A record under the plain name of an
+              entry named with its old module path keeps that entry's keys
+              by the rule `module-path` (see "Rename candidates"; at the
+              entry's line, when the content is the same). With the same
+              content, a record at the
               entry's line also stands for a name written with a module
               prefix (`ops.text.Splitter`) and for a variant (`X_def`)
-  and each renamed export takes its new name and fresh fields. A
+  and each renamed export takes its new name and fresh fields; a
+  `module-path` pair that is not `modified` keeps its export_type, and any
+  such pair its signature_source, by the rule of a MOVED_EXPORT. A
   MOVED_EXPORT whose fresh record is the runner's (ast-grep) also takes
   its confidence, extraction_method and ast_node_type (the entry's when
   the record's is null), and its signature_source when the record holds
@@ -352,7 +381,8 @@ Apply (update-skill write.md §3):
 
   Public-api skills (incremental only): a NEW_EXPORT or MODIFIED_EXPORT
   the map does not hold, an ADDED file's record and a MOVED file's record
-  whose name no old entry carries become entries only when on the public
+  that no entry has at its old_path, by name or by the rule `module-path`,
+  become entries only when on the public
   surface: the record's `public` mark (see "Records"), else, for a record
   --reextract-records does not mark, the same rule over --extraction (its
   scope.type). A name whose entry this run removes (a DELETED_EXPORT, a
@@ -1323,6 +1353,7 @@ def build_manifest(payload: dict) -> dict:
         a_added=a_added,
         a_deleted=a_deleted,
         c_renamed_files=c_renamed_files,
+        c_renamed_exports=c_renamed_exports,
         b_modified=b_modified,
         b_new=b_new,
         b_deleted=b_deleted,
@@ -1404,6 +1435,7 @@ def _build_per_file(
     a_added: list,
     a_deleted: list,
     c_renamed_files: list,
+    c_renamed_exports: list,
     b_modified: list,
     b_new: list,
     b_deleted: list,
@@ -1426,6 +1458,8 @@ def _build_per_file(
         }
         if entry.get("old_file"):
             change["old_file"] = entry["old_file"]  # a move across files: a MOVED_EXPORT, or a MODIFIED_EXPORT
+        if change_type == "RENAMED_EXPORT":
+            change.update(old_name=entry.get("old_name"), modified=entry["modified"] is True)
         exports_by_file.setdefault(path, []).append(change)
 
     for e in b_modified:
@@ -1436,6 +1470,9 @@ def _build_per_file(
         _record(e, "DELETED_EXPORT")
     for e in b_moved:
         _record(e, "MOVED_EXPORT")
+    for e in c_renamed_exports:
+        if isinstance(e, dict) and "modified" in e:  # a module path pair, which alone gives its lines
+            _record({**e, "name": e.get("new_name")}, "RENAMED_EXPORT")
 
     out: list[dict] = []
 
@@ -1749,6 +1786,75 @@ def _best_pairs(candidates: list[tuple]) -> list[tuple]:
     return out
 
 
+# the export_type words of what a class or an object holds: its dotted name gives the owner, never a module path
+_MEMBER_TYPE_RE = re.compile(r"method|property|accessor|getter|setter|field|attribute|member|constructor")
+
+
+def _holds_members(source_root: Path | None, file: str, name: str, cache) -> bool:
+    """True when `file` declares `name` at its top level as anything but a Python function: the class or the object a
+    default export names, say, which the recipe runner does not report under that name."""
+    line = _verifier().declared_line(file, name, source_root, cache=cache, module_fallback=False) if source_root else None
+    return line is not None and not re.match(
+        r"(?:async\s+)?def\s", cache.lines(source_root.joinpath(*file.split("/")))[line - 1])
+
+
+def _module_path_pairs(removed: list[dict], added: list[dict], provenance: dict, new_by_file: dict[str, dict[str, dict]],
+                       source_root: Path | None, moved_to: str | None = None) -> list[tuple[dict, dict]]:
+    """(removed, added) for each entry the map names with its module path (`ops.text.Splitter`) whose file the run
+    reads it in under its plain name (`Splitter`): one export, so a rename at every tier. The names are the ones the
+    verifier's `unprefixed` gives, in the same file, and nothing looser pairs here. No pair when two entries of the
+    file reach the plain name, when the entry is a module or a member (`Foo.bar`, a method), or when the name before
+    the plain one is another export or declaration of the file, which may own it (a class `Foo` in `Foo.ts`). A Python
+    function owns nothing: `cli.drop` is `drop` beside a `def cli()` in `cli.py`. The file is read at `moved_to` when
+    it moved there: both sides then name its old path, which the map's names follow."""
+    dotted = [old for old in removed if "." in old["_key"][0]]
+    verifier = _verifier() if dotted and added else None
+    if verifier is None:
+        return []
+
+    def kind(record: dict) -> str:
+        return str(record.get("export_type", record.get("type"))).strip().lower()
+
+    fresh = {new["_key"]: new for new in added}
+    reached: dict[tuple, int] = {}  # (name, file) -> how many entries of the file have that name, in full or less a path
+    for entry in _entries_of(provenance):
+        name, path = _name_of(entry), _file_of(entry)
+        if name and path and kind(entry) not in verifier.NO_DEFINITION_EXPORT_TYPES:
+            for form in set(verifier.unprefixed(name, path)):
+                reached[(form, path)] = reached.get((form, path), 0) + 1
+    pairs, cache = [], verifier.SourceCache()
+    for old in dotted:
+        name, path = old["_key"]
+        plain = [form for form in verifier.unprefixed(name, path)[1:] if (form, path) in fresh]
+        if len(plain) != 1 or reached.get((plain[0], path)) != 1 \
+                or kind(old) in verifier.NO_DEFINITION_EXPORT_TYPES or _MEMBER_TYPE_RE.search(kind(old)):
+            continue
+        owner = name[:-len(plain[0]) - 1].rsplit(".", 1)[-1]
+        today = new_by_file.get(path, {}).get(owner)
+        owns_nothing = verifier.NO_DEFINITION_EXPORT_TYPES | (
+            {"function"} if Path(path).suffix in verifier.PYTHON_EXTENSIONS else set())
+        if owner != plain[0] and (kind(today) not in owns_nothing if today is not None else
+                                  (owner, path) in reached or _holds_members(source_root, moved_to or path, owner, cache)):
+            continue
+        pairs.append((old, fresh[(plain[0], path)]))
+    return pairs
+
+
+def _module_path_renames(pairs: list[tuple[dict, dict]], provenance: dict) -> list[dict]:
+    """The renamed_exports items of _module_path_pairs' pairs, each with its two lines and whether the export changed
+    as well, by the rule Category B has for any other export: skf-structural-diff.py over the two under one name."""
+    old_side = [{**{k: v for k, v in old.items() if k not in ("_key", "name")}, "export_name": new["_key"][0]}
+                for old, new in pairs]
+    compared = category_b_from_diff(_structural_diff().diff_inventories(
+        old_side, [{k: v for k, v in new.items() if k != "_key"} for _old, new in pairs],
+        signature_format=provenance.get("signature_format"))) if pairs else {"modified_exports": []}
+    modified = {(item["name"], item["file"]) for item in compared["modified_exports"]}
+    return [{"old_name": old["_key"][0], "new_name": new["_key"][0], "file": new["_key"][1],
+             "old_line": _line_of(old.get("line", old.get("source_line"))),
+             "new_line": _line_of(new.get("line", new.get("source_line"))),
+             "modified": new["_key"] in modified} for old, new in pairs]
+
+
 def rename_candidates(category_a_doc: dict, diff: dict | None, provenance: dict, extraction: dict | None,
                       details: dict | None, tier: str, *, source_root: Path | None = None,
                       sizes_commit: str | None = None) -> dict:
@@ -1827,6 +1933,8 @@ def rename_candidates(category_a_doc: dict, diff: dict | None, provenance: dict,
             name, path = _name_of(item), _file_of(item)
             candidates_new.append({**new_by_file.get(path, {}).get(name, {}),
                                    **{k: v for k, v in item.items() if v is not None}, "_key": (name, path)})
+    by_path = _module_path_pairs(removed, candidates_new, provenance, new_by_file, source_root)
+    taken_old, taken_new = ({pair[side]["_key"] for pair in by_path} for side in (0, 1))
     seen_new = {c["_key"] for c in candidates_new}
     for path in added:
         if path in paired_new:
@@ -1853,14 +1961,16 @@ def rename_candidates(category_a_doc: dict, diff: dict | None, provenance: dict,
             ratio = difflib.SequenceMatcher(None, old["_key"][0], new["_key"][0]).ratio()
             if ratio > RENAME_SIMILARITY:
                 export_candidates.append((round(ratio, 4), old["_key"], new["_key"], "name-similarity"))
-    export_pairs = _best_pairs(export_candidates)
+    # taken out once the ties are judged: what stands beside a module path pair is no surer a rename for it
+    export_pairs = [p for p in _best_pairs(export_candidates) if p[1] not in taken_old and p[2] not in taken_new]
 
-    renamed_exports = []
+    renamed_exports = _module_path_renames(by_path, provenance)
     for _score, (old_name, old_file), (new_name, new_file), _rule in export_pairs:
         item = {"old_name": old_name, "new_name": new_name, "file": new_file}
         if old_file != new_file:
             item["old_file"] = old_file
         renamed_exports.append(item)
+    export_pairs = [(1.0, old["_key"], new["_key"], "module-path") for old, new in by_path] + export_pairs
     paired_removed = {p[1] for p in export_pairs}
     paired_added = {p[2] for p in export_pairs}
     return {
@@ -2057,6 +2167,15 @@ _DOCS_RECORD_KEYS = frozenset(("name", "export_name", "type", "export_type", "pa
                                "url", "source_file", "source_library", "confidence", "signature_source"))
 
 
+def _signature_source(entry: dict, record: dict) -> str | None:
+    """The signature_source an entry takes from a record that may lack its signature: the record's when that holds each
+    part the entry does, else None, which leaves the entry its own, or T1-low when it has none the update knows: what
+    it keeps was read by eye, and the backfill would derive T1 from the ast-grep label set beside it."""
+    if all(record.get(part) is not None for part in ("params", "return_type") if entry.get(part) is not None):
+        return record["signature_source"]
+    return "T1-low" if _tier(entry.get("signature_source")) is None else None
+
+
 def _new_entry(fields: dict, library: str) -> dict:
     """An entry in create-skill's key order, from the fields a record gives."""
     merged = {**fields, "source_library": fields.get("source_library") or library}
@@ -2211,17 +2330,19 @@ class _Map:
 
 
 def _move_unread(pmap: _Map, old: str | None, path: str, same_content: bool, fresh: _Fresh,
-                 warnings: list[str]) -> None:
+                 warnings: list[str], paired: set[str]) -> None:
     """Give each entry of the moved file `old` that no fresh record at `path` stands for its new path, when the
     content is the same: all the file declared is still there, at its line. Warn of each other one, which goes
-    with the old path. A record stands for an entry under its name or re-export target. With the same content one
+    with the old path. A record stands for an entry under its name or re-export target, and for one of `paired`, the
+    names whose entry a record under the plain name takes. With the same content one
     at the entry's own line does too, under the plain form of a name written with a module prefix or the base of a
     bookkeeping variant: at another line it is another declaration."""
     verifier = _verifier()
     for index in pmap.indexes_of(old) if old and verifier else []:
         entry = pmap.doc["entries"][index]
         name, public, line = _name_of(entry), entry.get("reexported_as"), _line_of(entry.get("source_line"))
-        if not name or fresh.record(name, path) or isinstance(public, str) and fresh.record(public, path):
+        if not name or name in paired or fresh.record(name, path) \
+                or isinstance(public, str) and fresh.record(public, path):
             continue
         forms = verifier.unprefixed(name, old)
         plain = [fresh.record(form, path) for form in (*forms, *map(verifier.fold_base, forms))]
@@ -2239,7 +2360,7 @@ def _move_unread(pmap: _Map, old: str | None, path: str, same_content: bool, fre
 
 
 def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fresh: _Fresh,
-                  warnings: list[str], not_public: list[dict]) -> tuple[int, int]:
+                  warnings: list[str], not_public: list[dict], source_root: Path | None) -> tuple[int, int]:
     """Normal mode: the manifest's file and export changes. Returns (files, exports) for the update block; each
     name it leaves out as off a public-api skill's public surface goes to `not_public`."""
     per_file = [f for f in _get_list(manifest or {}, "per_file") if isinstance(f, dict)]
@@ -2287,7 +2408,14 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
             old = _norm_path(item.get("old_path"))
             old_entries = {_name_of(pmap.doc["entries"][i]): pmap.doc["entries"][i]
                            for i in (pmap.indexes_of(old) if old else [])}
-            _move_unread(pmap, old, path, item.get("same_content") is True, fresh, warnings)
+            same, records = item.get("same_content") is True, {key[0]: fresh.record(*key) for key in fresh.keys_of(path)}
+            pairs = {was["_key"][0]: now["_key"][0] for was, now in _module_path_pairs(
+                [{**entry, "_key": (name, old)} for name, entry in old_entries.items() if name and name not in records],
+                [{**record, "_key": (name, old)} for name, record in records.items()],
+                pmap.doc, {old: records}, source_root, path)
+                     if not same or _line_of(was.get("source_line")) in (None, now["source_line"])}
+            old_entries.update({plain: old_entries[name] for name, plain in pairs.items()})
+            _move_unread(pmap, old, path, same, fresh, warnings, set(pairs))
             pmap.remove(pmap.indexes_of(old) if old else [])
             for name, key_path in fresh.keys_of(path):
                 record = fresh.record(name, key_path)
@@ -2298,6 +2426,8 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
                     record = _unsigned(record)  # the by-eye signature stays, as SKILL.md's does
                 elif carried:
                     carried = _as_extracted(carried)
+                    if name in pairs.values():
+                        record = {**record, "signature_source": _signature_source(carried, record)}
                 entry = _rewrite(carried, _without_none(record, keep=("ast_node_type",)),
                                  fresh.async_drop(name, key_path)) if carried \
                     else _new_entry(record, pmap.library_for(key_path, name, old=old))
@@ -2329,16 +2459,8 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
                         if record["ast_node_type"] is not None:
                             fields["ast_node_type"] = record["ast_node_type"]
                         entry = pmap.doc["entries"][index]
-                        # its signature_source only when the record holds each signature part the entry does
-                        if EXTRACTED in entry:
-                            pass  # the signature it keeps is merge's, so is its signature_source
-                        elif all(record.get(part) is not None for part in ("params", "return_type")
-                                 if entry.get(part) is not None):
-                            fields["signature_source"] = record["signature_source"]
-                        elif _tier(entry.get("signature_source")) is None:
-                            # the signature it keeps was read by eye: set that, or the backfill would derive T1
-                            # from the ast-grep label set here
-                            fields["signature_source"] = "T1-low"
+                        if EXTRACTED not in entry:  # else the signature it keeps is merge's, and so is its source
+                            fields["signature_source"] = _signature_source(entry, record)
                     pmap.update(index, fields)
             elif kind in ("NEW_EXPORT", "MODIFIED_EXPORT"):
                 refresh(index, name, path, add=True, old=_norm_path(change.get("old_file")))
@@ -2356,10 +2478,17 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
             continue
         fields = {"export_name": new_name, "source_file": path}
         # merge only swaps the name in SKILL.md, so a by-eye signature the record still stands for stays here too
-        stays = fresh.still_reads(pmap.doc["entries"][index], new_name, path)
+        entry = pmap.doc["entries"][index]
+        stays = fresh.still_reads(entry, new_name, path)
         if record is not None:
             fields.update(_without_none(_unsigned(record) if stays else record, keep=("ast_node_type",)))
-        pmap.update(index, fields, signed=record is not None and not stays)
+            if "modified" in rename and not stays:
+                fields["signature_source"] = _signature_source(_as_extracted(entry), record)
+            if rename.get("modified") is False:
+                fields.pop("export_type", None)
+        # a module path pair is one export under one more name, so its `async` follows the source as a refresh's does
+        drop = fresh.async_drop(new_name, path) if "modified" in rename else ()
+        pmap.update(index, fields, drop=drop, signed=record is not None and not stays)
     files = len(per_file)
     total = manifest.get("total_export_changes") if isinstance(manifest, dict) else None
     return files, total if isinstance(total, int) else 0
@@ -2999,7 +3128,7 @@ def apply_update(*, update_type: str, provenance: dict | None, skill_name: str, 
             files = len({path for _name, path in fresh.all_keys()})
             exports = len(fresh.all_keys())
         else:
-            files, exports = _apply_normal(pmap, manifest, categories, fresh, warnings, not_public)
+            files, exports = _apply_normal(pmap, manifest, categories, fresh, warnings, not_public, source_root)
             if fresh.surface_problem:
                 warnings.append(f"provenance: the public surface of this public-api skill could not be applied "
                                 f"({fresh.surface_problem}): every new export was added")
