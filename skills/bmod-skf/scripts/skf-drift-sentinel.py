@@ -231,7 +231,9 @@ becoming `'./constants.ts'` is no change.
     with `syntax-errors`, or a package it read nothing of, where an include
     pattern that matches files in scope in that package's folder does so on the
     first side alone (in Go and in a language with no entry point, where only files
-    in scope are read, a file whose include pattern matches on the first side alone).
+    in scope are read, a file whose include pattern matches on the first side alone);
+  - a `default` that one side lists but leaves out: the brief does not cover it there, an
+    entry point gives a whole module, or no file there gives it (the extractor's `default_left_out`).
 
 `not_followed` names each entry point and the module in it that a side could not
 follow (an `export *` or a namespace of another package, or null for a subpath
@@ -594,9 +596,9 @@ def _unmatched(pinned: dict, upstream: dict) -> list[dict]:
             for pattern in _lost_patterns(one, other)]
 
 
-def _may_hold(extraction: dict, other: dict) -> Callable[[dict], bool]:
+def _may_hold(extraction: dict, other: dict) -> Callable[[str, dict], bool]:
     """Whether a name that only `other` shows may be public in `extraction` too,
-    in what it did not read."""
+    in what it did not read, or is a default left out of it (`default_left_out`)."""
     glob_match = _sibling("skf-resolve-authoritative-files.py").glob_match
     places = {place for place, _ in _unfollowed(extraction).keys() - _unfollowed(other).keys()}
     half_read = {place[1] for place in places if place[0] == "subpath"}  # packages with a subpath, or a pattern, of no file
@@ -607,7 +609,9 @@ def _may_hold(extraction: dict, other: dict) -> Callable[[dict], bool]:
     broken = {item["file"] for item in extraction["file_issues"] if item["issue"] == "syntax-errors"}
     behind = places | {place for file in broken for place in (("entry", file), _module(file))}
 
-    def may_hold(held: dict) -> bool:
+    def may_hold(name: str, held: dict) -> bool:
+        if name == "default" and extraction["entry_points"].get("default_left_out"):
+            return True
         through, files = held["through"], {file for file, _ in held["definitions"]}
         inside = {place[1] for place in through if place[0] == "subpath"}
         if through & behind or files & broken or (inside & half_read and not through & doors):
@@ -1015,7 +1019,7 @@ def compare(pinned: dict, upstream: dict, package: Path) -> tuple[dict | None, s
     changed, unread = changed_definitions(pinned, upstream, before, after)
     new, gone = after.keys() - before.keys(), before.keys() - after.keys()
     for names, held, may_hold in ((new, after, _may_hold(pinned, upstream)), (gone, before, _may_hold(upstream, pinned))):
-        hidden = {name for name in names if may_hold(held[name])}
+        hidden = {name for name in names if may_hold(name, held[name])}
         names -= hidden
         unread |= hidden
 

@@ -58,7 +58,10 @@ structural DIFF [--file-drift FILE]
     **Not recorded by the skill:** (only when summary.not_recorded is
                                 above 0: the exports the source had
                                 already at the map's commit, which are not
-                                drift, named the same way)
+                                drift, named the same way; then, in a note
+                                of their own, those marked `listed_default`,
+                                found through a default export that is new or
+                                that an earlier version did not read)
     **Read differently from the map:** (only when
                                 summary.read_differently is above 0: the
                                 exports whose rows this audit's reading of
@@ -848,14 +851,21 @@ def render_structural(diff, file_drift=None, file_drift_skipped=None) -> str:
                   f"map does not hold {'is' if one else 'are'} off this public-api skill's public surface "
                   f"(`not_public[]` in the saved diff), so {'it is' if one else 'they are'} not reported as added "
                   f"and {'is' if one else 'are'} excluded from Total Drift Items{listed}.")
-    not_recorded = _count(summary, "not_recorded")
-    if not_recorded:
-        one = not_recorded == 1
-        block += (f"\n\n**Not recorded by the skill:** {not_recorded} {'export' if one else 'exports'} the "
-                  f"provenance map does not hold {'was' if one else 'were'} in the source already at the commit the "
-                  f"skill was built from (`not_recorded[]` in the saved diff), so {'it is' if one else 'they are'} "
-                  f"not reported as added and {'is' if one else 'are'} excluded from Total Drift "
-                  f"Items{_first_ones(diff, 'not_recorded', not_recorded)}.")
+    through_default = [r for r in _records(diff, "not_recorded") if r.get("listed_default")]
+    at_commit = [r for r in _records(diff, "not_recorded") if not r.get("listed_default")]
+    for count, rows, why in (
+            (_count(summary, "not_recorded") - len(through_default), at_commit,
+             "{} in the source already at the commit the skill was built from"),
+            (len(through_default), through_default,
+             "{} found through the default export a JavaScript file names in an export list, which is new in the source or "
+             "was not read by the Skill Forge version that built the skill")):
+        if count:
+            one = count == 1
+            block += (f"\n\n**Not recorded by the skill:** {count} {'export' if one else 'exports'} the "
+                      f"provenance map does not hold {why.format('was' if one else 'were')} (`not_recorded[]` in the "
+                      f"saved diff), so {'it is' if one else 'they are'} not reported as added and "
+                      f"{'is' if one else 'are'} excluded from Total Drift "
+                      f"Items{_first_ones({'not_recorded': rows}, 'not_recorded', count)}.")
     differs = _count(summary, "read_differently")
     if differs:
         one = differs == 1
