@@ -262,9 +262,10 @@ build, out, target, vendor or dist is not seen. When all of them state the
 same version, it is the skill's, and when none states one, no other
 package's stands in for it (`rule` is `scope` either way); otherwise they
 decide nothing. Of several packages <name> fits, the first of them is
-picked. A warning says when the version picked is not one of theirs; a brief
-that cannot be read is a warning too, and the version is picked as without
-it.
+picked, else the first that is the nearest one above such a file. When the
+brief covers a public package and the version picked is not one of theirs, a
+warning says so; a brief that cannot be read is a warning too, and the
+version is picked as without it.
 
 The output then also holds `manifest_file`, the file picked (relative to
 --source-root, with `/`), and `rule`: `name`, `scope`, `bin` or `root`. With
@@ -2105,7 +2106,7 @@ def _literal_version(version: object, warnings: list[str]) -> str | None:
     or null, which --resolve-version looks up. So does a version with a
     character SKF does not take (_unusable_version), in whose place nothing is
     looked up."""
-    if version is None:
+    if version in (None, ""):
         return None
     if not isinstance(version, str):
         if isinstance(version, dict) and version.get("workspace") is True:
@@ -8146,19 +8147,19 @@ def select_version_file(language: str, root: Path, package_name: str, brief: str
 
     def told(rel: str, rule: str) -> tuple[str, str]:
         version = _literal_version(facts[rel].get("version"), [])
-        if held and version and version not in held.values() and rel not in nearest:
+        if held and version and version not in held.values() and not (rule == "name" and rel in nearest):
             others = [f"{path}: {own or 'no version'}" for path, own in held.items()]
             more = f" and {len(others) - 3} more" if len(others) > 3 else ""
-            warnings.append(f"version {version} is that of {rel}, not of a public package nearest the brief's files "
-                            f"({', '.join(others[:3])}{more}). For another version, set `version` and `target_version` "
-                            "to it in the brief, run Create Skill, and copy any [MANUAL] sections over from the older "
-                            "version's folder")
+            warnings.append(f"version {version} is that of {rel}, not of a public package nearest the brief's "
+                            f"JavaScript and TypeScript files ({', '.join(others[:3])}{more}). For another version, set "
+                            "`version` and `target_version` to it in the brief, run Create Skill, and copy any [MANUAL] "
+                            "sections over from the older version's folder")
         return rel, rule
 
     fits = [rel for rel, data in facts.items()
             if isinstance(data.get("name"), str) and package_name in names(data["name"].strip())]
     if fits:
-        return told(next((rel for rel in fits if rel in held), fits[0]), "name")
+        return told(next((rel for these in (held, nearest) for rel in fits if rel in these), fits[0]), "name")
     if len(set(held.values())) == 1:
         return next(iter(held)), "scope"
     at_root = [rel for rel in packages if rel == "package.json"]

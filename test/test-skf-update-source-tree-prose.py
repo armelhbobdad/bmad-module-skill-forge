@@ -740,7 +740,7 @@ def test_retired_file_gone():
     allowed = {
         "references/init.md": [("**If `--target-version` was provided:**", "**If `--source-root` was provided:**")],
         "references/load-baseline.md": [("**A docs-only skill** has no version file", "\n"),
-                                        ("as `version-and-brief: <the warning>`; when", "the rest of this section.")],
+                                        ("as `version-and-brief: <the warning>`. When", "the rest of this section.")],
         "references/invocation-contract.md": [("| **Flags** |", "\n")],
     }
     for path in sorted(UPDATE.rglob("*")):

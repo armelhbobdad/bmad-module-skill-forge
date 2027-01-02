@@ -1609,8 +1609,8 @@ def test_version_reconciliation_reads_the_version_through_the_extractor():
     assert ("with `{skill_name}` as `{brief.name}`, the metadata.json `language` as `{brief.language}` and "
             "`{forge_data_folder}/{skill_name}/skill-brief.yaml` as `{brief_path}` (leave `--brief` out when that file "
             "does not exist)") in six_c
-    assert ("When one of its `warnings` names the brief, add it to `warnings[]` as `version-and-brief: <the warning>`; "
-            "when that brief has a `target_version`") in six_c
+    assert ("When one of its `warnings` names the brief, add it to `warnings[]` as `version-and-brief: <the warning>`. "
+            "When that warning starts with `version`") in six_c
     assert "version-and-brief: entries (load-baseline.md §6c:" in _read(
         REPO / "skills" / "bmod-skf" / "scripts" / "schemas" / "skf-update-result-envelope.v1.json")
     assert _frontmatter(UPDATE_INIT)["extractPublicApiHelper"] == extract["extractPublicApiHelper"]
@@ -1686,14 +1686,16 @@ def _monorepo_version(tmp_path, packages: dict, brief: str) -> dict:
 def test_an_update_keeps_the_version_the_user_set_after_the_warning(tmp_path, target, expected):
     """The brief covers packages of two versions, so the one picked is another package's, with a warning. Once the user
     has set `target_version` as it says, an update that finds a change must not write the version picked again."""
-    rule = ("when that brief has a `target_version`, it answers the warning: leave `{source_version_detected}` unset and "
-            "skip the rest of this section.")
+    rule = ("When that warning starts with `version` (the version picked is another package's) and the brief has a "
+            "`target_version`, which answers it, end the entry with `; the brief has a target_version, so an update that "
+            "writes takes the next patch version`, leave `{source_version_detected}` unset and skip the rest of this section.")
     assert rule in _section(_read(UPDATE_INIT), "### 6c. Detect the Source Version", "### 7.")
     packages = {"core": {"version": "1.2.0"}, "two": {"version": "3.0.0"}, "devtools": {"version": "7.0.0", "bin": "x.js"}}
     brief = f"version: 3.0.0\n{target}scope:\n  include: ['packages/core/**', 'packages/two/**']\n"
     out = _monorepo_version(tmp_path, packages, brief)
     warned = [w for w in out["warnings"] if "the brief" in w]
     assert len(warned) == 1 and "set `version` and `target_version` to it in the brief" in warned[0]
+    assert warned[0].startswith("version ")
     metadata = tmp_path / "metadata.json"
     metadata.write_text('{"version": "3.0.0"}', encoding="utf-8")
 

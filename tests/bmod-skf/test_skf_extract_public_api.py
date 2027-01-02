@@ -9467,7 +9467,7 @@ class TestPackageNameWithABrief:
         files |= {k: v for k, v in self.REPO.items() if k != "package.json"}
         picked, [warning] = self._pick(tmp_path, capsys, files, ["src/**", "example/**"])
         assert picked == self.DEVTOOLS
-        assert "nearest the brief's files (package.json: no version, example/package.json: 1.0.0)." in warning
+        assert "TypeScript files (package.json: no version, example/package.json: 1.0.0)." in warning
 
     def test_the_time_grows_with_the_files_not_with_the_packages_for_each(self, tmp_path, monkeypatch, cpu_growth):
         (tmp_path / "brief.yaml").write_text("scope:\n  include: ['**']\n", encoding="utf-8")
@@ -9491,13 +9491,25 @@ class TestPackageNameWithABrief:
     def test_of_two_packages_of_the_name_the_one_with_the_files(self, tmp_path, capsys, name, brief, expected):
         assert self._pick(tmp_path, capsys, self.SOLID, ["packages/solid/**"], name=name, brief=brief) == (expected, [])
 
+    @pytest.mark.parametrize(("private", "include", "expected"), [
+        (True, ["packages/docs/**"], ("2.0.0", "packages/docs/package.json", "name")),
+        (False, ["**"], ("2.0.0", "packages/docs/package.json", "name")),
+        (True, ["**"], ("1.0.0", "apps/docs/package.json", "name")),
+        (True, ["lib/**"], ("1.0.0", "apps/docs/package.json", "name")),
+    ], ids=["a-private-one-with-the-files", "the-public-one-first", "both-private", "neither"])
+    def test_of_two_packages_of_the_name_a_private_one_with_the_files(self, tmp_path, capsys, private, include, expected):
+        files = {"apps/docs/package.json": '{"name": "docs", "private": true, "version": "1.0.0"}', "apps/docs/a.ts": "",
+                 "packages/docs/package.json": json.dumps({"name": "@acme/docs", "private": private, "version": "2.0.0"}),
+                 "packages/docs/b.ts": "", "lib/c.ts": ""}
+        assert self._pick(tmp_path, capsys, files, include, name="docs") == (expected, [])
+
     def test_the_name_comes_before_the_files_and_a_warning_says_so(self, tmp_path, capsys):
         picked, warnings = self._pick(tmp_path, capsys, {**self.REPO, **self.CORE}, ["packages/core/**"], name="devtools")
         assert picked == ("7.0.0", "packages/devtools/package.json", "name")
         assert warnings == [
-            "version 7.0.0 is that of packages/devtools/package.json, not of a public package nearest the brief's files "
-            "(packages/core/package.json: 19.0.0). For another version, set `version` and `target_version` to it in the "
-            "brief, run Create Skill, and copy any [MANUAL] sections over from the older version's folder"]
+            "version 7.0.0 is that of packages/devtools/package.json, not of a public package nearest the brief's "
+            "JavaScript and TypeScript files (packages/core/package.json: 19.0.0). For another version, set `version` and "
+            "`target_version` to it in the brief, run Create Skill, and copy any [MANUAL] sections over from the older version's folder"]
 
     def test_a_private_package_of_the_name_that_holds_the_files_is_no_warning(self, tmp_path, capsys):
         files = {"package.json": '{"name": "preact", "version": "11.3.0"}', "hooks/src/h.ts": "",
@@ -9519,12 +9531,22 @@ class TestPackageNameWithABrief:
         assert ("(packages/core/package.json: 19.0.0, packages/two/package.json: 3.0.0, packages/x/package.json: 30.0.0 "
                 "and 2 more)") in warning
 
-    def test_the_version_of_a_private_root_above_them_is_a_warning_too(self, tmp_path, capsys):
-        """The root holds the files, but it is not the package nearest to them."""
-        files = {**self.CORE, **self.TWO, "package.json": '{"name": "all", "private": true, "version": "1.0.0"}'}
-        picked, [warning] = self._pick(tmp_path, capsys, files, ["packages/**"])
+    @pytest.mark.parametrize("include", [["packages/**"], ["packages/**", "vitest.config.ts"], ["**"]],
+                             ids=["packages", "a-config-file-beside-it", "all"])
+    def test_the_version_of_a_private_root_above_them_is_a_warning_too(self, tmp_path, capsys, include):
+        """The root holds the files, and is the nearest package above its own config file, but has not the skill's name."""
+        files = {**self.CORE, **self.TWO, "package.json": '{"name": "all", "private": true, "version": "1.0.0"}',
+                 "vitest.config.ts": "export default {};\n"}
+        picked, [warning] = self._pick(tmp_path, capsys, files, include)
         assert picked == ("1.0.0", "package.json", "root")
-        assert warning.startswith("version 1.0.0 is that of package.json, not of a public package nearest the brief's files")
+        assert warning.startswith("version 1.0.0 is that of package.json, not of a public package nearest the brief's")
+
+    def test_an_empty_version_is_none(self, tmp_path, capsys):
+        """Two packages that state no version are of one mind, however each says so."""
+        files = {**self.REPO, "packages/a/package.json": '{"name": "a", "version": ""}', "packages/a/a.ts": "",
+                 "packages/b/package.json": '{"name": "b"}', "packages/b/b.ts": ""}
+        assert self._pick(tmp_path, capsys, files, ["packages/a/**", "packages/b/**"]) == (
+            (None, "packages/a/package.json", "scope"), [])
 
     def test_a_package_of_the_files_without_a_version_is_named_too(self, tmp_path, capsys):
         files = {**self.REPO, "packages/core/package.json": '{"name": "core"}', "packages/core/a.ts": ""}
@@ -9551,6 +9573,7 @@ class TestPackageNameWithABrief:
         picked, [warning] = self._pick(tmp_path, capsys, {**self.REPO, **self.CORE}, ["packages/core/**"], brief=brief)
         assert picked == self.DEVTOOLS
         assert brief in warning and warning.endswith("; the version is picked without it")
+        assert not warning.startswith("version")  # a `target_version` answers only the warning that does
 
     def test_another_language_reads_no_brief(self, tmp_path, capsys):
         root = _stage(tmp_path / "repo", {"pyproject.toml": '[project]\nname = "pkg"\nversion = "1.2.3"\n',
