@@ -585,11 +585,11 @@ def _left_warning(left: list[dict]) -> str:
     more = f" and {len(left) - 10} more" if len(left) > 10 else ""
     one = len(left) == 1
     files = "1 file" if one else f"{len(left)} files"
-    them, their, paths = ("it", "its", "path") if one else ("them", "their", "paths")
+    them, paths = ("it", "path") if one else ("them", "paths")
     warning = (f"moved-out-of-scope: {files} of this skill moved, unchanged, to where your skill brief's scope does "
-               f"not reach: {said}{more}. This update does not follow {them}. To keep {their} exports, change that "
-               f"scope so that it takes the new {paths} before an update writes; a --detect-only run shows this "
-               "without writing")
+               f"not reach: {said}{more}. This update does not follow {them}. If the skill should cover {them} there, "
+               f"change that scope so that it takes the new {paths} before an update writes; a --detect-only run "
+               "shows this without writing")
     return warning.encode("utf-8", "replace").decode("utf-8")  # a path that is no UTF-8 would stop the result line
 
 

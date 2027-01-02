@@ -340,8 +340,8 @@ class TestMovedOutOfScope:
         r = self._update(tmp_path, {"src/a.py": self.CODE}, {"lib/a.py": self.CODE})
         assert r["warnings"] == [
             "moved-out-of-scope: 1 file of this skill moved, unchanged, to where your skill brief's scope does not "
-            "reach: src/a.py to lib/a.py. This update does not follow it. To keep its exports, change that scope so that "
-            "it takes the new path before an update writes; a --detect-only run shows this without writing"
+            "reach: src/a.py to lib/a.py. This update does not follow it. If the skill should cover it there, change that "
+            "scope so that it takes the new path before an update writes; a --detect-only run shows this without writing"
         ]
         assert r["moved_files"] == [] and _a(r) == {"modified": [], "added": [], "deleted": ["src/a.py"]}
         assert r["summary"]["deleted"] == 1 and r["summary"]["moved"] == 0
@@ -377,8 +377,9 @@ class TestMovedOutOfScope:
                                   {f"lib/{k}": v for k, v in files.items()},
                                   tracked=[f"src/{k}" for k in files])["warnings"]
         assert warning.startswith(f"moved-out-of-scope: {count} files of this skill moved, unchanged, to where")
-        assert warning.endswith("This update does not follow them. To keep their exports, change that scope so that it takes "
-                                "the new paths before an update writes; a --detect-only run shows this without writing")
+        assert warning.endswith("This update does not follow them. If the skill should cover them there, change that scope so "
+                                "that it takes the new paths before an update writes; a --detect-only run shows this "
+                                "without writing")
         assert said in warning and warning.count(" to lib/") == 10
 
     def test_a_lost_twin_the_map_does_not_name_keeps_a_move_inside_the_scope(self, tmp_path: Path) -> None:
