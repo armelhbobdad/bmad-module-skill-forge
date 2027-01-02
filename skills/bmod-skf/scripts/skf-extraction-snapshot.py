@@ -487,7 +487,7 @@ WORD_RE = re.compile(r"[\w$]+")
 MOST_FILES = 400  # that one name is followed through, both sides together
 # A row whose comments cannot be told from its code for sure: a template literal, or a `//` or `/*` that may stand in
 # a string, a regular expression or the text of an element.
-JS_UNSURE_RE = re.compile(r"`|[^\s(,;{]/[/*]|/.*/[/*]|//.*(?:</|/>)")
+JS_UNSURE_RE = re.compile(r"`|[^\s(,;{]/[/*]|(?:^|[(,=:\[!&|?{};>]|\breturn)\s*/(?![/*]).*/[/*]|//.*(?:</|/>)")
 # The run's timestamp, which audit-skill stamps in UTC.
 RUN_STAMP_RE = re.compile(r"(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})")
 EXIT_ERROR = 2
@@ -1318,7 +1318,8 @@ def _js_statements(text: str) -> list[tuple[str, set[str], list[tuple]]]:
         made += [(said, words, [(word, "*", None) for word in words] if JS_LOADS_RE.search(said) else [])] if said else []
     imported = {word for said, words, _ in made if re.match(r"import\b", said) or JS_LOADS_RE.search(said) for word in words}
     for at, (said, words, _) in enumerate(made):  # a second name of another, or of what an import gives
-        if (second := JS_SECOND_RE.fullmatch(said)) and (not second[3] or second[2] in imported):
+        second = JS_SECOND_RE.fullmatch(re.sub(r"/\*.*?\*/|//.*", "", said))
+        if second and (not second[3] or second[2] in imported):
             made[at] = said, words, [(second[1], "*" if second[3] else second[2], None)]
     return made
 

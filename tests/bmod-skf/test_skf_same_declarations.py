@@ -336,6 +336,17 @@ OTHER_KIND = {
     "a-member-of-a-package": ("useState", "hook", "const", *_same("lib.ts", "import React from 'react';\nexport const useState = React.useState;\n")),
     "an-annotated-member-of-a-package": ("useState", "hook", "const", *_same(
         "lib.ts", "import React from 'react';\nexport const useState: typeof React.useState = React.useState;\n")),
+    **{f"a-second-name-{label}": ("Opts", "schema", "const", *_either(
+        f"{row}\n", "class Impl {}\n", "function Impl() {}\n", file="lib.ts")) for label, row in {
+            "behind-a-comment": "export const Opts = /* @__PURE__ */ Impl; // the public name",
+            "before-a-web-address": "export const Opts = Impl; // see https://example.com/a",
+            "before-an-example": "export const Opts = Impl; // alias\n/**\n * import { Opts } from 'lib/opts'; // or 'lib'\n */\nexport const b = 1;",
+            "before-a-row-of-two-comments": "export const Opts = Impl; // alias\n/* eslint-disable */ // generated"}.items()},
+    **{f"a-member-before-a-web-address-in-{label}": ("Opts", "class", "const", *_same(
+        "lib.ts", f"import * as x from './x';\nexport const Opts = x.Opts; // {rest}\n", {"x.ts": "export class Opts {}\n"}))
+       for label, rest in (("its-comment", "see https://example.com/a"), ("the-next", "alias\n/** See https://example.com/a */\nexport const b = 1;"))},
+    "a-list-between-comments": ("Opts", "component", "re-export", *(
+        {"lib.ts": "export { Opts } /* the options */ from './x'; // public\n", "x.ts": made} for made in (LEFT, RIGHT))),
     "an-annotated-second-name": ("Opts", "class", "const", *_either(
         "export const Opts: () => void = Impl;\n", "class Impl {}\n", "function Impl() {}\n", file="lib.ts")),
     "an-annotated-second-name-in-python": ("go", "tool", "variable", *_either("go: Made = _go\n", "\n\ndef _go(a): pass\n", "\n\nclass _go: pass\n")),
