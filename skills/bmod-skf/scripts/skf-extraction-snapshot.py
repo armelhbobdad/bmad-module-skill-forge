@@ -196,7 +196,8 @@ build
   files as removed, changed or moved. A file git does not hold as it is, a
   link, a generated file or one git was told not to look at, is not listed.
   An entry of `extraction_gaps` or `unchecked` in such a file carries
-  `at_map_commit: true`, since step 3 does not report it removed either.
+  `at_map_commit: true`, since step 3 does not report it removed either,
+  and so does a row of `outside_scope`, whose names are then not new.
   At any other commit none of these is written. That a file declared a name
   at the map's commit does not say the name was public then: another file
   can make it so later.
@@ -254,7 +255,7 @@ build
       "truncated": bool,               # a recipe hit the runner's head cap
       "cap_hits": ["<recipe id>", ...],
       "outside_scope": [{"path": "<file>", "names": [...],
-                         "entries": [...]}, ...],
+                         "entries": [...], "at_map_commit"?}, ...],
       "counts": {"exports": N, "by_type": {"<type>": N, ...},
                  "t1": N, "t1_low": N},
       "exports": [{"name", "type", "signature", "file", "line",
@@ -649,7 +650,7 @@ def _entry_point_diff(runner: dict) -> dict:
     return diff if isinstance(diff, dict) else {}
 
 
-def _outside_scope(runner: dict) -> list[dict]:
+def _outside_scope(runner: dict, held: set[str]) -> list[dict]:
     grouped: dict[str, dict] = {}
     for item in _entry_point_diff(runner).get("outside_scope") or []:
         if not isinstance(item, dict) or not isinstance(item.get("file"), str) or not item.get("name"):
@@ -660,8 +661,8 @@ def _outside_scope(runner: dict) -> list[dict]:
         entry = item.get("entry")
         if isinstance(entry, str) and entry not in group["entries"]:
             group["entries"].append(entry)
-    return [{"path": path, "names": sorted(g["names"]), "entries": sorted(g["entries"])}
-            for path, g in sorted(grouped.items())]
+    return [{"path": path, "names": sorted(g["names"]), "entries": sorted(g["entries"]),
+             **({"at_map_commit": True} if path in held else {})} for path, g in sorted(grouped.items())]
 
 
 def _extraction_gaps(runner: dict, exports: list[dict]) -> list[dict]:
@@ -1798,7 +1799,7 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         "found_in_several": [],
         "truncated": bool(runner.get("truncated")) or bool(cap_hits),
         "cap_hits": cap_hits,
-        "outside_scope": _outside_scope(runner) if ran else [],
+        "outside_scope": _outside_scope(runner, held) if ran else [],
         "counts": _counts(ordered),
         "exports": ordered,
         "public_surface": surface_state,

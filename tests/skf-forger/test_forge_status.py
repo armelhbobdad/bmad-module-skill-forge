@@ -295,6 +295,25 @@ def test_each_parked_chain_shows_on_the_skill_it_names_with_its_run_id(forge_tre
     assert by_name(result)["gamma"]["next"] == result["pipeline"]["route"] == "resume at US: US TS EX"
 
 
+def test_the_offer_of_a_chain_on_several_skills_shows_on_the_one_it_repairs(forge_tree):
+    """It stood in the row of the first one, whose test had passed."""
+    journal = _start_chain(forge_tree, "AN[/repo] CS TS EX")["journal"]
+    test = {"code": "TS", "reason": None, "skip": None, "message": "-"}
+    for code, given, stdin in (
+            ("AN", ["--gate", "--set", "brief_path=a/skill-brief.yaml", "--set", "brief_path=b/skill-brief.yaml"],
+             {"code": "AN", "decision": "continue", "reason": None, "skip": None, "message": "-"}),
+            ("CS", ["--status", "completed", "--set", "skill_name=gamma", "--set", "skill_name=zeta"], {}),
+            ("TS", ["--gate"], {**test, "decision": "continue"}),
+            ("TS", ["--gate"], {**test, "decision": "halt", "reason": "FAIL"})):
+        p = subprocess.run([sys.executable, str(JOURNAL), "step", "--journal", journal, "--code", code, *given],
+                           input=json.dumps(stdin), capture_output=True, text=True, encoding="utf-8", timeout=60)
+        assert p.returncode == 0, p.stdout + p.stderr
+    result = run(forge_tree)
+    route = "US zeta --from-test-report, then TS[zeta] EX"
+    assert (result["pipeline"]["skill_name"], result["pipeline"]["route"]) == ("zeta", route)
+    assert by_name(result)["zeta"]["next"] == route != by_name(result)["gamma"]["next"]
+
+
 def test_parked_journals_that_hold_a_halted_step_do_not_stop_ws(forge_tree):
     """Only a hand edit leaves one: `resume` lists both, so WS shows each and exits 0."""
     runs = [_park_chain(forge_tree, skill) for skill in ("gamma", "zeta")]

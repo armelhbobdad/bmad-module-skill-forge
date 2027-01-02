@@ -951,9 +951,9 @@ def test_no_earlier_line_is_taken_once_a_person_went_on(run, first, last):
 
 
 def test_a_chain_that_made_several_skills_repairs_none(run):
-    """It would go on with the repaired skill alone and end in success, the others never exported."""
+    """A loop works on one skill: the repair is offered, for the skill that failed."""
     def tested(switch: str, keys="a"):
-        chain = run(keys)
+        chain = run(*keys)
         out = chain.start("AN[proj] CS TS EX" + switch)
         for code, line in (("AN", journal.envelope("AN", brief_paths=["aa/skill-brief.yaml", "demo/skill-brief.yaml"])),
                            ("CS", "\n".join(journal.envelope("CS", summary={"skill_name": name})
@@ -965,17 +965,17 @@ def test_a_chain_that_made_several_skills_repairs_none(run):
 
     chain, out, result = tested(" --repair=gaps")
     _, _, without = tested("")
-    line = "repair: none, since this chain made 2 skills and would go on with the repaired one alone: aa, demo"
+    line = "repair: none, since a repair loop works on one skill and this chain made 2: aa, demo"
     assert (out["repair_line"], result["warnings"], without["warnings"]) == (line, [line], [])
     assert (result["summary"], {key: result["printed"][key] for key in mod.NEXT_ACTION_KEYS}) == (
         without["summary"], {key: without["printed"][key] for key in mod.NEXT_ACTION_KEYS})
     assert result["journal"]["steps"] == without["journal"]["steps"] and "repair" not in result["journal"]
-    chain.tests = [""]
+    chain.tests = ["", ""]  # one for each skill
     halted = chain.chain.journal.read_bytes()
     assert chain.go(chain.reopen())["warnings"] == [line]
     # a headless `resume` with no run id sets anew what it left parked, and nothing else
     for parked in (False, True):
-        chain.tests = [""]
+        chain.tests = ["", ""]
         chain.chain.journal.parent.mkdir(exist_ok=True)
         chain.chain.journal.write_bytes(halted)
         if parked:
@@ -988,9 +988,39 @@ def test_a_chain_that_made_several_skills_repairs_none(run):
         result = chain.go(chain.reopen("--newest"))
         assert (result["status"], result["warnings"][-1]) == ("success", line)
         assert [text.split(":")[0] for text in result["warnings"]] == ["resume_took_newest"] * parked + ["repair"]
-    _, out, result = tested(" --repair=gaps", "")  # a test that passed needs no repair, and the loop says so
+    _, out, result = tested(" --repair=gaps", ["", ""])  # tests that passed need no repair, and the loop says so
     assert (result["status"], result["warnings"]) == ("success", [out["repair_line"]])
     assert out["repair_line"].startswith("repair: converged after 0 repairs")
+    _, _, result = tested(" --repair=gaps", ["", "a"])  # the first one's line goes when the second fails
+    assert (result["status"], result["warnings"]) == ("partial", [line])
+    assert result["printed"]["route"] == "US demo --from-test-report, then TS[demo] EX"
+
+
+@pytest.mark.parametrize("second,reason", [
+    ({"verdict": "INCONCLUSIVE", "next_workflow": "update-skill"}, "INCONCLUSIVE"),
+    ({"verdict": "pass-with-drift"}, "pass-with-drift"),
+    (None, "no-result"), ("aborted", "the session ended"), ("", "locked")],
+    ids=["inconclusive", "drift", "no-line", "no-step", "passed"])
+def test_a_test_with_no_pass_takes_the_line_of_an_earlier_skill_away(run, second, reason):
+    """`converged` says that the last test found no blocking gap, and a test without a verdict leaves no line. The export
+    of a chain whose tests all passed keeps it, whatever it ends with."""
+    chain = run("", second)
+    out = chain.start("AN[proj] CS TS EX --repair=gaps")
+    out = chain.record(out["next"], journal.envelope("AN", brief_paths=["aa/skill-brief.yaml", "demo/skill-brief.yaml"]))
+    out = chain.record(out["next"], "\n".join(journal.envelope("CS", summary={"skill_name": name})
+                                              for name in ("aa", "demo")))
+    out = chain.record(out["next"], chain.play(out["next"]))
+    assert out["repair_line"].startswith("repair: converged") and out["next"]["target"] == "demo"
+    given = ["--halt-reason", reason] if second == "aborted" else []
+    if not given:
+        out = chain.record(out["next"], chain.play(out["next"]))
+    if second == "":
+        chain.chain.step("EX", "halted", reason=reason)
+    printed = chain.chain.finish(*given)
+    record = json.loads((chain.chain.sidecar / "pipeline-result-latest.json").read_text(encoding="utf-8"))
+    assert (record["status"], record["summary"]["halt_reason"]) == ("partial", reason)
+    assert [text.split(" after")[0] for text in record["warnings"]] == ["repair: converged"] * (second == "")
+    assert printed["warnings"] == record["warnings"] if "warnings" in printed else record["warnings"] == []
 
 
 @pytest.mark.parametrize("how", ["halted", "cut-off"])
@@ -1137,7 +1167,7 @@ def test_the_documented_calls_run_a_repaired_chain(run, tmp_path):
 
 
 COMPACTION = (
-    "**After a context compaction,** in a chain with a repair loop, unless it made several skills, take the next step",
+    "**After a context compaction,** in a chain with a repair loop or one that made several skills, take the next step",
     "run On Activation step 5's `resume` call with `--run-id \"<run_id>\"`, the run id in the `journal` path "
     "(`skf-forger-<run_id>`); it only reads", "On an offer whose `kind` is `interrupted`, the chain is still running: "
     "run Resume's `reopen` call below on this `journal`", "On a `handoff` offer, it is parked for a new session: go to "
@@ -1152,8 +1182,6 @@ def after_compaction(chain: Run) -> tuple[str, dict | None, dict | None]:
     sentence = text[text.index("**After a context compaction,**"):].split("\n", 1)[0]
     for clause in COMPACTION:
         assert clause in sentence, clause
-    if chain.chain.journal.is_file() and isinstance(chain.chain.data()["data"].get("skill_name"), list):
-        return "step d", None, None  # several skills: the sentence is not for this chain
     [call] = re.findall(r"^\s*(uv run \"\{skill-root\}/scripts/pipeline-journal\.py\" resume .+)$",
                         journal._journal_step_of_activation(), re.M)
     values = {"{project-root}": str(chain.chain.root), "{sidecar_path}": str(chain.chain.sidecar),
@@ -1232,16 +1260,18 @@ def test_after_a_compaction_a_finished_chain_keeps_its_result(run):
     assert latest.read_bytes() == before
 
 
-def test_after_a_compaction_a_chain_that_made_several_skills_goes_on_as_before(run):
-    """The reviewer's s1 B: reopen would write the first name into TS, and only that skill would be tested."""
+def test_after_a_compaction_a_chain_that_made_several_skills_goes_on_with_each(run):
+    """The reviewer's s1 B: reopen wrote the first name into TS, and only that skill was tested."""
     chain = run("a")
     out = chain.start("AN[proj] CS TS EX --repair=gaps")
     out = chain.record(out["next"], journal.envelope("AN", brief_paths=["aa/skill-brief.yaml", "demo/skill-brief.yaml"]))
     out = chain.record(out["next"], "\n".join(journal.envelope("CS", summary={"skill_name": name}) for name in ("aa", "demo")))
-    before = chain.chain.journal.read_bytes()
-    assert after_compaction(chain) == ("step d", None, None)
-    assert chain.chain.journal.read_bytes() == before
-    assert out["next"]["inputs"] == {"skill_name": ["aa", "demo"]}  # step d's last answer, as on main
+    for name, left in (("aa", ["TS", "TS", "EX"]), ("demo", ["TS", "EX"])):
+        where, _, reopened = after_compaction(chain)
+        assert (where, reopened["next"]) == ("reopen", out["next"])  # the next entry the last step printed
+        assert (out["next"]["inputs"]["target"], [step["code"] for step in reopened["run"]]) == (name, left)
+        out = chain.record(out["next"], journal.envelope("TS", skill_name=name, verdict="PASS", next_workflow="export-skill"))
+    assert after_compaction(chain)[2]["next"]["inputs"] == {"skill_name": ["aa", "demo"]}
 
 
 def test_the_handoff_an_offer_gives_is_of_the_step_a_new_session_starts_on(run):
