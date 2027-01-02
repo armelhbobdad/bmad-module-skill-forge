@@ -1825,7 +1825,8 @@ class TestApplyNamesTheNotesItDrops:
         """It replaces the quotes and notes of each page it read again, as its description says."""
         url = "https://docs.acme.io/a"
         _doc, summary = mod.apply_update(
-            update_type="incremental", provenance={**_old_map(), "entries": [_entry("search", url, 1, quote="q")]},
+            update_type="incremental", provenance={**_old_map(), "entries": [
+                _entry("search", url, 1, quote="q", note="n")]},
             skill_name="lib", test_report_run_id=None,
             records={"mode": "docs-only", "changed_urls": [url], "exports": []}, **BLOCK)
         assert summary["entries"]["removed"] == ["search"] and self._said(summary) == []
