@@ -9491,17 +9491,11 @@ class TestPackageNameWithABrief:
     def test_of_two_packages_of_the_name_the_one_with_the_files(self, tmp_path, capsys, name, brief, expected):
         assert self._pick(tmp_path, capsys, self.SOLID, ["packages/solid/**"], name=name, brief=brief) == (expected, [])
 
-    @pytest.mark.parametrize(("private", "include", "expected"), [
-        (True, ["packages/docs/**"], ("2.0.0", "packages/docs/package.json", "name")),
-        (False, ["**"], ("2.0.0", "packages/docs/package.json", "name")),
-        (True, ["**"], ("1.0.0", "apps/docs/package.json", "name")),
-        (True, ["lib/**"], ("1.0.0", "apps/docs/package.json", "name")),
-    ], ids=["a-private-one-with-the-files", "the-public-one-first", "both-private", "neither"])
-    def test_of_two_packages_of_the_name_a_private_one_with_the_files(self, tmp_path, capsys, private, include, expected):
-        files = {"apps/docs/package.json": '{"name": "docs", "private": true, "version": "1.0.0"}', "apps/docs/a.ts": "",
-                 "packages/docs/package.json": json.dumps({"name": "@acme/docs", "private": private, "version": "2.0.0"}),
-                 "packages/docs/b.ts": "", "lib/c.ts": ""}
-        assert self._pick(tmp_path, capsys, files, include, name="docs") == (expected, [])
+    def test_a_private_package_of_the_name_does_not_come_before_the_private_root_of_the_name(self, tmp_path, capsys):
+        """It holds the files, but states no version: the root's stays the skill's, as with no brief."""
+        files = {"package.json": '{"name": "foo", "private": true, "version": "6.0.0"}',
+                 "packages/foo/package.json": '{"name": "@foo/foo", "private": true}', "packages/foo/a.ts": ""}
+        assert self._pick(tmp_path, capsys, files, ["packages/foo/**"], name="foo") == (("6.0.0", "package.json", "name"), [])
 
     def test_the_name_comes_before_the_files_and_a_warning_says_so(self, tmp_path, capsys):
         picked, warnings = self._pick(tmp_path, capsys, {**self.REPO, **self.CORE}, ["packages/core/**"], name="devtools")

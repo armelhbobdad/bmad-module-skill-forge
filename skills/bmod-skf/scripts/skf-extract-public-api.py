@@ -261,11 +261,10 @@ no public package above it says nothing, and a package in a folder named
 build, out, target, vendor or dist is not seen. When all of them state the
 same version, it is the skill's, and when none states one, no other
 package's stands in for it (`rule` is `scope` either way); otherwise they
-decide nothing. Of several packages <name> fits, the first of them is
-picked, else the first that is the nearest one above such a file. When the
-brief covers a public package and the version picked is not one of theirs, a
-warning says so; a brief that cannot be read is a warning too, and the
-version is picked as without it.
+decide nothing. Of several packages <name> fits, the public one that holds
+such files comes first. When the brief covers a public package and the
+version picked is not one of theirs, a warning says so; a brief that cannot
+be read is a warning too, and the version is picked as without it.
 
 The output then also holds `manifest_file`, the file picked (relative to
 --source-root, with `/`), and `rule`: `name`, `scope`, `bin` or `root`. With
@@ -8159,7 +8158,7 @@ def select_version_file(language: str, root: Path, package_name: str, brief: str
     fits = [rel for rel, data in facts.items()
             if isinstance(data.get("name"), str) and package_name in names(data["name"].strip())]
     if fits:
-        return told(next((rel for these in (held, nearest) for rel in fits if rel in these), fits[0]), "name")
+        return told(next((rel for rel in fits if rel in held), fits[0]), "name")
     if len(set(held.values())) == 1:
         return next(iter(held)), "scope"
     at_root = [rel for rel in packages if rel == "package.json"]
