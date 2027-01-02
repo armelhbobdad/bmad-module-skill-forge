@@ -110,12 +110,11 @@ build
   variants, and at any commit but the map's own they stay removed. A dotted
   name is never one of these. At any other commit than the map's own
   `variants` also lists an entry of a Python file that is named with its
-  module's path (`ops.text.Splitter` in ops/text.py, by the verifier's
-  `unprefixed`), with the plain name as its base, when the snapshot holds
-  that name there and the file at the map's commit declares it at its
-  margin. The word before the plain name has to be the file's own module:
-  neither a package that passes the name on, nor a class or a value of the
-  file, whose member the entry then is.
+  module's path (`ops.text.Splitter` in ops/text.py), with the plain name
+  as its base, when the snapshot holds that name there and the file at the
+  map's commit declares it at its margin. The word before the plain name
+  has to be the file's own module: no package that passes the name on, and
+  no class or value of the file.
 
   Same declarations (with --provenance-map). A `const` or `component` map
   entry the runner reads as a `function` may be the same declaration read
@@ -128,17 +127,16 @@ build
   body, so a change there keeps the entry off the list too. A body that
   opens with no brace has to be the same to its end: the whole statement as
   it is written, up to the comments before the next one. TS/JS only. At any
-  other commit than the map's own `same_declarations` also lists an entry of
-  any kind, in Python or TS/JS, when the statements at the top level of its
-  file that hold the name are the same at both commits, each one whole and
-  all in the same order, less comments, docstrings and spacing. An import or
-  a list of exports counts as one statement for each name. Where a statement
-  takes the name from another file of this source, or a star may, the same
-  has to hold of that file. Never listed are a name from a package, a
-  default export, a definition inside a function, a name of a file that
-  makes names at run time, and one passed on in a circle or through more
-  than 400 files. Any other entry is compared as written, and no warning
-  says so.
+  other commit than the map's own `same_declarations` also lists an entry
+  of any kind, in Python or TS/JS, when the statements at the top level of
+  its file that hold the name are the same at both commits, each one whole
+  and all in the same order, less comments, docstrings and spacing. An
+  import or a list of exports counts as one statement for each name. The
+  same has to hold of another file of this source that a statement takes
+  the name from, or a star may, and of each name a `try` takes. Never
+  listed is a name from a package, a default export, or one defined inside
+  a function, made at run time, or passed on in a circle or through more
+  than 400 files.
 
   Declarations (with --provenance-map). For a function the map holds with
   `params`, in Python, TypeScript, JavaScript, Rust or Go, `declared_then`
@@ -470,8 +468,7 @@ JS_SECOND_RE = re.compile(r"(?:export )?(?:const|let|var) ([\w$]+)=([\w$]+);?")
 JS_HIDDEN_RE = re.compile(r"(?:^|[;}]|\*/) ?(?:import|export)\b[^=(;'\"]*from ?['\"]")
 JS_LOADS_RE = re.compile(r"\b(?:import|require) ?\(")
 WORD_RE = re.compile(r"[\w$]+")
-# How many files one name is followed through, both sides together.
-MOST_FILES = 400
+MOST_FILES = 400  # that one name is followed through, both sides together
 # A row whose comments cannot be told from its code for sure: a template literal, or a `//` or `/*` that may stand in
 # a string, a regular expression or the text of an element.
 JS_UNSURE_RE = re.compile(r"`|[^\s(,;{]/[/*]|//.*(?:</|/>)")
@@ -1113,10 +1110,9 @@ class _Unproven(Exception):
 
 
 class _Alike:
-    """Whether the source says the same of a name at the map's commit (side 0) and today (side 1), from the texts of its
-    files and no second run of the recipes. Nothing here judges which statement gives the name: each one at the top
-    level of its file that holds it counts, whole and in order. A name from another file needs the same there, and so
-    does each file whose names a star passes on."""
+    """Whether the source says the same of a name at the map's commit (side 0) and today (side 1). Nothing here judges
+    which statement gives the name: each one at the top level of its file that holds it counts, whole and in order. A
+    name from another file needs the same there, and so does each file whose names a star passes on."""
 
     def __init__(self, pinned: _Pinned, source_root: Path) -> None:
         self.pinned, self.root, self.left = pinned, source_root, 0
@@ -1151,15 +1147,15 @@ class _Alike:
             for text, _, takes in (statements[at] for at in sorted({*mine, *(() if listed else holds.get("*", ()))})):
                 said += [text] if text else []
                 for local, source, module in takes:
-                    if local not in (name, "*") or (source, module) == (name, None):
+                    if local not in (name, "*", None) or (source, module) == (name, None):
                         continue
-                    if local != "*" and source in ("default", "*"):
+                    if local == name and source in ("default", "*"):
                         raise _Unproven
                     behind = self.behind(side, file, module) if module else file
                     there = self.says(side, behind, name if local == "*" else source)
                     if there is not None:
-                        said, given = [*said, (source, behind, there)], True
-                    elif local != "*":
+                        said, given = [*said, (source, behind, there)], given or local is not None
+                    elif local == name:
                         raise _Unproven
             self.said[key] = self.numbers.setdefault(tuple(said), len(self.numbers)) if given else None
         if self.said[key] is _Unproven:
@@ -1220,6 +1216,8 @@ def _python_statements(text: str) -> list[tuple[str, set[str], list[tuple]]]:
         takes = [(item.asname or item.name.split(".")[0], "*", item.name) if isinstance(at, ast.Import) else
                  (item.asname or item.name, item.name, "." * at.level + (at.module or ""))
                  for at in ast.walk(node) if isinstance(at, (ast.Import, ast.ImportFrom)) for item in at.names]
+        if not isinstance(node, (*functions, ast.ClassDef)) and any(isinstance(at, ast.Try) for at in ast.walk(node)):
+            takes += [(None, *take[1:]) for take in takes if take[2].startswith(".")]  # its fallback runs without them
         if isinstance(node, functions):  # whether it still runs, and so declares what stands in it, nothing here tells
             takes += [(at.name, "*", None) for at in ast.walk(node) if at is not node
                       and isinstance(at, (*functions, ast.ClassDef))]
@@ -1232,7 +1230,7 @@ def _python_statements(text: str) -> list[tuple[str, set[str], list[tuple]]]:
             made += [(re.sub(rf"{STRING_RE.pattern}|[,\s]", "", said), {"*"}, []),
                      ("listed", {*WORD_RE.findall(said)}, [])]
         else:
-            made.append((said, {*WORD_RE.findall(said), *(take[0] for take in takes)}, takes))
+            made.append((said, {*WORD_RE.findall(said), *(take[0] for take in takes if take[0])}, takes))
     return made
 
 
@@ -1270,8 +1268,8 @@ def _js_statements(text: str) -> list[tuple[str, set[str], list[tuple]]]:
 def _module_pairs(provenance: dict, alike: _Alike, statuses: dict[str, str], exports: list[dict]) -> list[dict]:
     """{name, base, file} of each entry of a Python file that the map names with the module's path
     (`ops.text.Splitter`), when the snapshot holds the plain name there and the file declared it at its margin at the
-    map's commit: one export. The word before the plain name is the file's own module, so a package's public name
-    (`ops.Splitter` in ops/_text.py) is none, and no class or value of the file, whose member it then names."""
+    map's commit. The word before the plain name is the file's own module: no package (`ops.Splitter` in ops/_text.py),
+    and no class or value of the file."""
     held = {(e["name"], e["file"]) for e in exports}
     pairs: dict[tuple[str, str], dict] = {}
     read = lru_cache(lambda file: _verifier()._py_module((alike.text(0, file) or "").split("\n")))

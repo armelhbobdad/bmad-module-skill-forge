@@ -252,6 +252,9 @@ OTHER_KIND = {
     "the-file-behind-lost-it": (
         "go", "tool", "function", {"lib.py": "try:\n    from .x import go\nexcept ImportError:\n    go = None\n", "x.py": X},
         {"lib.py": "try:\n    from .x import go\nexcept ImportError:\n    go = None\n", "x.py": X[X.index("def k"):]}),
+    "a-fallback-that-another-name-decides": (
+        "go", "tool", "function", *({"lib.py": "try:\n    from .x import k\nexcept ImportError:\n    def go(): pass\n",
+                                     "x.py": text} for text in (X, X[:X.index("def k")]))),
     "not-parsed-today": ("go", "constant", "variable", {"lib.py": "go = make()\n"}, {"lib.py": "go = make()\nprint 'x'\n"}),
     "not-utf-8-then": ("go", "constant", "variable", {"lib.py": b"# caf\xe9\ngo = make()\n"}, {"lib.py": "go = make()\n"}),
     "rust": ("go", "fn", "function", *({"lib.rs": "pub fn go() {}\n"},) * 2),
@@ -479,7 +482,8 @@ def test_a_plain_entry_with_no_file_may_be_another_files_export(tmp_path):
 # --------------------------------------------------------------------------
 
 
-PACKAGE = pytest.mark.parametrize("name", ["lib_x (package)", "lib_x (module)", "lib_x", "lib-x", "Lib.X", "@acme/lib-x (Package)"])
+PACKAGE = pytest.mark.parametrize("name", ["lib_x (package)", "lib_x (module)", "lib_x", "lib-x", "Lib.X", "@acme/lib-x (Package)",
+                                           "src.lib_x", "src.Lib-X (package)"])
 
 
 @PACKAGE
@@ -497,6 +501,19 @@ def test_update_skill_keeps_a_module_entry_while_its_file_stands(tmp_path, name)
     tree, entry = _put(tmp_path, {"src/lib_x/__init__.py": "b = 1\n"}), _entry(name, "src/lib_x/__init__.py", "module")
     found = manifests.baseline_gaps({"entries": [entry]}, {"exports": []}, [entry["source_file"]], tree, manifests._verifier())
     assert ([(gap["name"], gap["line"]) for gap in found["gaps"]], found["unchecked"]) == ([(name, 1)], [])
+
+
+@pytest.mark.parametrize("name, file, stands", [
+    ("ops.text", "lib/ops/text/__init__.py", True), ("lib.ops.text", "lib/ops/text/__init__.py", True),
+    ("ops.text", "lib/ops/text.py", True), ("ops.text", "lib/ops/text/index.ts", True),
+    ("lib.text", "lib/ops/text/__init__.py", False), ("lib.ops", "lib/ops/text/__init__.py", False),
+    ("ps.text", "lib/ops/text/__init__.py", False), ("lib.ops", "lib/ops/text.py", False),
+    ("a.lib.ops.text", "lib/ops/text/__init__.py", False)])
+def test_a_dotted_module_entry_is_the_end_of_its_files_path(tmp_path, name, file, stands):
+    """Any other is for a read by eye: no gap of the baseline settles it."""
+    tree, entry = _put(tmp_path, {file: "b = 1\n"}), _entry(name, file, "package")
+    found = manifests.baseline_gaps({"entries": [entry]}, {"exports": []}, [file], tree, manifests._verifier())
+    assert [[gap["name"] for gap in found[key]] for key in ("gaps", "unchecked")] == ([[name], []] if stands else [[], [name]])
 
 
 def test_a_package_under_any_other_name_is_still_reported(tmp_path):

@@ -3227,10 +3227,13 @@ def _module_name(parts: tuple[str, ...]) -> str | None:
 
 def module_entry(name: str, file: str) -> str:
     """The module `file` is, when a `module` or `package` entry's `name` stands for it, else `name`: for
-    my_lib/__init__.py also `my_lib (package)`, `my-lib` and `@acme/my-lib`."""
-    module = _module_name(tuple(file.split("/"))) or ""
-    short = re.sub(r"(?i)^@[^/]+/| \((?:package|module)\)$", "", name)
-    return module if re.sub(r"[-_.]", "", short).lower() == re.sub(r"[-_.]", "", module).lower() != "" else name
+    my_lib/__init__.py also `my_lib (package)`, `my-lib`, `@acme/my-lib` and, with folders above it, `src.my_lib`."""
+    parts, plain = file.split("/"), lambda text: re.sub(r"[-_]", "", text).lower()
+    module = _module_name((*parts,)) or ""
+    path = ".".join([*parts[:-1], module] if parts[-1].startswith(f"{module}.") else parts[:-1])
+    short = plain(re.sub(r"(?i)^@[^/]+/| \((?:package|module)\)$", "", name))
+    same = short.replace(".", "") == plain(module).replace(".", "") or f".{plain(path)}".endswith(f".{short}")
+    return module if module and same else name
 
 
 def _exports_itself(parts: tuple[str, ...], text: str) -> bool:
