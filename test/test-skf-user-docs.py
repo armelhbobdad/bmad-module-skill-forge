@@ -1372,6 +1372,9 @@ def test_quick_skill_walkthrough_names_the_registry_lookup():
                   "(a language hint asks only that language's registry)", "When more than one registry answers and at least one gives a GitHub repository, an "
                   "interactive run lists every candidate",
                   "keeps the first registry's pick (npm, then PyPI, then crates.io)", "an `also_found_in` warning",
+                  "A registry that cannot be read may hold the name for another project, so an interactive run tells you which one it "
+                  "was, and when none gave a pick it asks before it searches the web. A headless run stops when that registry comes "
+                  "before the pick or when none gave one.",
                   "For a Go module path such as `go.uber.org/zap`, he asks the path's own host and takes a GitHub repository only "
                   "when that host names it."):
         assert token in step, token
@@ -2020,7 +2023,15 @@ def test_quick_skill_documents_the_registry_lookup_and_the_hints():
                   "lists every candidate and asks which project to build",
                   "keeps the first registry's pick (npm, then PyPI, then crates.io)", "`also_found_in` warning",
                   "a project on another host; a skill of that one takes Brief Skill on a local clone",
-                  "only one other holds the name and gives a GitHub repository, QS builds that one and records a `registry_not_read` warning",
+                  "A registry that refuses or drops the connection, or answers with an error, is asked once more, unless the error "
+                  "itself took longer than the time limit.",
+                  "An interactive run says so and asks, except about one that only did not answer in time and comes after the pick. "
+                  "When none gave a pick and one of them could not be read or did not answer in time, it searches the web only if "
+                  "you tell it to.",
+                  "A headless run stops with exit code `3` and builds nothing when that registry comes before the pick, or when none "
+                  "gave a pick: run it again later, or name the project yourself.",
+                  "When the registry comes after the pick, the run goes on and names it in its `also_found_in` or "
+                  "`registry_not_read` warning.",
                   "its GitHub URL, its registry page URL or a language hint (`language=` on a batch line)"):
         assert token in lookup, token
     assert "Ecosystem check (skipped until agentskills.io offers a registry API)" in section
@@ -2045,6 +2056,16 @@ def test_brief_skill_documents_package_targets_and_headless_scope_defaults():
     for token in ("A **package name or registry page**", "its `target_version`, when not null, pre-fills "
                   "`target_version`", "Offer every candidate, numbered"):
         assert token in gather, token
+    # The user reads which registry was not read before the brief takes another one's repository, or none.
+    lookup = _slice(gather, "#### 3.1b Branch", "#### 3.2 Branch")
+    shown = ("When its `warning` is not null, show that line with the repository or the candidates, before you go on: it names each "
+             "registry that could not be read or did not answer in time, and the name may belong to another project there.")
+    assert shown in lookup[:lookup.index("- **`ok`**")]
+    [none] = [line for line in lookup.splitlines() if line.startswith("- **`fallthrough`**")]
+    assert ('When `registry_outcomes` holds a `timeout` or an `error`, add: "{each such registry} could not be read, and may hold '
+            'it: you can also try again later." Then re-display the §3.1 prompt.') in none
+    [several] = [line for line in lookup.splitlines() if line.startswith("- **`ambiguous`**")]
+    assert "the name may belong to more than one project, also when `also_found_in` is empty. Offer every candidate" in several
     args = _read(SRC / "skf-brief-skill" / "references" / "headless-args.md")
     assert "takes the scope type's headless default and names it in the envelope's `warnings`" in args
     target = _paragraph(_section("Brief Skill (BS)"), "**Target:**")
