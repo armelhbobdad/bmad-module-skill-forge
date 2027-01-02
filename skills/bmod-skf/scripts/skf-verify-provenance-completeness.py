@@ -3225,9 +3225,12 @@ def _module_name(parts: tuple[str, ...]) -> str | None:
     return parts[-2] if len(parts) > 1 else None
 
 
-def module_entry(name: str) -> str:
-    """A `module` or `package` entry's name less the word a map may write behind it: `pkg (package)` is `pkg`."""
-    return re.sub(r" \((?:package|module)\)$", "", name)
+def module_entry(name: str, file: str) -> str:
+    """The module `file` is, when a `module` or `package` entry's `name` stands for it, else `name`: for
+    my_lib/__init__.py also `my_lib (package)`, `my-lib` and `@acme/my-lib`."""
+    module = _module_name(tuple(file.split("/"))) or ""
+    short = re.sub(r"(?i)^@[^/]+/| \((?:package|module)\)$", "", name)
+    return module if re.sub(r"[-_.]", "", short).lower() == re.sub(r"[-_.]", "", module).lower() != "" else name
 
 
 def _exports_itself(parts: tuple[str, ...], text: str) -> bool:
@@ -3956,19 +3959,20 @@ def baseline_gaps(
         if (name, file) in held or (renamed.get(name), file) in held:
             continue
         seen.add((name, file))
+        short = module_entry(name, file) if module else name
         if (
-            ("." in name and module)
+            ("." in short and module)
             or Path(file).suffix.lower() not in checkable
             or _declaration_refused(source_root, file)
         ):
             unchecked.append({"name": name, "file": file, "export_type": kind})
             continue
-        by_file.setdefault(file, []).append((name, kind))
+        by_file.setdefault(file, []).append((name, short, kind))
     cache = cache if cache is not None else _SourceCache()
     gaps = []
     for file, named in by_file.items():
-        for name, kind in named:
-            if "." in name:
+        for name, short, kind in named:
+            if "." in short:
                 line, settled, plain = _dotted_line(file, name, source_root, cache)
                 if plain is not None and (plain, file) in held:
                     continue  # reported under its plain name: a gap too would put it in the map twice
@@ -3976,8 +3980,7 @@ def baseline_gaps(
                     unchecked.append({"name": name, "file": file, "export_type": kind})
             else:
                 module = isinstance(kind, str) and kind.strip().lower() in NO_DEFINITION_EXPORT_TYPES
-                line = declared_line(file, module_entry(name) if module else name, source_root, cache=cache,
-                                     module_fallback=module)
+                line = declared_line(file, short, source_root, cache=cache, module_fallback=module)
             if line is None:
                 continue
             gap = {"name": name, "file": file, "line": line, "entry": None}

@@ -1130,8 +1130,9 @@ def _fold_variants(baseline: dict[tuple, dict], variants: dict[tuple, str], curr
         listed.append({"name": key[0], "base": base, "file": record["file"]})
         seconds[(base, key[1])].append({**record, "name": base})
     for key, records in seconds.items():
-        # An entry that names no file is this export too, where its name is in one file: as it is paired without a variant.
-        if key not in kept and (key[0], None) in kept and sum(name == key[0] for name, _ in current) == 1:
+        # An entry of the same type that names no file is this export too, where its name is in one file.
+        if key not in kept and kept.get((key[0], None), {}).get("type") == records[0]["type"] \
+                and sum(name == key[0] for name, _ in current) == 1:
             kept[key] = kept.pop((key[0], None))
         kept.setdefault(key, records[0])
     return kept, seconds, listed
