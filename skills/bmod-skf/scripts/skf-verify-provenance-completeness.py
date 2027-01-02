@@ -3233,7 +3233,7 @@ def module_entry(name: str, file: str) -> str:
     path = ".".join([*parts[:-1], module] if parts[-1].startswith(f"{module}.") else parts[:-1])
     short = plain(re.sub(r"(?i)^@[^/]+/| \((?:package|module)\)$", "", name))
     same = short.replace(".", "") == plain(module).replace(".", "") or f".{plain(path)}".endswith(f".{short}")
-    return module if module and same else name
+    return module if same else name
 
 
 def _exports_itself(parts: tuple[str, ...], text: str) -> bool:
