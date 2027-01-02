@@ -316,6 +316,8 @@ OTHER_KIND = {
     "a-member-of-a-module-under-its-own-name": ("go", "function", "variable", *_same("lib.py", "import ext.impl\n\ngo = ext.impl.go\n")),
     "a-member-of-a-namespace": ("Opts", "class", "const", *_same(
         "lib.ts", "export const Opts = x.Opts;\nimport * as x from './x';\n", {"x.ts": "export class Opts {}\n"})),
+    "a-member-of-a-module-that-a-call-loads": ("Opts", "class", "const", *_same(
+        "lib.js", "const x = require('./x');\nexport const Opts = x.Opts;\n", {"x.js": "export class Opts {}\n"})),
     "a-member-of-a-package": ("useState", "hook", "const", *_same("lib.ts", "import React from 'react';\nexport const useState = React.useState;\n")),
     "an-annotated-member-of-a-package": ("useState", "hook", "const", *_same(
         "lib.ts", "import React from 'react';\nexport const useState: typeof React.useState = React.useState;\n")),

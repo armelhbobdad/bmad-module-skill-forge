@@ -1316,7 +1316,7 @@ def _js_statements(text: str) -> list[tuple[str, set[str], list[tuple]]]:
             return []
         words = {*WORD_RE.findall(said)}
         made += [(said, words, [(word, "*", None) for word in words] if JS_LOADS_RE.search(said) else [])] if said else []
-    imported = {word for said, words, _ in made if said.split(" ")[0] == "import" for word in words}
+    imported = {word for said, words, _ in made if re.match(r"import\b", said) or JS_LOADS_RE.search(said) for word in words}
     for at, (said, words, _) in enumerate(made):  # a second name of another, or of what an import gives
         if (second := JS_SECOND_RE.fullmatch(said)) and (not second[3] or second[2] in imported):
             made[at] = said, words, [(second[1], "*" if second[3] else second[2], None)]
