@@ -1859,6 +1859,16 @@ def test_a_long_run_on_a_header_line_behind_other_headers_is_a_key(tmp_path, hea
     assert _pieces(json.dumps(out), a) == _pieces(json.dumps(out), b) == []
 
 
+@pytest.mark.parametrize("sign,name", [("", "X-Step"), ("# ", "Comment")], ids=["bare", "behind-a-sign"])
+@pytest.mark.parametrize("indent", ["", "    "], ids=["at-the-edge", "indented"])
+@pytest.mark.parametrize("count,found", [(3, True), (8, True), (10, False)])
+def test_up_to_eight_header_lines_are_read_over(tmp_path, sign, name, indent, count, found):
+    begin, body = "-----BEGIN PGP " + "PRIVATE KEY BLOCK-----", [_token(ALNUM, 64) for _ in range(3)]
+    lines = [begin, *[f"{name}: {n}" for n in range(count)], "", *body]
+    out = _scan(tmp_path, {"notes.md": "".join(f"{indent}{sign if line else ''}{line}\n" for line in lines)})
+    assert [f["detail"] for f in out["findings"]] == ["private_key_block"] * found
+
+
 def test_header_lines_behind_a_sign_take_no_key_and_no_withheld_line_away(tmp_path, monkeypatch):
     """What the search finds and withholds with bare header lines alone, it finds and withholds with the others too."""
     run = _token(ALNUM, 64)
