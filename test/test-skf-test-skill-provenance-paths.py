@@ -4358,7 +4358,8 @@ CARVED_TO_BRANCHES = {
     "Split-Body Sources": [(
         "The Source is `{reference_file}:{reference_line}`, of two references the one that sorts last, unless the "
         "pinned source settles it for the other side. Here a name's `surface.json` records, a method's owner's among "
-        "them, are its `exports` records or, for a name with none, such as a documented extra, its "
+        "them, are its `exports` records, less one whose `origin` is `listed-default`, or, for a name with none, such "
+        "as a documented extra, its "
         "`internalDeclarations` entries. At State 1 and the Forge tier or above, with `workspaceDrift` "
         "not `overridden`, load `{signatureRulesFile}` and set the two forms its `issue` gives against the export's "
         "declaration at the `file` and `line` `surface.json` gives, by its rules, when that one declaration decides "

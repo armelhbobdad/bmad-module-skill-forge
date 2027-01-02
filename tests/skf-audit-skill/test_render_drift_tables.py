@@ -372,6 +372,23 @@ def test_exports_the_skill_never_recorded_are_a_note_not_added_rows(tmp_path):
     assert "old10" not in out and "**Off the public surface:**" not in out
 
 
+def test_exports_found_through_a_listed_default_have_a_note_of_their_own(tmp_path):
+    """Beside the note of those the map's own commit held, whose sentence would not be true of them."""
+    exports = [_export("keep", "pkg/a.js", 1), _export("old", "pkg/a.js", 3, exported_at_commit=True),
+               _export("default", "pkg/c.js", 2, listed_default=True), _export("make", "pkg/c.js", 1, listed_default=True)]
+    out = render.render_structural(_diff(tmp_path, [_entry("keep", "pkg/a.js", 1)], exports,
+                                         snapshot={"files_at_map_commit": ["pkg/a.js"]}))
+    assert ("was in the source already at the commit the skill was built from (`not_recorded[]` in the saved diff), so it is "
+            "not reported as added and is excluded from Total Drift Items: `old` (`pkg/a.js`).") in out
+    assert ("**Not recorded by the skill:** 2 exports the provenance map does not hold were found through the default export "
+            "a JavaScript file names in an export list, which is new in the source or was not read by the Skill Forge "
+            "version that built the skill (`not_recorded[]` in the saved diff), so they are not reported as added and are excluded from Total Drift "
+            "Items: `default` (`pkg/c.js`), `make` (`pkg/c.js`).") in out
+    assert out.count("**Not recorded by the skill:**") == 2 and "| **Total Drift Items** | 0 |" in out
+    out = render.render_structural(_diff(tmp_path, [_entry("keep", "pkg/a.js", 1)], [exports[0], exports[2]]))
+    assert out.count("**Not recorded by the skill:**") == 1 and " 1 export the provenance map does not hold was found " in out
+
+
 def test_one_export_the_skill_never_recorded_reads_in_the_singular(tmp_path):
     exports = [_export("keep", "pkg/a.py", 1), _export("old", "pkg/a.py", 3, exported_at_commit=True)]
     out = render.render_structural(_diff(tmp_path, [_entry("keep", "pkg/a.py", 1)], exports,
