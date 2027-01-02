@@ -935,4 +935,4 @@ You have two recovery options:
 
 Option 1 routes findings the same way a normal health check does (a GitHub issue, or your local queue). With option 2, you file the issue on GitHub yourself.
 
-> **Note:** Some gates cannot be skipped even in headless mode. For example, Update Skill stops for a person when its merge leaves a `[MANUAL]` block orphaned or naming a renamed export. A headless run keeps a block that new content only moved, and records that decision.
+> **Note:** Some gates cannot be skipped even in headless mode. For example, Update Skill stops for a person when its merge leaves a `[MANUAL]` block orphaned. A headless run keeps a block that new content only moved, and records that decision. It also keeps a block that names a renamed export, and warns that the block holds the old name.
