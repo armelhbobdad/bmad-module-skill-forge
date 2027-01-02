@@ -155,6 +155,26 @@ def test_exports_that_only_moved_to_a_new_file_are_told_as_no_rename(tier: str) 
     assert summary["warnings"] == []
 
 
+def test_a_pair_whose_old_name_is_in_another_new_file_is_told_as_no_rename() -> None:
+    """Each went to a file of its own, so the old name is there again, but not in the file its pair is in. Such a
+    pair is written as before: its `async` mark stays, though the source has none."""
+    other = "pkg/kinds.py"
+    _found, manifest, new, _summary = _update(
+        [_entry("to_schema", 5, **{"async": True}), _entry("to_schemas", 9)],
+        [_read("to_schemas", 1, IO), _read("to_schema", 5, other)], "Quick", added=(IO, other))
+    assert manifest["counts"]["exports_renamed"] == 2 and _told(manifest) == []
+    [held] = [e for e in new["entries"] if e.get("note") == "note on to_schema"]
+    assert (held["export_name"], held["source_file"], held.get("async")) == ("to_schemas", IO, True)
+
+
+def test_a_new_files_own_export_of_the_new_name_is_added() -> None:
+    """`load` became `load_item` in its own file; the `load_item` of a new file is another export."""
+    _found, manifest, new, _summary = _update(
+        [_entry("load", 5)], [_read("load_item", 5), _read("load_item", 1, IO, ("n: int",))], added=(IO,))
+    assert [(r["at"], r["old_name"], r["name"]) for r in _told(manifest)] == [(OPS, "load", "load_item")]
+    assert _names(new) == [("load_item", IO, 1, ""), ("load_item", OPS, 5, "note on load")]
+
+
 # --------------------------------------------------------------------------
 # What the map holds: the same as the text merge writes
 # --------------------------------------------------------------------------
@@ -204,6 +224,13 @@ def test_an_entry_named_with_its_module_path_that_went_to_another_file_is_no_dou
         [_entry("ops.load", 5), _entry("keep", 1, IO, OTHER)], [_read("keep", 1, IO, OTHER), _read("load", 9, IO)])
     assert [(r["old_name"], r["name"], r["rule"]) for r in _told(manifest)] == [("ops.load", "load", "signature-equal")]
     assert ("load", IO, 9, "note on ops.load") in _names(new) and summary["warnings"] == []
+
+
+def test_a_name_that_only_ends_like_the_old_one_is_doubtful() -> None:
+    """`background_load` ends with `load`, but no dot says that one is the other's module path."""
+    _found, _manifest, _new, summary = _update([_entry("background_load", 5)], [_read("load", 5)])
+    [warning] = summary["warnings"]
+    assert f"not alike: background_load is now load ({OPS}). Each" in warning
 
 
 def test_one_warning_holds_them_all_and_names_ten() -> None:
