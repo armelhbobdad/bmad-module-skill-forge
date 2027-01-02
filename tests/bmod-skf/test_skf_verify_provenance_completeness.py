@@ -5588,7 +5588,7 @@ class TestBaselineGaps:
 
     def test_a_file_the_lookup_will_not_read_and_a_dotted_module_are_unchecked(self, tmp_path: Path) -> None:
         """declared_line refuses a test file, a symlinked path and one outside the root, and a dotted module name
-        has no declaring line: each is listed to read by eye rather than read as deleted. A file that is gone is
+        its path does not end in has no declaring line: each is listed to read by eye rather than read as deleted. A file that is gone is
         neither (its entries are deleted), and neither is a member its file names nowhere."""
         root = self._root(tmp_path / "src", {"pkg/test_util.py": "_helper = 1\n", "pkg/real.py": "_x = 1\n",
                                              "pkg/api/v1/__init__.py": "", "outside.py": ""})
@@ -5598,7 +5598,7 @@ class TestBaselineGaps:
             {"export_name": "_helper", "export_type": "variable", "source_file": "pkg/test_util.py"},
             {"export_name": "_x", "source_file": "pkg/link.py"},
             {"export_name": "_out", "source_file": "../elsewhere.py"},
-            {"export_name": "api.v1", "export_type": "module", "source_file": "pkg/api/v1/__init__.py"},
+            {"export_name": "core.v1", "export_type": "module", "source_file": "pkg/api/v1/__init__.py"},
             {"export_name": "App.run", "export_type": "method", "source_file": "pkg/real.py"},
             {"export_name": "_gone", "source_file": "pkg/gone.py"},
         ]
@@ -5610,7 +5610,7 @@ class TestBaselineGaps:
             {"name": "_helper", "file": "pkg/test_util.py", "export_type": "variable"},
             {"name": "_x", "file": "pkg/link.py", "export_type": None},
             {"name": "_out", "file": "../elsewhere.py", "export_type": None},
-            {"name": "api.v1", "file": "pkg/api/v1/__init__.py", "export_type": "module"},
+            {"name": "core.v1", "file": "pkg/api/v1/__init__.py", "export_type": "module"},
         ]
 
     # (the file, its text, {a member it declares: its line}, the members it proves gone, the ones it does not settle)

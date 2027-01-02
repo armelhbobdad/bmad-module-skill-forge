@@ -3225,6 +3225,16 @@ def _module_name(parts: tuple[str, ...]) -> str | None:
     return parts[-2] if len(parts) > 1 else None
 
 
+def module_entry(name: str, file: str) -> str:
+    """The module `file` is, when a `module` or `package` entry's `name` stands for it, else `name`: for
+    my_lib/__init__.py also `my_lib (package)`, `my-lib`, `@acme/my-lib` and, with folders above it, `src.my_lib`."""
+    parts = file.split("/")
+    module = _module_name((*parts,)) or ""
+    path = ".".join([*parts[:-1], module] if parts[-1].startswith(f"{module}.") else parts[:-1])
+    short = re.sub(r"(?i)^@[^/]+/| \((?:package|module)\)$", "", name)
+    return module if f".{path}".replace("-", "_").endswith(f".{short}".replace("-", "_")) else name
+
+
 def _exports_itself(parts: tuple[str, ...], text: str) -> bool:
     """True for a TS/JS file that is itself the export, with a column-0
     `export default` or `module.exports =`: its module so named declares
@@ -4028,7 +4038,8 @@ def baseline_gaps(
     Returns (gaps, unchecked). A gap is {"name", "file", "line", "entry":
     null}, plus the entry's `export_type` when it has one, at the line
     `declared_line` gives (only a `module` or `package` entry takes the
-    module rule), or `_dotted_line` for a dotted name: a member is declared
+    module rule, at line 1 when its name is `module_entry`'s and not the
+    plain one), or `_dotted_line` for a dotted name: a member is declared
     by its own class, or one of the file that class extends, never by
     another class of the file. An undotted name its file declares no more
     is no gap, nor is a dotted one the file proves gone. `unchecked` holds
@@ -4036,9 +4047,9 @@ def baseline_gaps(
     read by eye: one whose file is neither Python nor TS/JS, one whose file
     the lookup will not read (outside the source root, a test file or a
     minified bundle, a symlink on its path), a dotted `module` or `package`
-    entry (`api.v1`), and a dotted name `_dotted_line` neither finds nor
-    proves gone. The entries are read file by file over one cache, so each
-    file is read and parsed once."""
+    entry its file's path does not end in (`module_entry`), and a dotted
+    name `_dotted_line` neither finds nor proves gone. The entries are read
+    file by file over one cache, so each file is read and parsed once."""
     checkable = PYTHON_EXTENSIONS | TSJS_EXTENSIONS
     renamed = extract_reexport_map(provenance)
     seen = set(listed)
@@ -4060,19 +4071,20 @@ def baseline_gaps(
         if (name, file) in held or (renamed.get(name), file) in held:
             continue
         seen.add((name, file))
+        short = module_entry(name, file) if module else name
         if (
-            ("." in name and module)
+            ("." in short and module)
             or Path(file).suffix.lower() not in checkable
             or _declaration_refused(source_root, file)
         ):
             unchecked.append({"name": name, "file": file, "export_type": kind})
             continue
-        by_file.setdefault(file, []).append((name, kind))
+        by_file.setdefault(file, []).append((name, short, kind))
     cache = cache if cache is not None else _SourceCache()
     gaps = []
     for file, named in by_file.items():
-        for name, kind in named:
-            if "." in name:
+        for name, short, kind in named:
+            if "." in short:
                 line, settled, plain = _dotted_line(file, name, source_root, cache)
                 if plain is not None and (plain, file) in held:
                     continue  # reported under its plain name: a gap too would put it in the map twice
@@ -4080,9 +4092,11 @@ def baseline_gaps(
                     unchecked.append({"name": name, "file": file, "export_type": kind})
             else:
                 module = isinstance(kind, str) and kind.strip().lower() in NO_DEFINITION_EXPORT_TYPES
-                line = declared_line(file, name, source_root, cache=cache, module_fallback=module)
+                line = declared_line(file, short, source_root, cache=cache, module_fallback=module)
             if line is None:
                 continue
+            if short != name:  # the file by its path or as a package, and nothing it declares
+                line = 1
             gap = {"name": name, "file": file, "line": line, "entry": None}
             if kind is not None:
                 gap["export_type"] = kind
