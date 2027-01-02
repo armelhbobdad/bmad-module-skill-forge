@@ -856,6 +856,23 @@ def test_a_default_that_only_left_the_brief_is_not_gone(tmp_path, flags, moved_t
 
 
 @needs_ast_grep
+@pytest.mark.parametrize("no_one_name", [
+    "import * as all from './src/one.js';\nexport { all as default };\n",
+    "export { default } from './gone.js';\n",
+    "export { default } from 'elsewhere';\n",
+], ids=["a-whole-module", "a-file-the-tree-lacks", "another-library-s"])
+def test_a_listed_default_that_turns_into_no_one_name_is_not_gone(tmp_path, no_one_name):
+    """index.js lists a default on both sides, and on one of them the extractor leaves it out: `default` is not
+    compared, in neither direction."""
+    files = {"package.json": '{"name": "lib", "version": "1.0.0", "main": "index.js"}', "src/core.js": "export default function make(a) {}\n",
+             "src/one.js": "export const in_one = 1;\n"}
+    old = {**files, "index.js": "export { default } from './src/core.js';\nexport const one = 1;\n"}
+    new = {**files, "index.js": f"{no_one_name}export const one = 1;\n"}
+    for name, before, after in (("there", old, new), ("back", new, old)):
+        out = _compare(tmp_path / name, before, after, skill="Call `default(a)`.\n")
+        assert (_names(out, "removed"), _names(out, "added"), _names(out, "unread")) == ([], [], ["default"])
+
+
 @pytest.mark.parametrize("index", ["function make(a) {}\nexport { make as default };\n", "export { default } from './src/core.js';\n"],
                          ids=["its-own", "passed-on"])
 def test_a_default_beside_an_added_whole_module_is_not_gone(tmp_path, index):

@@ -232,8 +232,8 @@ becoming `'./constants.ts'` is no change.
     pattern that matches files in scope in that package's folder does so on the
     first side alone (in Go and in a language with no entry point, where only files
     in scope are read, a file whose include pattern matches on the first side alone);
-  - a `default` that one side leaves out only because the brief does not cover it there,
-    or because another entry point gives a whole module (the extractor's `default_left_out`).
+  - a `default` that one side lists but leaves out: the brief does not cover it there, an
+    entry point gives a whole module, or no file there gives it (the extractor's `default_left_out`).
 
 `not_followed` names each entry point and the module in it that a side could not
 follow (an `export *` or a namespace of another package, or null for a subpath

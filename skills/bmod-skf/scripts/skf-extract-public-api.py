@@ -666,8 +666,8 @@ None is added when an entry point gives a whole module (`import * as all`, then 
 default }`), which is many names, nor for a component library (by recipe
 set or scope type). With --files-from, --default-brief is that brief, and
 with none, or one that cannot be read (a warning), every file is covered.
-When an entry point lists one and it is left out for the brief or for a whole
-module, `entry_points.default_left_out` says so.
+When an entry point lists one and it is left out for the brief, for a whole
+module or because no file here gives it, `entry_points.default_left_out` says so.
 It gives way to CommonJS names: a run that finds nothing else adds it only
 when the CommonJS modules give no name, and with --commonjs when that
 found none. Where no entry point gives another name it is the only public
@@ -862,7 +862,7 @@ Output JSON (stdout, or -o):
                                     | {"entry", "name", "from", "file",
                                        "via"}, ...],  # via: namespace or commonjs only
                      "commonjs": true | false,      # only with --commonjs: whether it read CommonJS modules
-                     "default_left_out": true},     # only when the brief, or a whole module, leaves out a listed default
+                     "default_left_out": true},     # only when a listed default is left out
     "entry_point_diff": {
         "public": [{"name", "language", "entry", "via", "from", "local",
                     "file", "line",
@@ -6776,12 +6776,12 @@ def _listed_default(root: Path, args: argparse.Namespace, facts: dict, forms: di
     given = [info for info in surface.given if info["via"] != "namespace" and info["file"] is not None]
     # a whole module (`import * as all`, then `export { all as default }`) is no one name
     if any(info["via"] == "namespace" for info in surface.given):
-        facts["default_left_out"] = bool(given)
+        facts["default_left_out"] = bool(surface.given)
         return None
     held = [info for info in given if info["entry"] in covered and info["file"] in covered]
     counting = [info for info in held if info["file"] in counted]
     if not counting:
-        facts["default_left_out"] = bool(given)
+        facts["default_left_out"] = bool(surface.given)
         return None
     if nothing_found and any(names for _, names in _cjs_names(root, facts, _cjs_entries(root, facts))):
         modules = scan([f for f in sorted(covered) if _file_language(f) in JS_FAMILY]) if args.files_from else {}
