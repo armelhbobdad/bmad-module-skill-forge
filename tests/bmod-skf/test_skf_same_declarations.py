@@ -151,6 +151,8 @@ SAME_KIND = {
     **{f"through-{old}-then-{new}": ("Opts", "class", "re-export", *(
         {"lib.ts": f"export {{ Opts }} from '{path}';\n", file: "export interface Opts {}\n"} for path in (old, new)))
        for old, new, file in (("./x.js", "./x.js", "x.ts"), ("./x", "./x.ts", "x.ts"), ("./x/index", "./x", "x/index.ts"))},
+    "from-the-folder-above": ("Opts", "class", "re-export", *(
+        {"lib/a/b.ts": "export { Opts } from '../x';\n", "lib/x.ts": "export class Opts {}\n"},) * 2),
     "through-python": ("go", "tool", "function", {"lib/__init__.py": "from .x import go\n", "lib/x.py": X},
                        {"lib/__init__.py": "from .x import go\nY = 1\n", "lib/x.py": X + "\nY = 1\n"}),
 }
@@ -316,6 +318,11 @@ OTHER_KIND = {
     # a default export is never followed, so this one keeps the grade it always had
     "a-default-export": ("Opts", "component", "re-export", *({
         "lib.ts": "export { default as Opts } from './x';\n", "x.ts": "const Opts = f(1);\nexport default Opts;\n"},) * 2),
+    "a-default-export-by-that-name": ("default", "function", "class", *(
+        {"lib.ts": f"{text}\nexport default Opts;\n"} for text in ("function Opts() {}", "class Opts {}"))),
+    "a-file-of-the-package-it-comes-from": ("text", "function", "re-export", *(  # lib/ops/__init__.py never names it
+        {"lib/__init__.py": "from .ops import text\n", "lib/ops/__init__.py": "k = 1\n", "lib/ops/text.py": text}
+        for text in ("def go(a): pass\n", "class go: pass\n"))),
     "two-files-in-a-circle": ("Opts", "class", "re-export", *({**PASSED, "x.ts": "export { Opts } from './lib';\n"},) * 2),
     "a-namespace": ("Opts", "namespace", "re-export", *({"lib.ts": "export * as Opts from './x';\n", "x.ts": "export const a = 1;\n"},) * 2),
 }
