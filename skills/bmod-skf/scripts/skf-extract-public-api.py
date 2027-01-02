@@ -143,7 +143,8 @@ or, for the source's version alone, the version file picked under
 --source-root:
 
   --mode quick --language <language> --source-root <dir> --resolve-version
-      --package-name <name> [--entry-file <path>]... [--envelope-on-error]
+      --package-name <name> [--brief <skill-brief.yaml>]
+      [--entry-file <path>]... [--envelope-on-error]
 
 or no file at all:
 
@@ -241,16 +242,30 @@ caller chooses which manifest names the version, and reads it as
           find_manifests lists (excluded and hidden folders left out), the
           one whose `name` is <name> or gives it as a skill name
           (skf-skill-inventory.py's _manifest_skill_name), whole or without
-          its `@scope/` (`@acme/foo` matches `acme-foo` and `foo`), else
-          the first of these that states a version SKF can use: the root
-          one when it is not `private`, one with a `bin` field that is not
-          private, the root one, one with a `bin` field; when none does, one
-          with a `bin` field (one that is not private first), else the root
-          one. A tie goes to the shallowest, then to path order
+          its `@scope/` (`@acme/foo` matches `acme-foo` and `foo`), else,
+          with --brief, that of the package that holds the brief's files,
+          else the first of these that states a version SKF can use: the
+          root one when it is not `private`, one with a `bin` field that is
+          not private, the root one, one with a `bin` field; when none
+          does, one with a `bin` field (one that is not private first),
+          else the root one. A tie goes to the shallowest, then to path
+          order
+
+--brief <skill-brief.yaml> (with --package-name; JavaScript and TypeScript
+only) tells which packages hold the skill's files: for each JavaScript or
+TypeScript file the brief's scope takes, the nearest package.json above it
+that states a version SKF can use, a private one only when none of those is
+public, else the nearest one. When all of them that state a version state
+the same one, it is the skill's, and when none states one, no other
+package's stands in for it (`rule` is `scope` either way). Two versions
+decide nothing. Of several packages <name> fits, the first that holds the
+files is picked. A warning says when no package that holds the files states
+the version picked; a brief that cannot be read is a warning too, and the
+version is picked as without it.
 
 The output then also holds `manifest_file`, the file picked (relative to
---source-root, with `/`), and `rule`: `name`, `bin` or `root`. With no file
-(another language, or none of them present) both are null, the release tag
+--source-root, with `/`), and `rule`: `name`, `scope`, `bin` or `root`. With
+no file (another language, or none of them present) both are null, the release tag
 is not looked up, and `version` is null with a warning. stdin is never
 read.
 
@@ -337,7 +352,8 @@ Output JSON shape (stdout):
                                                    a language with no
                                                    defined_in)
     "manifest_file": "packages/foo/package.json",     (--package-name only;
-    "rule":          "name" | "bin" | "root"           both null with no file)
+    "rule":          "name" | "scope" | "bin" | "root"
+                                                   both null with no file)
   }
 
 `unlisted` holds one record per statement whose names come from a module
@@ -2389,7 +2405,7 @@ def _sibling(filename: str):
 
 def _yaml():
     try:
-        import yaml  # full mode only; `uv run` installs it from the header
+        import yaml  # for a brief and the recipes only; `uv run` installs it from the header
     except ImportError as exc:
         raise RunnerError("full mode reads YAML with PyYAML: run the helper with `uv run`") from exc
     return yaml
@@ -7610,7 +7626,8 @@ def _build_parser() -> argparse.ArgumentParser:
                            "(skf-disqualify-candidates.py units); --source-root is the folder its paths are under")
     full.add_argument("--unit", metavar="NAME",
                       help="with --units-file: read the folder of the unit NAME, its `path` under --source-root")
-    full.add_argument("--brief", help="a skill-brief.yaml: its scope and language")
+    full.add_argument("--brief", help="a skill-brief.yaml: its scope and language (quick mode takes it with "
+                                      "--package-name only: the packages that hold the scope's files)")
     full.add_argument("--include", action="append", metavar="GLOB",
                       help="an include glob, repeatable (replaces the brief's scope.include)")
     full.add_argument("--exclude", action="append", metavar="GLOB",
@@ -8042,14 +8059,34 @@ def _package_json(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def select_version_file(language: str, root: Path, package_name: str) -> tuple[str | None, str | None]:
+def _brief_versions(root: Path, brief: str, facts: dict[str, dict]) -> dict[str, str | None]:
+    """{package.json: its version} of the packages that hold the JavaScript and TypeScript files the brief's scope
+    takes, the shallowest first: for each file the nearest one above it that states a version SKF can use, a private one
+    only when none of those is public, else the nearest one, with None. Raises RunnerError."""
+    scope, match = _read_brief(Path(brief)), _sibling("skf-resolve-authoritative-files.py").glob_match
+    include, exclude = ([g for g in map(_norm, scope[key]) if g] for key in ("include", "exclude"))
+    stated = {rel: _literal_version(data.get("version"), []) for rel, data in facts.items()}
+    held = set()
+    for file in list_tree(root):
+        if (_file_language(file) in LANGUAGE_FAMILIES["js"] and any(match(file, g) for g in include)
+                and not any(match(file, g) for g in exclude)):
+            above = [rel for rel in stated if file.startswith(rel.removesuffix("package.json"))]
+            versioned = [rel for rel in above if stated[rel]]
+            held.update(([rel for rel in versioned if not facts[rel].get("private")] or versioned or above)[-1:])
+    return {rel: version for rel, version in stated.items() if rel in held}
+
+
+def select_version_file(language: str, root: Path, package_name: str, brief: str | None,
+                        warnings: list[str]) -> tuple[str | None, str | None]:
     """--package-name: (the version file under `root`, relative with `/`,
-    and the rule that picked it: "name", "bin" or "root"), else (None,
-    None). Python: pyproject.toml, setup.py, then setup.cfg at the root;
-    Rust: the root Cargo.toml; JavaScript or TypeScript: among the
+    and the rule that picked it: "name", "scope", "bin" or "root"), else
+    (None, None). Python: pyproject.toml, setup.py, then setup.cfg at the
+    root; Rust: the root Cargo.toml; JavaScript or TypeScript: among the
     package.json files find_manifests lists, the one whose `name` is
     `package_name` or gives it as a skill name, whole or without its
-    `@scope/` (`@acme/foo` matches `acme-foo` and `foo`), else the first of
+    `@scope/` (`@acme/foo` matches `acme-foo` and `foo`), one that holds the
+    files of `brief` (_brief_versions) before another, else the one that
+    holds them, unless they lie in packages of two versions, else the first of
     these that states a version SKF can use: the root one when it is not
     private, one with a `bin` field that is not private, the root one, one
     with a `bin` field (a repository's private script package has a version
@@ -8080,15 +8117,36 @@ def select_version_file(language: str, root: Path, package_name: str) -> tuple[s
         return forms - {""}
 
     facts = {rel: _package_json(root / rel) for rel in packages}
-    for rel, data in facts.items():
-        if isinstance(data.get("name"), str) and package_name in names(data["name"].strip()):
-            return rel, "name"
+    held: dict[str, str | None] = {}
+    if brief is not None:
+        try:
+            held = _brief_versions(root, brief, facts)
+        except RunnerError as exc:
+            warnings.append(f"{exc}; the version is picked without it")
+
+    def told(rel: str, rule: str) -> tuple[str, str]:
+        version = _literal_version(facts[rel].get("version"), [])
+        if held and version and version not in held.values():
+            others = [f"{path}: {own or 'no version'}" for path, own in held.items()]
+            more = f" and {len(others) - 3} more" if len(others) > 3 else ""
+            warnings.append(f"version {version} is that of {rel}, and no package that holds the brief's files states "
+                            f"it ({', '.join(others[:3])}{more}). For another version, set `version` and "
+                            "`target_version` to it in the brief and run Create Skill")
+        return rel, rule
+
+    fits = [rel for rel, data in facts.items()
+            if isinstance(data.get("name"), str) and package_name in names(data["name"].strip())]
+    if fits:
+        return told(next((rel for rel in fits if rel in held), fits[0]), "name")
+    versions = {version for version in held.values() if version}
+    if held and len(versions) < 2:
+        return next(rel for rel, version in held.items() if version or not versions), "scope"
     at_root = [rel for rel in packages if rel == "package.json"]
     with_bin = [rel for rel, data in facts.items() if data.get("bin")]
     public = [rel for rel in with_bin if not facts[rel].get("private")]
     for rel in [*(r for r in at_root if not facts[r].get("private")), *public, *at_root, *with_bin]:
         if _literal_version(facts[rel].get("version"), []):
-            return rel, "root" if rel in at_root else "bin"
+            return told(rel, "root" if rel in at_root else "bin")
     if with_bin:
         return (public or with_bin)[0], "bin"
     return ("package.json", "root") if at_root else (None, None)
@@ -8440,7 +8498,8 @@ def main(argv: list[str]) -> int:
     if listing and not (files or named):
         parser.error(f"{', '.join(listing)}: quick mode takes them only with --manifest-file or --entry-file")
     given = [f"--{flag.replace('_', '-')}" for flag in FULL_MODE_FLAGS
-             if getattr(args, flag) is not None and not ((files or named) and flag in QUICK_FILE_FLAGS)]
+             if getattr(args, flag) is not None and not ((files or named) and flag in QUICK_FILE_FLAGS)
+             and not (named and flag == "brief")]
     if given:
         hint = ""
         if any(flag in given for flag in ("--source-root", "--language")):
@@ -8469,7 +8528,8 @@ def main(argv: list[str]) -> int:
             if named:
                 if not Path(args.source_root).is_dir():
                     raise QuickInputError(f"--source-root is not a folder: {args.source_root}")
-                picked = select_version_file(args.language[0], Path(args.source_root), args.package_name)
+                picked = select_version_file(args.language[0], Path(args.source_root), args.package_name, args.brief,
+                                             left_out)
                 args.manifest_file = picked[0]
             payload = _quick_files_payload(args)
             result = extract(payload)

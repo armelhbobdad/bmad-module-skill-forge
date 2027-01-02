@@ -9365,6 +9365,157 @@ class TestPackageName:
         assert "--source-root is not a folder" in captured.err
 
 
+class TestPackageNameWithABrief:
+    """--brief: the version of the package that holds the skill's files, when no package has the skill's name."""
+
+    CORE = {"packages/core/package.json": '{"name": "@acme/core", "version": "19.0.0"}',
+            "packages/core/src/a.ts": "export const a = 1;\n"}
+    TWO = {"packages/two/package.json": '{"name": "@acme/two", "version": "3.0.0"}', "packages/two/src/t.js": "let t;\n"}
+    REPO = {"package.json": '{"name": "acme-repo", "private": true}',
+            "packages/devtools/package.json": '{"name": "@acme/devtools", "version": "7.0.0", "bin": "x.js"}',
+            "packages/devtools/src/d.ts": "export const d = 1;\n"}
+    DEVTOOLS = ("7.0.0", "packages/devtools/package.json", "bin")
+    CORE_S = ("19.0.0", "packages/core/package.json", "scope")
+
+    @pytest.fixture(autouse=True)
+    def no_tags(self, monkeypatch):
+        monkeypatch.setattr(mod, "_release_tag", lambda args, warnings: None)
+
+    def _pick(self, tmp_path, capsys, files: dict, include: list[str], exclude: tuple = (), name: str = "acme-guide",
+              brief: str | None = "brief.yaml") -> tuple[tuple, list[str]]:
+        """((version, manifest_file, rule), the warnings that name the brief)"""
+        root = _stage(tmp_path / "repo", files)
+        (tmp_path / "brief.yaml").write_text(json.dumps({"scope": {"include": include, "exclude": list(exclude)}}),
+                                             encoding="utf-8")
+        given = [] if brief is None else ["--brief", str(tmp_path / brief)]
+        code, out = _quick(capsys, "--language", "typescript", "--source-root", str(root), "--resolve-version",
+                           "--package-name", name, *given)
+        assert code == 0, out
+        return (out["version"], out["manifest_file"], out["rule"]), [w for w in out["warnings"] if "brief" in w]
+
+    @pytest.mark.parametrize(("files", "include", "exclude", "expected"), [
+        (CORE, ["packages/core/src/**"], (), CORE_S),
+        (CORE, ["/packages/core/src/a.ts"], (), CORE_S),
+        # files of the other packages that the scope does not take, or takes out, say nothing
+        (CORE, ["**"], ("packages/devtools/**",), CORE_S),
+        (CORE, ["packages/core/**", "packages/devtools/package.json", "**/*.md"], (), CORE_S),
+        # two packages of one version are one, the first by path
+        ({**CORE, **TWO, "packages/two/package.json": '{"version": "19.0.0"}'}, ["packages/core/**", "packages/two/**"], (),
+         CORE_S),
+        ({**CORE, **TWO, "packages/two/package.json": '{"name": "@acme/two"}'}, ["packages/two/**", "packages/core/**"], (),
+         CORE_S),
+        # two versions decide nothing, one of them being the version picked
+        (CORE, ["**"], (), DEVTOOLS),
+        # no JavaScript or TypeScript file in scope
+        ({**CORE, "packages/core/README.md": "x"}, ["packages/core/README.md"], (), DEVTOOLS),
+        (CORE, ["gone/**"], (), DEVTOOLS),
+        (CORE, [], (), DEVTOOLS),
+    ], ids=["its-files", "one-file", "excluded", "other-files", "one-version", "one-states-none", "two-versions",
+            "no-source-file", "no-file", "no-glob"])
+    def test_the_package_that_holds_the_files_gives_the_version(self, tmp_path, capsys, files, include, exclude, expected):
+        assert self._pick(tmp_path, capsys, {**self.REPO, **files}, include, exclude) == (expected, [])
+
+    @pytest.mark.parametrize("name", ["a.tsx", "a.vue", "a.mjs", "a.cts", "a.jsx", "a.d.ts"])
+    def test_each_kind_of_source_file_counts(self, tmp_path, capsys, name):
+        files = {**self.REPO, "packages/core/package.json": '{"version": "19.0.0"}', f"packages/core/{name}": ""}
+        assert self._pick(tmp_path, capsys, files, ["packages/core/**"]) == (self.CORE_S, [])
+
+    @pytest.mark.parametrize(("files", "expected"), [
+        # a private package's own version, unless a public one is above it
+        ({"packages/in/package.json": '{"private": true, "version": "2.0.0"}'}, ("2.0.0", "packages/in/package.json")),
+        ({"packages/in/package.json": '{"private": true, "version": "0.1.0"}', "package.json": '{"version": "11.0.0"}'},
+         ("11.0.0", "package.json")),
+        ({"packages/in/package.json": '{"version": "2.0.0"}', "package.json": '{"version": "11.0.0"}'},
+         ("2.0.0", "packages/in/package.json")),
+        ({"packages/in/package.json": '{"private": true, "version": "0.1.0"}',
+          "packages/package.json": '{"private": true, "version": "0.2.0"}'}, ("0.1.0", "packages/in/package.json")),
+        # one that states no version SKF can use gives way to the nearest one above it that does
+        ({"packages/in/package.json": '{"version": "0.0.0-PLACEHOLDER"}',
+          "package.json": '{"private": true, "version": "22.4.0"}'}, ("22.4.0", "package.json")),
+        ({"packages/in/src/package.json": '{"type": "module"}', "packages/in/package.json": '{"version": "2.0.0"}'},
+         ("2.0.0", "packages/in/package.json")),
+        # none above the files states one: no version, never that of a package they are not in
+        ({"packages/in/package.json": '{"version": "0.0.0"}'}, (None, "packages/in/package.json")),
+        ({"packages/in/package.json": '{"version": "workspace:*"}'}, (None, "packages/in/package.json")),
+        ({}, (None, "package.json")),
+        # a folder whose name only starts the same is another package
+        ({"packages/i/package.json": '{"version": "5.0.0"}'}, (None, "package.json")),
+        # package.json files of an excluded folder are not read
+        ({"packages/in/package.json": '{"version": "2.0.0"}', "packages/in/src/dist/package.json": '{"version": "1.1.1"}',
+          "packages/in/src/dist/b.js": ""}, ("2.0.0", "packages/in/package.json")),
+    ], ids=["private", "private-in-public", "public-in-public", "private-in-private", "placeholder", "no-version-inside",
+            "all-zero", "workspace", "root-only", "same-start", "dist"])
+    def test_the_nearest_package_that_states_a_version(self, tmp_path, capsys, files, expected):
+        repo = {**self.REPO, **files, "packages/in/src/b.ts": ""}
+        assert self._pick(tmp_path, capsys, repo, ["packages/in/**"]) == ((*expected, "scope"), [])
+
+    SOLID = {"package.json": '{"name": "solid-js", "private": true, "version": "1.0.0"}',
+             "packages/solid/package.json": '{"name": "solid-js", "version": "2.0.6"}', "packages/solid/src/s.ts": ""}
+
+    @pytest.mark.parametrize(("name", "brief", "expected"), [
+        ("solid-js", "brief.yaml", ("2.0.6", "packages/solid/package.json", "name")),
+        ("solid-js", None, ("1.0.0", "package.json", "name")),
+    ], ids=["with-a-brief", "without"])
+    def test_of_two_packages_of_the_name_the_one_with_the_files(self, tmp_path, capsys, name, brief, expected):
+        assert self._pick(tmp_path, capsys, self.SOLID, ["packages/solid/**"], name=name, brief=brief) == (expected, [])
+
+    def test_the_name_comes_before_the_files_and_a_warning_says_so(self, tmp_path, capsys):
+        picked, warnings = self._pick(tmp_path, capsys, {**self.REPO, **self.CORE}, ["packages/core/**"], name="devtools")
+        assert picked == ("7.0.0", "packages/devtools/package.json", "name")
+        assert warnings == [
+            "version 7.0.0 is that of packages/devtools/package.json, and no package that holds the brief's files states "
+            "it (packages/core/package.json: 19.0.0). For another version, set `version` and `target_version` to it in "
+            "the brief and run Create Skill"]
+
+    def test_a_version_no_package_of_the_files_states_is_a_warning(self, tmp_path, capsys):
+        more = {f"packages/{n}/package.json": json.dumps({"version": f"{i}.0.0"}) for i, n in enumerate("xyz", 30)}
+        files = {**self.REPO, **self.CORE, **self.TWO}
+        include = ["packages/core/**", "packages/two/**"]
+        picked, [warning] = self._pick(tmp_path, capsys, files, include)
+        assert picked == self.DEVTOOLS
+        assert "(packages/core/package.json: 19.0.0, packages/two/package.json: 3.0.0)" in warning
+        files |= {**more, **{f"packages/{n}/{n}.ts": "" for n in "xyz"}}
+        _, [warning] = self._pick(tmp_path, capsys, files, [*include, "packages/[xyz]/**", "packages/x/**", "packages/y/**",
+                                                            "packages/z/**"])
+        assert ("(packages/core/package.json: 19.0.0, packages/two/package.json: 3.0.0, packages/x/package.json: 30.0.0 "
+                "and 2 more)") in warning
+
+    def test_a_package_of_the_files_without_a_version_is_named_too(self, tmp_path, capsys):
+        files = {**self.REPO, "packages/core/package.json": "{}", "packages/core/a.ts": ""}
+        _, [warning] = self._pick(tmp_path, capsys, files, ["packages/core/**"], name="devtools")
+        assert "(packages/core/package.json: no version)" in warning
+
+    def test_a_version_two_packages_share_is_no_warning(self, tmp_path, capsys):
+        """The name fits an umbrella package released with the one the files are in."""
+        files = {**self.REPO, **self.CORE, "packages/acme/package.json": '{"name": "acme-guide", "version": "19.0.0"}'}
+        assert self._pick(tmp_path, capsys, files, ["packages/core/**"]) == (
+            ("19.0.0", "packages/acme/package.json", "name"), [])
+
+    @pytest.mark.parametrize(("brief", "text"), [("gone.yaml", None), ("bad.yaml", "a: [\n"), ("list.yaml", "- a\n")],
+                             ids=["gone", "not-yaml", "a-list"])
+    def test_a_brief_that_cannot_be_read_is_a_warning(self, tmp_path, capsys, brief, text):
+        if text is not None:
+            (tmp_path / brief).write_text(text, encoding="utf-8")
+        picked, [warning] = self._pick(tmp_path, capsys, {**self.REPO, **self.CORE}, ["packages/core/**"], brief=brief)
+        assert picked == self.DEVTOOLS
+        assert brief in warning and warning.endswith("; the version is picked without it")
+
+    def test_another_language_reads_no_brief(self, tmp_path, capsys):
+        root = _stage(tmp_path / "repo", {"pyproject.toml": '[project]\nname = "pkg"\nversion = "1.2.3"\n',
+                                          "libs/core/pyproject.toml": '[project]\nname = "core"\nversion = "7.0.0"\n'})
+        code, out = _quick(capsys, "--language", "python", "--source-root", str(root), "--resolve-version",
+                           "--package-name", "core", "--brief", str(tmp_path / "gone.yaml"))
+        assert (code, out["version"], out["manifest_file"], out["rule"]) == (0, "1.2.3", "pyproject.toml", "root")
+        assert not [w for w in out["warnings"] if "brief" in w]
+
+    def test_quick_mode_takes_a_brief_with_a_package_name_only(self, tmp_path, capsys):
+        root = _stage(tmp_path / "repo", self.CORE)
+        with pytest.raises(SystemExit) as exc:
+            mod.main(["--mode", "quick", "--language", "ts", "--source-root", str(root), "--manifest-file",
+                      "packages/core/package.json", "--resolve-version", "--brief", "brief.yaml"])
+        assert exc.value.code == 2 and "--brief: full mode only" in capsys.readouterr().err
+
+
 # --------------------------------------------------------------------------
 # A caller types no path the repository chose: --entries-file, --units-file
 # --------------------------------------------------------------------------
