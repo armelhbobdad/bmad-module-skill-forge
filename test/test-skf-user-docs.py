@@ -2023,9 +2023,11 @@ def test_quick_skill_documents_the_registry_lookup_and_the_hints():
                   "lists every candidate and asks which project to build",
                   "keeps the first registry's pick (npm, then PyPI, then crates.io)", "`also_found_in` warning",
                   "a project on another host; a skill of that one takes Brief Skill on a local clone",
-                  "A registry that refuses or drops the connection, or answers with an error, is asked once more.",
+                  "A registry that refuses or drops the connection, or answers with an error, is asked once more, unless the error "
+                  "itself took longer than the time limit.",
                   "An interactive run says so and asks, except about one that only did not answer in time and comes after the pick. "
-                  "When none gave a pick, it searches the web only if you tell it to.",
+                  "When none gave a pick and one of them could not be read or did not answer in time, it searches the web only if "
+                  "you tell it to.",
                   "A headless run stops with exit code `3` and builds nothing when that registry comes before the pick, or when none "
                   "gave a pick: run it again later, or name the project yourself.",
                   "When the registry comes after the pick, the run goes on and names it in its `also_found_in` or "
