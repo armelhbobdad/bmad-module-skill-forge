@@ -55,17 +55,22 @@ def _read(name: str, line: int, path: str = OPS, params: tuple = ("path: str",),
 OTHER = ("text: str", "width: int")  # the neighbours' parameters, which no renamed export here has
 
 
-def _update(entries: list, exports: list, tier: str = "Forge", *, added: tuple = ()) -> tuple[dict, dict, dict, dict]:
+def _update(entries: list, exports: list, tier: str = "Forge", *, added: tuple = (),
+            paired: tuple = ()) -> tuple[dict, dict, dict, dict]:
     """(rename-candidates' output, the manifest, the new map, apply's summary) of an update that read `exports`:
-    those of the files `added` names are new, every other file of the map or of an export was edited."""
+    those of the files `added` names are new, every other file of the map or of an export was edited. `paired` is a
+    deleted file and the new one the CCC check found it became."""
     old = {"provenance_version": "2.0", "signature_format": 2, "skill_name": "lib", "skill_type": "single",
            "entries": entries}
     before, extraction = copy.deepcopy(old), {"exports": exports}
-    edited = sorted({record["source_file"] for record in (*entries, *exports)} - set(added))
-    changed = {"category_a": {"modified": edited, "added": list(added)}}
-    diff = diffs.diff_inventories(entries, [e for e in exports if e["source_file"] in edited], files=edited,
-                                  signature_format=2)
+    gone = list(paired[:1])
+    edited = sorted({record["source_file"] for record in (*entries, *exports)} - {*added, *gone})
+    changed = {"category_a": {"modified": edited, "added": list(added), "deleted": gone}}
+    diff = diffs.diff_inventories([e for e in entries if e["source_file"] in edited],
+                                  [e for e in exports if e["source_file"] in edited], files=edited, signature_format=2)
     found = manifests.rename_candidates(changed, diff, old, extraction, None, tier)
+    if paired:
+        found["category_c"]["renamed_files"].append(dict(zip(("old_path", "new_path"), paired)))
     payload = {"category_c": found["category_c"]}
     manifest = manifests.build_manifest(manifests.assemble(payload, category_a_doc=changed, diff=diff))
     records, _ = manifests.build_records(extraction, None, [*edited, *added], [])
@@ -126,7 +131,59 @@ def test_one_that_went_to_a_new_file_stands_in_the_map_once() -> None:
     assert _names(new) == [("fresh", IO, 9, ""), ("keep", OPS, 1, "note on keep"), ("load_item", IO, 1, "note on load")]
 
 
-@pytest.mark.parametrize("held", [[], [_entry("load", 5), _entry("load", 7)]], ids=["no-entry", "two-entries"])
+def test_one_that_went_to_a_new_file_the_ccc_check_paired_stands_in_the_map_once() -> None:
+    """The check runs after the renames are found, and makes the new file the later form of a deleted one."""
+    _found, manifest, new, _summary = _update(
+        [_entry("keep", 1, params=OTHER), _entry("load", 5), _entry("gone", 1, "pkg/old.py", ("n: int",))],
+        [_read("keep", 1, params=OTHER), _read("load_item", 1, IO), _read("gone", 9, IO, ("n: int",))], added=(IO,),
+        paired=("pkg/old.py", IO))
+    assert (IO, "MOVED") in [(item["file_path"], item["status"]) for item in manifest["per_file"]]
+    assert [(r["at"], r["name"], r["old_file"]) for r in _told(manifest)] == [(IO, "load_item", OPS)]
+    assert _names(new) == [("gone", IO, 9, "note on gone"), ("keep", OPS, 1, "note on keep"),
+                           ("load_item", IO, 1, "note on load")]
+
+
+def test_an_entry_the_moved_file_held_under_the_new_name_keeps_its_notes() -> None:
+    """Nothing tells which of the two the export is, so neither entry goes."""
+    old = "pkg/old.py"  # too little alike for the rules, so only the check pairs it
+    _found, manifest, new, _summary = _update(
+        [_entry("load", 5), _entry("load_item", 1, old), *(_entry(f"was_{n}", int(n), old, (f"p{n}: int",)) for n in "345")],
+        [_read("load_item", 1, IO)], added=(IO,), paired=(old, IO))
+    assert [(r["old_name"], r["name"]) for r in _told(manifest)] == [("load", "load_item")]
+    assert _names(new) == [("load_item", IO, 1, "note on load"), ("load_item", IO, 1, "note on load_item")]
+
+
+@pytest.mark.parametrize("path, added", [(OPS, ()), (IO, (IO,))], ids=["same-file", "new-file"])
+def test_the_old_line_tells_which_of_two_entries_was_renamed(path: str, added: tuple) -> None:
+    """The map may hold a name twice in one file (overloads); the verifier then names the one that is left as stale."""
+    _found, manifest, new, summary = _update(
+        [_entry("load", 5), _entry("load", 7, note="note on the other"), _entry("keep", 1, params=OTHER)],
+        [_read("load_item", 5, path), _read("keep", 1, params=OTHER)], added=added)
+    assert [(r["old_name"], r["name"], r["old_line"]) for r in _told(manifest)] == [("load", "load_item", 5)]
+    assert ("load_item", path, 5, "note on load") in _names(new) and len(new["entries"]) == 3
+    assert not any("the map" in warning for warning in summary["warnings"])
+
+
+@pytest.mark.parametrize("path, added", [(OPS, ()), (IO, (IO,))], ids=["same-file", "new-file"])
+def test_a_rename_no_entry_can_take_is_said(path: str, added: tuple) -> None:
+    held = [_entry("load", 5), _entry("load", 5)]
+    _found, manifest, new, summary = _update(held, [_read("load_item", 5, path)], added=added)
+    assert [(r["old_name"], r["name"]) for r in _told(manifest)] == [("load", "load_item")]
+    assert new["entries"][:2] == held
+    assert summary["warnings"] == [
+        f"provenance: 1 renamed export keeps its old name in the map, which has no single entry of it at the old line: "
+        f"load is now load_item ({path}). SKILL.md has the new name, so correct the map's entries by hand"]
+
+
+def test_a_pair_merge_is_not_told_of_warns_of_no_entry() -> None:
+    """SKILL.md has no new name then, so the warning would be wrong."""
+    _found, manifest, _new, summary = _update(
+        [_entry("to_schema", 5), _entry("to_schema", 5), _entry("to_schemas", 9)],
+        [_read("to_schemas", 1, IO), _read("to_schema", 5, IO)], "Quick", added=(IO,))
+    assert manifest["counts"]["exports_renamed"] == 2 and _told(manifest) == [] and summary["warnings"] == []
+
+
+@pytest.mark.parametrize("held", [[], [_entry("load", 5), _entry("load", 5)]], ids=["no-entry", "two-entries"])
 def test_a_new_file_keeps_its_export_when_no_one_entry_can_take_the_name(held: list) -> None:
     """A rename that finds no single old entry writes none, so the new file's own record must not be left out."""
     renamed = {"old_name": "load", "new_name": "load_item", "file": IO, "old_file": OPS, "rule": "signature-equal",
@@ -214,8 +271,9 @@ def test_pairs_made_by_signature_alone_are_named_for_a_person() -> None:
     assert _names(new) == [("vacuum", OPS, 12, "note on rollback")]
     assert summary["warnings"] == [
         f"provenance: 1 export was taken as renamed for an equal signature alone, as the names are not alike: rollback "
-        f"is now vacuum ({OPS}). Each keeps the notes of its old entry: check that it is the same export, and read its "
-        f"notes and the [MANUAL] blocks that stood beside the old name"]
+        f"is now vacuum ({OPS}). Each keeps what was written for the old name: the notes of its entry, the [MANUAL] blocks "
+        f"beside it, and the text in SKILL.md and references/*.md that now says the new name. Check that it is the same "
+        f"export; when they are two different ones, correct or delete all of that"]
 
 
 def test_an_entry_named_with_its_module_path_that_went_to_another_file_is_no_doubtful_pair() -> None:
@@ -262,6 +320,20 @@ def _moved(tmp_path: Path, manifest: dict, entries: list, skill_md: str, api_md:
     assert done.returncode in (0, 1), done.stderr
     return ((skill / "SKILL.md").read_bytes().decode("utf-8"),
             (skill / "references" / "api.md").read_bytes().decode("utf-8"), json.loads(done.stdout))
+
+
+def test_a_neighbour_whose_line_the_renamed_one_took_keeps_its_citation_with_a_warning(tmp_path: Path) -> None:
+    """As with any changed export: merge has just cited the new line for it, and no script can tell that citation from
+    the neighbour's old one. Moving both would take the new export's away without a word."""
+    entries = [_entry("load", 5), _entry("other", 9, params=OTHER)]
+    _found, manifest, _new, _summary = _update(entries, [_read("load_item", 9), _read("other", 13, params=OTHER)])
+    text, api, out = _moved(tmp_path, manifest, entries,
+                            f"### load_item\n[AST:{OPS}:L9]\n\n### other\n[AST:{OPS}:L9]\n", f"load [SRC:{OPS}:L5]\n")
+    assert text == f"### load_item\n[AST:{OPS}:L9]\n\n### other\n[AST:{OPS}:L9]\n" and api == f"load [SRC:{OPS}:L9]\n"
+    assert {(left["why"], *left["export_names"]) for left in out["left_as_warn"]} == {
+        ("shared-line", "load_item", "other")}
+    assert [f"at SKILL.md:{line} not moved (shared-line): load_item, other" in warning
+            for line, warning in zip((2, 5), out["warnings"], strict=True)] == [True, True]
 
 
 @pytest.mark.parametrize("path", [OPS, IO], ids=["same-file", "another-file"])

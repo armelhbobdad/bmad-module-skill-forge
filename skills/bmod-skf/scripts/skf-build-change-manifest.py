@@ -366,8 +366,10 @@ Apply (update-skill write.md §3):
               entry's line also stands for a name written with a module
               prefix (`ops.text.Splitter`) and for a variant (`X_def`)
   and each renamed export takes its new name and fresh fields: one with a
-  `rule` as a MODIFIED_EXPORT does, and an ADDED file adds no second entry
-  for it. One warning lists those paired by signature-equal whose names
+  `rule` as a MODIFIED_EXPORT does, and an ADDED or MOVED file adds no
+  second entry for it (its old_line tells which entry, when the file has
+  several of the old name; a warning lists those it does not settle). One
+  warning lists those paired by signature-equal whose names
   are not alike by the Quick rule, for a person to check (the plain name
   of an entry named with its module path is alike). A
   `module-path` pair that is not `modified` keeps its export_type, and any
@@ -2417,9 +2419,14 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
                     signed=True)
 
     renames = [r for r in _get_list(categories or {}, "category_c", "renamed_exports") if isinstance(r, dict)]
-    # what a rename below gives its old entry to, so an ADDED file adds no second one
-    given = {(r.get("new_name"), _norm_path(r.get("file"))) for r in renames if r.get("rule")
-             and pmap.find(r.get("old_name"), _norm_path(r.get("old_file")) or _norm_path(r.get("file"))) is not None}
+
+    def renamed_from(rename: dict) -> int | None:
+        return pmap.find(rename.get("old_name"), _norm_path(rename.get("old_file")) or _norm_path(rename.get("file")),
+                         _line_of(rename.get("old_line")))
+
+    # what a rename below gives its old entry to, so an ADDED or MOVED file adds no second one
+    given = {(r.get("new_name"), _norm_path(r.get("file"))) for r in renames
+             if r.get("rule") and renamed_from(r) is not None}
     for item in per_file:
         status, path = item.get("status"), _norm_path(item.get("file_path"))
         if not path:
@@ -2443,7 +2450,7 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
             for name, key_path in fresh.keys_of(path):
                 record = fresh.record(name, key_path)
                 carried = old_entries.get(name)
-                if carried is None and off_surface(name, key_path):
+                if carried is None and ((name, key_path) in given or off_surface(name, key_path)):
                     continue
                 if carried and fresh.still_reads(carried, name, key_path):
                     record = _unsigned(record)  # the by-eye signature stays, as SKILL.md's does
@@ -2487,16 +2494,17 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
                     pmap.update(index, fields)
             elif kind in ("NEW_EXPORT", "MODIFIED_EXPORT"):
                 refresh(index, name, path, add=True, old=_norm_path(change.get("old_file")))
-    unlike = []
+    unlike, unfound = [], []
     for rename in renames:
         old_name, new_name = rename.get("old_name"), rename.get("new_name")
         path = _norm_path(rename.get("file"))
-        old_path = _norm_path(rename.get("old_file")) or path
         if not (isinstance(old_name, str) and isinstance(new_name, str) and path):
             continue
-        index = pmap.find(old_name, old_path)
+        index = renamed_from(rename)
         record = fresh.record(new_name, path)
         if index is None:
+            if rename.get("rule"):
+                unfound.append(f"{old_name} is now {new_name} ({path})")
             continue
         fields = {"export_name": new_name, "source_file": path}
         # merge writes the content of one with a rule anew, from the record; of any other it only swaps the name in
@@ -2518,9 +2526,14 @@ def _apply_normal(pmap: _Map, manifest: dict | None, categories: dict | None, fr
     if unlike:
         count = len(unlike)
         warnings.append(f"provenance: {count} export{' was' if count == 1 else 's were'} taken as renamed for an equal "
-                        f"signature alone, as the names are not alike: {_capped(unlike)}. Each keeps the notes of its "
-                        f"old entry: check that it is the same export, and read its notes and the [MANUAL] blocks "
-                        f"that stood beside the old name")
+                        f"signature alone, as the names are not alike: {_capped(unlike)}. Each keeps what was "
+                        f"written for the old name: the notes of its entry, the [MANUAL] blocks beside it, and the text "
+                        f"in SKILL.md and references/*.md that now says the new name. Check that it is the same export; "
+                        f"when they are two different ones, correct or delete all of that")
+    if unfound:
+        warnings.append(f"provenance: {len(unfound)} renamed export{' keeps its' if len(unfound) == 1 else 's keep their'} "
+                        f"old name in the map, which has no single entry of it at the old line: {_capped(unfound)}. "
+                        f"SKILL.md has the new name, so correct the map's entries by hand")
     files = len(per_file)
     total = manifest.get("total_export_changes") if isinstance(manifest, dict) else None
     return files, total if isinstance(total, int) else 0

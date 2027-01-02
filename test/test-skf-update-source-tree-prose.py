@@ -3907,18 +3907,28 @@ def test_an_export_the_source_renamed_is_written_anew_under_its_new_name():
     three = _slice(merge, "**Priority 3", "**Priority 4")
     told, check, flag, module_path = [line for line in three.splitlines() if line.startswith("- ")]
     for token in ("**A `RENAMED_EXPORT` with a `rule`** is an export the source renamed, from `old_name` to `name`",
-                  "Replace old identifier with new identifier in generated content",
-                  "write the export's own content as Priority 4 does, from its record under the new name, never from "
+                  "Replace old identifier with new identifier in generated content, but only where the text means this "
+                  "export: its own section and rows, and code or prose about the one from `old_file` (the item's file "
+                  "when it has none)",
+                  "Never replace it in a citation's path, inside a longer word, or in text about another entry the map "
+                  "holds under `old_name`",
+                  "Write the export's own content as Priority 4 does, from its record under the new name, never from "
                   "the old text",
                   "merge-write.md §6b moves its other citations by script"):
         assert token in told, token
-    assert check == "- Check if [MANUAL] blocks reference old identifier name"
+    assert check == "- Check if [MANUAL] blocks reference old identifier name and mean this export, by the same bound"
     assert flag.startswith("- If referenced: flag as STALE_REFERENCE conflict. In `{headless_mode}` flag none: leave "
                            "the block as it is and add `manual-names-renamed-export: [MANUAL:{block}] names {old_name}, "
                            "which is now {name}` to `warnings[]`")
     assert module_path.startswith("- **A `RENAMED_EXPORT` with no `rule`**")
     five = _slice(merge, "**Priority 5", "**Priority 6")
-    assert "An export of an ADDED file that a `RENAMED_EXPORT` names is no new one: Priority 3 wrote it" in five
+    assert ("An export of an ADDED or MOVED file that a `RENAMED_EXPORT` names is no new one: Priority 3 wrote it"
+            ) in five
+    # a headless run raises no STALE_REFERENCE, so no text says that one stops it, and the schema lists the warning
+    schema = json.loads((SRC / "bmod-skf/scripts/schemas/skf-update-result-envelope.v1.json").read_bytes())
+    assert "manual-names-renamed-export: entries (merge.md §3 Priority 3: " in json.dumps(schema, ensure_ascii=False)
+    for text in (merge.replace(three, ""), _read(REFS / "invocation-contract.md"), json.dumps(schema)):
+        assert "STALE_REFERENCE" not in text
 
 
 def test_an_export_named_with_its_module_path_is_renamed_not_deleted(tmp_path, capsys):
@@ -7011,7 +7021,7 @@ def test_the_invocation_contract_is_lifted_from_skill_md():
                   "scope-expansion prompt [P]/[S]/[U]",
                   "step 2, only when triggered: detect-changes.md §2.2's deletion-ratio gate [C]/[B]/[A]",
                   "step 4: merge.md §4's [K]/[R]/[E] for each [MANUAL] conflict (headless: [K] for a POSITION "
-                  "conflict, recorded as `merge.manual-conflict`; an ORPHAN or STALE_REFERENCE conflict halts "
+                  "conflict, recorded as `merge.manual-conflict`; an ORPHAN conflict halts "
                   "`halted-for-manual-mismatch` before anything is written); a clean or resolved merge goes straight "
                   "to write |"):
         assert token in gates, token
@@ -7781,15 +7791,15 @@ def test_a_merge_goes_straight_to_write(tmp_path):
 
 def test_a_headless_position_conflict_keeps_the_block(tmp_path):
     """enhancement-4: a headless run keeps each POSITION block (a `keep` row and one `merge.manual-conflict`
-    decision per block), skips a Priority 8 edit that overlaps one with a warning, and halts only when an ORPHAN or
-    STALE_REFERENCE conflict remains; the kept block, moved with its section, passes §6b's `manual-verify`."""
+    decision per block), skips a Priority 8 edit that overlaps one with a warning, and halts only when an ORPHAN
+    conflict remains (it raises no STALE_REFERENCE); the kept block, moved with its section, passes §6b's `manual-verify`."""
     merge = _read(MERGE)
     four = _slice(merge, "### 4. Check for Conflicts", "### 6. Compile Merge Results")
     assert "**GATE [default: K for POSITION, HALT otherwise]**: **if conflicts are detected, headless" in four
-    halt = _slice(four, "- **Any ORPHAN or STALE_REFERENCE conflict:**", "\n")
+    halt = _slice(four, "- **Any ORPHAN conflict:**", "\n")
     for token in ("it requires human judgment, and nothing is written yet.",
                   'HALT with status `halted-for-manual-mismatch` (halt procedure: `phase: "merge:conflict-resolution"`',
-                  "where `{N}` and the list count the ORPHAN and STALE_REFERENCE conflicts alone",
+                  "where `{N}` and the list count the ORPHAN conflicts alone",
                   "No `headless_decisions[]` entry is added."):
         assert token in halt, token
     keep = _slice(four, "- **Otherwise** (every conflict is POSITION):", "```bash")
@@ -7864,11 +7874,11 @@ def test_a_headless_position_conflict_keeps_the_block(tmp_path):
                                                                   "run_dir": str(run_dir)})) == 1, decisions
     props = json.loads(_read(SCHEMA))["properties"]["skf_update"]["properties"]
     assert "structural-fix-skipped: entries (merge.md §4)" in props["warnings"]["description"]
-    assert ("from a headless merge that meets an ORPHAN or STALE_REFERENCE [MANUAL] conflict (error.phase "
+    assert ("from a headless merge that meets an ORPHAN [MANUAL] conflict (error.phase "
             "'merge:conflict-resolution')") in props["status"]["description"]
     assert ("at merge.manual-conflict one per [MANUAL] block a headless merge kept (evidence.block and "
             "evidence.section)") in props["headless_decisions"]["description"]
-    assert ("(headless: HALT, nothing written, on any ORPHAN or STALE_REFERENCE conflict; otherwise keep each "
+    assert ("(headless: HALT, nothing written, on any ORPHAN conflict; otherwise keep each "
             "POSITION block)") in _slice(merge, "## Rules", "## Steps")
     # the user docs and the [MANUAL] knowledge file say the same, not that every conflict needs a person
     docs = (REPO_ROOT / "docs" / "workflows.md").read_text(encoding="utf-8")
