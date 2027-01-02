@@ -3898,6 +3898,32 @@ def test_merge_moves_citations_by_script(tmp_path, capsys):
     assert (package / "SKILL.md").read_bytes() == b"# app\n\n[AST:src/config.py:L9] [AST:src/config.py:L7]\n"
 
 
+def test_an_export_the_source_renamed_is_written_anew_under_its_new_name():
+    """Priority 3 takes both names from the manifest's item, so the old one leaves the text; the content comes from the
+    record, never from the old text, as a pair by signature may be two exports. Only an interactive run asks about a
+    [MANUAL] block that names the old one: a headless run, which finished before merge knew the names, keeps and warns."""
+    merge = _read(MERGE)
+    three = _slice(merge, "**Priority 3", "**Priority 4")
+    told, check, flag, module_path = [line for line in three.splitlines() if line.startswith("- ")]
+    for token in ("**A `RENAMED_EXPORT` with a `rule`** is an export the source renamed, from `old_name` to `name`",
+                  "Replace old identifier with new identifier in generated content",
+                  "write the export's own content as Priority 4 does, from its record under the new name, never from "
+                  "the old text",
+                  "merge-write.md §6b moves its other citations by script"):
+        assert token in told, token
+    assert check == "- Check if [MANUAL] blocks reference old identifier name"
+    assert flag.startswith("- If referenced: flag as STALE_REFERENCE conflict. In `{headless_mode}` flag none: leave "
+                           "the block as it is and add `manual-names-renamed-export: [MANUAL:{block}] names {old_name}, "
+                           "which is now {name}` to `warnings[]`")
+    assert module_path.startswith("- **A `RENAMED_EXPORT` with no `rule`**")
+    five = _slice(merge, "**Priority 5", "**Priority 6")
+    assert "An export of an ADDED file that a `RENAMED_EXPORT` names is no new one: Priority 3 wrote it" in five
+    # the user guide promises the same: no stop for such a block, and a warning
+    gates = _slice(_read(REPO_ROOT / "docs" / "workflows.md"), "> **Note:** Some gates cannot be skipped", "\n")
+    assert "leaves a `[MANUAL]` block orphaned. A headless run keeps" in gates
+    assert "It also keeps a block that names a renamed export, and warns that the block holds the old name." in gates
+
+
 def test_an_export_named_with_its_module_path_is_renamed_not_deleted(tmp_path, capsys):
     """Category C pairs `ops.text.Splitter` with the `Splitter` its file exports, merge keeps the module path where
     it is right and renews only an export that changed, and §6b's documented call moves the citations, with
@@ -3905,10 +3931,10 @@ def test_an_export_named_with_its_module_path_is_renamed_not_deleted(tmp_path, c
     category_c = _slice(_read(DETECT), "**Category C: rename detection.**", "**CCC check")
     for token in ("First, at every tier, an entry the map names with its module path (`ops.text.Splitter`) pairs with "
                   "the plain name its own file exports today",
-                  "a module path pair also has its lines and `modified`"):
+                  "a pair's lines and `rule`, or `modified`, stay here"):
         assert token in category_c, token
     three = _slice(_read(MERGE), "**Priority 3", "**Priority 4")
-    for token in ("- If referenced: flag as STALE_REFERENCE conflict\n- **A `RENAMED_EXPORT` of the change manifest**",
+    for token in ("- **A `RENAMED_EXPORT` with no `rule`** is an export the map named with its module path",
                   "Replace the old name only where generated content names the export by it",
                   "never in code or inside a longer path (`pkg.ops.text.Splitter`)",
                   "It raises no STALE_REFERENCE: a [MANUAL] block that names the old path is right, and stays as it is",

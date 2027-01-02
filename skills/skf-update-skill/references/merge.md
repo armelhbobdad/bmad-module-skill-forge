@@ -80,10 +80,10 @@ Apply merge in the following priority order.
 - [MANUAL] blocks unaffected (content unchanged)
 
 **Priority 3: Process RENAMED exports:**
-- Replace old identifier with new identifier in generated content
+- **A `RENAMED_EXPORT` with a `rule`** is an export the source renamed, from `old_name` to `name`. Replace old identifier with new identifier in generated content, and write the export's own content as Priority 4 does, from its record under the new name, never from the old text: two exports with one signature can be two different ones. merge-write.md §6b moves its other citations by script, as it does for Priority 2.
 - Check if [MANUAL] blocks reference old identifier name
-- If referenced: flag as STALE_REFERENCE conflict
-- **A `RENAMED_EXPORT` of the change manifest** is an export the map named with its module path (`old_name` `ops.text.Splitter`, `name` `Splitter`): the source renamed nothing, so that path is still right in code. Replace the old name only where generated content names the export by it (a heading, a table row, a list item), never in code or inside a longer path (`pkg.ops.text.Splitter`). It raises no STALE_REFERENCE: a [MANUAL] block that names the old path is right, and stays as it is. With `modified: true` the export changed as well: process it as Priority 4 does, under its new name. merge-write.md §6b moves its citations by script, as it does for Priority 2.
+- If referenced: flag as STALE_REFERENCE conflict. In `{headless_mode}` flag none: leave the block as it is and add `manual-names-renamed-export: [MANUAL:{block}] names {old_name}, which is now {name}` to `warnings[]`
+- **A `RENAMED_EXPORT` with no `rule`** is an export the map named with its module path (`old_name` `ops.text.Splitter`, `name` `Splitter`): the source renamed nothing, so that path is still right in code. Replace the old name only where generated content names the export by it (a heading, a table row, a list item), never in code or inside a longer path (`pkg.ops.text.Splitter`). It raises no STALE_REFERENCE: a [MANUAL] block that names the old path is right, and stays as it is. With `modified: true` the export changed as well: process it as Priority 4 does, under its new name. merge-write.md §6b moves its citations by script, as it does for Priority 2.
 
 **Priority 4: Process MODIFIED exports:**
 - Replace generated content for the export with fresh extraction
@@ -96,7 +96,7 @@ Apply merge in the following priority order.
 - If position conflict: flag as POSITION conflict
 
 **Priority 5: Process NEW exports:**
-- Append new export content to appropriate section
+- Append new export content to appropriate section. An export of an ADDED file that a `RENAMED_EXPORT` names is no new one: Priority 3 wrote it
 - Place before any [MANUAL] blocks at section boundary
 - No conflicts expected (new content, no existing [MANUAL])
 - **A `public-api` skill's public surface (normal mode only):** document no new export, and no export of an ADDED or MOVED file, whose record in `{run_dir}/reextract-records.json` is marked `public: false`, unless the provenance map holds the export (by name, or by module path, `ops.text.Splitter`, in one entry of its file, when nothing there but a Python function is named `text`; at its `old_path` for a MOVED file) or the old name it renames, or this update removes an entry of its name (a `DELETED_EXPORT`, a DELETED file's entry): `records` (re-extract.md §4) found it off the public surface, and step 5's `apply` adds no entry for it, so SKILL.md, the provenance map and metadata.json's `exports[]` name the same exports. A record with no `public` mark is documented as before, and an export the map already holds keeps its content (Priority 4) whatever its mark. In gap-driven and degraded mode document every record whatever its mark: `apply` maps them all.
