@@ -150,7 +150,8 @@ SAME_KIND = {
         **STAR, "x/a.ts": "export * from './c';\n", "x/c.ts": "class Opts {}\nexport { Opts };\n"},) * 2),
     **{f"through-{old}-then-{new}": ("Opts", "class", "re-export", *(
         {"lib.ts": f"export {{ Opts }} from '{path}';\n", file: "export interface Opts {}\n"} for path in (old, new)))
-       for old, new, file in (("./x.js", "./x.js", "x.ts"), ("./x", "./x.ts", "x.ts"), ("./x/index", "./x", "x/index.ts"))},
+       for old, new, file in (
+           ("./x.js", "./x.js", "x.ts"), ("./x", "./x.ts", "x.ts"), ("./x/index", "./x", "x/index.ts"), ("./x", "./y/../x", "x.ts"))},
     # each of these has something beside the name that says nothing of it
     "beside-a-package's-star-by-a-list-of-types": ("Opts", "class", "re-export", *({
         "lib.ts": "export type { Opts } from './x';\nexport * from 'ext';\n", "x.ts": "export class Opts {}\n"},) * 2),
@@ -174,7 +175,7 @@ SAME_KIND = {
     "a-body-that-tries-an-import": ("go", "tool", "function", *({
         "lib/__init__.py": "def go(a):\n    try:\n        from .x import alt\n    except ImportError:\n        alt = a\n    return alt\n",
         "lib/x.py": f"alt = {value}\n"} for value in (1, 2))),
-    "an-alias-in-python": ("go", "tool", "function", *({"lib/__init__.py": "from .x import k as go\n", "lib/x.py": X},) * 2),
+    "an-alias-in-python": ("go", "tool", "function", *({"lib/__init__.py": "from .x import k as go\n", "lib/x.py": "def k(a): pass\n"},) * 2),
     "from-the-package-above": ("go", "tool", "function", *({"lib/a/b.py": "from ..x import go\n", "lib/x.py": X},) * 2),
     "from-its-own-package-beside-a-file-of-that-name": ("go", "tool", "function", *({
         "lib/x.py": "from . import go\n", "lib/__init__.py": "def go(a): pass\n", "lib.py": "k = 1\n"},) * 2),
@@ -352,14 +353,15 @@ OTHER_KIND = {
         for text in ("def go(a): pass\n", "class go: pass\n"))),
     "a-star-that-never-gives-it": ("Opts", "class", "re-export", *({"lib.ts": "export * from './x';\n", "x.ts": "export const k = 1;\n"},) * 2),
     "a-tried-star-that-never-gives-it": ("go", "tool", "function", *({
-        "lib/__init__.py": "try:\n    from .x import *\nexcept ImportError:\n    pass\n", "lib/x.py": "from .y import *\n",
-        "lib/y.py": "k = 1\n"},) * 2),
+        "lib/__init__.py": "try:\n    from .x import *\n    from .x import k\nexcept ImportError:\n    pass\n",
+        "lib/x.py": "k = 1\n"},) * 2),
     "a-star-whose-names-are-made-at-run-time": ("go", "tool", "function", *({
         "lib/__init__.py": "def go(a): pass\n\n\nfrom .x import *\n", "lib/x.py": f"globals()['go'] = f({value})\n"} for value in (1, 2))),
     "a-star-under-an-if-gives-it-too": ("go", "tool", "function", *({
         "lib/__init__.py": "def go(a): pass\n\n\nif A:\n    from .x import *\n", "lib/x.py": text} for text in ("k = 1\n", "class go: pass\n"))),
     "a-package-or-nothing": ("go", "module", "variable", *({"lib.py": "try:\n    import go\nexcept ImportError:\n    go = None\n"},) * 2),
-    "a-class-made-in-a-function": ("go", "tool", "class", *({"lib.py": "def make():\n    class go:\n        pass\n    return go\n"},) * 2),
+    "a-class-made-in-a-function": ("go", "tool", "class", *({
+        "lib.py": "__all__ = ['make']\n\n\ndef make():\n    class go:\n        pass\n    return go\n"},) * 2),
     "a-module-loaded-by-require": ("Opts", "class", "const", *({"lib.ts": "export const Opts = require('ext').Opts;\n"},) * 2),
     "a-name-that-is-a-text-there": ("Opts", "class", "re-export", *({
         "lib.ts": f"import {{ '{name}' as Opts }} from './x';\nexport {{ Opts }};\n", "x.ts": "export class A {}\n"} for name in ("a b", "b c"))),
@@ -381,11 +383,11 @@ def test_a_declaration_nothing_proves_the_same_keeps_its_changed_type(tmp_path, 
 
 
 def test_a_name_once_unproven_is_so_for_the_next_entry(tmp_path):
-    files = {"a.ts": "export { Opts } from './x';\n", "b.ts": "export class Opts {}\nexport * from './x';\n",
-             "x.ts": "export { Opts } from 'ext';\n"}
-    snap, diff, _ = _audit(tmp_path, files, files, [_entry("Opts", "a.ts", "type"), _entry("Opts", "b.ts", "type")],
-                           [("Opts", "a.ts", "re-export"), ("Opts", "b.ts", "class")])
-    assert (snap["same_declarations"], _types(diff)) == ([], ["Opts", "Opts"])
+    files = {"a.ts": "export { Opts } from './x';\n", "x.ts": "export { Opts } from 'ext';\n",
+             **dict.fromkeys(("b.ts", "c.ts"), "export class Opts {}\nexport * from './x';\n")}
+    snap, diff, _ = _audit(tmp_path, files, files, [_entry("Opts", file, "type") for file in ("a.ts", "b.ts", "c.ts")],
+                           [("Opts", "a.ts", "re-export"), ("Opts", "b.ts", "class"), ("Opts", "c.ts", "class")])
+    assert (snap["same_declarations"], _types(diff)) == ([], ["Opts"] * 3)
 
 
 @pytest.mark.parametrize("now", [{"lib.py": "from .x import go\n", "x.py": X}, {"lib.py": "k = 1\n", "x.py": X}],
