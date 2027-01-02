@@ -235,7 +235,7 @@ uv run {buildChangeManifestHelper} deletion-ratio \
 
 Pass `--category-b-diff`, `--category-c` and `--ccc-pairs` when Category B, Category C and the CCC check wrote them.
 
-If `skip_reason` is non-null OR `should_trigger` is false, skip the prompt and continue to §3. Otherwise present the prompt below.
+If `skip_reason` is non-null OR `should_trigger` is false, skip the prompt and continue to §3. Otherwise show this prompt.
 
 **Prompt:**
 
@@ -257,7 +257,7 @@ Most of the upstream surface appears to have been replaced. The brief's
 [A] Audit:    halt and run skf-audit-skill to map the new surface, then re-run update-skill
 ```
 
-**GATE [default: C]**: in headless mode (`{headless_mode}` is true), auto-select `[C] Continue`, append the record `scope_reconciliation_post: {trigger: "deletion-ratio", ratio: X, decision: "headless-continue"}` to `{run_dir}/evidence-records.jsonl` as one JSON line keyed `scope_reconciliation_post` (step 5 §4 lists it in the evidence report), and surface the warning in step 6's report. A non-interactive run must not silently halt, but the user must be able to see the signal post-hoc. **Also record the decision**, from `{project-root}`:
+**GATE [default: C]**: in headless mode (`{headless_mode}` is true), auto-select `[C] Continue`, append the record `scope_reconciliation_post: {trigger: "deletion-ratio", ratio: X, decision: "headless-continue"}` to `{run_dir}/evidence-records.jsonl` as one JSON line keyed `scope_reconciliation_post` (step 5 §4 lists it in the evidence report), and surface the warning in step 6's report. A headless run must not halt silently, but its user must see the signal later. **Also record the decision**, from `{project-root}`:
 
 ```bash
 uv run {emitEnvelopeHelper} record --workflow skf-update-skill --run-dir "{run_dir}" --decision <<'SKF_JSON'
