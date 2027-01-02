@@ -513,8 +513,8 @@ Subcommands:
     move each citation once. `--earlier-dir`, the package as it was before
     merge, settles most citations of a line that only `--moves` claims: one
     on a line merge did not write, which names in backticks an export that
-    moves from there, is that export's and moves. Without it, or for a file it does not
-    hold, they all stay. A citation inside a [MANUAL] block stays
+    moves from there, is that export's and moves. Without it, or for a file
+    it does not hold, they all stay. A citation inside a [MANUAL] block stays
     (`inside-manual-block`). It writes markdown only, through the atomic
     helper as above: `--provenance` is read, never written (the map the
     update started from, which update-skill's `apply` rewrites).
@@ -6701,12 +6701,12 @@ def _recorded_lines(entries: list) -> dict[tuple[str, int], set[int]]:
     return recorded
 
 
-def _earlier_lines(doc: "_SkillFile", earlier: Path | None) -> dict[int, str]:
-    """{line number: its code, what stands between backticks} of the lines of
-    `doc` that the same file of the `earlier` package holds letter for letter.
-    Left out is a line merge may have written all the same: one that `doc`
-    holds more often, or that differs from another line of the earlier file
-    only in the lines its citations name."""
+def _earlier_lines(doc: "_SkillFile", earlier: Path | None) -> dict[int, set[str]]:
+    """{line number: the names it holds in backticks} of the lines of `doc`
+    that the same file of the `earlier` package holds letter for letter. Left
+    out is a line merge may have written all the same: one that `doc` holds
+    more often, or that differs from another line of the earlier file only in
+    the lines its citations name. A part of a path (`find.py`) is no name."""
     try:
         old = _SkillFile(earlier, doc.rel).text if earlier else ""
     except OSError:
@@ -6717,7 +6717,9 @@ def _earlier_lines(doc: "_SkillFile", earlier: Path | None) -> dict[int, str]:
 
     was, now = ([c.rstrip("\r\n") for c in _LINE_WITH_END_RE.findall(t)] for t in (old, doc.text))
     lines, before, after = Counter(was), Counter(map(unnumbered, was)), Counter(map(unnumbered, now))
-    return {n: " ".join(re.findall(r"`[^`]+`", _FILE_CITATION_RE.sub("", line))) for n, line in enumerate(now, 1)
+    return {n: {name for code in re.findall(r"`[^`]+`", _FILE_CITATION_RE.sub("", line))
+                for name in re.findall(r"(?<![\w$/-])[\w$]+(?![\w$./-])", code)}
+            for n, line in enumerate(now, 1)
             if lines[line] == before[unnumbered(line)] >= after[unnumbered(line)]}
 
 
@@ -6739,12 +6741,11 @@ def _plan_line_moves(
     once. It stays (`shared-line`) when another export claims its line or
     the moves there go to two targets, and inside a [MANUAL] block
     (`inside-manual-block`). `placed` gives the names that move from each
-    line this run put another export on: a citation there moves only when it
-    stands on one of the `_earlier_lines` whose code names one of them, not
-    as part of a path (`find.py`). Any other text proves nothing: merge can
-    write a label (`**Source:**`, `Where to find it:`) or a list mark before
-    its own citation too. Returns (the moves, each (file, citation, names),
-    and the citations left)."""
+    line this run put another export on, each by its last part: a citation
+    there moves only from one of the `_earlier_lines` that holds one of them.
+    Any other text proves nothing: merge can write a label (`**Source:**`,
+    `Where to find it:`) or a list mark before its own citation too. Returns
+    (the moves, each (file, citation, names), and the citations left)."""
     line_fixes: list[tuple[_SkillFile, dict, list[str]]] = []
     left: list[dict] = []
     for rel in rels:
@@ -6757,9 +6758,7 @@ def _plan_line_moves(
                 continue
             targets, names, claimed = move
             if placed and key in placed:
-                last = "|".join(re.escape(name.rsplit(".", 1)[-1]) for name in placed[key])
-                code = kept.get(cit["line"], "")
-                claimed = claimed or not last or not re.search(rf"(?<![\w$/-])(?:{last})(?![\w$./-])", code)
+                claimed = claimed or not placed[key] & kept.get(cit["line"], set())
             if claimed or len(targets) > 1:
                 why = "shared-line"  # it may cite the other export
             elif doc.in_manual(cit["start"]):
@@ -7081,7 +7080,7 @@ def plan_moves(moves_doc: dict, prov: dict, skill_dir: Path, earlier: Path | Non
             if n not in movers
         }
         if key in claimed:
-            placed[key] = movers
+            placed[key] = {name.rsplit(".", 1)[-1] for name in movers}
         names = sorted(n for n in movers | others | claimed.get(key, set()) if isinstance(n, str) and n)
         targets = {(m["to"][0], m["to"][1]) for m in here}
         if len({(normalize_path(p), n) for p, n in targets}) == 1:

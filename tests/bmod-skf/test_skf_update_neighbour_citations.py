@@ -127,6 +127,12 @@ def test_a_name_in_the_citations_path_is_not_on_the_line(tmp_path: Path) -> None
     assert after == text and moved == [] and why == ["shared-line"]
 
 
+def test_an_export_without_a_name_moves_nothing_there(tmp_path: Path) -> None:
+    text = f"`` `load` {_cite(9)}\n"
+    after, moved, why = _one(tmp_path, text, text, changes=(LOAD, {**OTHER, "name": ""}), entries=[("load", 4)])
+    assert after == text and moved == [] and why == ["shared-line"]
+
+
 def test_a_dotted_export_is_named_by_its_last_part(tmp_path: Path) -> None:
     text = f"`box.open()` opens it. {_cite(9)}\n"
     after, moved, _why = _one(tmp_path, text, text, entries=[("load", 4), ("Box.open", 9)],
