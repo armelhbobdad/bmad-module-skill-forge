@@ -8645,6 +8645,31 @@ def test_a_default_listed_in_the_typescript_file_it_is_traced_to_is_compared_the
     assert (_planned(plan), plan["notCompared"], len(out["gapRecords"])) == ([("default", "src/core.ts", 1)], [], 1)
 
 
+_PASSED = "export { default } from '%s';\n"
+
+
+@pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
+@pytest.mark.parametrize("more, at, records, internal", [
+    ({"types/index.d.ts": _PASSED % "../src/core.js"}, "types/index.d.ts", ["types/index.d.ts"], []),
+    ({"index.d.ts": _PASSED % "./src/core.js", "types/index.d.ts": _PASSED % "../src/core.js"}, "index.d.ts", ["index.d.ts"], []),
+    ({"index.d.ts": _PASSED % "./src/core.js", "a.py": "def default(x):\n    return x\n"}, "a.py", ["a.py", "index.d.ts"], []),
+    ({"index.d.ts": _PASSED % "./src/core.js", "z.py": "def other(x):\n    return x\n"}, "index.d.ts", ["index.d.ts"], []),
+    ({"index.d.ts": _PASSED % "./src/core.js", "src/old.js": "export function createFoo(opts) {}\n"}, "index.d.ts",
+     ["index.d.ts"], []),
+    ({"index.js": _LISTS + "export const one = 1;\n", "index.d.ts": f"declare function createFoo{_TYPED}export {{ createFoo as default }};\n"},
+     "index.d.ts", [], ["index.d.ts"]),
+], ids=["in-a-later-file", "in-two-files", "beside-a-python-default", "beside-a-python-name", "beside-a-namesake", "beside-a-name"])
+def test_a_default_other_files_give_too_is_read_as_if_none_were_listed(tmp_path, more, at, records, internal):
+    """What every release reads for `default` in such a library, beside the record of the listed one."""
+    tree = {"index.js": _LISTS, "src/core.js": f"function createFoo{_TAKES}export {{ createFoo as default }};\n", **more}
+    plan, *_, surface = _from_source(tmp_path, tree, {"default": "nope"})
+    assert ([(name, file) for name, file, _ in _planned(plan)], plan["notCompared"]) == ([("default", at)], [])
+    read = json.loads(Path(surface).read_text(encoding="utf-8"))
+    assert [r["file"] for r in read["exports"] if r["name"] == "default" and r["origin"] == "extraction"] == records
+    assert [d["file"] for d in read["internalDeclarations"] if d["name"] == "default"] == internal
+    assert [d["file"] for d in read["otherDeclarations"] if d["name"] == "default"] == []
+
+
 @pytest.mark.skipif(AST_GREP_PIN.binary() is None, reason=AST_GREP_PIN.skip_reason())
 def test_a_listed_default_has_no_other_declaration(tmp_path):
     """Split-Body Sources sets two forms of `default` against its records and other declarations: a namesake of the name
