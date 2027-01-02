@@ -84,6 +84,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import http.client
 import importlib.util
 import json
 import socket
@@ -204,8 +205,8 @@ def _raw(owner: str, repo: str, ref: str, path: str) -> tuple[bytes | None, str]
         return None, f"HTTP {e.code} from {RAW_ROOT}"
     except (TimeoutError, socket.timeout):
         return None, f"{RAW_ROOT} did not answer within {timeout:g} seconds"
-    except (urllib.error.URLError, OSError, ValueError) as e:
-        return None, f"{RAW_ROOT}: {getattr(e, 'reason', e)}"
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
+        return None, f"{RAW_ROOT}: {_probe()._last_line(str(getattr(e, 'reason', e)))}"
 
 
 def _gh_raw(owner: str, repo: str, ref: str, path: str) -> tuple[bytes | None, str]:

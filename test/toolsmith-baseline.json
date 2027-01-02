@@ -45,6 +45,13 @@
       "skill": "bmod-skf",
       "path": "scripts/skf-github-fetch.py",
       "rule": "network-call",
+      "text": "http.client",
+      "reason": "Quick Skill reads the files of a GitHub repository it never clones."
+    },
+    {
+      "skill": "bmod-skf",
+      "path": "scripts/skf-github-fetch.py",
+      "rule": "network-call",
       "text": "socket",
       "reason": "Quick Skill reads the files of a GitHub repository it never clones."
     },

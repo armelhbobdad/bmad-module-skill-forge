@@ -3535,8 +3535,8 @@ def test_a_public_api_update_maps_and_documents_only_its_public_surface(tmp_path
                   "prints `marked_not_public`, the count of `public: false`", "In degraded mode the mark is not used"):
         assert token in four, token
     # merge, exports[] and apply keep and re-add the same names, and only a normal-mode update uses the mark
-    held = ("unless the provenance map holds the export (by name at its `old_path` for a MOVED file) or the old name "
-            "it renames, or this update removes an entry of its name (a `DELETED_EXPORT`, a DELETED file's entry)")
+    held = ("unless the provenance map holds the export (by name, or by module path, `ops.text.Splitter`, in one entry of its file, when "
+            "nothing there but a Python function is named `text`; at its `old_path` for a MOVED file) or the old name it renames, or this update removes an entry of its name (a `DELETED_EXPORT`, a DELETED file's entry)")
     priority5 = _slice(_read(MERGE), "**Priority 5", "**Priority 6")
     for token in ("**A `public-api` skill's public surface (normal mode only):**",
                   "whose record in `{run_dir}/reextract-records.json` is marked `public: false`", held,
@@ -3896,6 +3896,57 @@ def test_merge_moves_citations_by_script(tmp_path, capsys):
     out = json.loads((run_dir / "citation-moves.json").read_bytes())
     assert out["manual_verify"]["ok"] is True
     assert (package / "SKILL.md").read_bytes() == b"# app\n\n[AST:src/config.py:L9] [AST:src/config.py:L7]\n"
+
+
+def test_an_export_named_with_its_module_path_is_renamed_not_deleted(tmp_path, capsys):
+    """Category C pairs `ops.text.Splitter` with the `Splitter` its file exports, merge keeps the module path where
+    it is right and renews only an export that changed, and §6b's documented call moves the citations, with
+    `counts.exports_moved` and `counts.files_moved` at 0, and leaves a [MANUAL] block as it was."""
+    category_c = _slice(_read(DETECT), "**Category C: rename detection.**", "**CCC check")
+    for token in ("First, at every tier, an entry the map names with its module path (`ops.text.Splitter`) pairs with "
+                  "the plain name its own file exports today",
+                  "a module path pair also has its lines and `modified`"):
+        assert token in category_c, token
+    three = _slice(_read(MERGE), "**Priority 3", "**Priority 4")
+    for token in ("- If referenced: flag as STALE_REFERENCE conflict\n- **A `RENAMED_EXPORT` of the change manifest**",
+                  "Replace the old name only where generated content names the export by it",
+                  "never in code or inside a longer path (`pkg.ops.text.Splitter`)",
+                  "It raises no STALE_REFERENCE: a [MANUAL] block that names the old path is right, and stays as it is",
+                  "With `modified: true` the export changed as well: process it as Priority 4 does, under its new name",
+                  "merge-write.md §6b moves its citations by script"):
+        assert token in three, token
+    assert "is above 0, or the manifest holds a `RENAMED_EXPORT`, move the citations" in _read(MERGE_WRITE)
+
+    verifier = _module(VERIFIER, "skf_verify_provenance_renamed_prose")
+    package = tmp_path / "skills" / "app" / "1.0.1.skf-tmp" / "app"
+    package.mkdir(parents=True)
+    block = b"<!-- [MANUAL:mine] -->\n`ops.text.Splitter` [AST:pkg/ops/text.py:L10].\n<!-- [/MANUAL:mine] -->\n"
+    (package / "SKILL.md").write_bytes(b"`Splitter` [AST:pkg/ops/text.py:L10], my words.\n\n" + block)
+    before = subprocess.run([sys.executable, str(HASH_CONTENT), "manual-inventory", str(package / "SKILL.md")],
+                            capture_output=True)
+    assert before.returncode == 0, before.stderr
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "manual-inventory.json").write_bytes(before.stdout)
+    (run_dir / "change-manifest.json").write_bytes(json.dumps({
+        "counts": {"exports_moved": 0, "files_moved": 0, "exports_renamed": 1}, "per_file": [
+            {"file_path": "pkg/ops/text.py", "status": "MODIFIED", "exports_affected": [
+                {"name": "Splitter", "old_name": "ops.text.Splitter", "change_type": "RENAMED_EXPORT", "old_line": 10,
+                 "new_line": 12, "modified": False}]}]}).encode("utf-8"))
+    prov = tmp_path / "provenance-map.json"
+    prov.write_bytes(json.dumps({"entries": [{"export_name": "ops.text.Splitter", "source_file": "pkg/ops/text.py",
+                                              "source_line": 10}]}).encode("utf-8"))
+    staged, _in_place = _move_calls()
+    values = {"run_dir": str(run_dir), "provenance_map_path": str(prov), "version_staging": str(package.parent),
+              "skill_name": "app"}
+    # exit 1 with JSON, which §6b goes on from: a person's citation is left to the person, with a warning
+    assert verifier.main(_argv(staged, "verifyProvenanceCompletenessHelper", values)) == 1
+    moves = json.loads((run_dir / "citation-moves.json").read_text(encoding="utf-8"))
+    assert [item["why"] for item in moves["left_as_warn"]] == ["inside-manual-block"]
+    assert (package / "SKILL.md").read_bytes() == b"`Splitter` [AST:pkg/ops/text.py:L12], my words.\n\n" + block
+    after = subprocess.run([sys.executable, str(HASH_CONTENT), "manual-verify", str(package / "SKILL.md"), "--inventory",
+                            str(run_dir / "manual-inventory.json")], capture_output=True)
+    assert after.returncode == 0 and json.loads(after.stdout)["ok"] is True, after.stdout
 
 
 def test_gap_driven_answers_reachability_from_one_runner_run():

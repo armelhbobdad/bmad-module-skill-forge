@@ -5823,7 +5823,8 @@ class TestAMovedFileKeepsItsEntries:
             for name, file in (("cocoindex", "__init__.py"), ("cocoindex.kit", "kit.py"))]
 
     def test_a_pair_category_c_made_still_loses_what_no_record_holds(self, tmp_path: Path) -> None:
-        """Its content may differ, so an entry no record stands for goes, and a warning names it."""
+        """Its content may differ, so an entry no record stands for goes, and a warning names it. `go` stands for
+        `pkg.go`, which the map names with its module path."""
         out = self._run(tmp_path, {"x.py": "y.py"}, [
             ("X.one", "method", "x.py", 2, {}), ("A", "class", "pkg/a.py", 1, {}), ("A.x", "method", "pkg/a.py", 2, {}),
             ("pkg.go", "function", "pkg/a.py", 3, {}), ("a_exact", "function", "pkg/a.py", 3, {}),
@@ -5833,9 +5834,10 @@ class TestAMovedFileKeepsItsEntries:
             paired={"pkg/a.py": "pkg/b.py"})
         assert [(i["file_path"], i.get("same_content")) for i in out["items"]] == [("pkg/b.py", None), ("y.py", True)]
         assert set(out["map"]) == {("X.one", "y.py"), ("A", "pkg/b.py"), ("go", "pkg/b.py"), ("I", "pkg/b.py")}
+        assert out["map"]["go", "pkg/b.py"]["note"] == "pkg.go"
         assert out["warnings"] == [
             f"provenance: {name} in pkg/a.py: no extraction record of that name at pkg/b.py, where the update paired "
-            "the file, entry removed" for name in ("A.x", "pkg.go", "a_exact", "a")]
+            "the file, entry removed" for name in ("A.x", "a_exact", "a")]
 
 
 class TestANameAPackageStarPassesOn:
