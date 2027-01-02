@@ -5645,7 +5645,7 @@ class TestBaselineGaps:
 
     @pytest.mark.parametrize("verifier", [None, "raise RuntimeError('broken install')\n", "def other():\n    pass\n",
                                           "def baseline_gaps():\n    pass\n",
-                                          "def baseline_gaps():\n    pass\n\n\ndef star_lines():\n    pass\n",
+                                          "baseline_gaps = star_lines = same_bindings = listed_names = print\n",
                                           "baseline_gaps = star_lines = module_bindings = listed_names = print\n",
                                           "baseline_gaps = star_lines = module_bindings = same_bindings = print\n"],
                              ids=["missing", "raises", "no-baseline-gaps", "no-star-lines", "no-module-bindings",
@@ -6109,6 +6109,13 @@ class TestANameAPythonFileHasAsBefore:
         ("if a:\n    Name = 1\n    Name = 2\n", "if a:\n    Name = 1\nName = 2\n"),
         ("if a:\n    Name = 1\nelif b:\n    Name = 2\n    Name = 3\n",
          "if a:\n    Name = 1\n    Name = 2\nelif b:\n    Name = 3\n"),
+        ("if a:\n    Name = 1\n    if b:\n        Name = 2\n    Name = 3\n",
+         "if a:\n    Name = 1\n    if b:\n        Name = 2\n        Name = 3\n"),
+        ("if fast:\n    Name = 1\nelse:\n    pass\n", "if fast:\n    pass\nelse:\n    Name = 1\n"),
+        ("match fast:\n    case 1:\n        Name = 1\n", "match slow:\n    case 1:\n        Name = 1\n"),
+        ("import fast.one as Name\n", "import fast.two as Name\n"),
+        ("try:\n    from fast import one as Name\nfinally:\n    pass\n",
+         "try:\n    from fast import two as Name\nfinally:\n    pass\n"),
         (TRIED, TRIED.replace("ImportError", "Exception")),
         (TRIED, "try:\n    import fast\nexcept ImportError:\n    fast = None\n"),
         ("with quiet():\n    Name = 1\n", "with loud():\n    Name = 1\n"),
@@ -6118,7 +6125,9 @@ class TestANameAPythonFileHasAsBefore:
             "in-a-function-only", "in-a-class-only", "does-not-parse", "for-types-only-now", "in-a-try-now",
             "declared-before", "in-a-nested-main-guard-only", "in-an-if-now", "another-signature", "another-test",
             "branches-swapped", "another-branch", "out-of-its-block",
-            "into-the-block-before", "another-except", "try-import-gone", "another-with", "another-outer-test"])
+            "into-the-block-before", "into-an-inner-block",
+            "into-the-else", "another-subject", "another-module-by-this-name", "another-thing-by-this-name",
+            "another-except", "try-import-gone", "another-with", "another-outer-test"])
     def test_a_name_bound_in_another_way_gets_the_answer_it_had(self, tmp_path: Path, before: str, now: str) -> None:
         assert self._api(tmp_path, before, now) is None
 
@@ -6249,8 +6258,8 @@ class TestANameAPythonFileHasAsBefore:
         assert out == ({"src/api.py": passed_on} if passed_on else {})
 
     def test_a_block_too_deep_to_compare_is_no_error(self, tmp_path: Path) -> None:
-        text = f"if {'+'.join(['1'] * 900)}:\n    Name = 1\n"
-        assert self._api(tmp_path, text, "# new\n" + text) in (None, {"line": 3, "module": None})
+        text = f"if {'+'.join(['1'] * 1500)}:\n    Name = 1\n"
+        assert self._api(tmp_path, text, "# new\n" + text) is None
 
     def test_the_comparison_takes_time_in_step_with_the_branches(self, cpu_growth) -> None:
         verifier = mod._baseline_verifier()
