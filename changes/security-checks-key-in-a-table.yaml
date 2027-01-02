@@ -1,0 +1,6 @@
+type: fixed
+scope: skf-quick-skill, skf-create-skill, skf-update-skill, skf-create-stack-skill, skf-export-skill
+summary: >-
+  SKF's built-in security checks now find a key in a table, as documentation lists the headers of a request: the name in one cell and the value in the next one, in a Markdown row (`| Authorization | Bearer ... |`, `| X-API-Key | ... |`) or in an HTML row written on one line. With no colon or equals sign between the name and its value, a row of a table was not read, so such a skill passed. **What moves:** `security_result` goes from `pass` to `warn` for a skill that holds such a value, and the finding names the line with the value hidden. A hash or a commit id in the cell behind such a name is reported as well, as it is after a colon. A placeholder (`<token>`, `YOUR_API_KEY`, `sk-...`, `$TOKEN`) is still no finding. At most 200 findings are listed: in a full list, a `high` one now takes the place of the last `review` one. No run stops and no score changes. If a finding names a real key, take it out of the skill and replace it at its provider.
+
+prs: [1559]
