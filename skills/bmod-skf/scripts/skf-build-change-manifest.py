@@ -287,7 +287,9 @@ Rename candidates (update-skill detect-changes Category C):
   or by its export_type alone: one typed `function` of an object no line
   names (an `export default {`) pairs. The structural diff pairs first: a
   plain name another file's entry had, gone from there, is a move of that
-  export.
+  export. The rules above still judge both sides of such a pair with all
+  other exports, so a tie stays a tie, and a pair they make with either
+  side is left out.
   The pair's renamed_exports item also holds old_line, new_line and
   modified: whether the export changed by Category B's rule (any field but
   the line), so merge renews its content as it does a MODIFIED_EXPORT's.
@@ -1943,11 +1945,9 @@ def rename_candidates(category_a_doc: dict, diff: dict | None, provenance: dict,
 
     export_candidates = []
     for old in removed:
-        if old["_key"] in taken_old:
-            continue
         old_sig = _signature(old, legacy)
         for new in candidates_new:
-            if old["_key"][0] == new["_key"][0] or new["_key"] in taken_new:
+            if old["_key"][0] == new["_key"][0]:
                 continue
             new_sig = _signature(new, legacy)
             if forge:
@@ -1961,7 +1961,8 @@ def rename_candidates(category_a_doc: dict, diff: dict | None, provenance: dict,
             ratio = difflib.SequenceMatcher(None, old["_key"][0], new["_key"][0]).ratio()
             if ratio > RENAME_SIMILARITY:
                 export_candidates.append((round(ratio, 4), old["_key"], new["_key"], "name-similarity"))
-    export_pairs = _best_pairs(export_candidates)
+    # taken out once the ties are judged: what stands beside a module path pair is no surer a rename for it
+    export_pairs = [p for p in _best_pairs(export_candidates) if p[1] not in taken_old and p[2] not in taken_new]
 
     renamed_exports = _module_path_renames(by_path, provenance)
     for _score, (old_name, old_file), (new_name, new_file), _rule in export_pairs:
