@@ -6412,6 +6412,13 @@ class TestANameAPythonFileHasAsBefore:
                             {file: "# new\n" + text, "src/Name.py": now}, cited=(file,))
             assert (file in out) == (now is not None)
 
+    @pytest.mark.parametrize("gone", ["src/core.py", "src/more.py", None], ids=["the-first", "the-second", "none"])
+    def test_each_module_it_is_imported_from_still_has_it(self, tmp_path: Path, gone: str | None) -> None:
+        text = "try:\n    from .core import Name\nexcept ImportError:\n    from .more import Name\n"
+        was = {"src/api.py": text, "src/core.py": self.DECLARED, "src/more.py": self.DECLARED}
+        out = self._run(tmp_path, was, {**was, "src/api.py": "# new\n" + text, **({gone: "x = 1\n"} if gone else {})})
+        assert ("src/api.py" in out) == (gone is None)
+
     def test_one_module_named_in_two_ways_is_the_same(self, tmp_path: Path) -> None:
         before, now = {"src/sub/api.py": "from ..core import Name\n"}, {"src/sub/api.py": "from src.core import Name\n"}
         assert self._run(tmp_path, before, now, cited=("src/sub/api.py",)) == {
@@ -6444,9 +6451,12 @@ class TestANameAPythonFileHasAsBefore:
         ("x = 1\n", DECLARED, ("src/api.py",), ("src/core.py",), False),
         (DECLARED, DECLARED, ("src/api.py", "src/more.py"), ("src/core.py",), True),
         (DECLARED, DECLARED, ("src/api.py",), ("src/core.py", "src/two.py"), True),
+        (DECLARED, DECLARED, ("src/api.py", "src/more.py"), ("src/core.py", "src/two.py"), True),
+        (DECLARED, DECLARED, ("src/api.py", "src/core.py"), ("src/core.py", "src/two.py"), False),
     ], ids=["it-moved-to-a-changed-file", "it-moved-to-a-new-file", "it-was-there-before", "behind-a-star-before",
             "behind-getattr-before", "the-map-has-both", "one-move-to-the-diff", "it-moved-to-a-mapped-file",
-            "two-entries-and-one-there", "one-entry-and-two-there"])
+            "two-entries-and-one-there", "one-entry-and-two-there", "two-entries-and-two-there",
+            "one-move-beside-an-entry-that-stays"])
     def test_a_name_the_run_reads_in_another_file(self, tmp_path: Path, before: str | None, core: str, cited: tuple,
                                                   mapped: tuple, kept: bool, quick: bool) -> None:
         """A file the map does not have it in took it when it did not have it before. In a modified file the diff pairs
@@ -6460,8 +6470,8 @@ class TestANameAPythonFileHasAsBefore:
 
     @pytest.mark.parametrize("quick", [False, True], ids=["forge", "quick"])
     @pytest.mark.parametrize("mapped", [(), ("src/core.py",)], ids=["an-added-file", "a-mapped-file"])
-    @pytest.mark.parametrize("core", [BRANCHED, "for Name in (1, 2): ...\n", "Name = 1\n"],
-                             ids=["in-an-if", "a-loop's", "assigned"])
+    @pytest.mark.parametrize("core", [BRANCHED, "for Name in (1, 2): ...\n", "Name = 1\n", "if fast:\n    class Name: ...\n"],
+                             ids=["in-an-if", "a-loop's", "assigned", "a-class-in-an-if"])
     def test_a_name_another_file_only_may_show_to_the_run_stays(self, tmp_path: Path, core: str, mapped: tuple,
                                                                 quick: bool) -> None:
         """cocoindex's `__version__` of `_version.py`: the runner does not report it, and step 2 need not record it."""
@@ -6469,6 +6479,12 @@ class TestANameAPythonFileHasAsBefore:
                         {"src/api.py": "# new\n" + self.IMPORTED, "src/core.py": "# new\n" + core}, mapped=mapped,
                         quick=quick)
         assert out == {"src/api.py": self.AT_TWO}
+
+    @pytest.mark.parametrize("more, kept", [(IMPORTED, True), ("Name = 1\n", False)], ids=["imports-it", "sets-it"])
+    def test_a_new_file_took_a_name_it_sets_not_one_it_imports(self, tmp_path: Path, more: str, kept: bool) -> None:
+        out = self._run(tmp_path, {"src/api.py": self.IMPORTED, "src/more.py": None},
+                        {"src/api.py": "# new\n" + self.IMPORTED, "src/more.py": more}, quick=True)
+        assert out == ({"src/api.py": self.AT_TWO} if kept else {})
 
     def test_a_file_of_another_language_took_no_name(self, tmp_path: Path) -> None:
         assert self._run(tmp_path, {"src/api.py": self.IMPORTED, "web/core.ts": None},
@@ -6539,6 +6555,8 @@ class TestANameAPythonFileHasAsBefore:
         monkeypatch.setattr(mod, "_git_lines", lambda root, commit, path: before.splitlines() if path == "a.py" else None)
         bindings_of = verifier.module_bindings
         monkeypatch.setattr(verifier, "module_bindings", lambda lines: parsed.append(lines) or bindings_of(lines))
+        opened, lines_of = [], mod._PythonTexts.lines
+        monkeypatch.setattr(mod._PythonTexts, "lines", lambda self, file: opened.append(file) or lines_of(self, file))
         for file, text in {"a.py": now, "core.py": core, **{f"n{i}.py": "x = 1\n" for i in range(9)}}.items():
             (tmp_path / file).write_text(text, encoding="utf-8")
         entry = {"export_name": "Name", "export_type": "class", "source_file": "a.py", "source_line": 1}
@@ -6546,6 +6564,7 @@ class TestANameAPythonFileHasAsBefore:
                           read=["core.py", *(f"n{i}.py" for i in range(9))])
         assert ["x = 1"] not in parsed[2:] and sum(lines[:1] == ["# of Name"] for lines in parsed) <= 2 * read
         assert sum(lines[:1] != ["# of Name"] for lines in parsed) == 2
+        assert ("n1.py" in opened) == bool(read)
 
     def test_an_entry_by_a_name_every_module_has_is_no_error(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(mod, "_git_lines", lambda root, commit, path: ["x = 1"])
