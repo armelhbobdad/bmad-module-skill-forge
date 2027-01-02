@@ -144,7 +144,7 @@ Pass `--provenance-map` whenever load-baseline.md §4 found one; `--brief` (as r
    uv run {buildChangeManifestHelper} baseline-gaps \
        --provenance-map "{provenance_map_path}" \
        --extraction "{run_dir}/extraction.json" \
-       --files "{run_dir}/modified-files.json" \
+       --files "{run_dir}/category-a.json" \
        --source-root "{source_root}" \
        -o "{run_dir}/baseline-gaps.json"
    ```

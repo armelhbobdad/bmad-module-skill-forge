@@ -5664,12 +5664,13 @@ class TestBaselineGaps:
 
     @pytest.mark.parametrize("bad, content, message", [
         ("files", b'{"nope": 1}', "must hold a JSON array of paths"),
+        ("files", b'{"category_a": ["a.py"]}', "must hold a JSON array of paths"),
         ("extraction", b'{"nope": 1}', "has no `exports` array"),
         ("extraction", b"null", "has no `exports` array"),
         ("map", b"[]", "must hold a JSON object"),
         ("map", b'{"entries": {"a": 1}}', "provenance `entries` must be an array"),
         ("root", None, "is not a folder"),
-    ], ids=["files", "extraction", "extraction-null", "map", "map-entries", "root"])
+    ], ids=["files", "files-category-a", "extraction", "extraction-null", "map", "map-entries", "root"])
     def test_an_input_it_cannot_use_exits_1(self, tmp_path: Path, bad: str, content: bytes | None,
                                             message: str) -> None:
         paths = _cognee_run(tmp_path)
@@ -6105,6 +6106,32 @@ class TestANameAPythonFileStillBinds:
                                 ["api.py", "core.py"], root, verifier)
         assert out == {"gaps": [], "unchecked": [{"name": "Name", "file": "api.py", "export_type": "class",
                                                   "passed_on": {"line": 1, "module": ".core"}}] if kept else []}
+
+    @pytest.mark.parametrize("now, read_in, passed_on", [
+        ("from .sub.base import Name\n", "sub/base.py", {"line": 1, "module": ".sub.base"}),
+        (BRANCHED, "sub/base.py", None),
+        ("from .new import Name\n", "new.py", False),
+        ("import os\n", "sub/base.py", False),
+    ], ids=["its-module-moved", "set-in-an-if", "the-name-moved", "its-module-moved-and-it-went"])
+    def test_a_file_that_only_moved_took_no_name(self, tmp_path: Path, now: str, read_in: str,
+                                                 passed_on: dict | None | bool) -> None:
+        """A renamed package folder: the file that imports from it changed, and the module it imports from did not."""
+        paths = {key: tmp_path / f"{key}.json" for key in ("map", "extraction", "files", "out")}
+        entry = {"export_name": "Name", "export_type": "class", "source_line": 1, "extraction_method": "source-read"}
+        for key, value in {
+            "map": {"entries": [{**entry, "source_file": "core.py"}, {**entry, "source_file": "base.py"}]},
+            "extraction": {"exports": [{"export_name": "Name", "source_file": read_in, "source_line": 1}]},
+            "files": {"category_a": {"modified": ["core.py"], "added": ["new.py"], "deleted": []},
+                      "moved_files": [{"old_path": "base.py", "new_path": "sub/base.py"}]},
+        }.items():
+            paths[key].write_text(json.dumps(value), encoding="utf-8")
+        (tmp_path / "src").mkdir()
+        (tmp_path / "src" / "core.py").write_text(now, encoding="utf-8")
+        result = _baseline_gaps({**paths, "root": tmp_path / "src"})
+        assert result.returncode == 0, result.stderr
+        item = {"name": "Name", "file": "core.py", "export_type": "class"}
+        assert json.loads(paths["out"].read_bytes()) == {"gaps": [], "unchecked": [] if passed_on is False else [
+            {**item, **({"passed_on": passed_on} if passed_on else {})}]}
 
     def test_each_text_is_read_once(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         reads, verifier = [], mod._baseline_verifier()
