@@ -3059,7 +3059,12 @@ def test_report_shows_the_override_once():
     assert "this row is where the report shows §3's override warning" in row
     assert ("(workspace drift accepted: spot-checks read HEAD {head_short_sha}, not pinned {pinned_short_sha}; "
             "no provenance line moved or pinned)") in row
-    assert "WARN, provenance entry left for a person to decide (write.md §3)" in report
+    # a run that writes shows the other warnings of its run too, apply's among them, and this one not again
+    assert ("{when `{run_dir}/warnings.jsonl` holds a line: **Warnings:** {each different one the report does not state "
+            "above, once}}") in _slice(report, "this row is where the report shows §3's override warning", "### Confidence Tier")
+    assert "each warning the run recorded (`{run_dir}/warnings.jsonl`, one per line)" in _slice(
+        report, "### 1. Handle No-Change Shortcut", "### 1a.")
+    assert "{provenance_spot_check_warnings}" not in report
     warnings = json.loads(_read(SCHEMA))["properties"]["skf_update"]["properties"]["warnings"]["description"]
     assert "workspace_drift_overridden" in warnings
     assert "spot-check entries left for a person to decide" in warnings and "left unchanged" not in warnings
@@ -4735,7 +4740,7 @@ def test_the_no_change_report_points_at_the_unconsumed_report():
     assert "`--from-test-report` (gap-driven mode; " in flags and "§2b" not in flags and "§4b" not in flags
     warnings = json.loads(_read(SCHEMA))["properties"]["skf_update"]["properties"]["warnings"]["description"]
     for token in ("unconsumed-test-report (load-baseline.md §4b", "test-report:", "no-baseline-time",
-                  "moved-check-skipped",
+                  "moved-check-skipped", "moved-out-of-scope",
                   "unknown-language"):
         assert token in warnings, token
 
@@ -8004,6 +8009,9 @@ def test_call_sites_reprint_no_helper_output():
                                    "5's `apply` read it there, so it survives a compacted context.")
     assert "If `skip_reason` is non-null OR `should_trigger` is false, skip the prompt and continue to §3." in \
         _slice(detect, "#### 2.2", "### 3.")
+    # the question comes before the write, so it shows where files went that the brief's scope no longer reaches
+    asked = _slice(detect, "**Major-version scope shift detected**", "[C] Continue")
+    assert asked.index("Renamed/moved exports:") < asked.index("{§2.1's `moved-out-of-scope` warning, if any}")
     gap = _read(GAP_CHECK)
     assert "```json" not in gap and "The helper emits" not in gap
     assert "sentinels" not in _zero_a() and "auto-skips" not in _zero_a()
