@@ -136,8 +136,8 @@ reads a saved result that has only the REQUIRED_KEYS, as 14.0 wrote it):
                    redacted line with invisible characters shown as
                    <U+XXXX>, in_code is true in a script file or a fenced
                    code block, and text is the one line the step files
-                   record. At most MAX_FINDINGS are listed; the note gives
-                   the full count.
+                   record. At most MAX_FINDINGS are listed, a high one in
+                   place of a review one; the note gives the full count.
   errors           what kept part of the package from being read (a file
                    the system would not open, the time limit)
   note             one line the step files record with security_result
@@ -478,7 +478,7 @@ AUTH_TOKEN = re.compile(r"(?i)[a-z0-9_+/][a-z0-9_+/=.~-]{15,}+" + VALUE_END)
 # front of the value of an Authorization.
 LOOKS = r"""(?:</?(?:code|b|strong|em|i|span|kbd|samp|p)(?:\s[^<>]*+)?>|[ \t"'`*])*+"""
 NAME_CELL = re.compile(
-    r"(?ix)(?<![a-z0-9])(?:(?P<key>" + SECRET_NAME + r")|(?<![a-z0-9]_)(?P<header>authorization))" + LOOKS
+    r"(?ix)(?<![a-z0-9])(?:(?P<key>" + SECRET_NAME + r")|(?<![^\W_])(?<![^\W_]_)(?P<header>authorization))" + LOOKS
     + "(?::" + LOOKS + r")?+(?:(?<!\|)\|(?!\|)|</t[dh]>\s*+<t[dh](?:\s[^<>]*+)?>)" + LOOKS
     + r"(?(header)(?:(?:bearer|basic|token|apikey|digest|ssws|deepl-auth-key)(?![\w-])" + LOOKS + ")?+)")
 CELL_VALUE = re.compile(r"(?i)[a-z0-9_+/][a-z0-9_+/=.-]{15,127}+" + VALUE_END)
@@ -519,9 +519,11 @@ PEM_WRITTEN_LINE = re.compile(r"[\W_]*+[A-Za-z0-9+/]++=*+(?:\\[nr])*+[\W_]*+")
 PEM_LONG_RUN = re.compile(r"[A-Za-z0-9+/]{40}")  # with no equals sign: `PASSWORD=` and a value of 32 signs is text
 IN_A_KEY = "[withheld: a line of a private key block]"
 # The lines an encrypted key has before its key material (Proc-Type, DEK-Info), a PGP block its Version or Comment: any
-# name when it stands bare, and only these in quotes, in a comment (`# `) or in a quotation (`> `), with no long run.
-PEM_HEADER = re.compile(r"(?:[A-Za-z][A-Za-z0-9-]{0,40}|\W*+(?!.*[A-Za-z0-9+/=]{40})(?:Proc-Type|DEK-Info|Content-Domain"
-                        r"|Version|Comment|Hash|Charset|MessageID)): ?\S.{0,200}")
+# name when it stands bare, and only these in quotes (`b"` too), in a comment (`# `) or in a quotation (`> `), with no
+# long run.
+PEM_BARE_HEADER = re.compile(r"[A-Za-z][A-Za-z0-9-]{0,40}: ?\S.{0,200}")
+PEM_HEADER = re.compile(PEM_BARE_HEADER.pattern + r"""|\W*+(?:[bBrRuUfF]{1,2}["'])?+(?!.*[A-Za-z0-9+/=]{40})"""
+                        r"(?:Proc-Type|DEK-Info|Content-Domain|Version|Comment|Hash|Charset|MessageID): ?\S.{0,200}")
 PEM_MAX_HEADERS = 8
 PEM_NAME = re.compile(r"""["']?[A-Za-z][\w-]{0,40}["']?:""")
 
@@ -531,6 +533,18 @@ def _is_key_line(line: str) -> bool:
     it? Any other line of it is text the rules read."""
     bare = _strip_hidden(line).strip()
     return not PEM_NAME.match(bare) and bool(PEM_WRITTEN_LINE.fullmatch(bare) or PEM_LONG_RUN.search(line))
+
+
+def _has_long_run(lines: list[str]) -> bool:
+    return any(PEM_BODY.search(_strip_hidden(line)) for line in lines)
+
+
+def _behind_headers(lines: list[str], start: int, header: re.Pattern) -> int:
+    """The first line from `start` on that is no header line of a key block, nor the blank one behind its headers."""
+    at = start
+    while at - start < PEM_MAX_HEADERS and at < len(lines) and header.fullmatch(lines[at].strip()):
+        at += 1
+    return at + (start < at < len(lines) and not lines[at].strip())
 
 
 class _KeyPlaces:
@@ -631,9 +645,9 @@ def _is_unquoted_secret(value: str, in_header: bool = False) -> bool:
             and not (_counts_up(value) or _is_name(value) or _is_sample(value)))
 
 
-def _unquoted_spans(text: str, folded: str, named: bool) -> list[tuple[int, int, str, str]]:
+def _unquoted_spans(text: str, folded: str, named: bool) -> list[tuple]:
     """The spans of the forms that need no quotes: a value after a name, one in a header, one in an address, one in the
-    cell of a table behind its name's."""
+    cell of a table behind its name's, with the place of that name."""
     spans = []
     for pattern in UNQUOTED_SECRET if named else ():
         for m in pattern.finditer(text):
@@ -653,8 +667,9 @@ def _unquoted_spans(text: str, folded: str, named: bool) -> list[tuple[int, int,
         key, header = m.group("key") or "", bool(m.group("header"))
         value = (AUTH_TOKEN if header else CELL_VALUE).match(text, m.end())
         if value and _is_unquoted_secret(value.group(0), in_header=header) and not NO_SECRET_NAME.search(key):
-            kind = "a value in an Authorization header" if header else f"generic {key.lower()}"
-            spans.append((*value.span(), kind, "review"))
+            name = "secret" if _is_unquoted_secret(key) else key.lower()
+            kind = "a value in an Authorization header" if header else f"generic {name}"
+            spans.append((*value.span(), kind, "review", *(() if header else m.span("key"))))
     return spans
 
 
@@ -684,10 +699,9 @@ def _secret_spans(text: str) -> list[tuple[int, int, str, str]]:
     taken = bytearray(len(text)) if more else b""  # one mark for each sign: a line may hold thousands of values
     for start, end, *_rest in spans if more else ():
         taken[start:end] = b"\1" * (end - start)
-    for span in more:  # a value found already keeps its one kind
-        start, end = span[:2]
+    for start, end, kind, severity, *name in more:  # a value found already keeps its one kind, and is no name to show
         if taken.find(1, start, end) == -1:
-            spans.append(span)
+            spans.append((start, end, "generic secret" if name and taken.find(1, *name) != -1 else kind, severity))
             taken[start:end] = b"\1" * (end - start)
     return spans
 
@@ -1271,11 +1285,14 @@ class Scan:
     def add(self, rule: str, severity: str, rel: str, line: int | None, shown, detail: str,
             in_code: bool = False) -> None:
         """Record a finding; `shown`, the excerpt or a callable giving it, is built only for a listed one, and for none
-        on a line of a private key block."""
+        on a line of a private key block. In a full list a high one takes the place of the last review one."""
         self.total += 1
         self.counts[severity] += 1
         if len(self.findings) >= MAX_FINDINGS:
-            return
+            review = [n for n, f in enumerate(self.findings) if f["severity"] == "review"] if severity == "high" else []
+            if not review:
+                return
+            del self.findings[review[-1]]
         self.findings.append(_finding(rule, severity, rel, line, IN_A_KEY if line in self.in_a_key else shown, detail,
                                       in_code))
 
@@ -1457,14 +1474,11 @@ class Scan:
         kinds = list(dict.fromkeys(kind for _s, _e, kind, _sev in spans))
         severity = "high" if any(sev == "high" for *_rest, sev in spans) else "review"
         m = PEM_BEGIN.search(line) if "-----BEGIN" in line else None
-        body = index + 1  # the first line after the BEGIN marker that is no header of the block
-        while m and body - index <= PEM_MAX_HEADERS and body < len(lines) and PEM_HEADER.fullmatch(lines[body].strip()):
-            body += 1
-        if body > index + 1 and body < len(lines) and not lines[body].strip():
-            body += 1
-        if m and any(PEM_BODY.search(_strip_hidden(x))
-                     for x in [line[m.end():], *lines[index + 1:index + 1 + PEM_WINDOW],
-                               *lines[body:body + PEM_WINDOW]]):
+        body = _behind_headers(lines, index + 1, PEM_HEADER) if m else index + 1  # the first line of the key itself
+        if m and not _has_long_run(lines[body:body + PEM_WINDOW]):  # it may stand on a header line that is not bare
+            body = _behind_headers(lines, index + 1, PEM_BARE_HEADER)
+        if m and _has_long_run([line[m.end():], *lines[index + 1:index + 1 + PEM_WINDOW],
+                                *lines[body:body + PEM_WINDOW]]):
             kinds.append("private_key_block")
             severity = "high"
             if not PEM_END.search(line, m.end()):  # a key on one line hides no line after it
@@ -1481,6 +1495,7 @@ class Scan:
         if _is_split(line):
             kinds, severity = [*kinds, "a token split by invisible characters"], "high"
         if kinds:
+            kinds.sort(key=lambda kind: kind.startswith("generic "))  # the names of a line can fill the detail
             self.add("secret.patterns", severity, rel, index + 1, lambda: excerpt(line), ", ".join(kinds), in_code)
         return key_lines
 
@@ -1670,7 +1685,7 @@ def _summary(scan: Scan) -> dict:
         note = (f"the built-in checks reported {_plural(scan.total, 'finding')} ({scan.counts['high']} high, "
                 f"{scan.counts['review']} review) in {files}")
         if scan.total > len(scan.findings):
-            note += f", the first {len(scan.findings)} listed"
+            note += f", {len(scan.findings)} findings listed"
         if scan.timed_out:
             note += f"; the scan stopped at its {scan.timeout:g} s limit before reading every file"
         return result("warn", note + media, scan.findings, scan.errors, coverage, notices)
