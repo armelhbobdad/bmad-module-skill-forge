@@ -774,7 +774,8 @@ class TestRenameCandidates:
                            "params": [], "return_type": "None"}]}
         out = mod.rename_candidates(_classify([], []), diff, {"entries": []}, None, None, "Forge+")
         assert out["category_c"]["renamed_exports"] == [{"old_name": "search", "new_name": "find",
-                                                         "file": "pkg/api.py"}]
+                                                         "file": "pkg/api.py", "rule": "signature-equal",
+                                                         "old_line": 5, "new_line": 5}]
         assert out["unpaired"]["added_exports"] == [{"name": "other", "file": "pkg/api.py"}]
         # a second export with the same signature: a tie, so no pair
         diff["added"].append({"name": "lookup", "type": "function", "file": "pkg/b.py", "line": 1,
@@ -820,7 +821,8 @@ class TestRenameCandidates:
         details = {"exports": [{"export_name": "query", "source_file": "pkg/query.py", "params": ["q"]}]}
         out = mod.rename_candidates(_classify([], ["pkg/query.py"]), diff, {"entries": []}, runner, details, "Forge")
         assert out["category_c"]["renamed_exports"] == [
-            {"old_name": "search", "new_name": "query", "file": "pkg/query.py", "old_file": "pkg/api.py"}]
+            {"old_name": "search", "new_name": "query", "file": "pkg/query.py", "old_file": "pkg/api.py",
+             "rule": "signature-equal", "old_line": 5, "new_line": 3}]
 
     def test_quick_tier_pairs_exports_by_name(self) -> None:
         diff = {"removed": [{"name": "get_user", "type": "function", "file": "a.py", "line": 1},
@@ -830,7 +832,8 @@ class TestRenameCandidates:
         out = mod.rename_candidates(_classify([], []), diff, {"entries": []}, None, None, "Quick")
         # Config -> Configs is alike enough, but its export type changed: no pair
         assert out["category_c"]["renamed_exports"] == [{"old_name": "get_user", "new_name": "get_users",
-                                                         "file": "a.py"}]
+                                                         "file": "a.py", "rule": "name-similarity", "old_line": 1,
+                                                         "new_line": 1}]
         assert out["evidence"]["exports"][0]["rule"] == "name-similarity"
 
     def test_the_cli_writes_the_output_file(self, tmp_path: Path) -> None:
@@ -1967,25 +1970,29 @@ class TestAnEntryMergeReadFromTheSource:
         assert (entry["params"], entry["return_type"]) == (["callback: Listener"], "string")
         assert "extracted_signature" not in entry
 
-    def test_a_renamed_export_pairs_by_it_and_keeps_its_signature_while_the_runner_reads_the_same(self) -> None:
-        """merge only swaps the name in SKILL.md, so the map keeps the signature SKILL.md names. One whose declaration
-        changed too, paired by its name alone at Quick tier, takes the record's."""
+    def test_a_renamed_export_pairs_by_it_and_takes_the_signature_merge_writes(self) -> None:
+        """merge writes a renamed export's content anew from its record, as a MODIFIED_EXPORT's, so the map takes that
+        signature too, even when the runner reads the same as before the repair. With no record, or a pair whose item
+        names no rule, merge only swaps the name, and the by-eye signature stays in both."""
         old, record = self._map(), self._record(57, "onMock")
         diff = mod._structural_diff().diff_inventories(old["entries"], [record], signature_format=2)
         assert [r["name"] for r in diff["removed"]] == ["onMockCall"]
         pairs = mod.rename_candidates(_classify([], []), diff, old, {"exports": [record]}, None, "Forge")["category_c"]
         assert [(r["old_name"], r["new_name"]) for r in pairs["renamed_exports"]] == [("onMockCall", "onMock")]
 
-        def rename(fresh: dict | None) -> dict:
+        def rename(fresh: dict | None, told: bool = True) -> dict:
+            renames = [r if told else {k: r[k] for k in ("old_name", "new_name", "file")}
+                       for r in pairs["renamed_exports"]]
             doc, _ = mod.apply_update(update_type="incremental", provenance=old, skill_name="lib", manifest={},
-                                      categories={"category_c": pairs},
+                                      categories={"category_c": {"renamed_exports": renames}},
                                       extraction={"exports": [fresh] if fresh else []}, test_report_run_id=None, **BLOCK)
             return doc["entries"][0]
 
-        assert rename(record) == rename(None) == {**old["entries"][0], "export_name": "onMock"}
-        entry = rename({**record, "params": ["callback: Other"]})
-        assert (entry["export_name"], entry["params"], entry["signature_source"]) == ("onMock", ["callback: Other"], "T1")
-        assert "extracted_signature" not in entry
+        assert rename(None) == rename(record, told=False) == {**old["entries"][0], "export_name": "onMock"}
+        for fresh in (record, {**record, "params": ["callback: Other"]}):
+            entry = rename(fresh)
+            assert (entry["export_name"], entry["params"], entry["signature_source"]) == ("onMock", fresh["params"], "T1")
+            assert "extracted_signature" not in entry
 
     def _repair(self, category: str = "MODIFIED_EXPORT", reading: list | None = None, **record) -> dict:
         where = f"{self.PATH}:57"
