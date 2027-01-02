@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -110,6 +111,13 @@ DEEP = {"lib.ts": "import { Opts } from './types';\nexport { Opts as Shown };\n"
 ARROW = "export const go = (a: string) =>\nfunction made() {\n  return a;\n};\n"
 STAR = {"lib.ts": "export { Opts } from './x';\n", "x/index.ts": "export * from './a';\nexport * from './b';\n",
         "x/a.ts": "export class Opts { a = 1 }\n", "x/b.ts": "export class Other {}\n"}
+
+
+def _same(file: str, text: str, others: dict | None = None) -> tuple[dict, dict]:
+    """One file as it was and as it is, a comment apart."""
+    return {file: text, **(others or {})}, {file: ("# x\n" if file.endswith(".py") else "// x\n") + text, **(others or {})}
+
+
 SAME_KIND = {
     "a-dataclass": ("Opts", "dataclass", "class", {"lib.py": DATA},
                     {"lib.py": "# x\n" + DATA.replace("(\n    frozen=True,\n)", "(frozen=True)")}),
@@ -179,6 +187,14 @@ SAME_KIND = {
     "from-the-package-above": ("go", "tool", "function", *({"lib/a/b.py": "from ..x import go\n", "lib/x.py": X},) * 2),
     "from-its-own-package-beside-a-file-of-that-name": ("go", "tool", "function", *({
         "lib/x.py": "from . import go\n", "lib/__init__.py": "def go(a): pass\n", "lib.py": "k = 1\n"},) * 2),
+    "a-member-of-the-files-own-class": ("go", "tool", "variable", *_same("lib.py", "class Made:\n    go = 1\n\n\ngo = Made.go\n")),
+    "an-annotated-value": ("Opts", "schema", "const", *(
+        {"lib.ts": f"export const Opts: boolean = true;\nexport const k: number = 1;\nexport const {name} = true, n = 1;\n"}
+        for name in ("one", "two"))),
+    "a-list-of-one-module-that-grows": ("go", "tool", "function", *({
+        "lib/__init__.py": f"from .go import go\n{more}", "lib/go.py": "def go(a): pass\n\n\nclass Opt: pass\n"}
+        for more in ("", "from .go import Opt\n"))),
+    "a-list-after-a-regular-expression": ("Opts", "schema", "const", *_same("lib.ts", "export const Opts = split(/[ ,]+/, [1]); // x\n")),
     "from-a-folder-named-as-a-file": ("Opts", "class", "re-export", *(
         {"lib.ts": "export { Opts } from './x.ts';\n", "x.ts/index.ts": "export class Opts {}\n"},) * 2),
     "from-the-folder-above": ("Opts", "class", "re-export", *(
@@ -203,9 +219,9 @@ TYPE = "export type Opts = { a: 1 };\n"
 TABLE = "if TYPE_CHECKING:\n    from .x import go\nT = {'go': '.x'}\n\n\ndef __getattr__(name):\n    return load(T, name)\n"
 
 
-def _either(before: str, *texts: str) -> tuple[dict, dict]:
+def _either(before: str, *texts: str, file: str | None = None) -> tuple[dict, dict]:
     """A Python or a TS file as it was and as it is, each `before` and one of `texts`."""
-    file = "lib.ts" if before == TYPE else "lib.py"
+    file = file or ("lib.ts" if before == TYPE else "lib.py")
     return tuple({file: before + text} for text in texts)
 
 
@@ -295,6 +311,31 @@ OTHER_KIND = {
     "text-of-an-element-after-two-slashes": (
         "go", "hook", "const", {"lib.tsx": "export const { go } = <p>http://x<b k='1'/></p>;\n"},
         {"lib.tsx": "export const { go } = <p>http://x</p>;\n"}),
+    "a-member-of-an-imported-module": ("go", "function", "variable", *({
+        "lib/__init__.py": "from . import _impl\n\ngo = _impl.go\n", "lib/_impl.py": made} for made in ("def go(a): pass\n", "class go: pass\n"))),
+    "a-member-of-a-module-under-its-own-name": ("go", "function", "variable", *_same("lib.py", "import ext.impl\n\ngo = ext.impl.go\n")),
+    "a-member-of-a-namespace": ("Opts", "class", "const", *_same(
+        "lib.ts", "export const Opts = x.Opts;\nimport * as x from './x';\n", {"x.ts": "export class Opts {}\n"})),
+    "a-member-of-a-package": ("useState", "hook", "const", *_same("lib.ts", "import React from 'react';\nexport const useState = React.useState;\n")),
+    "an-annotated-member-of-a-package": ("useState", "hook", "const", *_same(
+        "lib.ts", "import React from 'react';\nexport const useState: typeof React.useState = React.useState;\n")),
+    "an-annotated-second-name": ("Opts", "class", "const", *_either(
+        "export const Opts: () => void = Impl;\n", "class Impl {}\n", "function Impl() {}\n", file="lib.ts")),
+    "an-annotated-second-name-in-python": ("go", "tool", "variable", *_either("go: Made = _go\n", "\n\ndef _go(a): pass\n", "\n\nclass _go: pass\n")),
+    "a-regular-expression-with-two-slashes": ("Opts", "component", "const", *(
+        {"lib.ts": f"export const Opts = split(/[ //]+/, {made});\n"} for made in ("() => 1", "class {}"))),
+    "a-regular-expression-that-opens-no-comment": ("Opts", "component", "const", *(
+        {"lib.ts": f"export const Opts = split(/[ /*]+/, {made});\n/** k */\nexport const k = 1;\n"}
+        for made in ("() => 1", "class {}"))),
+    "a-name-the-import-of-a-module-takes": ("go", "tool", "function", *({
+        "lib/__init__.py": f"from .x import go\n{more}", "lib/x.py": "def go(a): pass\n", "lib/go.py": "class Opt: pass\n"}
+        for more in ("", "from .go import Opt\n"))),
+    "a-name-the-import-of-a-module-takes-in-full": ("go", "tool", "function", *({
+        "lib/__init__.py": f"from .x import go\n{more}", "lib/x.py": "def go(a): pass\n", "lib/go.py": "class Opt: pass\n"}
+        for more in ("", "import lib.go\n"))),
+    "a-name-the-import-of-a-module-no-longer-takes": ("go", "tool", "function", *({
+        "lib/__init__.py": made, "lib/x.py": "def go(a): pass\n", "lib/go.py": "class Opt: pass\n"}
+        for made in ("from .x import go\nfrom .go import Opt\n", "from .go import Opt\nfrom .x import go\n"))),
     "a-template-literal": ("go", "hook", "const", {"lib.ts": "export const { go } = f`\n  // 1\n`;\n"},
                            {"lib.ts": "export const { go } = f`\n  // 2\n`;\n"}),
     "a-member-made-optional": ("Opts", "type", "interface", {"lib.ts": "export interface Opts {\n  a: string;\n}\n"},
@@ -565,8 +606,8 @@ def test_a_plain_entry_with_no_file_may_be_another_files_export(tmp_path):
 # --------------------------------------------------------------------------
 
 
-PACKAGE = pytest.mark.parametrize("name", ["lib_x (package)", "lib_x (module)", "lib_x", "lib-x", "Lib.X", "@acme/lib-x (Package)",
-                                           "src.lib_x", "src.Lib-X (package)"])
+PACKAGE = pytest.mark.parametrize("name", ["lib_x (package)", "lib_x (module)", "lib_x", "lib-x", "@acme/lib-x (Package)",
+                                           "src.lib_x", "src.lib-x (package)"])
 
 
 @PACKAGE
@@ -586,9 +627,43 @@ def test_update_skill_keeps_a_module_entry_while_its_file_stands(tmp_path, name)
     assert ([(gap["name"], gap["line"]) for gap in found["gaps"]], found["unchecked"]) == ([(name, 1)], [])
 
 
+OWN_NAME = {"pkg.cli": ("pkg/cli.py", "import click\n\n\n@click.command()\ndef cli():\n    pass\n", "cli", "function"),
+            "pkg.app": ("pkg/app.py", "from fastapi import FastAPI\n\napp = FastAPI()\n", "app", "variable"),
+            "pkg.config": ("pkg/config/__init__.py", "from .c import Config\n\nconfig = Config()\n", "config", "variable"),
+            "cli (module)": ("pkg/cli.py", "k = 1\n\n\ndef cli(): pass\n", "cli", "function"),
+            "my-lib": ("my_lib/index.ts", "// x\nexport const my_lib = 1;\n", "my_lib", "const")}
+
+
+@pytest.mark.parametrize("name", OWN_NAME)
+def test_a_module_entry_is_its_file_and_no_declaration_of_its_last_word(tmp_path, name):
+    """cli.py declares `cli` too: an entry that says by its path that it is the module is at line 1, in both helpers."""
+    file, text, word, kind = OWN_NAME[name]
+    entries, files = [_entry(name, file, "module"), _entry(word, file, kind)], {file: text}
+    snap, diff, score = _audit(tmp_path, files, {file: text + ("// x\n" if file.endswith("ts") else "# x\n")}, entries, [(word, file, kind)])
+    assert (snap["extraction_gaps"], diff["removed"], diff["changed"], score["drift_score"]) == ([], [], [], "CLEAN")
+    found = manifests.baseline_gaps({"entries": entries}, {"exports": []}, [file], tmp_path / "tree", manifests._verifier())
+    line = next(at for at, row in enumerate(text.split("\n"), 1) if re.search(rf"\b{word}(?: =|\()", row))
+    assert ({gap["name"]: gap["line"] for gap in found["gaps"]}, found["unchecked"]) == ({name: 1, word: line}, [])
+
+
+def test_a_module_entry_of_the_plain_name_is_still_found_where_its_file_declares_it(tmp_path):
+    file, text, *_ = OWN_NAME["pkg.cli"]
+    tree, entry = _put(tmp_path, {file: text}), _entry("cli", file, "module")
+    found = manifests.baseline_gaps({"entries": [entry]}, {"exports": []}, [file], tree, manifests._verifier())
+    assert [(gap["name"], gap["line"]) for gap in found["gaps"]] == [("cli", 5)]
+
+
+@pytest.mark.parametrize("name, file, then", [
+    ("Events", "src/events.ts", "export namespace Events {}\n"), ("FooBar", "src/foo-bar.ts", "export namespace FooBar {}\n"),
+    ("Events", "src/events/index.ts", "export * as Events from './e';\n"), ("foobar", "src/foo_bar.py", "foobar = make()\n")])
+def test_a_namespace_named_like_its_file_is_not_the_file(tmp_path, name, file, then):
+    _, diff, score = _audit(tmp_path, {file: then + "k = 1\n"}, {file: "k = 1\n"}, [_entry(name, file, "module")])
+    assert (_names(diff, "removed"), score["drift_score"]) == ([name], "CRITICAL")
+
+
 @pytest.mark.parametrize("name, file, stands", [
     ("ops.text", "lib/ops/text/__init__.py", True), ("lib.ops.text", "lib/ops/text/__init__.py", True),
-    ("ops.text", "lib/ops/text.py", True), ("ops.text", "lib/ops/text/index.ts", True), ("foo-bar", "lib/foo.bar.ts", False),
+    ("ops.text", "lib/ops/text.py", True), ("ops.text", "lib/ops/text/index.ts", True), ("lib.foo.bar", "lib/foo.bar.ts", False),
     ("lib.text", "lib/ops/text/__init__.py", False), ("lib.ops", "lib/ops/text/__init__.py", False),
     ("ps.text", "lib/ops/text/__init__.py", False), ("lib.ops", "lib/ops/text.py", False),
     ("a.lib.ops.text", "lib/ops/text/__init__.py", False)])

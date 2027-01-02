@@ -427,7 +427,7 @@ def test_a_gap_needs_a_read_file_that_declares_the_name(tmp_path):
     # no rule reads a Go file: the entry is named in one warning, never dropped in silence
     assert [w for w in snap["warnings"] if "neither Python nor TS/JS" in w] == [
         "1 map entry the snapshot lacks that no rule can check (in a file neither Python nor TS/JS, a file the "
-        "declaration lookup does not read, a dotted module name, or a class member its file neither declares nor "
+        "declaration lookup does not read, a dotted module name its file's path does not end in, or a class member its file neither declares nor "
         "proves gone), so step 3 may report it removed: "
         "_hidden (pkg/x.go)"]
 

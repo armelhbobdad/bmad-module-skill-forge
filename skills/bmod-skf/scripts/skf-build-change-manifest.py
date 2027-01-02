@@ -1094,8 +1094,9 @@ Baseline gaps (update-skill detect-changes Category B, step 1):
   no rule can check, to read by eye: its file neither Python nor TS/JS, a
   file the lookup will not read (outside the source root, a test file or a
   minified bundle, a symlink on its path), a dotted `module` or `package`
-  name, or a dotted name the rule neither finds nor proves gone (its class
-  has a base from another file or is only imported there, say).
+  name its file's path does not end in, or a dotted name the rule neither
+  finds nor proves gone (its class has a base from another file or is only
+  imported there, say).
   `unchecked` also holds each name a TS/JS file may pass on from a
   package, which no rule reads: one the file does not declare, while an
   `export * from` or `export type * from` line of it names no relative

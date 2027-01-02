@@ -3228,12 +3228,11 @@ def _module_name(parts: tuple[str, ...]) -> str | None:
 def module_entry(name: str, file: str) -> str:
     """The module `file` is, when a `module` or `package` entry's `name` stands for it, else `name`: for
     my_lib/__init__.py also `my_lib (package)`, `my-lib`, `@acme/my-lib` and, with folders above it, `src.my_lib`."""
-    parts, plain = file.split("/"), lambda text: re.sub(r"[-_]", "", text).lower()
+    parts = file.split("/")
     module = _module_name((*parts,)) or ""
     path = ".".join([*parts[:-1], module] if parts[-1].startswith(f"{module}.") else parts[:-1])
-    short = plain(re.sub(r"(?i)^@[^/]+/| \((?:package|module)\)$", "", name))
-    same = short.replace(".", "") == plain(module).replace(".", "") or f".{plain(path)}".endswith(f".{short}")
-    return module if same else name
+    short = re.sub(r"(?i)^@[^/]+/| \((?:package|module)\)$", "", name)
+    return module if f".{path}".replace("-", "_").endswith(f".{short}".replace("-", "_")) else name
 
 
 def _exports_itself(parts: tuple[str, ...], text: str) -> bool:
@@ -3930,7 +3929,8 @@ def baseline_gaps(
     Returns (gaps, unchecked). A gap is {"name", "file", "line", "entry":
     null}, plus the entry's `export_type` when it has one, at the line
     `declared_line` gives (only a `module` or `package` entry takes the
-    module rule), or `_dotted_line` for a dotted name: a member is declared
+    module rule, at line 1 when its name is `module_entry`'s and not the
+    plain one), or `_dotted_line` for a dotted name: a member is declared
     by its own class, or one of the file that class extends, never by
     another class of the file. An undotted name its file declares no more
     is no gap, nor is a dotted one the file proves gone. `unchecked` holds
@@ -3986,6 +3986,8 @@ def baseline_gaps(
                 line = declared_line(file, short, source_root, cache=cache, module_fallback=module)
             if line is None:
                 continue
+            if short != name:  # the file by its path or as a package, and nothing it declares
+                line = 1
             gap = {"name": name, "file": file, "line": line, "entry": None}
             if kind is not None:
                 gap["export_type"] = kind

@@ -144,10 +144,12 @@ build
   and all in the same order, less comments, docstrings and spacing. An
   import or a list of exports counts as one statement for each name. The
   same has to hold of another file of this source that a statement takes
-  the name from, or a star may, and of each name a `try` takes. Never
-  listed is a name from a package, a default export, or one defined inside
+  the name from, or a star may, of each name a `try` takes by a relative
+  import, and of `b` in `a = b`, a bare name alone: nothing looks behind
+  another value. Never listed is a name from a package, a member of what
+  an import gives (`a = b.c`), a default export, or a name defined inside
   a function, made at run time, or passed on in a circle or through more
-  than 400 files.
+  than about 200 files (400, of both commits together).
 
   Declarations (with --provenance-map). For a function the map holds with
   `params`, in Python, TypeScript, JavaScript, Rust or Go, `declared_then`
@@ -328,9 +330,10 @@ build
   and for a `module` or `package` entry the module or package so named
   (at its line 1). An entry no rule can check (its file neither Python
   nor TS/JS, a file the lookup does not read, such as a test file or one
-  with a symlink on its path, a dotted `module` or `package` name, or a
-  class member its file neither declares nor proves gone, as when its
-  class has a base from another file) is listed in `unchecked`, with no
+  with a symlink on its path, a dotted `module` or `package` name its
+  file's path does not end in, or a class member its file neither
+  declares nor proves gone, as when its class has a base from another
+  file) is listed in `unchecked`, with no
   line, and named in one warning, as `name (file)`. Each name and file is
   listed once, and each file is read once. Read them by eye, and record an
   `unchecked` entry only when it is still declared.
@@ -476,14 +479,15 @@ JS_LANGUAGES = ("typescript", "tsx", "javascript")
 JS_PASSES_RE = re.compile(r"(import|export)( type(?! ?from))? ?(?:([\w$]+)(?:,|(?= from ?['\"])))?"
                           r"(\*(?:as [\w$]+)?|\{[^{}]*\})?(?: ?from ?(['\"])(.+?)\5)?")
 JS_ITEM_RE = re.compile(r"(type )?([\w$]+|\*)(?: ?as ([\w$]+))?")
-JS_SECOND_RE = re.compile(r"(?:export )?(?:const|let|var) ([\w$]+)=([\w$]+);?")
+JS_SECOND_RE = re.compile(r"(?:export )?(?:const|let|var) ([\w$]+)(?::.+)?=(?!(?:true|false|null|undefined)\b|\d)"
+                          r"([\w$]+)((?:\.[\w$]+)*);?")
 JS_HIDDEN_RE = re.compile(r"(?:^|[;}]|\*/) ?(?:import|export)\b[^=(;'\"]*from ?['\"]")
 JS_LOADS_RE = re.compile(r"\b(?:import|require) ?\(")
 WORD_RE = re.compile(r"[\w$]+")
 MOST_FILES = 400  # that one name is followed through, both sides together
 # A row whose comments cannot be told from its code for sure: a template literal, or a `//` or `/*` that may stand in
 # a string, a regular expression or the text of an element.
-JS_UNSURE_RE = re.compile(r"`|[^\s(,;{]/[/*]|//.*(?:</|/>)")
+JS_UNSURE_RE = re.compile(r"`|[^\s(,;{]/[/*]|[\[/].*/[/*]|//.*(?:</|/>)")
 # The run's timestamp, which audit-skill stamps in UTC.
 RUN_STAMP_RE = re.compile(r"(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})")
 EXIT_ERROR = 2
@@ -1210,7 +1214,8 @@ class _Alike:
             self.files[side, file] = made, holds = [], {}
             text, suffix = self.text(side, file) or "", Path(file).suffix.lower()
             if all(unseen[0].endswith("*") for unseen in UNSEEN_NAMES_RE.finditer(text)):
-                made += (_python_statements(text) if suffix in PYTHON_SUFFIXES
+                made += (_python_statements(text, Path(file).parent.name if Path(file).stem == "__init__" else None)
+                         if suffix in PYTHON_SUFFIXES
                          else _js_statements(text) if suffix in TSJS_SUFFIXES else [])
             for at, (_, words, _) in enumerate(made):
                 for word in words:
@@ -1247,8 +1252,10 @@ def _module_files(file: str, module: str) -> list[str]:
     return ["/".join(path) for path in paths]
 
 
-def _python_statements(text: str) -> list[tuple[str, set[str], list[tuple]]]:
+def _python_statements(text: str, package: str | None) -> list[tuple[str, set[str], list[tuple]]]:
     tree, made, functions = _parsed(text) or ast.Module([], []), [], (ast.FunctionDef, ast.AsyncFunctionDef)
+    imported = {item.asname or item.name.split(".")[0] for at in ast.walk(tree)
+                if isinstance(at, (ast.Import, ast.ImportFrom)) for item in at.names}
     for node in ast.walk(tree):
         if isinstance(node, (*functions, ast.ClassDef, ast.Module)) and ast.get_docstring(node, False) is not None:
             node.body = node.body[1:] or [ast.Pass()]
@@ -1261,8 +1268,16 @@ def _python_statements(text: str) -> list[tuple[str, set[str], list[tuple]]]:
         if isinstance(node, functions):  # whether it still runs, and so declares what stands in it, nothing here tells
             takes += [(at.name, "*", None) for at in ast.walk(node) if at is not node
                       and isinstance(at, (*functions, ast.ClassDef))]
-        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Name):  # a second name of another
-            takes += [(at.id, node.value.id, None) for at in node.targets if isinstance(at, ast.Name)]
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):  # a second name of another, or of what an import gives
+            first = node.value
+            while isinstance(first, ast.Attribute):
+                first = first.value
+            if isinstance(first, ast.Name) and (first is node.value or first.id in imported):
+                takes += [(at.id, first.id if first is node.value else "*", None)
+                          for at in getattr(node, "targets", None) or [node.target] if isinstance(at, ast.Name)]
+        own = re.compile(rf"(?:{re.escape(package or '')})?\.(\w+)")  # a module of `package`, whose name that binds too
+        for below in {at[1] for take in takes if package is not None and (at := own.match(take[2] or ""))}:
+            made += [each for each in [("module", {below}, [])] if each not in made]
         said = ast.unparse(node)
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             made += [("" if take[0] == "*" else "import", {take[0]}, [take]) for take in takes]
@@ -1299,9 +1314,12 @@ def _js_statements(text: str) -> list[tuple[str, set[str], list[tuple]]]:
             said = said[passes.end():].lstrip("; ")
         if JS_HIDDEN_RE.search(said):
             return []
-        words, second = {*WORD_RE.findall(said)}, JS_SECOND_RE.fullmatch(said)
-        made += [(said, words, [(*second.groups(), None)] if second else
-                  [(word, "*", None) for word in words] if JS_LOADS_RE.search(said) else [])] if said else []
+        words = {*WORD_RE.findall(said)}
+        made += [(said, words, [(word, "*", None) for word in words] if JS_LOADS_RE.search(said) else [])] if said else []
+    imported = {word for said, words, _ in made if said.split(" ")[0] == "import" for word in words}
+    for at, (said, words, _) in enumerate(made):  # a second name of another, or of what an import gives
+        if (second := JS_SECOND_RE.fullmatch(said)) and (not second[3] or second[2] in imported):
+            made[at] = said, words, [(second[1], "*" if second[3] else second[2], None)]
     return made
 
 
@@ -1791,8 +1809,9 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         for part, (_, may), them in _by_proof(unchecked, held):
             warnings.append(f"{len(part)} map entr{'y' if len(part) == 1 else 'ies'} the snapshot "
                             f"lacks that no rule can check (in a file neither Python nor TS/JS, a file the "
-                            f"declaration lookup does not read, a dotted module name, or a class member its file "
-                            f"neither declares nor proves gone), so step 3 may {may.format(them)}: "
+                            f"declaration lookup does not read, a dotted module name its file's path does not end in, "
+                            f"or a class member its file neither declares nor proves gone), so step 3 may "
+                            f"{may.format(them)}: "
                             + ", ".join(f"{u['name']} ({u['file']})" for u in part))
     surface_state = _mark_public(ordered, runner, scope_type)
     if ran:
