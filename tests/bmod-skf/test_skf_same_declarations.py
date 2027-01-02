@@ -340,6 +340,8 @@ OTHER_KIND = {
         f"{row}\n", "class Impl {}\n", "function Impl() {}\n", file="lib.ts")) for label, row in {
             "behind-a-comment": "export const Opts = /* @__PURE__ */ Impl; // the public name",
             "before-a-web-address": "export const Opts = Impl; // see https://example.com/a",
+            "behind-a-comment-and-before-a-web-address": "export const Opts = /* @__PURE__ */ Impl; // see https://example.com/a",
+            "between-comments-and-before-a-web-address": "export const Opts = /* a */ Impl /* b */; // see https://example.com/a",
             "before-an-example": "export const Opts = Impl; // alias\n/**\n * import { Opts } from 'lib/opts'; // or 'lib'\n */\nexport const b = 1;",
             "before-a-row-of-two-comments": "export const Opts = Impl; // alias\n/* eslint-disable */ // generated"}.items()},
     **{f"a-member-before-a-web-address-in-{label}": ("Opts", "class", "const", *_same(
@@ -350,6 +352,14 @@ OTHER_KIND = {
     "an-annotated-second-name": ("Opts", "class", "const", *_either(
         "export const Opts: () => void = Impl;\n", "class Impl {}\n", "function Impl() {}\n", file="lib.ts")),
     "an-annotated-second-name-in-python": ("go", "tool", "variable", *_either("go: Made = _go\n", "\n\ndef _go(a): pass\n", "\n\nclass _go: pass\n")),
+    **{f"a-regular-expression-behind-{label}": ("Opts", "component", "const", *(
+        {"lib.ts": f"export const Opts = {code.replace('RE', '/[ //]+/').replace('MADE', made)};\n"} for made in ("() => 1", "class {}")))
+       for label, code in {
+           "a-comma": "f(1, RE, MADE)", "an-equals-sign": "RE.test(MADE)", "a-colon": "f({ a: RE, b: MADE })", "a-bracket": "[RE, MADE]",
+           "a-not": "!RE.test(MADE)", "an-and": "a && RE.test(MADE)", "an-or": "a || RE.test(MADE)", "a-question-mark": "a ? RE : MADE",
+           "a-brace": "() => { RE.test(MADE); }", "a-closing-brace": "() => { if (a) {} RE.test(MADE); }",
+           "a-semicolon": "() => { a(); RE.test(MADE); }", "an-arrow": "() => RE.test(MADE)", "a-return": "() => { return RE.test(MADE); }",
+           "the-start-of-a-row": "f(\n    RE, MADE)"}.items()},
     "a-regular-expression-with-two-slashes": ("Opts", "component", "const", *(
         {"lib.ts": f"export const Opts = split(/[ //]+/, {made});\n"} for made in ("() => 1", "class {}"))),
     "a-regular-expression-that-opens-no-comment": ("Opts", "component", "const", *(
