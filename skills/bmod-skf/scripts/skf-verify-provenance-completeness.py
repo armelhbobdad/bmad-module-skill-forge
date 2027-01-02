@@ -6710,7 +6710,9 @@ def _earlier_lines(doc: "_SkillFile", earlier: Path | None) -> dict[int, set[str
     that the same file of the `earlier` package holds letter for letter. Left
     out is a line merge may have written all the same: one that `doc` holds
     more often, or that differs from another line of the earlier file only in
-    the lines its citations name. A part of a path (`find.py`) is no name.
+    the lines its citations name. A part of a path (`find.py`) is no name:
+    a name counts only as a whole identifier that no dot follows, so the
+    `Box` of `Box.create()`, `Box::new` and `my-func` are not seen.
 
     Two things are still assumed of a line that names a moved export and no
     export the run put on its old line: that the earlier package cited the
