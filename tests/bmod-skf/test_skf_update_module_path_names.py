@@ -12,8 +12,10 @@ from __future__ import annotations
 import copy
 import importlib.util
 import json
+import random
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -56,12 +58,13 @@ def _param(name: str, kind: str | None = None) -> dict:
 
 def _update(entries: list, exports: list, tier: str = "Forge", *, moved: str | None = None) -> tuple[dict, dict, dict, dict]:
     """(rename-candidates' output, the manifest, the new map, apply's summary) of an update that read `exports` in
-    the files the map's entries and the exports name, or found `TEXT` gone and the file `moved` new."""
+    the files the map's entries and the exports name, or found the entries' files gone and `moved` new."""
     old = {"provenance_version": "2.0", "signature_format": 2, "skill_name": "lib", "skill_type": "single",
            "entries": entries}
     before, extraction = copy.deepcopy(old), {"exports": exports}
     files = sorted({record["source_file"] for record in (*entries, *exports)})
-    changed = {"category_a": {"deleted": [TEXT], "added": [moved]} if moved else {"modified": files}}
+    gone = sorted({entry["source_file"] for entry in entries})
+    changed = {"category_a": {"deleted": gone, "added": [moved]} if moved else {"modified": files}}
     diff = diffs.diff_inventories(entries, exports, files=[] if moved else files, signature_format=2)
     found = manifests.rename_candidates(changed, diff, old, extraction, None, tier)
     payload = {"category_c": found["category_c"]}
@@ -278,17 +281,65 @@ def test_an_export_that_became_async_has_changed() -> None:
     assert (new["entries"][0]["async"], new["entries"][0]["note"]) == (True, "mine")
 
 
-def test_the_tier_rules_see_neither_side_of_a_pair() -> None:
-    """`ops.text.detect` is `detect`, so its equal signature pairs it with no other name, and the twin it leaves is
-    free for the export that was renamed in the source."""
-    found, _manifest, new, _summary = _update(
-        [_entry("ops.text.detect", 30, params=["name: str"], return_type="str", note="mine"),
-         _entry("guess", 50, params=["name: str"], return_type="str", note="other")],
-        [_read("detect", 33, params=[_param("name", "str")], return_type="str"),
-         _read("sniff", 55, params=[_param("name", "str")], return_type="str")])
+LOAD = "pkg/a.py"
+TIES = {
+    # (the entry that went, the export that came, its file, the names of the entries that stay, their file)
+    "module-paths": ("ops.text.rollback", "vacuum", TEXT, ("ops.text.load", "ops.text.save"), TEXT),
+    "a-plain-name-went": ("rollback", "vacuum", TEXT, ("ops.text.load", "ops.text.save"), TEXT),
+    "in-another-file": ("ops.text.rollback", "vacuum", "pkg/ops/cut.py", ("ops.text.load", "ops.text.save"), TEXT),
+    # alike by name: `load_itemA` is nearer to `load_item` than to `load_itemB`, at the Quick tier too
+    "names-alike": ("load_itemA", "load_itemB", LOAD, ("a.load_item",), LOAD),
+}
+
+
+@pytest.mark.parametrize("tier", ["Quick", "Forge"])
+@pytest.mark.parametrize("case", sorted(TIES))
+def test_what_a_pair_leaves_over_is_no_rename(case: str, tier: str) -> None:
+    """The exports of one file often read alike. One that went and one that came are then no surer a rename because
+    the others beside them have found their own names: the one is deleted, the other new, and each is documented so."""
+    went, came, to, stay, path = TIES[case]
+    made = dict(params=["value: int"], return_type="str")
+    today = dict(params=[_param("value", "int")], return_type="str")
+    found, manifest, new, _summary = _update(
+        [*(_entry(name, 10 * at, path=path, note=name, **made) for at, name in enumerate(stay, 1)), _entry(went, 50, path=path, note="gone", **made)],
+        [*(_read(name.rsplit(".", 1)[-1], 10 * at + 1, path=path, **today) for at, name in enumerate(stay, 1)), _read(came, 60, path=to, **today)], tier)
     assert [(r["old_name"], r["new_name"]) for r in found["category_c"]["renamed_exports"]] == [
-        ("ops.text.detect", "detect"), ("guess", "sniff")]
-    assert [(e["export_name"], e["note"]) for e in new["entries"]] == [("detect", "mine"), ("sniff", "other")]
+        (name, name.rsplit(".", 1)[-1]) for name in stay]
+    assert found["unpaired"]["removed_exports"] == [{"name": went, "file": path}]
+    assert found["unpaired"]["added_exports"] == [{"name": came, "file": to}]
+    kinds = {c["name"]: c["change_type"] for item in manifest["per_file"] for c in item["exports_affected"]}
+    assert (kinds[went], kinds[came], manifest["counts"]["exports_renamed"]) == ("DELETED_EXPORT", "NEW_EXPORT", len(stay))
+    assert {e["export_name"]: e.get("note") for e in new["entries"]} == {
+        came: None, **{name.rsplit(".", 1)[-1]: name for name in stay}}
+
+
+def test_a_signature_or_a_likeness_pairs_only_what_it_pairs_without_the_rule(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Over random updates in place: the rule takes pairs from the tier's own ones, and never adds one."""
+    rng, seen = random.Random(1558), Counter()
+    names = ["load", "save", "load_item", "load_items", "load_itemA", "rollback", "vacuum"]
+    for _ in range(600):
+        entries, exports = [], []
+        for path, module in ((TEXT, "ops.text"), (LOAD, "a")):
+            kinds = [["int"], ["str"]][:rng.randint(1, 2)]
+            for line, name in enumerate(names, 1):
+                params = rng.choice(kinds)
+                if rng.random() < .5:
+                    entries.append(_entry(f"{module}.{name}" if rng.random() < .6 else name, line, path=path, params=[f"v: {params[0]}"]))
+                if rng.random() < .5:
+                    exports.append(_read(name, line, path=path, params=[_param("v", params[0])]))
+        if not entries or not exports:
+            continue
+        tier = rng.choice(["Quick", "Forge"])
+        diff = diffs.diff_inventories(entries, exports, files=[TEXT, LOAD], signature_format=2)
+        given = ({"category_a": {"modified": [TEXT, LOAD]}}, diff, {"signature_format": 2, "entries": entries}, {"exports": exports}, None, tier)
+        found = manifests.rename_candidates(*given)["evidence"]["exports"]
+        with monkeypatch.context() as patch:
+            patch.setattr(manifests, "_module_path_pairs", lambda *_args, **_kwargs: [])
+            alone = manifests.rename_candidates(*given)["evidence"]["exports"]
+        ours = [pair for pair in found if pair["rule"] != "module-path"]
+        assert all(pair in alone for pair in ours)
+        seen.update({"by the rule": len(found) - len(ours), tier: len(ours), "taken out": len(alone) - len(ours)})
+    assert min(seen[key] for key in ("by the rule", "Quick", "Forge", "taken out")) > 10, seen
 
 
 def test_the_next_update_and_an_audit_find_nothing_to_do() -> None:
@@ -387,45 +438,24 @@ def _numbered(count: int, dotted: int, at: str = TEXT, plus: int = 0) -> tuple[l
 
 
 @pytest.mark.parametrize("tier", ["Quick", "Forge"])
-@pytest.mark.parametrize(("count", "dotted", "to"), [
-    (9, 1, "pkg/ops/cut.py"), (9, 2, "pkg/ops/cut.py"), (9, 9, "pkg/ops/cut.py"), (5, 4, "pkg/ops/text/__init__.py")])
-def test_a_moved_file_with_one_line_more_is_the_same_file(count: int, dotted: int, to: str, tier: str) -> None:
-    """Through the whole chain: the two files pair as they do for a map of plain names, and every note stays."""
+@pytest.mark.parametrize(("count", "dotted", "to", "one_file"), [
+    (9, 0, "pkg/ops/cut.py", True), (9, 1, "pkg/ops/cut.py", True), (9, 2, "pkg/ops/cut.py", False),
+    (9, 9, "pkg/ops/cut.py", False), (5, 4, "pkg/ops/text/__init__.py", False)])
+def test_a_file_that_moved_and_was_edited_is_compared_by_the_names_the_map_has(
+        count: int, dotted: int, to: str, one_file: bool, tier: str) -> None:
+    """As before this rule: the citations of a file paired by its likeness stay at its old path (merge.md, Priority 2),
+    so no more files pair that way. Two files that stay two are deleted and added, and the deletion is asked about."""
     entries, today = _numbered(count, dotted, to, plus=1)
-    found, manifest, new, summary = _update(entries, today, tier, moved=to)
-    assert found["category_c"]["renamed_files"] == [{"old_path": TEXT, "new_path": to}]
-    assert (found["evidence"]["files"][0]["similarity"], found["unpaired"]["deleted_files"]) == (1.0, [])
-    counts = manifest["counts"]
-    assert (counts["files_moved"], counts["files_deleted"], counts["files_added"]) == (1, 0, 0)
+    found, manifest, new, _summary = _update(entries, today, tier, moved=to)
+    pairs = [{"old_path": TEXT, "new_path": to}] if one_file else []
+    assert (found["category_c"]["renamed_files"], found["category_c"]["renamed_exports"]) == (pairs, [])
+    assert [(item["file_path"], item["status"], item["exports_affected"]) for item in manifest["per_file"]] == (
+        [(to, "MOVED", [])] if one_file else [(to, "ADDED", []), (TEXT, "DELETED", [])])
+    asked = manifests.compute_deletion_ratio({"category_a": {"deleted": [] if one_file else [TEXT], "added": [to]},
+                                              "category_c": found["category_c"]}, {"entries": entries})
+    assert asked["should_trigger"] is not one_file
     assert {(e["export_name"], e["source_file"], e["source_line"], e.get("note")) for e in new["entries"]} == {
-        (f"f{n}", to, n + 1, f"n{n}") for n in range(1, count + 1)}
-    assert summary["warnings"] == []
-
-
-FOUR = _numbered(4, 0)[0]
-TWO_FILES = {  # the map's entries of the deleted file, and the names the added one holds
-    "a-larger-file-that-holds-them-all": (_numbered(4, 4)[0], [f"f{n}" for n in range(1, 10)]),
-    "two-names-in-common": (_numbered(6, 6)[0], ["f1", "f2", "other", "more", "again", "last"]),
-    "an-entry-that-has-the-plain-name": ([*FOUR, _entry("ops.text.f4", 9, params=["a4: int"])], ["f1", "f2", "f3", "f4"]),
-    "two-entries-that-reach-it": ([*FOUR[:3], _entry("ops.text.f4", 4, params=["a4: int"]),
-                                   _entry("text.f4", 9, params=["a4: int"])], ["f1", "f2", "f3", "f4"]),
-    "two-forms-held": ([*FOUR, _entry("ops.text.f5", 5, params=["a5: int"])],
-                       ["f1", "f2", "f3", "f4", "text.f5", "f5"]),
-    "a-path-of-another-file": (_numbered(3, 0)[0] + [_entry(f"ops.cut.f{n}", n, params=[f"a{n}: int"]) for n in (4, 5)],
-                               ["f1", "f2", "f3", "f4", "f5"]),
-}
-
-
-@pytest.mark.parametrize("tier", ["Quick", "Forge"])
-@pytest.mark.parametrize("case", sorted(TWO_FILES))
-def test_two_files_with_too_little_in_common_stay_apart(case: str, tier: str) -> None:
-    entries, names = TWO_FILES[case]
-    today = [_read(name, 7, path="pkg/ops/cut.py", params=[_param(f"a{name[-1]}", "int")]) for name in names]
-    if case != "two-names-in-common" and tier == "Quick":  # 4 of 5 names are enough there, so one more that is new
-        today.append(_read("one_more", 90, path="pkg/ops/cut.py"))
-    found, _manifest, new, _summary = _update(entries, today, tier, moved="pkg/ops/cut.py")
-    assert (found["category_c"]["renamed_files"], found["unpaired"]["deleted_files"]) == ([], [TEXT])
-    assert not any(e.get("note") for e in new["entries"])
+        (f"f{n}", to, n + 1, f"n{n}" if one_file else None) for n in range(1, count + 1)}
 
 
 @pytest.mark.parametrize(("source", "params", "after"), [
@@ -516,6 +546,33 @@ def test_a_name_the_file_declares_may_own_the_plain_one(tmp_path: Path, case: st
 # --------------------------------------------------------------------------
 # What a pair keeps of its entry
 # --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("same", [True, False], ids=["same-content", "changed-content"])
+@pytest.mark.parametrize(("source", "names", "kept"), [
+    ("def show(): ...\n", ["cli.show"], True), ("def cli(): ...\ndef show(): ...\n", ["cli.show"], True),
+    ("cli = typer.Typer()\ndef show(): ...\n", ["cli.show"], False),
+    ("def show(): ...\n", ["pkg.cli.show", "cli.show"], False)], ids=["path", "function", "object", "two-entries"])
+def test_an_export_off_the_public_surface_goes_on_by_the_rule_merge_states(
+        tmp_path: Path, source: str, names: list, kept: bool, same: bool) -> None:
+    """merge.md documents it when the map holds it `by module path, in one entry of its file`; apply lists any other, and
+    every one of a file the update takes for a new one."""
+    old, to = "pkg/cli.py", "pkg/commands/cli.py"
+    (tmp_path / to).parent.mkdir(parents=True)
+    (tmp_path / to).write_text(source, encoding="utf-8")
+    extraction = {"exports": [_read("show", 2, path=to)]}
+    records, _ = manifests.build_records(extraction, None, [to], [])
+    for block in records["files"]:
+        block["exports"] = [{**export, "public": False} for export in block["exports"]]
+    moved = {"file_path": to, "old_path": old, "status": "MOVED", "exports_affected": [], "same_content": same}
+    two = [{"file_path": old, "status": "DELETED", "exports_affected": []}, {"file_path": to, "status": "ADDED", "exports_affected": []}]
+    for per_file, held in (([moved], kept), (two, False)):
+        new, summary = manifests.apply_update(
+            update_type="incremental", provenance={"signature_format": 2, "entries": [_entry(name, 2, path=old) for name in names]},
+            skill_name="lib", manifest={"per_file": per_file}, source_root=tmp_path, extraction=extraction, records=records,
+            test_report_run_id=None, **BLOCK)
+        assert ([e["export_name"] for e in new["entries"]], [item["name"] for item in summary.get("not_public", [])]) == \
+            ((["show"], []) if held else ([], ["show"]))
 
 
 def test_an_export_whose_line_alone_changed_keeps_its_type_word() -> None:

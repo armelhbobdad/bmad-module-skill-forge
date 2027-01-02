@@ -262,9 +262,7 @@ Rename candidates (update-skill detect-changes Category C):
                         return_type, a parameter list or a return type
                         given) and the names differ
   A deleted file's exports come from the provenance map, an added file's
-  from --extraction and --export-details. Between two files, an entry the
-  map names with its module path counts under the plain name the added file
-  holds, when no other entry of the file has or reaches it. When the map has no
+  from --extraction and --export-details. When the map has no
   signature_format of 2 or more (one written before it), both sides'
   signatures compare in the older shape skf-structural-diff.py gives them
   (no bare `/` or `*` parameter, no one-line body in a return type), as
@@ -285,10 +283,13 @@ Rename candidates (update-skill detect-changes Category C):
   member of a class or object (`Foo.bar`), or when the word before the
   plain name is another export of the file, or a name that it declares
   itself (in Python, JavaScript or TypeScript, under --source-root) at its
-  top level, other than a Python function. A member is known by that word or by its
-  export_type alone: one typed `function` of an object no line names (an
-  `export default {`) pairs. The structural diff pairs first: a plain name
-  another file's entry had, gone from there, is a move of that export.
+  top level, other than a Python function. A member is known by that word
+  or by its export_type alone: one typed `function` of an object no line
+  names (an `export default {`) pairs. The structural diff pairs first: a
+  plain name another file's entry had, gone from there, is a move of that
+  export. The rules above still judge both sides of such a pair with all
+  other exports, so a tie stays a tie, and a pair they make with either
+  side is left out.
   The pair's renamed_exports item also holds old_line, new_line and
   modified: whether the export changed by Category B's rule (any field but
   the line), so merge renews its content as it does a MODIFIED_EXPORT's.
@@ -385,7 +386,7 @@ Apply (update-skill write.md §3):
 
   Public-api skills (incremental only): a NEW_EXPORT or MODIFIED_EXPORT
   the map does not hold, an ADDED file's record and a MOVED file's record
-  that no entry has at its old_path, by name or under its module path,
+  that no entry has at its old_path, by name or by the rule `module-path`,
   become entries only when on the public
   surface: the record's `public` mark (see "Records"), else, for a record
   --reextract-records does not mark, the same rule over --extraction (its
@@ -1136,7 +1137,6 @@ import shutil
 import subprocess
 import sys
 import time
-from collections import Counter
 from pathlib import Path
 
 # Shipped scripts are consumer files, not a place for interpreter caches.
@@ -1871,15 +1871,6 @@ def _module_path_pairs(removed: list[dict], added: list[dict], provenance: dict,
     return pairs
 
 
-def _under_plain_names(entries: dict[str, dict], forms: dict[str, list[str]], today: dict[str, dict]) -> dict[str, dict]:
-    """A deleted file's entries by name, each under the one of its names (`forms`, the verifier's `unprefixed`) that
-    an added file holds, when no other entry has or reaches that one; any other entry under its own."""
-    held = {name: [form for form in forms[name] if form in today] for name in entries}
-    reached = Counter(form for names in held.values() for form in names)
-    return {held[name][0] if len(held[name]) == 1 and reached[held[name][0]] == 1 else name: entry
-            for name, entry in entries.items()}
-
-
 def _module_path_renames(pairs: list[tuple[dict, dict]], provenance: dict) -> list[dict]:
     """The renamed_exports items of _module_path_pairs' pairs, each with its two lines and whether the export changed
     as well, by the rule Category B has for any other export: skf-structural-diff.py over the two under one name."""
@@ -1928,13 +1919,11 @@ def rename_candidates(category_a_doc: dict, diff: dict | None, provenance: dict,
 
     file_candidates = []
     for old in deleted:
-        entries = old_by_file.get(old, {})
-        forms = {name: _verifier().unprefixed(name, old) for name in entries} if any("." in n for n in entries) else None
+        old_exports = old_by_file.get(old, {})
         for new in added:
             new_exports = new_by_file.get(new, {})
-            if not entries or not new_exports:
+            if not old_exports or not new_exports:
                 continue
-            old_exports = _under_plain_names(entries, forms, new_exports) if forms else entries
             if forge:
                 matched = sum(1 for name, e in old_exports.items()
                               if name in new_exports
@@ -1987,11 +1976,9 @@ def rename_candidates(category_a_doc: dict, diff: dict | None, provenance: dict,
 
     export_candidates = []
     for old in removed:
-        if old["_key"] in taken_old:
-            continue
         old_sig = _signature(old, legacy)
         for new in candidates_new:
-            if old["_key"][0] == new["_key"][0] or new["_key"] in taken_new:
+            if old["_key"][0] == new["_key"][0]:
                 continue
             new_sig = _signature(new, legacy)
             if forge:
@@ -2005,7 +1992,8 @@ def rename_candidates(category_a_doc: dict, diff: dict | None, provenance: dict,
             ratio = difflib.SequenceMatcher(None, old["_key"][0], new["_key"][0]).ratio()
             if ratio > RENAME_SIMILARITY:
                 export_candidates.append((round(ratio, 4), old["_key"], new["_key"], "name-similarity"))
-    export_pairs = _best_pairs(export_candidates)
+    # taken out once the ties are judged: what stands beside a module path pair is no surer a rename for it
+    export_pairs = [p for p in _best_pairs(export_candidates) if p[1] not in taken_old and p[2] not in taken_new]
 
     renamed_exports = _module_path_renames(by_path, provenance)
     for _score, (old_name, old_file), (new_name, new_file), _rule in export_pairs:
