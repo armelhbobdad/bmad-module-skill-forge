@@ -9404,13 +9404,14 @@ class TestPackageNameWithABrief:
          CORE_S),
         ({**CORE, **TWO, "packages/two/package.json": '{"name": "@acme/two"}'}, ["packages/two/**", "packages/core/**"], (),
          CORE_S),
+        ({**CORE, "packages/a/package.json": "{}", "packages/a/a.ts": ""}, ["packages/a/**", "packages/core/**"], (), CORE_S),
         # two versions decide nothing, one of them being the version picked
         (CORE, ["**"], (), DEVTOOLS),
         # no JavaScript or TypeScript file in scope
         ({**CORE, "packages/core/README.md": "x"}, ["packages/core/README.md"], (), DEVTOOLS),
         (CORE, ["gone/**"], (), DEVTOOLS),
         (CORE, [], (), DEVTOOLS),
-    ], ids=["its-files", "one-file", "excluded", "other-files", "one-version", "one-states-none", "two-versions",
+    ], ids=["its-files", "one-file", "excluded", "other-files", "one-version", "one-states-none", "the-first-states-none", "two-versions",
             "no-source-file", "no-file", "no-glob"])
     def test_the_package_that_holds_the_files_gives_the_version(self, tmp_path, capsys, files, include, exclude, expected):
         assert self._pick(tmp_path, capsys, {**self.REPO, **files}, include, exclude) == (expected, [])
@@ -9475,8 +9476,9 @@ class TestPackageNameWithABrief:
         assert picked == self.DEVTOOLS
         assert "(packages/core/package.json: 19.0.0, packages/two/package.json: 3.0.0)" in warning
         files |= {**more, **{f"packages/{n}/{n}.ts": "" for n in "xyz"}}
-        _, [warning] = self._pick(tmp_path, capsys, files, [*include, "packages/[xyz]/**", "packages/x/**", "packages/y/**",
-                                                            "packages/z/**"])
+        _, [warning] = self._pick(tmp_path, capsys, files, [*include, "packages/x/**"])
+        assert "packages/two/package.json: 3.0.0, packages/x/package.json: 30.0.0). For" in warning
+        _, [warning] = self._pick(tmp_path, capsys, files, [*include, "packages/x/**", "packages/y/**", "packages/z/**"])
         assert ("(packages/core/package.json: 19.0.0, packages/two/package.json: 3.0.0, packages/x/package.json: 30.0.0 "
                 "and 2 more)") in warning
 
@@ -9484,6 +9486,12 @@ class TestPackageNameWithABrief:
         files = {**self.REPO, "packages/core/package.json": "{}", "packages/core/a.ts": ""}
         _, [warning] = self._pick(tmp_path, capsys, files, ["packages/core/**"], name="devtools")
         assert "(packages/core/package.json: no version)" in warning
+
+    def test_a_package_of_the_name_without_a_version_is_no_warning(self, tmp_path, capsys):
+        """No version is taken from it, so there is none to tell of."""
+        files = {**self.REPO, **self.CORE, "packages/guide/package.json": '{"name": "acme-guide"}'}
+        assert self._pick(tmp_path, capsys, files, ["packages/core/**"]) == (
+            (None, "packages/guide/package.json", "name"), [])
 
     def test_a_version_two_packages_share_is_no_warning(self, tmp_path, capsys):
         """The name fits an umbrella package released with the one the files are in."""
@@ -9514,6 +9522,10 @@ class TestPackageNameWithABrief:
             mod.main(["--mode", "quick", "--language", "ts", "--source-root", str(root), "--manifest-file",
                       "packages/core/package.json", "--resolve-version", "--brief", "brief.yaml"])
         assert exc.value.code == 2 and "--brief: full mode only" in capsys.readouterr().err
+        with pytest.raises(SystemExit) as exc:
+            mod.main(["--mode", "quick", "--language", "ts", "--source-root", str(root), "--package-name", "core",
+                      "--resolve-version", "--brief", "brief.yaml", "--include", "packages/core/**"])
+        assert exc.value.code == 2 and "--include: full mode only" in capsys.readouterr().err
 
 
 # --------------------------------------------------------------------------
