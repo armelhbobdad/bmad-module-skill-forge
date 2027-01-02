@@ -3690,7 +3690,8 @@ def test_a_moved_export_across_files_names_its_old_file():
     # the manifest's shape is the helper's docstring; detect-changes.md reprints no envelope (#1195)
     shape = _docstring(BUILD_MANIFEST, "Manifest (build's output):", "Gap records (update-skill")
     assert ("Each per_file item's exports_affected holds {name, change_type, old_line, new_line}, and old_file for an "
-            "export that moved across files (a MOVED_EXPORT, or a MODIFIED_EXPORT that also changed)") in shape
+            "export that moved across files (a MOVED_EXPORT, or a MODIFIED_EXPORT or RENAMED_EXPORT that also changed)"
+            ) in shape
     assert "The helper emits the unified manifest envelope" not in _read(DETECT)
     # merge's script moves a cross-file citation to the new file, never by hand (#1191 determinism-1)
     priority2 = _slice(_read(MERGE), "**Priority 2", "**Priority 3")
@@ -3918,10 +3919,6 @@ def test_an_export_the_source_renamed_is_written_anew_under_its_new_name():
     assert module_path.startswith("- **A `RENAMED_EXPORT` with no `rule`**")
     five = _slice(merge, "**Priority 5", "**Priority 6")
     assert "An export of an ADDED file that a `RENAMED_EXPORT` names is no new one: Priority 3 wrote it" in five
-    # the user guide promises the same: no stop for such a block, and a warning
-    gates = _slice(_read(REPO_ROOT / "docs" / "workflows.md"), "> **Note:** Some gates cannot be skipped", "\n")
-    assert "leaves a `[MANUAL]` block orphaned. A headless run keeps" in gates
-    assert "It also keeps a block that names a renamed export, and warns that the block holds the old name." in gates
 
 
 def test_an_export_named_with_its_module_path_is_renamed_not_deleted(tmp_path, capsys):
@@ -7876,8 +7873,9 @@ def test_a_headless_position_conflict_keeps_the_block(tmp_path):
     # the user docs and the [MANUAL] knowledge file say the same, not that every conflict needs a person
     docs = (REPO_ROOT / "docs" / "workflows.md").read_text(encoding="utf-8")
     assert "merge conflicts in Update Skill always need human judgment" not in docs
-    assert ("Update Skill stops for a person when its merge leaves a `[MANUAL]` block orphaned or naming a renamed "
-            "export. A headless run keeps a block that new content only moved, and records that decision.") in docs
+    assert ("Update Skill stops for a person when its merge leaves a `[MANUAL]` block orphaned. A headless "
+            "run keeps a block that new content only moved, and records that decision. It also keeps a block that names "
+            "a renamed export, and warns that the block holds the old name.") in docs
     knowledge = _read(SRC / "bmod-skf" / "scripts" / "knowledge" / "manual-section-integrity.md")
     assert "HIGH conflicts always require user input" not in knowledge
     assert ("| HIGH | Regenerated content overlaps \\[MANUAL\\] position | Present both versions, user chooses; a "
