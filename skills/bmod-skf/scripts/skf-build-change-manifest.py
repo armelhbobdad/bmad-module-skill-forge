@@ -317,8 +317,10 @@ Apply (update-skill write.md §3):
   such a key that is not empty, and that no rewrite carries on, is named
   in one warning with those keys (the first 10 entries, then "and N
   more") and with the earlier map, which still holds them, unless -o
-  writes over it. A new entry's source_library is the map's library when
-  its entries name one (--skill-name when they name none). When they name
+  writes over it; a docs-only run names none, and the quote or the
+  description of a documentation page's entry is no such key. A new
+  entry's source_library is the map's library when its entries name one
+  (--skill-name when they name none). When they name
   several, it is the library the entries of its file settle, else the one
   the entries under the nearest folder above the file that holds entries
   settle: the one library they name, or of several, the one that is a
@@ -1650,16 +1652,18 @@ def _params(value) -> tuple | None:
 
 
 # the key that marks an entry with a field SKF does not write while `apply` works: a rewrite keeps the mark, so an entry
-# without one at the end went. No map is written with it
-_OWN = "\0own"
+# without one at the end went. No map is written with it, and none can hold it, as it is no string
+_OWN = object()
 
 
 def _mark_own(entries: list[dict]) -> list[str]:
-    """Mark each entry that holds a field of someone's own (a note, `deprecated`; an empty one says nothing). Returns what
-    a warning says of each, in the order of the marks."""
+    """Mark each entry that holds a field of someone's own (a note, `deprecated`; an empty one says nothing, and a quote
+    or a description of a documentation page is SKF's). Returns what a warning says of each, in the order of the marks."""
     said = []
     for entry in entries:
-        own = [key for key, value in entry.items() if key not in (*_ENTRY_KEYS, "internal") and value not in (None, "", [], {})]
+        of_a_page = "://" in (_file_of(entry) or "") or _tier(entry.get("confidence")) == "T3"
+        written = (*_ENTRY_KEYS, "internal", *(("quote", "description") if of_a_page else ()))
+        own = [key for key, value in entry.items() if key not in written and value not in (None, "", [], {})]
         if own:
             entry[_OWN] = len(said)
             said.append(f"{_name_of(entry) or '(no name)'} "
@@ -3176,8 +3180,9 @@ def apply_update(*, update_type: str, provenance: dict | None, skill_name: str, 
                                 f"({fresh.surface_problem}): every new export was added")
     if lost := _own_lost(_entries_of(pmap.doc), own):
         where = f"; the earlier map still holds them: {earlier_map}" if earlier_map else ""
-        warnings.append(f"provenance: {len(lost)} dropped entr{'y' if len(lost) == 1 else 'ies'} held fields SKF does not "
-                        f"write: {_capped(lost)}{where}")
+        said = (f"provenance: {len(lost)} dropped entr{'y' if len(lost) == 1 else 'ies'} held fields SKF does not "
+                f"write: {_capped(lost)}{where}")
+        warnings.append(said.encode("utf-8", "replace").decode("utf-8"))  # a lone surrogate would stop the result line
     if not_public:
         warnings.append(_not_public_warning(not_public))
     if pmap.library_unresolved:

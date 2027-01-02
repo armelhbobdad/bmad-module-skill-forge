@@ -1784,11 +1784,42 @@ class TestApplyNamesTheNotesItDrops:
         ({}, None), ({"note": "", "notes": None, "exports": [], "extra": {}}, None), ({"internal": True}, None),
         ({"async": True, "reexported_as": "s", "extracted_signature": {"params": []}}, None),
         ({"note": "", "value": 0}, "value"), ({"deprecated": False}, "deprecated"),
-    ], ids=["none", "empty", "internal", "written-by-skf", "zero", "false"])
+        ({"quote": "q", "description": "d"}, "quote, description"),
+        ({"quote": "q", "description": "d", "note": "n", "confidence": "t3"}, "note"),
+    ], ids=["none", "empty", "internal", "written-by-skf", "zero", "false", "of-source", "of-a-page"])
     def test_an_empty_field_or_one_skf_writes_is_no_note(self, fields: dict, named: str | None) -> None:
         _doc, summary = self._run([_entry("search", "pkg/a.py", 1, **fields)], [self.GONE])
         assert self._said(summary) == ([] if named is None else [
             f"provenance: 1 dropped entry held fields SKF does not write: search in pkg/a.py ({named})"])
+
+    def test_a_repair_of_a_docs_only_skill_names_no_quote_and_no_description(self) -> None:
+        """Update Skill wrote them from the page, whatever confidence the entry has."""
+        url = "https://docs.acme.io/a"
+        provenance = {**_old_map(), "entries": [_entry("kept", url, 1), _entry("gone", url, 2)]}
+        doc, summary = mod.apply_update(
+            update_type="incremental", provenance=provenance, skill_name="lib", test_report_run_id=None,
+            records={"mode": "docs-only", "changed_urls": [url], "exports": [
+                {"name": name, "type": "function", "url": url, "quote": "q", "description": "d"} for name in ("kept", "gone")]},
+            **BLOCK)
+        assert [(e["quote"], e["description"]) for e in doc["entries"]] == [("q", "d")] * 2
+        for confidence, note, said in (("T3", {}, []), ("T1", {}, []), ("T3", {"note": "n"}, [
+                f"provenance: 1 dropped entry held fields SKF does not write: gone in {url} (note)"])):
+            entries = [{**e, "confidence": confidence, **note} for e in doc["entries"]]
+            left, summary = mod.apply_update(
+                update_type="gap-driven", provenance={**doc, "entries": entries}, skill_name="lib", test_report_run_id="r",
+                records={"mode": "gap-driven", "files": [], "verification": [_verification(
+                    "gone", "rescoped", "DELETED_EXPORT", in_map=True, map_entry={"source_file": url, "source_line": 2})]},
+                **BLOCK)
+            assert [e["export_name"] for e in left["entries"]] == ["kept"] and self._said(summary) == said
+
+    @pytest.mark.parametrize("value", ["v", [1], {"a": 1}, 0], ids=["text", "list", "object", "number"])
+    def test_no_key_of_a_map_is_taken_for_the_mark(self, value) -> None:
+        """Whatever keys a map has, an entry that stays keeps them, and one that goes is named."""
+        odd = {"\0own": value, "_own": value}
+        doc, summary = self._run([_entry("search", "pkg/a.py", 1, **odd), _entry("stays", "pkg/c.py", 1, **odd)], [self.GONE])
+        assert [{k: e[k] for k in odd} for e in doc["entries"]] == [odd]
+        assert self._said(summary) == ["provenance: 1 dropped entry held fields SKF does not write: search in pkg/a.py "
+                                       "(\0own, _own)"]
 
     def test_a_docs_only_run_names_none(self) -> None:
         """It replaces the quotes and notes of each page it read again, as its description says."""
@@ -1818,7 +1849,7 @@ class TestApplyNamesTheNotesItDrops:
         ("forge/2/map.json", "; the earlier map still holds them: forge/1/map.json"), ("forge/1/map.json", ""),
         ("forge/2/../1/map.json", "")], ids=["new-version", "in-place", "in-place-another-way"])
     def test_the_earlier_map_is_named_as_the_project_sees_it_when_it_stays(self, tmp_path: Path, out: str, said: str) -> None:
-        """And a name, a path or a field with odd characters in it stays one warning, on one line."""
+        """And a name, a path or a field with odd characters in it stays one warning, on one line that UTF-8 can hold."""
         odd = "a\n\"b\" \ud800"
         for folder in ("forge/1", "forge/2"):
             (tmp_path / folder).mkdir(parents=True)
@@ -1831,8 +1862,9 @@ class TestApplyNamesTheNotesItDrops:
                           "--generation-date", "2026-10-01T10:00:00Z", "--confidence-tier", "Forge",
                           "--manual-sections-preserved", "0", "-o", str(tmp_path / out))
         assert result.returncode == 0 and len(result.stdout.splitlines()) == 1, result.stderr
+        told = odd.replace("\ud800", "?")
         assert self._said(json.loads(result.stdout)) == [
-            f"provenance: 1 dropped entry held fields SKF does not write: {odd} in pkg/{odd}.py ({odd}){said}"]
+            f"provenance: 1 dropped entry held fields SKF does not write: {told} in pkg/{told}.py ({told}){said}"]
         assert json.loads((tmp_path / out).read_bytes())["entries"] == []
 
     def test_a_full_rebuild_with_no_earlier_map_names_none(self, tmp_path: Path) -> None:

@@ -1,6 +1,6 @@
 type: fixed
 scope: skf-update-skill
 summary: |
-  Update Skill now says when it drops something you wrote on the provenance map. When the file or the export of an entry is gone, its entry goes too, and a field SKF does not write itself, such as a `note` or a `deprecated` mark, went with it without a word. One warning now names each such entry, its file and those fields, and the earlier map that still holds them; a repair of the same version names no earlier map, as it writes over it. Only the warning is new: the map, the status and every score stay as they were.
+  Update Skill now says when it drops something you wrote on the provenance map. When the file or the export of an entry is gone, its entry goes too, and a field SKF does not write itself, such as a `note` or a `deprecated` mark, went with it without a word. One warning now names the first ten such entries, each with its file and those fields, counts the rest, and names the earlier map that still holds them; a repair that writes over the map names no earlier one. An update of a docs-only skill gives no such warning, as it replaces the notes of each page it reads again. Only the warning is new: the map, the status and every score stay as they were.
 
 # prs: [<pull request number>]
