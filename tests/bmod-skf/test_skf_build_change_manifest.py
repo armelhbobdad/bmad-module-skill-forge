@@ -5645,8 +5645,11 @@ class TestBaselineGaps:
 
     @pytest.mark.parametrize("verifier", [None, "raise RuntimeError('broken install')\n", "def other():\n    pass\n",
                                           "def baseline_gaps():\n    pass\n",
-                                          "def baseline_gaps():\n    pass\n\n\ndef star_lines():\n    pass\n"],
-                             ids=["missing", "raises", "no-baseline-gaps", "no-star-lines", "no-module-bindings"])
+                                          "def baseline_gaps():\n    pass\n\n\ndef star_lines():\n    pass\n",
+                                          "baseline_gaps = star_lines = module_bindings = listed_names = print\n",
+                                          "baseline_gaps = star_lines = module_bindings = same_bindings = print\n"],
+                             ids=["missing", "raises", "no-baseline-gaps", "no-star-lines", "no-module-bindings",
+                                  "no-same-bindings", "no-listed-names"])
     def test_a_verifier_that_cannot_load_is_an_error(self, tmp_path: Path, verifier: str | None) -> None:
         """Unlike gap-records' spot-checks, baseline-gaps never goes on without the verifier: an empty list would
         read every runner-skipped name as deleted. The step HALTs on its exit 1 (detect-changes:category-b)."""
@@ -6015,12 +6018,10 @@ class TestANameAPythonFileHasAsBefore:
     AT_TWO = {"line": 2, "module": ".core"}
 
     def _run(self, tmp_path: Path, before: dict, now: dict, *, cited: tuple = ("src/api.py",), found: tuple = (),
-             public: tuple | None = None, key: str = "public", moved: dict | None = None, known: bool = True,
-             quick: bool = False) -> dict:
+             moved: dict | None = None, known: bool = True, quick: bool = False) -> dict:
         """{file: its item's `passed_on`} for a map that cites `Name` at each file of `cited`. `before` and `now` are
         the files that differ, None for one that is not there; `src/core.py` declares `Name` in both unless said
-        otherwise. `public` holds the run's public names (None: it does not know them), whose entry point is
-        `src/__init__.py`."""
+        otherwise."""
         root, git = tmp_path / "repo" / "lib", TestANameAPackageStarPassesOn._git
         before, now = ({"src/core.py": self.DECLARED, "src/__init__.py": "", **files} for files in (before, now))
         for files in (before, now):
@@ -6043,9 +6044,7 @@ class TestANameAPythonFileHasAsBefore:
                  "extraction_method": "source-read"} for file in cited]},
             "extraction": {
                 "exports": [] if quick else [{"export_name": name, "source_file": file, "source_line": 1}
-                                             for name, file in (("fn", "src/fn.py"), *(("Name", f) for f in found))],
-                "entry_points": {"files": [{"language": "python", "file": "src/__init__.py"}]},
-                "entry_point_diff": None if public is None else {key: [{"name": name} for name in public]}},
+                                             for name, file in (("fn", "src/fn.py"), *(("Name", f) for f in found))]},
             "files": {"category_a": {"modified": [f for f in sorted(was & there) if before[f] != now[f]],
                                      "added": sorted(there - was - new_paths), "deleted": []},
                       "moved_files": [{"old_path": old, "new_path": new} for old, new in (moved or {}).items()]},
@@ -6056,13 +6055,6 @@ class TestANameAPythonFileHasAsBefore:
         out = json.loads(paths["out"].read_bytes())
         assert all(item["name"] == "Name" and item["export_type"] == "class" for item in out["unchecked"])
         return {item["file"]: item["passed_on"] for item in out["unchecked"]}
-
-    @pytest.mark.parametrize("key", ["extraction_gaps", "outside_scope"])
-    def test_a_public_name_the_run_did_not_find_or_the_brief_leaves_out_is_public(self, tmp_path: Path, key: str) -> None:
-        out = self._run(tmp_path, {"src/api.py": self.IMPORTED, "src/__init__.py": "from .api import Name\n"},
-                        {"src/api.py": "# new\n" + self.IMPORTED, "src/__init__.py": "from .api import *\n"},
-                        public=("Name",), key=key)
-        assert out == {"src/api.py": self.AT_TWO}
 
     def _api(self, tmp_path: Path, before: str, now: str, **more: object) -> dict | None:
         return self._run(tmp_path, {"src/api.py": before}, {"src/api.py": now}, **more).get("src/api.py")
@@ -6201,24 +6193,14 @@ class TestANameAPythonFileHasAsBefore:
                             {"api.py": "# new\nimport Name\n", "Name.py": now}, cited=("api.py",))
             assert ("api.py" in out) == kept
 
-    @pytest.mark.parametrize("before, now, public, kept", [
-        ("from .api import Name\n", "", (), False),
-        ("from .api import *\n", "", (), False),
-        ("from .api import *\n__all__ = ['Name']\n", "from .api import *\n__all__ = []\n", (), False),
-        ("from .api import *\n__all__ = names()\n", "from .api import *\n__all__ = []\n", (), False),
-        ("from .api import Name\n", "from .api import *\n", ("Name",), True),
-        ("from .api import Name\n", "# new\nfrom .api import Name\n", (), True),
-        ("from .api import *\n__all__ = ['Other']\n", "", (), True),
-        ("x = 1\n", "", (), True),
-        ("from .api import Name\n", "", None, True),
-    ], ids=["import-gone", "star-gone", "out-of-its-all", "out-of-an-all-nobody-can-read", "public-still",
-            "said-as-before", "never-in-its-all", "never-public", "a-run-without-public-names"])
-    def test_a_name_the_package_no_longer_gives_went(self, tmp_path: Path, before: str, now: str,
-                                                     public: tuple | None, kept: bool) -> None:
-        """`src/api.py` still imports the name, now for its own use alone."""
+    @pytest.mark.parametrize("before, now", [("from .api import Name\n", ""), ("from .api import *\n__all__ = ['Name']\n",
+                                                                             "from .api import *\n__all__ = []\n")],
+                             ids=["import-gone", "out-of-its-all"])
+    def test_a_name_the_package_no_longer_passes_on_stays_as_a_declared_one_does(self, tmp_path: Path, before: str,
+                                                                                 now: str) -> None:
         out = self._run(tmp_path, {"src/api.py": self.IMPORTED, "src/__init__.py": before},
-                        {"src/api.py": "# new\n" + self.IMPORTED, "src/__init__.py": now}, public=public)
-        assert ("src/api.py" in out) == kept
+                        {"src/api.py": "# new\n" + self.IMPORTED, "src/__init__.py": now})
+        assert out == {"src/api.py": self.AT_TWO}
 
     @pytest.mark.parametrize("quick", [False, True], ids=["forge", "quick"])
     @pytest.mark.parametrize("before, core, cited, kept", [

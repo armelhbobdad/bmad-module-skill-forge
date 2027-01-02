@@ -3461,21 +3461,21 @@ def same_bindings(one: list[tuple], other: list[tuple]) -> bool:
         return False
 
 
-def listed_names(bound: dict[str, list[tuple]]) -> tuple[set[str], bool]:
-    """(names, whole): the names the `__all__` of a file's `module_bindings`
-    holds, and whether it is known to hold no other."""
-    names, whole = set(), True
+def listed_names(bound: dict[str, list[tuple]]) -> set[str]:
+    """The names that the `__all__` of a file's `module_bindings` is known to
+    hold: none when a statement says of it what is not read here."""
+    names: set[str] = set()
     for _line, _module, (where, node) in bound.get("__all__", []):
         call = getattr(node, "value", None)
         if isinstance(node, (ast.Assign, ast.AnnAssign)) and not where:
-            names, whole, waiting = set(), True, [node.value]
+            names, waiting = set(), [node.value]
         elif isinstance(node, ast.AugAssign) and isinstance(node.op, ast.Add):
             waiting = [node.value]
         elif isinstance(node, ast.Expr) and isinstance(call, ast.Call) \
                 and getattr(call.func, "attr", None) in ("append", "extend"):
             waiting = list(call.args)
         else:
-            return set(), False
+            return set()
         while waiting:
             part = waiting.pop()
             if isinstance(part, (ast.List, ast.Tuple)):
@@ -3484,9 +3484,7 @@ def listed_names(bound: dict[str, list[tuple]]) -> tuple[set[str], bool]:
                 waiting += [part.left, part.right]
             elif isinstance(part, ast.Constant) and isinstance(part.value, str):
                 names.add(part.value)
-            else:
-                whole = False
-    return names, whole
+    return names
 
 
 def _py_module(lines: list[str]) -> _PyModule | None:

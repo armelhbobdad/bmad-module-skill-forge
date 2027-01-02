@@ -1105,9 +1105,9 @@ Baseline gaps (update-skill detect-changes Category B, step 1):
   `if`, a `try` or a `with`, when it is proven to have it as it had it at
   the map's source_commit: the same statements in the same blocks bind
   it; `__all__` is the same too, or a list that can be read and holds
-  it; a module of the library it is imported from still binds it, if it
-  did; and no entry point that gave it says anything else of it now,
-  unless the name is public still. Its `passed_on` is the line of the
+  it; and a module of the library it is imported from still binds it, if
+  it did. Whether the package still passes it on is not asked, as it is
+  not of a declared name. Its `passed_on` is the line of the
   first import of it and that import's module, or the line of the first
   statement and null. Without that proof, or without git's text at that
   commit, it is not listed, and neither is a name this run found in
@@ -5026,7 +5026,7 @@ def _baseline_verifier():
         spec.loader.exec_module(module)
     except Exception as exc:  # whatever the script raises, the call reports it
         raise ValueError(f"{where}: {exc}; {SETUP_REMEDY}") from exc
-    for name in ("baseline_gaps", "star_lines", "module_bindings"):
+    for name in ("baseline_gaps", "star_lines", "module_bindings", "same_bindings", "listed_names"):
         if not callable(getattr(module, name, None)):
             raise ValueError(f"{where}: it has no {name}; {SETUP_REMEDY}")
     return module
@@ -5086,24 +5086,16 @@ class _PythonTexts:
         return any({name, "*", "__getattr__"} & self.bound(f"{module}{end}", before).keys()
                    or self.bound(f"{module / name}{end}", before) for end in self.ENDS)
 
-    def same(self, file: str, *names: str) -> bool:
-        old, new = self.bound(file, True), self.bound(file)
-        return all(self.verifier.same_bindings(old.get(name, []), new.get(name, [])) for name in names)
+    def same(self, file: str, name: str) -> bool:
+        return self.verifier.same_bindings(*(self.bound(file, before).get(name, []) for before in (True, False)))
 
     def unchanged(self, file: str, name: str) -> bool:
         """Whether `file` is proven to have `name` as it had it at the commit: the same statements in the same blocks
         bind it, its `__all__` has not dropped it, and a module of the library it is imported from still gives it."""
         return name in self.bound(file, True) and self.same(file, name) and (
-            self.same(file, "__all__") or name in self.verifier.listed_names(self.bound(file))[0]) and all(
+            self.same(file, "__all__") or name in self.verifier.listed_names(self.bound(file))) and all(
             self.gives(*what, False) or not self.gives(*what, True)
             for _line, source, (_where, what) in self.bound(file)[name] if source and not isinstance(what[0], str))
-
-    def withdrawn(self, door: str, name: str) -> bool:
-        """Whether `door`, an entry point, gave `name` at the commit and has changed what it says of it."""
-        old = self.bound(door, True)
-        names, whole = self.verifier.listed_names(old)
-        gave = name in names or not ("__all__" in old and whole) and bool({name, "*"} & old.keys())
-        return gave and not self.same(door, name, "*", "__all__")
 
 
 def _passed_on(provenance: dict, files: set[str], known: set[tuple], source_root: Path, verifier,
@@ -5122,11 +5114,6 @@ def _passed_on(provenance: dict, files: set[str], known: set[tuple], source_root
                       for name, how in texts.bound(file).items() if any(module is None for _, module, _ in how)}
     found = {name for name, file in elsewhere  # read elsewhere, where the map has it not
              if (name, file) not in entries and file not in moved.values()}
-    diff = extraction.get("entry_point_diff")
-    public_now = {item.get("name") for key in ("public", "extraction_gaps", "outside_scope")
-                  for item in _get_list(extraction, "entry_point_diff", key) if isinstance(item, dict)}
-    doors = [file for item in _get_list(extraction, "entry_points", "files") if diff and isinstance(item, dict)
-             and (file := _norm_path(item.get("file")))]
     stars: dict[str, list[tuple]] = {}
     before: dict[str, tuple] = {}
     items = []
@@ -5138,8 +5125,7 @@ def _passed_on(provenance: dict, files: set[str], known: set[tuple], source_root
             continue
         item = {"name": name, "file": file, "export_type": held[0].get("export_type")}
         if Path(file).suffix.lower() in verifier.PYTHON_EXTENSIONS:
-            if name not in found and texts.unchanged(file, name) and (
-                    name in public_now or not any(texts.withdrawn(door, name) for door in doors)):
+            if name not in found and texts.unchanged(file, name):
                 line, module, _ = min(texts.bound(file)[name], key=lambda how: not how[1])
                 items.append({**item, "passed_on": {"line": line, "module": module}})
             continue
