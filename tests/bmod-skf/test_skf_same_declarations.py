@@ -357,7 +357,7 @@ OTHER_KIND = {
        for label, code in {
            "a-comma": "f(1, RE, MADE)", "an-equals-sign": "RE.test(MADE)", "a-colon": "f({ a: RE, b: MADE })", "a-bracket": "[RE, MADE]",
            "a-not": "!RE.test(MADE)", "an-and": "a && RE.test(MADE)", "an-or": "a || RE.test(MADE)", "a-question-mark": "a ? RE : MADE",
-           "a-brace": "() => { RE.test(MADE); }", "a-closing-brace": "() => { if (a) {} RE.test(MADE); }",
+           "a-brace": "() => { RE.test(MADE); }", "a-closing-brace": "() => {\n  if (a) {} RE.test(MADE);\n  if (b) {} /]/.test(b);\n}",
            "a-semicolon": "() => { a(); RE.test(MADE); }", "an-arrow": "() => RE.test(MADE)", "a-return": "() => { return RE.test(MADE); }",
            "the-start-of-a-row": "f(\n    RE, MADE)"}.items()},
     "a-regular-expression-with-two-slashes": ("Opts", "component", "const", *(
