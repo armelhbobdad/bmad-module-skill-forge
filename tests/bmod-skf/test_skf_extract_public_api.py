@@ -9400,55 +9400,85 @@ class TestPackageNameWithABrief:
         (CORE, ["**"], ("packages/devtools/**",), CORE_S),
         (CORE, ["packages/core/**", "packages/devtools/package.json", "**/*.md"], (), CORE_S),
         # two packages of one version are one, the first by path
-        ({**CORE, **TWO, "packages/two/package.json": '{"version": "19.0.0"}'}, ["packages/core/**", "packages/two/**"], (),
-         CORE_S),
-        ({**CORE, **TWO, "packages/two/package.json": '{"name": "@acme/two"}'}, ["packages/two/**", "packages/core/**"], (),
-         CORE_S),
-        ({**CORE, "packages/a/package.json": "{}", "packages/a/a.ts": ""}, ["packages/a/**", "packages/core/**"], (), CORE_S),
+        ({**CORE, **TWO, "packages/two/package.json": '{"name": "@acme/two", "version": "19.0.0"}'},
+         ["packages/two/**", "packages/core/**"], (), CORE_S),
         # two versions decide nothing, one of them being the version picked
         (CORE, ["**"], (), DEVTOOLS),
         # no JavaScript or TypeScript file in scope
         ({**CORE, "packages/core/README.md": "x"}, ["packages/core/README.md"], (), DEVTOOLS),
         (CORE, ["gone/**"], (), DEVTOOLS),
         (CORE, [], (), DEVTOOLS),
-    ], ids=["its-files", "one-file", "excluded", "other-files", "one-version", "one-states-none", "the-first-states-none", "two-versions",
-            "no-source-file", "no-file", "no-glob"])
+    ], ids=["its-files", "one-file", "excluded", "other-files", "one-version", "two-versions", "no-source-file",
+            "no-file", "no-glob"])
     def test_the_package_that_holds_the_files_gives_the_version(self, tmp_path, capsys, files, include, exclude, expected):
         assert self._pick(tmp_path, capsys, {**self.REPO, **files}, include, exclude) == (expected, [])
 
     @pytest.mark.parametrize("name", ["a.tsx", "a.vue", "a.mjs", "a.cts", "a.jsx", "a.d.ts"])
     def test_each_kind_of_source_file_counts(self, tmp_path, capsys, name):
-        files = {**self.REPO, "packages/core/package.json": '{"version": "19.0.0"}', f"packages/core/{name}": ""}
+        files = {**self.REPO, "packages/core/package.json": self.CORE["packages/core/package.json"], f"packages/core/{name}": ""}
         assert self._pick(tmp_path, capsys, files, ["packages/core/**"]) == (self.CORE_S, [])
 
+    PRIVATE = {"packages/in/package.json": '{"name": "in", "private": true, "version": "0.1.0"}'}
+    BARE = {"packages/in/package.json": '{"name": "in", "version": "0.0.0-PLACEHOLDER"}'}
+
     @pytest.mark.parametrize(("files", "expected"), [
-        # a private package's own version, unless a public one is above it
-        ({"packages/in/package.json": '{"private": true, "version": "2.0.0"}'}, ("2.0.0", "packages/in/package.json")),
-        ({"packages/in/package.json": '{"private": true, "version": "0.1.0"}', "package.json": '{"version": "11.0.0"}'},
-         ("11.0.0", "package.json")),
-        ({"packages/in/package.json": '{"version": "2.0.0"}', "package.json": '{"version": "11.0.0"}'},
+        ({"packages/in/package.json": '{"name": "in", "version": "2.0.0"}',
+          "package.json": '{"name": "all", "version": "11.0.0"}'}, ("2.0.0", "packages/in/package.json")),
+        ({**PRIVATE, "package.json": '{"name": "all", "version": "11.0.0"}'}, ("11.0.0", "package.json")),
+        ({"packages/in/src/package.json": '{"type": "module"}', "packages/in/package.json": '{"name": "in", "version": "2.0.0"}'},
          ("2.0.0", "packages/in/package.json")),
-        ({"packages/in/package.json": '{"private": true, "version": "0.1.0"}',
-          "packages/package.json": '{"private": true, "version": "0.2.0"}'}, ("0.1.0", "packages/in/package.json")),
-        # one that states no version SKF can use gives way to the nearest one above it that does
-        ({"packages/in/package.json": '{"version": "0.0.0-PLACEHOLDER"}',
-          "package.json": '{"private": true, "version": "22.4.0"}'}, ("22.4.0", "package.json")),
-        ({"packages/in/src/package.json": '{"type": "module"}', "packages/in/package.json": '{"version": "2.0.0"}'},
-         ("2.0.0", "packages/in/package.json")),
+        # a public one that states no version SKF can use: the public one above it that does, else any that does
+        ({**BARE, "package.json": '{"name": "all", "version": "22.4.0"}',
+          "packages/package.json": '{"name": "p", "private": true, "version": "1.0.0"}'}, ("22.4.0", "package.json")),
+        ({**BARE, "package.json": '{"name": "all", "private": true, "version": "22.4.0"}'}, ("22.4.0", "package.json")),
+        # never a private one below it: an example app inside the library
+        ({**PRIVATE, "package.json": '{"name": "lib", "version": "0.0.0-development"}'}, (None, "package.json")),
         # none above the files states one: no version, never that of a package they are not in
-        ({"packages/in/package.json": '{"version": "0.0.0"}'}, (None, "packages/in/package.json")),
-        ({"packages/in/package.json": '{"version": "workspace:*"}'}, (None, "packages/in/package.json")),
-        ({}, (None, "package.json")),
+        (BARE, (None, "packages/in/package.json")),
+        ({"packages/in/package.json": '{"name": "in", "version": "workspace:*"}'}, (None, "packages/in/package.json")),
         # a folder whose name only starts the same is another package
-        ({"packages/i/package.json": '{"version": "5.0.0"}'}, (None, "package.json")),
+        ({**BARE, "packages/i/package.json": '{"name": "i", "version": "5.0.0"}'}, (None, "packages/in/package.json")),
         # package.json files of an excluded folder are not read
-        ({"packages/in/package.json": '{"version": "2.0.0"}', "packages/in/src/dist/package.json": '{"version": "1.1.1"}',
-          "packages/in/src/dist/b.js": ""}, ("2.0.0", "packages/in/package.json")),
-    ], ids=["private", "private-in-public", "public-in-public", "private-in-private", "placeholder", "no-version-inside",
-            "all-zero", "workspace", "root-only", "same-start", "dist"])
-    def test_the_nearest_package_that_states_a_version(self, tmp_path, capsys, files, expected):
+        ({"packages/in/package.json": '{"name": "in", "version": "2.0.0"}', "packages/in/src/dist/b.js": "",
+          "packages/in/src/dist/package.json": '{"name": "d", "version": "1.1.1"}'}, ("2.0.0", "packages/in/package.json")),
+    ], ids=["public-in-public", "private-in-public", "no-version-inside", "placeholder-in-public", "placeholder-in-private",
+            "private-in-placeholder", "placeholder", "workspace", "same-start", "dist"])
+    def test_the_nearest_public_package_that_states_a_version(self, tmp_path, capsys, files, expected):
         repo = {**self.REPO, **files, "packages/in/src/b.ts": ""}
         assert self._pick(tmp_path, capsys, repo, ["packages/in/**"]) == ((*expected, "scope"), [])
+
+    @pytest.mark.parametrize("files", [
+        PRIVATE, {}, {"packages/in/package.json": '{"version": "0.1.0"}'},
+        {**PRIVATE, "packages/in/src/package.json": '{"type": "module"}'},
+    ], ids=["private", "a-private-root-alone", "no-name", "no-name-in-private"])
+    def test_files_in_no_public_package_decide_nothing(self, tmp_path, capsys, files):
+        """A docs site or an example app: its version is a starter's, not the library's."""
+        files = {**self.REPO, **files, "packages/in/src/b.ts": ""}
+        assert self._pick(tmp_path, capsys, files, ["packages/in/**"]) == (self.DEVTOOLS, [])
+        files |= self.CORE
+        assert self._pick(tmp_path, capsys, files, ["packages/in/**", "packages/core/**"]) == (self.CORE_S, [])
+
+    def test_a_package_with_a_version_does_not_stand_in_for_one_without(self, tmp_path, capsys):
+        """An example that is not marked private, in a library released by tag: the version is picked as before."""
+        files = {"package.json": '{"name": "acme-lib", "version": "0.0.0-development"}', "src/a.ts": "",
+                 "example/package.json": '{"name": "example", "version": "1.0.0"}', "example/b.ts": ""}
+        assert self._pick(tmp_path, capsys, files, ["**"]) == ((None, "package.json", "root"), [])
+        files |= {k: v for k, v in self.REPO.items() if k != "package.json"}
+        picked, [warning] = self._pick(tmp_path, capsys, files, ["src/**", "example/**"])
+        assert picked == self.DEVTOOLS
+        assert "nearest the brief's files (package.json: no version, example/package.json: 1.0.0)." in warning
+
+    def test_the_time_grows_with_the_files_not_with_the_packages_for_each(self, tmp_path, monkeypatch, cpu_growth):
+        (tmp_path / "brief.yaml").write_text("scope:\n  include: ['**']\n", encoding="utf-8")
+        facts = {n: {f"p{i}/package.json": {"name": f"p{i}", "version": f"1.0.{i}"} for i in range(n)} for n in (200, 1600)}
+        trees = {n: [f"p{i}/{name}.ts" for i in range(n) for name in "abcd"] for n in facts}
+        monkeypatch.setattr(mod, "list_tree", lambda root: trees[root])
+
+        def call(n):
+            held, _ = mod._brief_packages(n, str(tmp_path / "brief.yaml"), facts[n])
+            assert len(held) == n
+
+        assert cpu_growth(call, 200, 1600) < 24
 
     SOLID = {"package.json": '{"name": "solid-js", "private": true, "version": "1.0.0"}',
              "packages/solid/package.json": '{"name": "solid-js", "version": "2.0.6"}', "packages/solid/src/s.ts": ""}
@@ -9464,12 +9494,18 @@ class TestPackageNameWithABrief:
         picked, warnings = self._pick(tmp_path, capsys, {**self.REPO, **self.CORE}, ["packages/core/**"], name="devtools")
         assert picked == ("7.0.0", "packages/devtools/package.json", "name")
         assert warnings == [
-            "version 7.0.0 is that of packages/devtools/package.json, and no package that holds the brief's files states "
-            "it (packages/core/package.json: 19.0.0). For another version, set `version` and `target_version` to it in "
-            "the brief and run Create Skill"]
+            "version 7.0.0 is that of packages/devtools/package.json, not of a public package nearest the brief's files "
+            "(packages/core/package.json: 19.0.0). For another version, set `version` and `target_version` to it in the "
+            "brief, run Create Skill, and copy any [MANUAL] sections over from the older version's folder"]
+
+    def test_a_private_package_of_the_name_that_holds_the_files_is_no_warning(self, tmp_path, capsys):
+        files = {"package.json": '{"name": "preact", "version": "11.3.0"}', "hooks/src/h.ts": "",
+                 "hooks/package.json": '{"name": "preact-hooks", "private": true, "version": "0.1.0"}'}
+        assert self._pick(tmp_path, capsys, files, ["hooks/**"], name="preact-hooks") == (
+            ("0.1.0", "hooks/package.json", "name"), [])
 
     def test_a_version_no_package_of_the_files_states_is_a_warning(self, tmp_path, capsys):
-        more = {f"packages/{n}/package.json": json.dumps({"version": f"{i}.0.0"}) for i, n in enumerate("xyz", 30)}
+        more = {f"packages/{n}/package.json": json.dumps({"name": n, "version": f"{i}.0.0"}) for i, n in enumerate("xyz", 30)}
         files = {**self.REPO, **self.CORE, **self.TWO}
         include = ["packages/core/**", "packages/two/**"]
         picked, [warning] = self._pick(tmp_path, capsys, files, include)
@@ -9483,7 +9519,7 @@ class TestPackageNameWithABrief:
                 "and 2 more)") in warning
 
     def test_a_package_of_the_files_without_a_version_is_named_too(self, tmp_path, capsys):
-        files = {**self.REPO, "packages/core/package.json": "{}", "packages/core/a.ts": ""}
+        files = {**self.REPO, "packages/core/package.json": '{"name": "core"}', "packages/core/a.ts": ""}
         _, [warning] = self._pick(tmp_path, capsys, files, ["packages/core/**"], name="devtools")
         assert "(packages/core/package.json: no version)" in warning
 

@@ -1609,8 +1609,8 @@ def test_version_reconciliation_reads_the_version_through_the_extractor():
     assert ("with `{skill_name}` as `{brief.name}`, the metadata.json `language` as `{brief.language}` and "
             "`{forge_data_folder}/{skill_name}/skill-brief.yaml` as `{brief_path}` (leave `--brief` out when that file "
             "does not exist)") in six_c
-    assert ("When one of its `warnings` names the brief, add it to `warnings[]` as `version-and-brief: <the warning>`."
-            ) in six_c
+    assert ("When one of its `warnings` names the brief, add it to `warnings[]` as `version-and-brief: <the warning>`; "
+            "when that brief has a `target_version`") in six_c
     assert "version-and-brief: entries (load-baseline.md §6c:" in _read(
         REPO / "skills" / "bmod-skf" / "scripts" / "schemas" / "skf-update-result-envelope.v1.json")
     assert _frontmatter(UPDATE_INIT)["extractPublicApiHelper"] == extract["extractPublicApiHelper"]
@@ -1657,22 +1657,55 @@ def test_the_documented_reconciliation_keeps_the_brief_version_over_a_placeholde
 def test_the_documented_reconciliation_takes_the_version_of_the_brief_s_package(tmp_path, scope, expected):
     """In a monorepo where no package has the skill's name, the version came from any public package with a `bin`. A
     package that states none keeps the brief's version."""
-    for name, package in {"core": '{"version": "19.0.0"}', "bare": '{"version": "0.0.0"}',
-                          "devtools": '{"version": "7.0.0", "bin": "x.js"}'}.items():
+    packages = {"core": {"version": "19.0.0"}, "bare": {"version": "0.0.0"}, "devtools": {"version": "7.0.0", "bin": "x.js"}}
+    out = _monorepo_version(tmp_path, packages, f"version: 18.0.0\nscope:\n  include: ['{scope}']\n")
+    assert _reconciled("18.0.0", out) == expected
+
+
+def _monorepo_version(tmp_path, packages: dict, brief: str) -> dict:
+    """The JSON of the documented call, for the skill `guide` of a monorepo with these packages."""
+    for name, package in packages.items():
         folder = tmp_path / "source" / "packages" / name
-        folder.mkdir(parents=True)
-        (folder / "package.json").write_text(package, encoding="utf-8")
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "package.json").write_text(json.dumps({"name": f"@acme/{name}", **package}), encoding="utf-8")
         (folder / "index.ts").write_text("export const a = 1;\n", encoding="utf-8")
-    brief = tmp_path / "it's a brief.yaml"
-    brief.write_text(f"name: guide\nversion: 18.0.0\nscope:\n  include: ['{scope}']\n", encoding="utf-8")
+    path = tmp_path / "it's a brief.yaml"
+    path.write_text(f"name: guide\n{brief}", encoding="utf-8")
     values = {"{extractPublicApiHelper}": EXTRACTOR.as_posix(), "{brief.language}": "typescript",
-              "{source_root}": (tmp_path / "source").as_posix(), "{brief.name}": "guide", "{brief_path}": brief.as_posix()}
+              "{source_root}": (tmp_path / "source").as_posix(), "{brief.name}": "guide", "{brief_path}": path.as_posix()}
     argv = [re.sub(r"\{[a-zA-Z_.]+\}", lambda m: values[m[0]], arg) for arg in shlex.split(_reconcile_call())[2:]]
     env = {**os.environ, "GIT_CEILING_DIRECTORIES": str(tmp_path)}
     proc = subprocess.run([sys.executable, *argv], capture_output=True, text=True, encoding="utf-8", env=env,
                           timeout=120, check=False)
     assert proc.returncode == 0, proc.stderr
-    assert _reconciled("18.0.0", json.loads(proc.stdout)) == expected
+    return json.loads(proc.stdout)
+
+
+@pytest.mark.parametrize("target, expected", [("", "7.0.0"), ("target_version: 3.0.0\n", "3.0.1")],
+                         ids=["the-warning-alone", "its-remedy"])
+def test_an_update_keeps_the_version_the_user_set_after_the_warning(tmp_path, target, expected):
+    """The brief covers packages of two versions, so the one picked is another package's, with a warning. Once the user
+    has set `target_version` as it says, an update that finds a change must not write the version picked again."""
+    rule = ("when that brief has a `target_version`, it answers the warning: leave `{source_version_detected}` unset and "
+            "skip the rest of this section.")
+    assert rule in _section(_read(UPDATE_INIT), "### 6c. Detect the Source Version", "### 7.")
+    packages = {"core": {"version": "1.2.0"}, "two": {"version": "3.0.0"}, "devtools": {"version": "7.0.0", "bin": "x.js"}}
+    brief = f"version: 3.0.0\n{target}scope:\n  include: ['packages/core/**', 'packages/two/**']\n"
+    out = _monorepo_version(tmp_path, packages, brief)
+    warned = [w for w in out["warnings"] if "the brief" in w]
+    assert len(warned) == 1 and "set `version` and `target_version` to it in the brief" in warned[0]
+    metadata = tmp_path / "metadata.json"
+    metadata.write_text('{"version": "3.0.0"}', encoding="utf-8")
+
+    def inventory(*args) -> dict:
+        proc = subprocess.run([sys.executable, str(SKILL_INVENTORY_HELPER), "version", *args, "--version-of", str(metadata)],
+                              capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
+        assert proc.returncode == 0, proc.stderr
+        return json.loads(proc.stdout)
+
+    ordered = inventory("order", out["version"])
+    detected = ordered["a"]["normalized"] if ordered["order"] == "higher" and not (warned and target) else None
+    assert (detected or inventory("next-patch")["next_patch"]) == expected  # merge-write.md §6b
 
 
 # --------------------------------------------------------------------------

@@ -252,16 +252,19 @@ caller chooses which manifest names the version, and reads it as
           order
 
 --brief <skill-brief.yaml> (with --package-name; JavaScript and TypeScript
-only) tells which packages hold the skill's files: for each JavaScript or
-TypeScript file the brief's scope takes, the nearest package.json above it
-that states a version SKF can use, a private one only when none of those is
-public, else the nearest one. When all of them that state a version state
-the same one, it is the skill's, and when none states one, no other
-package's stands in for it (`rule` is `scope` either way). Two versions
-decide nothing. Of several packages <name> fits, the first that holds the
-files is picked. A warning says when no package that holds the files states
-the version picked; a brief that cannot be read is a warning too, and the
-version is picked as without it.
+only) tells which packages hold the skill's files. Only a public package
+counts, one with a `name` that is not `private`: for each JavaScript or
+TypeScript file the brief's scope takes, the nearest one above it that
+states a version SKF can use; when none does, the nearest package.json
+above the nearest public one that does, such as a private root. A file with
+no public package above it says nothing, and a package in a folder named
+build, out, target, vendor or dist is not seen. When all of them state the
+same version, it is the skill's, and when none states one, no other
+package's stands in for it (`rule` is `scope` either way); otherwise they
+decide nothing. Of several packages <name> fits, the first of them is
+picked. A warning says when the version picked is not one of theirs; a brief
+that cannot be read is a warning too, and the version is picked as without
+it.
 
 The output then also holds `manifest_file`, the file picked (relative to
 --source-root, with `/`), and `rule`: `name`, `scope`, `bin` or `root`. With
@@ -7590,8 +7593,10 @@ def _build_parser() -> argparse.ArgumentParser:
                        help="with --resolve-version and --source-root, in place of --manifest-file: pick the "
                             "version file under --source-root (Python pyproject.toml, setup.py, setup.cfg; Rust "
                             "Cargo.toml; JS/TS the package.json named NAME, whole or without its @scope/, as given "
-                            "or as a skill name, else the root one or one with a bin field that states a version, a "
-                            "private one last) and report it as manifest_file, with the rule that chose it")
+                            "or as a skill name, else with --brief the public one that holds the scope's files, else the "
+                            "root one or one with a bin field that states a version, a private one last; one in a "
+                            "folder named build, out, target, vendor or dist is not seen) and report it as "
+                            "manifest_file, with the rule that chose it")
     quick.add_argument("--repo", metavar="OWNER/REPO",
                        help="with --follow: fetch each module from this GitHub repository into --source-root "
                             "first (skf-github-fetch.py); with --resolve-version: the repository whose tags "
@@ -8059,21 +8064,35 @@ def _package_json(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _brief_versions(root: Path, brief: str, facts: dict[str, dict]) -> dict[str, str | None]:
-    """{package.json: its version} of the packages that hold the JavaScript and TypeScript files the brief's scope
-    takes, the shallowest first: for each file the nearest one above it that states a version SKF can use, a private one
-    only when none of those is public, else the nearest one, with None. Raises RunnerError."""
+def _brief_packages(root: Path, brief: str, facts: dict[str, dict]) -> tuple[dict[str, str | None], set[str]]:
+    """The packages that hold the JavaScript and TypeScript files the brief's scope takes: those that decide the
+    version, as {package.json: its version}, the shallowest first, and the nearest package.json above each file. Only a
+    public package decides (one with a `name` that is not `private`): for each file the nearest one above it that states
+    a version SKF can use; when none does, the nearest package.json above the nearest public one that does (a private
+    root that holds the release); else that public one, with None. Raises RunnerError."""
     scope, match = _read_brief(Path(brief)), _sibling("skf-resolve-authoritative-files.py").glob_match
     include, exclude = ([g for g in map(_norm, scope[key]) if g] for key in ("include", "exclude"))
     stated = {rel: _literal_version(data.get("version"), []) for rel, data in facts.items()}
-    held = set()
-    for file in list_tree(root):
-        if (_file_language(file) in LANGUAGE_FAMILIES["js"] and any(match(file, g) for g in include)
-                and not any(match(file, g) for g in exclude)):
-            above = [rel for rel in stated if file.startswith(rel.removesuffix("package.json"))]
-            versioned = [rel for rel in above if stated[rel]]
-            held.update(([rel for rel in versioned if not facts[rel].get("private")] or versioned or above)[-1:])
-    return {rel: version for rel, version in stated.items() if rel in held}
+    decide, nearest = set(), set()
+    for folder in {posixpath.dirname(file) for file in list_tree(root)
+                   if _file_language(file) in LANGUAGE_FAMILIES["js"] and any(match(file, g) for g in include)
+                   and not any(match(file, g) for g in exclude)}:
+        above = [rel for rel in _package_files_above(folder) if rel in facts]
+        nearest.update(above[:1])
+        public = [rel for rel in above if facts[rel].get("name") and not facts[rel].get("private")]
+        if public:
+            above = public + above[above.index(public[0]):]
+            decide.add(next((rel for rel in above if stated[rel]), public[0]))
+    return {rel: version for rel, version in stated.items() if rel in decide}, nearest
+
+
+def _package_files_above(folder: str) -> list[str]:
+    """The package.json of `folder` and of each folder above it, the nearest first."""
+    files = [posixpath.join(folder, "package.json")]
+    while folder:
+        folder = posixpath.dirname(folder)
+        files.append(posixpath.join(folder, "package.json"))
+    return files
 
 
 def select_version_file(language: str, root: Path, package_name: str, brief: str | None,
@@ -8085,9 +8104,9 @@ def select_version_file(language: str, root: Path, package_name: str, brief: str
     package.json files find_manifests lists, the one whose `name` is
     `package_name` or gives it as a skill name, whole or without its
     `@scope/` (`@acme/foo` matches `acme-foo` and `foo`), one that holds the
-    files of `brief` (_brief_versions) before another, else the one that
-    holds them, unless they lie in packages of two versions, else the first of
-    these that states a version SKF can use: the root one when it is not
+    files of `brief` (_brief_packages) before another, else the one that
+    holds them, when all that do state the same version or none does, else the
+    first of these that states a version SKF can use: the root one when it is not
     private, one with a `bin` field that is not private, the root one, one
     with a `bin` field (a repository's private script package has a version
     of its own); with none, one with a `bin` field, not private when there
@@ -8118,29 +8137,30 @@ def select_version_file(language: str, root: Path, package_name: str, brief: str
 
     facts = {rel: _package_json(root / rel) for rel in packages}
     held: dict[str, str | None] = {}
+    nearest: set[str] = set()
     if brief is not None:
         try:
-            held = _brief_versions(root, brief, facts)
+            held, nearest = _brief_packages(root, brief, facts)
         except RunnerError as exc:
             warnings.append(f"{exc}; the version is picked without it")
 
     def told(rel: str, rule: str) -> tuple[str, str]:
         version = _literal_version(facts[rel].get("version"), [])
-        if held and version and version not in held.values():
+        if held and version and version not in held.values() and rel not in nearest:
             others = [f"{path}: {own or 'no version'}" for path, own in held.items()]
             more = f" and {len(others) - 3} more" if len(others) > 3 else ""
-            warnings.append(f"version {version} is that of {rel}, and no package that holds the brief's files states "
-                            f"it ({', '.join(others[:3])}{more}). For another version, set `version` and "
-                            "`target_version` to it in the brief and run Create Skill")
+            warnings.append(f"version {version} is that of {rel}, not of a public package nearest the brief's files "
+                            f"({', '.join(others[:3])}{more}). For another version, set `version` and `target_version` "
+                            "to it in the brief, run Create Skill, and copy any [MANUAL] sections over from the older "
+                            "version's folder")
         return rel, rule
 
     fits = [rel for rel, data in facts.items()
             if isinstance(data.get("name"), str) and package_name in names(data["name"].strip())]
     if fits:
         return told(next((rel for rel in fits if rel in held), fits[0]), "name")
-    versions = {version for version in held.values() if version}
-    if held and len(versions) < 2:
-        return next(rel for rel, version in held.items() if version or not versions), "scope"
+    if len(set(held.values())) == 1:
+        return next(iter(held)), "scope"
     at_root = [rel for rel in packages if rel == "package.json"]
     with_bin = [rel for rel, data in facts.items() if data.get("bin")]
     public = [rel for rel in with_bin if not facts[rel].get("private")]
