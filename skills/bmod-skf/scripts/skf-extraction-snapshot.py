@@ -119,7 +119,13 @@ build
   exported whole, or a name made at run time (`globals()`, `setattr`,
   `exports[name]`). One warning then names the entries that may be
   variants, and at any commit but the map's own they stay removed. A dotted
-  name is never one.
+  name is never one of these. At any other commit than the map's own
+  `variants` also lists an entry of a Python file that is named with its
+  module's path (`ops.text.Splitter` in ops/text.py), with the plain name
+  as its base, when the snapshot holds that name there and the file at the
+  map's commit declares it at its margin. The word before the plain name
+  has to be the file's own module: no package that passes the name on, and
+  no class or value of the file.
 
   Same declarations (with --provenance-map). A `const` or `component` map
   entry the runner reads as a `function` may be the same declaration read
@@ -131,8 +137,19 @@ build
   nothing). That signature holds what the declaration's line holds of the
   body, so a change there keeps the entry off the list too. A body that
   opens with no brace has to be the same to its end: the whole statement as
-  it is written, up to the comments before the next one. TS/JS only. Any other entry is compared
-  as written, and no warning says so.
+  it is written, up to the comments before the next one. TS/JS only. At any
+  other commit than the map's own `same_declarations` also lists an entry
+  of any kind, in Python or TS/JS, when the statements at the top level of
+  its file that hold the name are the same at both commits, each one whole
+  and all in the same order, less comments, docstrings and spacing. An
+  import or a list of exports counts as one statement for each name. The
+  same has to hold of another file of this source that a statement takes
+  the name from, or a star may, of each name a `try` takes by a relative
+  import, and of `b` in `a = b`, a bare name alone: nothing looks behind
+  another value. Never listed is a name from a package, a member of what
+  an import gives (`a = b.c`), a default export, or a name defined inside
+  a function, made at run time, or passed on in a circle or through more
+  than about 200 files (400, of both commits together).
 
   Declarations (with --provenance-map). For a function the map holds with
   `params`, in Python, TypeScript, JavaScript, Rust or Go, `declared_then`
@@ -280,8 +297,9 @@ build
   the baseline gaps: each entry of the map the snapshot lacks whose file
   still declares it (the runner leaves out a Python or Rust underscore
   name such as `__version__`, a module, and a class member such as
-  `App.update`), which would otherwise read as removed. A baseline gap gives the line that declares the name, `entry`
-  null and, when the entry has one, its `export_type`. A baseline gap
+  `App.update`), which would otherwise read as removed. A baseline gap
+  gives the line that declares the name and `entry` null. Every gap the
+  map has an entry for gives that one's `export_type`. A baseline gap
   whose `export_type` is `module` or `package` (in any case), found at
   line 1 of the file that is that module or package (the verifier's
   `_module_name` gives its name for the file: `pipelines` for
@@ -312,9 +330,10 @@ build
   and for a `module` or `package` entry the module or package so named
   (at its line 1). An entry no rule can check (its file neither Python
   nor TS/JS, a file the lookup does not read, such as a test file or one
-  with a symlink on its path, a dotted `module` or `package` name, or a
-  class member its file neither declares nor proves gone, as when its
-  class has a base from another file) is listed in `unchecked`, with no
+  with a symlink on its path, a dotted `module` or `package` name its
+  file's path does not end in, or a class member its file neither
+  declares nor proves gone, as when its class has a base from another
+  file) is listed in `unchecked`, with no
   line, and named in one warning, as `name (file)`. Each name and file is
   listed once, and each file is read once. Read them by eye, and record an
   `unchecked` entry only when it is still declared.
@@ -454,6 +473,21 @@ STRING_RE = re.compile(r"'(?:\\.|[^'\\])*'" r'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])
 # The kinds a map entry read by eye may give what the runner calls a function.
 DECLARED_KINDS = ("const", "component")
 JS_LANGUAGES = ("typescript", "tsx", "javascript")
+# A TS/JS statement, less its comments and its spacing, that takes names in or passes them on: its verb, `type` mark,
+# default name, star or list, and module; one name of it; a statement that gives a name a second name; one of the first
+# kind that stands behind another; and one that loads a module.
+JS_PASSES_RE = re.compile(r"(import|export)( type(?! ?from))? ?(?:([\w$]+)(?:,|(?= from ?['\"])))?"
+                          r"(\*(?:as [\w$]+)?|\{[^{}]*\})?(?: ?from ?(['\"])(.+?)\5)?")
+JS_ITEM_RE = re.compile(r"(type )?([\w$]+|\*)(?: ?as ([\w$]+))?")
+JS_SECOND_RE = re.compile(r"(?:export )?(?:const|let|var) ([\w$]+)(?::.+)?=(?!(?:true|false|null|undefined)\b|\d)"
+                          r"([\w$]+)((?:\.[\w$]+)*);?")
+JS_HIDDEN_RE = re.compile(r"(?:^|[;}]|\*/) ?(?:import|export)\b[^=(;'\"]*from ?['\"]")
+JS_LOADS_RE = re.compile(r"\b(?:import|require) ?\(")
+WORD_RE = re.compile(r"[\w$]+")
+MOST_FILES = 400  # that one name is followed through, both sides together
+# A row whose comments cannot be told from its code for sure: a template literal, or a `//` or `/*` that may stand in
+# a string, a regular expression or the text of an element.
+JS_UNSURE_RE = re.compile(r"`|[^\s(,;{]/[/*]|(?:^|[(,=:\[!&|?{};>]|\breturn)\s*/(?![/*]).*/[/*]|//.*(?:</|/>)")
 # The run's timestamp, which audit-skill stamps in UTC.
 RUN_STAMP_RE = re.compile(r"(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})")
 EXIT_ERROR = 2
@@ -497,10 +531,12 @@ def _provenance():
 def _verifier():
     """skf-verify-provenance-completeness.py, for its baseline gaps
     (`baseline_gaps`, by its declaration rule `declared_line`), the module
-    a file is (`_module_name`), the base of a variant name (`fold_base`) and
-    the lines of a TS/JS file outside every bracket (`_js_line_depths`)."""
+    a file is (`_module_name`) and the files a module can be, the names an
+    entry may give for it, the base of a variant name (`fold_base`) and the
+    lines of a TS/JS file outside every bracket (`_js_line_depths`)."""
     return _sibling("skf-verify-provenance-completeness.py", "baseline_gaps", "declared_line", "_module_name",
-                    "fold_base", "_js_line_depths")
+                    "fold_base", "_js_line_depths", "_js_code_lines", "_py_module", "unprefixed", "module_entry",
+                    "_python_module_paths", "_tsjs_module_paths")
 
 
 def _runner_rules():
@@ -716,7 +752,8 @@ def _module_type(gap: dict) -> bool:
     found at a declaration and stays a gap."""
     kind, file = gap.get("export_type"), gap.get("file")
     return (isinstance(kind, str) and kind.strip().lower() in MODULE_TYPES and gap.get("line") == 1
-            and isinstance(file, str) and _verifier()._module_name(tuple(file.split("/"))) == gap.get("name"))
+            and isinstance(file, str)
+            and _verifier()._module_name(tuple(file.split("/"))) == _verifier().module_entry(gap["name"], file))
 
 
 def _module_signature(file: str) -> str:
@@ -1046,6 +1083,13 @@ def _less_comments(rows: list[str], top: list[int], first: int, end: int) -> str
     return "\n".join(rows[first:end]).rstrip()
 
 
+def _goes_on(statement: str) -> bool:
+    """True when the last row of a TS/JS statement leaves it open, so that the next row belongs to it."""
+    # A comment may end the last row, and ` //` may stand in a string: read both with the strings emptied and without.
+    row = statement.rsplit("\n", 1)[-1]
+    return any(GOES_ON_RE.search(re.sub(r"\s+//.*", "", text)) for text in (STRING_RE.sub("''", row), row))
+
+
 @lru_cache(maxsize=4)
 def _top_rows(text: str) -> tuple[list[str], list[int]]:
     """(the lines of a TS/JS text, the index of each one that starts outside
@@ -1102,39 +1146,237 @@ def _declaration(text: str | None, name: str, language: str) -> tuple[str, str] 
         return squashed, ""
     end = next((at for at in top if at > found[0] and NEXT_STATEMENT_RE.match(rows[at])), len(rows))
     statement = _less_comments(rows, top, found[0], end)
-    # A comment may end the last row, and ` //` may stand in a string: read both with the strings emptied and without.
-    row = statement.rsplit("\n", 1)[-1]
-    return None if any(GOES_ON_RE.search(re.sub(r"\s+//.*", "", text)) for text in (STRING_RE.sub("''", row), row)) \
-        else (squashed, statement)
+    return None if _goes_on(statement) else (squashed, statement)
 
 
-def _same_declarations(provenance: dict, pinned: _Pinned, source_root: Path, variants: list[dict],
-                       functions: dict[tuple[str, str], object]) -> list[dict]:
-    """The {name, file} of each export a `const` or `component` map entry,
-    or a proven second name of it, stands for, whose declaration at the
-    map's commit is the one the runner reads today as a function
-    (`functions`: (name, file) -> its signature). None when a helper that
-    reads a declaration cannot load: it proves nothing then, and the build
-    goes on."""
+class _Unproven(Exception):
+    """The source cannot show that a name stayed the same."""
+
+
+class _Alike:
+    """Whether the source says the same of a name at the map's commit (side 0) and today (side 1). Nothing here judges
+    which statement gives the name: each one at the top level of its file that holds it counts, whole and in order. A
+    name from another file needs the same there, and so does each file whose names a star passes on."""
+
+    def __init__(self, pinned: _Pinned, source_root: Path) -> None:
+        self.pinned, self.root, self.left = pinned, source_root, 0
+        self.files, self.modules, self.said, self.numbers = {}, {}, {}, {}
+
+    def text(self, side: int, file: str) -> str | None:
+        """`file` on that side, None when it is not there or is not UTF-8."""
+        if side:
+            return _runner_rules()._read_text(self.root, file)
+        then = self.pinned.text(file)
+        return None if then is None or "\ufffd" in then else then.removeprefix("\ufeff").replace("\r\n", "\n")
+
+    def declaration(self, name: str, file: str) -> bool:
+        """True when `file` says something of `name`, and the same on both sides."""
+        self.left = MOST_FILES
+        try:
+            then = self.says(0, file, name)
+            return then is not None and then == self.says(1, file, name)
+        except (_Unproven, RecursionError):
+            return False
+
+    def says(self, side: int, file: str, name: str) -> int | None:
+        """A number for all that `file` says of `name`, equal for the same on either side; None when it says nothing."""
+        key = side, file, name
+        if key not in self.said:
+            self.said[key], self.left = _Unproven, self.left - 1  # as it stays when this raises, so in a circle too
+            if self.left < 0 or name == "default":
+                raise _Unproven
+            statements, holds = self.statements(side, file)
+            mine, said, given = holds.get(name, []), [], name in holds
+            listed = any(statements[at][0] in ("export", "export type") for at in mine)  # which wins over any star
+            for text, _, takes in (statements[at] for at in sorted({*mine, *(() if listed else holds.get("*", ()))})):
+                said += [text] if text else []
+                for local, source, module in takes:
+                    if local not in (name, "*", None) or (source, module) == (name, None):
+                        continue
+                    if local == name and source in ("default", "*"):
+                        raise _Unproven
+                    behind = self.behind(side, file, module) if module else file
+                    there = self.says(side, behind, name if local == "*" else source)
+                    if there is not None:
+                        said, given = [*said, (source, behind, there)], given or local is not None
+                    elif local == name:
+                        raise _Unproven
+            self.said[key] = self.numbers.setdefault(tuple(said), len(self.numbers)) if given else None
+        if self.said[key] is _Unproven:
+            raise _Unproven
+        return self.said[key]
+
+    def statements(self, side: int, file: str) -> tuple[list[tuple], dict[str, list[int]]]:
+        """(each statement at the top level of the file, which of them hold each word). A statement is its text, less
+        comments, docstrings and spacing; its words, "*" for one that counts for every name; and the (local name, its
+        name there, module) of each name it takes from elsewhere. An import or a list of exports is one per name."""
+        if (side, file) not in self.files:
+            self.files[side, file] = made, holds = [], {}
+            text, suffix = self.text(side, file) or "", Path(file).suffix.lower()
+            if all(unseen[0].endswith("*") for unseen in UNSEEN_NAMES_RE.finditer(text)):
+                made += (_python_statements(text, Path(file).parent.name if Path(file).stem == "__init__" else None)
+                         if suffix in PYTHON_SUFFIXES
+                         else _js_statements(text) if suffix in TSJS_SUFFIXES else [])
+            for at, (_, words, _) in enumerate(made):
+                for word in words:
+                    holds.setdefault(word, []).append(at)
+        if not self.files[side, file][0]:
+            raise _Unproven
+        return self.files[side, file]
+
+    def behind(self, side: int, file: str, module: str) -> str:
+        """The file a relative `module` names from `file` on that side: not a package's, and not one of two that are
+        there (`x.ts` and `x/index.ts`). The files of all modules `file` names are looked up at once."""
+        if (side, file) not in self.modules:
+            tried = {each: _module_files(file, each) for _, _, takes in self.statements(side, file)[0]
+                     for *_, each in takes if each and each.startswith(".")}
+            paths = [path for each in tried.values() for path in each]
+            there = {path for path in paths if os.path.isfile(self.root / path)} if side else self.pinned.recorded(paths)
+            self.modules[side, file] = {each: [path for path in tried[each] if path in there] for each in tried}
+        found = self.modules[side, file].get(module, ())
+        if len(found) != 1:
+            raise _Unproven
+        return found[0]
+
+
+def _module_files(file: str, module: str) -> list[str]:
+    """Each file a relative `module` can name from `file`; none when it has more dots than `file` has folders."""
+    folder, below = file.split("/")[:-1], module.lstrip(".")
+    if Path(file).suffix.lower() in PYTHON_SUFFIXES:
+        up = len(module) - len(below) - 1
+        here = [*folder[:len(folder) - up], *filter(None, below.split("."))]
+        paths = _verifier()._python_module_paths(tuple(here), named=bool(below)) if up <= len(folder) else []
+    else:
+        here = os.path.normpath("/".join([*folder, module])).replace("\\", "/").split("/")
+        paths = _verifier()._tsjs_module_paths(tuple(part for part in here if part != "."))
+    return ["/".join(path) for path in paths]
+
+
+def _python_statements(text: str, package: str | None) -> list[tuple[str, set[str], list[tuple]]]:
+    tree, made, functions = _parsed(text) or ast.Module([], []), [], (ast.FunctionDef, ast.AsyncFunctionDef)
+    imported = {item.asname or item.name.split(".")[0] for at in ast.walk(tree)
+                if isinstance(at, (ast.Import, ast.ImportFrom)) for item in at.names}
+    for node in ast.walk(tree):
+        if isinstance(node, (*functions, ast.ClassDef, ast.Module)) and ast.get_docstring(node, False) is not None:
+            node.body = node.body[1:] or [ast.Pass()]
+    for node in tree.body:
+        takes = [(item.asname or item.name.split(".")[0], "*", item.name) if isinstance(at, ast.Import) else
+                 (item.asname or item.name, item.name, "." * at.level + (at.module or ""))
+                 for at in ast.walk(node) if isinstance(at, (ast.Import, ast.ImportFrom)) for item in at.names]
+        if not isinstance(node, (*functions, ast.ClassDef)) and any(isinstance(at, ast.Try) for at in ast.walk(node)):
+            takes += [(None, *take[1:]) for take in takes if take[2].startswith(".")]  # its fallback runs without them
+        if isinstance(node, functions):  # whether it still runs, and so declares what stands in it, nothing here tells
+            takes += [(at.name, "*", None) for at in ast.walk(node) if at is not node
+                      and isinstance(at, (*functions, ast.ClassDef))]
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):  # a second name of another, or of what an import gives
+            first = node.value
+            while isinstance(first, ast.Attribute):
+                first = first.value
+            if isinstance(first, ast.Name) and (first is node.value or first.id in imported):
+                takes += [(at.id, first.id if first is node.value else "*", None)
+                          for at in getattr(node, "targets", None) or [node.target] if isinstance(at, ast.Name)]
+        own = re.compile(rf"(?:{re.escape(package or '')})?\.(\w+)")  # a module of `package`, whose name that binds too
+        for below in {at[1] for take in takes if package is not None and (at := own.match(take[2] or ""))}:
+            made += [each for each in [("module", {below}, [])] if each not in made]
+        said = ast.unparse(node)
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            made += [("" if take[0] == "*" else "import", {take[0]}, [take]) for take in takes]
+        elif said.startswith("__all__"):  # each name it lists, and the rest for every name
+            made += [(re.sub(rf"{STRING_RE.pattern}|[,\s]", "", said), {"*"}, []),
+                     ("listed", {*WORD_RE.findall(said)}, [])]
+        else:
+            made.append((said, {*WORD_RE.findall(said), *(take[0] for take in takes if take[0])}, takes))
+    return made
+
+
+def _js_statements(text: str) -> list[tuple[str, set[str], list[tuple]]]:
+    rows, top = _top_rows(text)
+    code, squash = _verifier()._js_code_lines(rows), _sibling("skf-severity-classify.py", "_squash")._squash
+    starts = [at for at in top if at == top[0] or rows[at].startswith("@") or NEXT_STATEMENT_RE.match(rows[at])]
+    if not all(code[at] for at in starts[1:]):  # a `/*` in a template literal, which only one of the two readers knows
+        return []
+    made, first = [], None
+    for at, end in zip(starts, [*starts[1:], len(rows)]):
+        first = at if first is None else first
+        written = _less_comments(rows, top, first, end)
+        if end < len(rows) and (rows[at].startswith("@") or _goes_on(written)):
+            continue
+        said = squash(written if any(map(JS_UNSURE_RE.search, rows[first:end])) else "\n".join(code[first:end]))
+        first = None
+        while (passes := JS_PASSES_RE.match(said)) and (passes[4] or passes[6]):
+            verb, typed, default, listed, _, module = passes.groups()
+            for item in filter(None, [f"default as {default}" * bool(default), *(listed or "").strip("{}").split(",")]):
+                if (name := JS_ITEM_RE.fullmatch(item)) is None:
+                    return []
+                local, mark = name[3] or name[2], " type" * bool(typed or name[1])
+                made.append(("" if local == "*" else verb + mark, {local},
+                             [(local, name[2] + mark * (local == "*"), module)]))
+            said = said[passes.end():].lstrip("; ")
+        if JS_HIDDEN_RE.search(said):
+            return []
+        words = {*WORD_RE.findall(said)}
+        made += [(said, words, [(word, "*", None) for word in words] if JS_LOADS_RE.search(said) else [])] if said else []
+    imported = {word for said, words, _ in made if re.match(r"import\b", said) or JS_LOADS_RE.search(said) for word in words}
+    for at, (said, words, _) in enumerate(made):  # a second name of another, or of what an import gives
+        second = JS_SECOND_RE.fullmatch(re.sub(r"/\*.*?\*/|//.*", "", said))
+        if second and (not second[3] or second[2] in imported):
+            made[at] = said, words, [(second[1], "*" if second[3] else second[2], None)]
+    return made
+
+
+def _module_pairs(provenance: dict, alike: _Alike, statuses: dict[str, str], exports: list[dict]) -> list[dict]:
+    """{name, base, file} of each entry of a Python file that the map names with the module's path
+    (`ops.text.Splitter`), when the snapshot holds the plain name there and the file declared it at its margin at the
+    map's commit. The word before the plain name is the file's own module: no package (`ops.Splitter` in ops/_text.py),
+    and no class or value of the file."""
+    held = {(e["name"], e["file"]) for e in exports}
+    pairs: dict[tuple[str, str], dict] = {}
+    read = lru_cache(lambda file: _verifier()._py_module((alike.text(0, file) or "").split("\n")))
+    for name, file, entry in _map_entries(provenance):
+        kind, (path, _, plain) = str(_first(entry, "type", "export_type")).strip().lower(), name.rpartition(".")
+        owner = path.rpartition(".")[2]
+        if not path or (name, file) in held or (plain, file) not in held or kind in MODULE_TYPES \
+                or statuses.get(file) not in BASELINE_GAP_STATUSES or Path(file).suffix.lower() not in PYTHON_SUFFIXES \
+                or owner != _verifier()._module_name(tuple(file.split("/"))) \
+                or plain not in _verifier().unprefixed(name, file):
+            continue
+        classes, imported, assigned, bound = read(file) or ([], {}, {}, {None: {}})
+        if plain in bound[None] and owner not in {*assigned, *(at.name for at in classes)} \
+                and imported.get(owner, {owner}) == {owner}:  # `import text` binds a module, and no class
+            pairs.setdefault((name, file), {"name": name, "base": plain, "file": file})
+    return list(pairs.values())
+
+
+def _same_declarations(provenance: dict, pinned: _Pinned, alike: _Alike, variants: list[dict],
+                       exports: list[dict], runner_exports: list[dict], at_commit: bool) -> list[dict]:
+    """The {name, file} of each export a map entry, or a proven second name
+    of it, stands for with another type word, whose declaration is the same
+    at the map's commit and today. Of a `const` or `component` the runner
+    reads as a function, its signature is enough, as the runner read it, and
+    only those are asked for when the source is that commit (`at_commit`).
+    None when a helper that reads a declaration cannot load: it proves
+    nothing then, and the build goes on."""
     try:
         runner = _runner_rules()
         _sibling("skf-severity-classify.py", "_squash")
     except SnapshotError:
         return []
     bases = {(item["name"], item["file"]): item["base"] for item in variants}
-    same: dict[tuple[str, str], bool] = {}
-    today: dict[str, str | None] = {}
+    functions = {(e["name"], e["file"]): e["signature"] for e in runner_exports if e["type"] == "function"}
+    types = {(e["name"], e["file"]): e["type"] for e in exports}
+    same: dict[tuple[str, str], None] = {}
     for name, file, entry in _map_entries(provenance):
         key, language = (bases.get((name, file), name), file), runner._file_language(file)
-        if _first(entry, "type", "export_type") not in DECLARED_KINDS or key in same or key not in functions \
-                or language not in JS_LANGUAGES:
+        kind = _first(entry, "type", "export_type")
+        if kind is None or key in same or types.get(key) in (None, kind):
             continue
-        then = _declaration(pinned.text(file), key[0], language)
-        if then is not None and file not in today:
-            today[file] = runner._read_text(source_root, file)
-        same[key] = then is not None and then[0] == _said(functions[key]) \
-            and then == _declaration(today[file], key[0], language)
-    return [{"name": name, "file": file} for (name, file), proven in same.items() if proven]
+        then = _declaration(pinned.text(file), key[0], language) \
+            if kind in DECLARED_KINDS and key in functions and language in JS_LANGUAGES else None
+        if (then is not None and then[0] == _said(functions[key])
+                and then == _declaration(alike.text(1, file), key[0], language)) \
+                or not at_commit and alike.declaration(key[0], file):
+            same[key] = None
+    return [{"name": name, "file": file} for name, file in same]
 
 
 # The line that declares a function, or binds a name that may hold one, and that name; and a JS/TS one that states the
@@ -1530,8 +1772,10 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
                                                       else []), root_text)
         held = pinned.files_read()
         variants, unproven = _variants(provenance, pinned, statuses, ordered)
-        same = _same_declarations(provenance, pinned, source_root, variants, {
-            (e["name"], e["file"]): e["signature"] for e in runner_exports if e["type"] == "function"})
+        alike = _Alike(pinned, source_root)
+        if not held:  # at the map's own commit each row stays in read_differently[], which grades none
+            variants += _module_pairs(provenance, alike, statuses, ordered)
+        same = _same_declarations(provenance, pinned, alike, variants, ordered, runner_exports, bool(held))
         unsourced, unseen = _unsourced(provenance, pinned) if code_files else ([], [])
         listed = {(item["name"], item["file"]) for item in gaps + variants}
         baseline, unchecked = _baseline_gaps(provenance, source_root, statuses, ordered, listed)
@@ -1539,6 +1783,12 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         lines = _module_lines(provenance, source_root, found)
         modules = [_module_export(g, lines.get((g["name"], g["file"]), 1)) for g in found]
         gaps += [g for g in baseline if not _module_type(g)]
+        kinds = {(name, file): _first(entry, "type", "export_type") for name, file, entry in _map_entries(provenance)}
+        named = Counter(name for name, _ in kinds)
+        kinds.update({(name, None): kind for (name, _), kind in kinds.items() if named[name] == 1})
+        for gap in gaps:
+            if gap.get("export_type") is None and kinds.get((gap["name"], gap["file"])) is not None:
+                gap["export_type"] = kinds[gap["name"], gap["file"]]
         for item in gaps + unchecked:
             if held and (not item.get("file") or item["file"] in held):
                 item["at_map_commit"] = True
@@ -1560,8 +1810,9 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         for part, (_, may), them in _by_proof(unchecked, held):
             warnings.append(f"{len(part)} map entr{'y' if len(part) == 1 else 'ies'} the snapshot "
                             f"lacks that no rule can check (in a file neither Python nor TS/JS, a file the "
-                            f"declaration lookup does not read, a dotted module name, or a class member its file "
-                            f"neither declares nor proves gone), so step 3 may {may.format(them)}: "
+                            f"declaration lookup does not read, a dotted module name its file's path does not end in, "
+                            f"or a class member its file neither declares nor proves gone), so step 3 may "
+                            f"{may.format(them)}: "
                             + ", ".join(f"{u['name']} ({u['file']})" for u in part))
     surface_state = _mark_public(ordered, runner, scope_type)
     if ran:

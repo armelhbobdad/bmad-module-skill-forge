@@ -369,7 +369,8 @@ def test_a_map_entry_the_source_still_declares_is_a_gap(tmp_path):
     root = _tree(tmp_path / "src", COGNEE)
     snap = mod.build(root, "Deep", "t", COGNEE_MAP, COGNEE_RUNNER, [], [])
     assert snap["extraction_gaps"] == [
-        {"name": "Drop", "file": "cognee/pipelines/types.py", "line": 5, "entry": "cognee/__init__.py"},
+        {"name": "Drop", "file": "cognee/pipelines/types.py", "line": 5, "entry": "cognee/__init__.py",
+         "export_type": "sentinel"},
         {"name": "__version__", "file": "cognee/__init__.py", "line": 3, "entry": None, "export_type": "variable"},
         {"name": "visualize", "file": "cognee/api/v1/__init__.py", "line": 1, "entry": None,
          "export_type": "alias"},
@@ -426,22 +427,22 @@ def test_a_gap_needs_a_read_file_that_declares_the_name(tmp_path):
     # no rule reads a Go file: the entry is named in one warning, never dropped in silence
     assert [w for w in snap["warnings"] if "neither Python nor TS/JS" in w] == [
         "1 map entry the snapshot lacks that no rule can check (in a file neither Python nor TS/JS, a file the "
-        "declaration lookup does not read, a dotted module name, or a class member its file neither declares nor "
+        "declaration lookup does not read, a dotted module name its file's path does not end in, or a class member its file neither declares nor "
         "proves gone), so step 3 may report it removed: "
         "_hidden (pkg/x.go)"]
 
 
 def test_an_entry_the_lookup_will_not_read_is_named_in_the_warning(tmp_path):
-    """A test-named file the declaration lookup skips and a dotted module name have no declaring line it can
+    """A test-named file the declaration lookup skips and a module under another path have no declaring line it can
     give: each is named in the unchecked warning, never dropped in silence (#687 review)."""
     root = _tree(tmp_path / "src", {"pkg/test_util.py": "_helper = 1\n", "pkg/api/v1/__init__.py": ""})
     provenance = {"entries": [_entry("_helper", "pkg/test_util.py", "variable"),
-                              _entry("api.v1", "pkg/api/v1/__init__.py", "module")]}
+                              _entry("core.v1", "pkg/api/v1/__init__.py", "module")]}
     snap = mod.build(root, "Forge", "t", provenance, {"status": "ok", "exports": []}, [], [])
     assert snap["extraction_gaps"] == []
     (warning,) = [w for w in snap["warnings"] if "no rule can check" in w]
     assert warning.startswith("2 map entries the snapshot lacks that no rule can check")
-    assert warning.endswith("may report them removed: _helper (pkg/test_util.py), api.v1 (pkg/api/v1/__init__.py)")
+    assert warning.endswith("may report them removed: _helper (pkg/test_util.py), core.v1 (pkg/api/v1/__init__.py)")
 
 
 @pytest.mark.parametrize("still", [True, False], ids=["still-declared", "gone"])
@@ -726,6 +727,24 @@ def _same(tmp_path, then: str, now: str, name="Card", file="src/Card.tsx", kind=
     return snap["same_declarations"], [c["baseline_value"] for c in diff["changed"] if c["field"] == "type"]
 
 
+def test_at_the_maps_own_commit_only_a_function_is_asked_for(tmp_path):
+    """There read_differently[] tells of an entry of any other kind, as it always did; beside one, in any order, a
+    `component` the runner reads as a function is still that function."""
+    file, root = "src/Card.tsx", tmp_path / CLONE
+    sha, rows = _committed(root, {file: CARD}), CARD.split("\n")
+    exports = [{"name": "Card", "file": file, "type": "function", "signature": runner_mod._declaration_signature(
+        rows, next(n for n, row in enumerate(rows) if " Card" in row), "tsx")}]
+
+    def same(kinds, at_commit):
+        provenance = {"source_repo": SOURCE_REPO, "source_commit": sha, "entries": [_entry("Card", file, kind, 1) for kind in kinds]}
+        pinned = mod._Pinned(provenance, [root], None)
+        return mod._same_declarations(provenance, pinned, mod._Alike(pinned, root), [], exports, exports, at_commit)
+
+    card = [{"name": "Card", "file": file}]
+    assert [same(["type"], True), same(["type", "component"], True), same(["component", "type"], True)] == [[], card, card]
+    assert same(["type"], False) == card
+
+
 @pytest.mark.parametrize("kind", ["const", "component"])
 @pytest.mark.parametrize("then, now", [
     (CARD, "import x from 'y';\n\n" + CARD),
@@ -739,8 +758,9 @@ def _same(tmp_path, then: str, now: str, name="Card", file="src/Card.tsx", kind=
     ("export const Card = a => a.trim();\n", "export const Card = a => a.trim();\n"),
     ("export const Card = (a = '**/*.ts') => {\n};\n", "export const Card = (a = '**/*.ts') => {\n};\n"),
     ("export function Card<T extends { a: 1 }>(a: T): T {\n}\n", "export function Card<T extends { a: 1 }>(a: T): T {\n}\n"),
+    (LIST, "// up\n" + LIST),
 ], ids=["moved-down", "another-body", "a-declaration-split-over-lines", "no-parameter", "async", "body-on-the-next-line",
-        "one-line-body", "no-parentheses", "a-glob", "a-type-parameter"])
+        "one-line-body", "no-parentheses", "a-glob", "a-type-parameter", "a-list-cut-in-a-comment"])
 def test_an_unchanged_declaration_is_listed_and_drops_the_row(tmp_path, then, now, kind):
     assert _same(tmp_path, then, now, kind=kind) == ([{"name": "Card", "file": "src/Card.tsx"}], [])
 
@@ -776,7 +796,6 @@ def test_an_unchanged_declaration_is_listed_and_drops_the_row(tmp_path, then, no
     (LIST, LIST.replace("b: B", "b: string,\n  c: number").replace("): C", "): D")),
     (LIST.replace("/* 1) */ a: A", "a = /\\)/"),
      LIST.replace("/* 1) */ a: A", "a = /\\)/").replace("b: B", "b: string").replace("): C", "): D")),
-    (LIST, LIST),
     (LIST.replace("/* 1) */", "/** 1) {@link B} */"),
      LIST.replace("/* 1) */", "/** 1) {@link B} */").replace("b: B", "b: string").replace("): C", "): D")),
     (CALLBACK, CALLBACK.replace("b: B", "b: string").replace("): C", "): D")),
@@ -794,7 +813,7 @@ def test_an_unchanged_declaration_is_listed_and_drops_the_row(tmp_path, then, no
         "a-cut-object-type", "a-cut-function-type", "an-arrow-on-the-next-line", "a-returned-function",
         "a-body-with-no-braces", "a-returned-functions-body", "a-returned-functions-body-on-its-line",
         "a-statement-whose-end-is-not-found",
-        "a-list-cut-in-a-comment", "a-list-cut-in-a-regular-expression", "a-cut-list-that-did-not-change",
+        "a-list-cut-in-a-comment", "a-list-cut-in-a-regular-expression",
         "a-list-cut-before-a-link", "an-arrows-list-cut-in-a-comment", "an-arrows-list-cut-in-a-regular-expression",
         "an-async-arrows-list", "a-generic-arrows-list",
         "a-comment-hides-the-open-arrow", "a-class-made-on-the-next-line"])
@@ -822,14 +841,14 @@ def test_a_body_with_no_brace_is_compared_to_its_end(tmp_path, text, was, now):
 @pytest.mark.parametrize("after", ["export const after = 1;\n", ""], ids=["then-a-statement", "at-the-end"])
 def test_the_comments_after_a_body_with_no_brace_are_no_part_of_it(tmp_path, comment, after):
     """71 of the 721 such functions storybook 11.0.7 exports are followed by a comment that ends in a period or a
-    dash, which read as a statement that goes on, so each kept its false row."""
+    dash, which read as a statement that goes on, so each kept its false row. Nor is a comment inside one."""
     text = "export const Card = (a: string) =>\n  // a note\n  a.trim();\n"
     listed = ([{"name": "Card", "file": "src/Card.tsx"}], [])
     assert _same(tmp_path / "same", f"{text}\n{comment}\n{after}", f"{text}\n{comment}\n{after}") == listed
     assert _same(tmp_path / "edited", f"{text}\n{comment}\n{after}", f"{text}\n// Another one.\n{after}") == listed
-    for was, now in (("trim()", "trimEnd()"), ("a note", "a word")):
+    for was, now, rows in (("trim()", "trimEnd()", ([], ["component"])), ("a note", "a word", listed)):
         assert _same(tmp_path / now[:6], f"{text}\n{comment}\n{after}",
-                     f"{text.replace(was, now)}\n{comment}\n{after}") == ([], ["component"])
+                     f"{text.replace(was, now)}\n{comment}\n{after}") == rows
 
 
 @pytest.mark.parametrize("last, now", [
@@ -891,8 +910,7 @@ def test_a_const_the_source_changed_keeps_its_row(tmp_path, then, now, return_ty
 
 @pytest.mark.parametrize("case", [
     {"source_commit": "0" * 40}, {"source_repo": "/home/dev/ui"}, {"source_ref": "local"}, {"clone": "work/ui"},
-    {"signature": "export const Card: FC<Props> = (props) => <p />"},
-], ids=["no-commit", "a-folder", "read-as-local", "another-folder", "not-the-runners-signature"])
+], ids=["no-commit", "a-folder", "read-as-local", "another-folder"])
 def test_an_unchanged_declaration_with_no_proof_keeps_its_row_and_warns_of_nothing(tmp_path, case):
     assert _same(tmp_path, CARD, CARD, **case) == ([], ["component"])
 
@@ -936,11 +954,12 @@ def test_a_proven_second_name_is_listed_under_its_base(tmp_path):
     assert _same(tmp_path, CARD, CARD, held="Card_def") == ([{"name": "Card", "file": "src/Card.tsx"}], [])
 
 
-def test_only_ts_and_js_kinds_the_runner_calls_a_function_are_listed(tmp_path):
-    flow = "def flow():\n    pass\n"
-    assert _same(tmp_path / "py", flow, flow, "flow", "lib/flow.py", "const")[0] == []
+def test_only_an_entry_of_another_kind_than_the_runners_is_listed(tmp_path):
+    flow, card = "def flow():\n    pass\n", [{"name": "Card", "file": "src/Card.tsx"}]
+    assert _same(tmp_path / "py", flow, flow, "flow", "lib/flow.py", "const") == (
+        [{"name": "flow", "file": "lib/flow.py"}], [])
     assert _same(tmp_path / "kind", CARD, CARD, kind="function")[0] == []
-    assert _same(tmp_path / "runner", CARD, CARD, runner_type="const")[0] == []
+    assert _same(tmp_path / "runner", CARD, CARD, runner_type="const") == (card, [])
 
 
 @pytest.mark.parametrize("gone", ["skf-extract-public-api.py", "skf-severity-classify.py", "skf-source-tree.py"])
@@ -967,9 +986,11 @@ def test_a_helper_the_proof_needs_that_is_missing_proves_nothing(tmp_path, gone)
     assert (snap["same_declarations"], snap["warnings"], snap["counts"]["exports"]) == ([], [], 1)
 
 
-def test_a_function_the_runner_gave_no_signature_is_not_proven(tmp_path):
-    snap_same, rows = _same(tmp_path, CARD, CARD, signature="")
-    assert (snap_same, rows) == ([], ["component"])
+@pytest.mark.parametrize("signature", ["", "export const Card: FC<Props> = (props) => <p />"], ids=["none", "another"])
+def test_the_proof_is_the_sources_whatever_signature_the_runner_gave(tmp_path, signature):
+    assert _same(tmp_path / "same", CARD, CARD, signature=signature) == ([{"name": "Card", "file": "src/Card.tsx"}], [])
+    assert _same(tmp_path / "changed", CARD, CARD.replace("FC<Props>", "FC<Other>"), signature=signature) == (
+        [], ["component"])
 
 
 def test_the_search_for_passed_on_names_is_linear():
@@ -2794,7 +2815,7 @@ CAUSES = {
     "a constant left to a reader": ({"a.py": "LIMIT = 5\n"}, ("LIMIT", "constant", "a.py", 1), [("removed", None)]),
     "a name of a compiled module": ({"pkg/__init__.py": "from .core import Pool\n"},
                                     ("Pool", "class", "pkg/__init__.py", 1), [("removed", None)]),
-    "a package": ({"pkg/kafka/__init__.py": PY}, ("pkg.kafka", "package", "pkg/kafka/__init__.py", 1),
+    "a package": ({"pkg/kafka/__init__.py": PY}, ("lib.kafka", "package", "pkg/kafka/__init__.py", 1),
                   [("removed", None)]),
     "a name with its module path": ({"ops/text.py": "class Splitter:\n    pass\n"},
                                     ("ops.text.Splitter", "class", "ops/text.py", 1), [("removed", None)]),
@@ -2814,6 +2835,10 @@ CAUSES = {
     "another file": ({"old.ts": "export const x = 1;\n", "new.ts": "export const Card = 1;\nexport const y = 1;\n"},
                      ("Card", "const", "old.ts", 1), [("moved", None)]),
 }
+
+
+# Those the source at the map's commit settles at any later one too.
+SETTLED = {"a name with its module path", "a wrong kind", "a kind the runner has no word for"}
 
 
 @pytest.fixture(scope="module")
@@ -2862,15 +2887,15 @@ def _rows_of(rows: list[dict], folder: str) -> list[tuple]:
 @pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
 @pytest.mark.parametrize("cause", CAUSES)
 def test_unchanged_source_shows_no_drift_but_what_was_read_differently(causes, cause):
-    """At the map's own commit each cause gives its rows in read_differently[] alone; one commit later, elsewhere, the
-    same rows are drift again, as before: this commit could have made them."""
+    """At the map's own commit each cause gives its rows in read_differently[] alone; one commit later, elsewhere, those
+    the two sources do not prove unchanged are drift again, as before: this commit could have made them."""
     (seen, at, _), (_, (name, *_), rows) = causes, CAUSES[cause]
     _, own, _ = seen[None]
     assert _rows_of(own["read_differently"], at[cause]) == rows
     assert name in [row["name"] for row in own["read_differently"]]
     _, newer, _ = seen["newer commit"]
     assert _rows_of([{"read_as": kind, **row} for kind in ("removed", "changed", "moved") for row in newer[kind]],
-                    at[cause]) == rows
+                    at[cause]) == ([] if cause in SETTLED else rows)
 
 
 @pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
