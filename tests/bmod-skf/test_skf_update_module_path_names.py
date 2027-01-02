@@ -140,15 +140,16 @@ def test_the_manifest_says_which_of_them_also_changed() -> None:
     assert {e["name"] for e in listed["modified_exports"]} == {n for n, c in renamed.items() if c["modified"]}
 
 
-def test_an_ordinary_rename_is_written_as_before() -> None:
-    """A source that renames an export gives no line and no manifest item, and keeps a stale `async`, as before."""
+def test_an_ordinary_rename_is_no_module_path_pair() -> None:
+    """One the source made has a `rule`, and merge writes its content anew (test_skf_update_ordinary_renames.py)."""
     found, manifest, new, _summary = _update(
         [_entry("search", 5, params=["q: str"], return_type="list", note="fast", **{"async": True})],
         [_read("find", 7, params=[_param("q", "str")], return_type="list")])
-    assert found["category_c"]["renamed_exports"] == [{"old_name": "search", "new_name": "find", "file": TEXT}]
-    assert found["evidence"]["exports"][0]["rule"] == "signature-equal"
-    assert manifest["counts"]["exports_renamed"] == 1 and manifest["per_file"][0]["exports_affected"] == []
-    assert (new["entries"][0]["export_name"], new["entries"][0]["async"]) == ("find", True)
+    assert found["category_c"]["renamed_exports"] == [
+        {"old_name": "search", "new_name": "find", "file": TEXT, "rule": "signature-equal", "old_line": 5, "new_line": 7}]
+    [item] = manifest["per_file"][0]["exports_affected"]
+    assert manifest["counts"]["exports_renamed"] == 1 and (item["rule"], item["modified"]) == ("signature-equal", True)
+    assert new["entries"][0]["export_name"] == "find" and "async" not in new["entries"][0]
 
 
 METHOD, CLASS = "method", "class"
@@ -192,7 +193,8 @@ def test_nothing_looser_is_paired(case: str, tier: str) -> None:
     assert {(e["export_name"], e["source_file"]) for e in new["entries"]} == {
         (e["export_name"], e["source_file"]) for e in exports}
     assert not any("note" in e for e in new["entries"])
-    assert not any(c["change_type"] == "RENAMED_EXPORT" for f in manifest["per_file"] for c in f["exports_affected"])
+    assert not any(c["change_type"] == "RENAMED_EXPORT" and "rule" not in c
+                   for f in manifest["per_file"] for c in f["exports_affected"])
 
 
 def test_an_entry_the_map_holds_twice_is_not_paired() -> None:
