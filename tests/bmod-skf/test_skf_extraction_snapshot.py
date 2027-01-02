@@ -2026,6 +2026,173 @@ def test_an_audit_reports_only_the_members_the_source_dropped(tmp_path):
     assert sorted(r["name"] for r in json.loads(diff.stdout)["removed"]) == ["App.stop", "Client.drain"]
 
 
+_CORE_JS = "export default function make() {}\nexport function internalHelper() {}\nexport function table() {}\n"
+_PASSES_CORE = "export { default } from './src/core.js';\n"
+_LIB_JS = {"package.json": '{"name": "lib", "main": "./index.js"}'}
+_IN_CORE = [("make", 1), ("internalHelper", 2), ("table", 3)]
+
+
+def _audit_js(tmp_path: Path, files: dict[str, str], held: list[tuple[str, str, int]], scope: str | None,
+              brief: str | None) -> tuple[dict, dict]:
+    """(the snapshot, the diff) of audit steps 2 and 3 over the source `files` of a skill whose map holds `held`."""
+    root = _tree(tmp_path / "src", files)
+    provenance = _write(tmp_path / "map.json", {"entries": [
+        {"export_name": name, "export_type": "function", "source_file": file, "source_line": line, "signature": None,
+         "confidence": "T1", "extraction_method": "ast-grep"} for name, file, line in held]})
+    flag = ["--scope-type", scope] if scope else []
+    given = ["--default-brief", str(tmp_path / "brief.yaml")] if brief is not None else []
+    (tmp_path / "brief.yaml").write_text(brief or "", encoding="utf-8")
+    assert _run("scan-list", str(provenance), "-o", str(tmp_path / "scan.json"))[0] == 0
+    runner = subprocess.run([sys.executable, str(RUNNER), "--mode", "full", "--source-root", str(root), "--files-from",
+                             str(tmp_path / "scan.json"), *given, "--head-cap", "0", *flag, "-o", str(tmp_path / "x.json")],
+                            capture_output=True, text=True, encoding="utf-8", timeout=300, check=False)
+    assert runner.returncode == 0, runner.stderr
+    snapshot = tmp_path / "snapshot.json"
+    assert _run("build", "--source-root", str(root), "--tier", "Forge", "--date", "t", "--provenance-map", str(provenance),
+                "--extraction", str(tmp_path / "x.json"), *flag, "-o", str(snapshot))[0] == 0
+    diff = subprocess.run([sys.executable, str(DIFF), str(provenance), str(snapshot)], capture_output=True, text=True,
+                          encoding="utf-8", timeout=120, check=False)
+    return json.loads(snapshot.read_bytes()), json.loads(diff.stdout)
+
+
+@pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
+@pytest.mark.parametrize("files, held, scope, brief, told", [
+    ({"index.js": _PASSES_CORE, "src/core.js": _CORE_JS}, _IN_CORE, "public-api", "name: lib\n", []),
+    ({"index.js": _PASSES_CORE, "src/core.js": _CORE_JS}, _IN_CORE, "public-api", "scope:\n  include: ['src/**']\n", []),
+    ({"index.js": "export { default, internalHelper, table } from './src/core.js';\n", "src/core.js": _CORE_JS}, _IN_CORE[1:],
+     "public-api", None, ["make"]),
+    ({"index.js": "import slug from './src/core.js';\nexport { slug as default };\n", "src/core.js": _CORE_JS}, _IN_CORE,
+     "public-api", "scope:\n  include: ['**']\n  exclude: ['index.js']\n", []),
+    ({"index.js": "export { default as entries } from './b.js';\n", "b.js": _PASSES_CORE, "src/core.js": _CORE_JS}, _IN_CORE,
+     None, None, []),
+    ({"index.js": _PASSES_CORE, "src/core.js": "const make = 1;\nexport { make as default };\nexport function internalHelper() {}\n"},
+     [("internalHelper", 3)], None, None, ["default"]),
+    ({"index.js": _PASSES_CORE, "src/core.js": "const make = 1;\nexport { make as default };\nexport function internalHelper() {}\n"},
+     [("internalHelper", 3)], None, "scope:\n  exclude: ['index.js']\n", []),
+    ({"index.js": _PASSES_CORE, "src/core.js": "const make = 1;\nexport { make as default };\nexport function internalHelper() {}\n"},
+     [("internalHelper", 3)], None, "scope: [\n", ["default"]),
+    ({"index.js": _PASSES_CORE + "export { table } from './src/core.js';\n", "src/core.js": _CORE_JS}, _IN_CORE[2:], "public-api", None,
+     ["make"]),
+    ({"index.js": "export { default } from './src/other.js';\nexport { internalHelper } from './src/core.js';\n", "src/core.js": _CORE_JS,
+      "src/other.js": "export default function other() {}\n"}, _IN_CORE, None, None, []),
+    ({"index.js": _PASSES_CORE, "src/core.js": _CORE_JS, "pkg/__init__.py": "from .client import connect\n",
+      "pkg/client.py": "def connect():\n    pass\n"}, [*_IN_CORE, ("connect", 1, "pkg/client.py")], "public-api", None, []),
+    # two entry points each list one: what is public through the second alone is told too
+    ({"package.json": '{"name": "lib", "exports": {".": "./index.js", "./c": "./c.js"}}', "index.js": _PASSES_CORE +
+      "export { table, used } from './src/all.js';\n", "c.js": "export { default } from './src/other.js';\n", "src/core.js": _CORE_JS,
+      "src/all.js": "export { table } from './core.js';\nexport { used } from './other.js';\n",
+      "src/other.js": "export default function other() {}\nexport function used() {}\n"},
+     [("table", 3), ("used", 2, "src/other.js")], "public-api", None, ["make", "other"]),
+], ids=["alone", "its-list-left-out", "beside-names", "imported-left-out", "by-another-name", "its-own-record", "its-record-left-out",
+        "an-unreadable-brief", "beside-an-internal-export", "in-a-file-the-map-lacks", "beside-another-language", "two-entry-points"])
+def test_an_audit_never_grades_a_default_earlier_releases_did_not_read(tmp_path, files, held, scope, brief, told):
+    """A skill made by 14.6.6 and a source that did not change: the default a .js file names in an export list is no
+    added export and no out-of-scope API. The diff names it, and what is public through it alone. (A name that passes a
+    default on, `entries`, is at the file the .js reading stops at, so b.js is out of scope, as it was.)"""
+    held = [(name, *(at or ["src/core.js"]), line) for name, line, *at in held]
+    snapshot, diff = _audit_js(tmp_path, {**_LIB_JS, **files}, held, scope, brief)
+    assert (diff["added"], diff["removed"], diff["moved"], diff["changed"]) == ([], [], [], [])
+    assert [(row["path"], row["names"]) for row in snapshot["outside_scope"]] == ([("b.js", ["entries"])] if "b.js" in files else [])
+    assert [(e["name"], e["listed_default"]) for e in diff.get("not_recorded", [])] == [(name, True) for name in told]
+    assert [e["name"] for e in snapshot["exports"] if e.get("listed_default")] == told
+    assert snapshot["public_surface"] == ({"problem": None, "marked_not_public": len([
+        e for e in snapshot["exports"] if e.get("public") is False])} if scope else None)
+
+
+def _audit_js_relocated(tmp_path: Path, files: dict[str, str], held: list[tuple[str, str | None, int | None]]) -> tuple[dict, dict]:
+    """`_audit_js` with step 1b: the files that hold a removed name are read too, and the diff runs again."""
+    _audit_js(tmp_path, files, held, None, None)
+    _git_tree(tmp_path / "src", {})
+    at = {name: str(tmp_path / f"{name}.json") for name in ("map", "snapshot", "scan", "diff", "candidates", "found")}
+    root = str(tmp_path / "src")
+
+    def diff() -> dict:
+        assert subprocess.run([sys.executable, str(DIFF), at["map"], at["snapshot"], "-o", at["diff"]], capture_output=True,
+                              text=True, encoding="utf-8", timeout=120, check=False).returncode in (0, 1)
+        return json.loads(Path(at["diff"]).read_bytes())
+    assert [r["name"] for r in diff()["removed"]] == ["default"]
+    assert _run("relocation-candidates", "--diff", at["diff"], "--source-root", root, "--scan-list", at["scan"], "-o",
+                at["candidates"])[0] == 0
+    assert subprocess.run([sys.executable, str(RUNNER), "--mode", "full", "--source-root", root, "--files-from", at["candidates"],
+                           "--head-cap", "0", "-o", at["found"]], capture_output=True, timeout=300, check=False).returncode == 0
+    assert _run("relocate", at["snapshot"], "--diff", at["diff"], "--extraction", at["found"])[0] == 0
+    return json.loads(Path(at["snapshot"]).read_bytes()), diff()
+
+
+_LISTS_ITS_OWN = {**_LIB_JS, "index.js": "const make = 1;\nexport { make as default };\n", "src/x.ts": "export function one() {}\n"}
+_IN_ANOTHER = {**_LISTS_ITS_OWN, "src/y.ts": "function y() {}\nexport { y as default };\n"}
+
+
+@pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
+@pytest.mark.parametrize("files, at, removed, moved, told", [
+    (_LISTS_ITS_OWN, ("src/x.ts", 2), ["default"], [], ["index.js"]),
+    (_IN_ANOTHER, ("src/x.ts", 2), [], ["src/y.ts"], ["index.js"]),
+    (_LISTS_ITS_OWN, (None, None), ["default"], [], []),
+    (_IN_ANOTHER, (None, None), [], [], []),
+], ids=["nowhere-else", "in-another-file", "nowhere-else-and-no-file-in-the-map", "in-another-file-and-no-file-in-the-map"])
+def test_a_default_gone_from_its_file_never_moves_to_a_list_no_release_read(tmp_path, files, at, removed, moved, told):
+    """src/x.ts gave a default and no longer does; index.js, which the map does not name, has listed its own all along.
+    Step 1b reads index.js too, and the removal keeps its grade. An entry that names no file is never that default."""
+    snapshot, diff = _audit_js_relocated(tmp_path, files, [("default", *at), ("one", "src/x.ts", 1)])
+    assert ([r["name"] for r in diff["removed"]], [m["current_file"] for m in diff["moved"]]) == (removed, moved)
+    assert [(e["name"], e["file"], e["listed_default"]) for e in diff.get("not_recorded", [])] == [("default", f, True) for f in told]
+    assert (diff["added"], diff["changed"], snapshot["found_in_several"]) == ([], [], [])
+
+
+def test_a_listed_default_read_by_eye_is_marked_as_one():
+    """Its `extraction_gaps` row has the mark; another gap's has none."""
+    at = [{"name": "default", "file": "src/core.js"}, {"name": "x", "file": "src/a.js"}]
+    exports = [dict(row) for row in at]
+    mod._mark_listed_default(exports, {"exports": [], "entry_point_diff": {
+        "public": [{**row, "language": "javascript", **more} for row, more in zip(at, ({"listed_default": True}, {}))],
+        "extraction_gaps": [{**at[0], "listed_default": True}, at[1]]}}, None)
+    assert exports == [{**at[0], "listed_default": True}, at[1]]
+
+
+@pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
+@pytest.mark.parametrize("held, rows", [
+    ([("default", "src/core.js", 2), ("one", "one.js", 1)], [("new.js", ["default"])]), ([("one", "one.js", 1)], []),
+    ([("default", None, None), ("one", "one.js", 1)], [("new.js", ["default"])])],
+    ids=["the-map-holds-one", "the-map-holds-none", "the-map-holds-one-with-no-file"])
+def test_the_new_file_of_a_default_the_skill_holds_is_out_of_scope_api(tmp_path, held, rows):
+    """As that of any public name that moved, which Update Skill then takes into the skill."""
+    files = {**_LIB_JS, "index.js": "export { default } from './new.js';\nexport { one } from './one.js';\n", "one.js": "export function one() {}\n",
+             "src/core.js": "export function helper() {}\n", "new.js": "function make() {}\nexport { make as default };\n"}
+    snapshot, diff = _audit_js(tmp_path, files, held, "public-api", None)
+    assert [(row["path"], row["names"]) for row in snapshot["outside_scope"]] == rows
+    assert [r["name"] for r in diff["removed"]] == (["default"] if rows else []) and diff["added"] == diff["moved"] == []
+
+
+def test_a_map_that_lists_no_entries_holds_no_default():
+    row = {"name": "default", "file": "new.js", "line": 2, "entry": "index.js", "listed_default": True}
+    for provenance in (None, {}, {"entries": 5}, {"entries": [7]}):
+        assert mod._outside_scope({"entry_point_diff": {"outside_scope": [row]}}, provenance, {"new.js"}) == []
+
+
+@pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
+def test_an_export_public_through_it_alone_moves_as_it_did(tmp_path):
+    """Earlier releases read `make`, off the public surface, and paired it with the entry of its old file."""
+    files = {**_LIB_JS, "index.js": "export { default, table } from './src/core.js';\n", "src/core.js": _CORE_JS, "old.js": "export const z = 1;\n"}
+    snapshot, diff = _audit_js(tmp_path, files, [("make", "old.js", 1), ("table", "src/core.js", 3)], "public-api", None)
+    assert [(m["name"], m["current_file"]) for m in diff["moved"]] == [("make", "src/core.js")] and diff["removed"] == []
+    assert [(e["public"], e["listed_default"]) for e in snapshot["exports"] if e["name"] == "make"] == [(False, True)]
+
+
+@pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
+@pytest.mark.parametrize("brief, gaps", [(None, []), ("scope:\n  exclude: ['src/core.js']\n", ["default"])],
+                         ids=["the-same-brief", "left-out-since"])
+def test_an_audit_compares_a_default_the_skill_holds(tmp_path, brief, gaps):
+    """Once the map holds it: one the brief leaves out since is read by eye, as any export the map alone names, and one
+    the source dropped is removed."""
+    files = {**_LIB_JS, "index.js": _PASSES_CORE, "src/core.js": "const make = 1;\nexport { make as default };\nexport const a = 1;\n"}
+    held = [("default", "src/core.js", 2), ("a", "src/core.js", 3)]
+    snapshot, diff = _audit_js(tmp_path, files, held, None, brief)
+    assert [g["name"] for g in snapshot["extraction_gaps"]] == gaps
+    assert [r["name"] for r in diff["removed"]] == gaps and diff["added"] == []  # until the one read by eye is given
+    files["src/core.js"] = "export const a = 1;\n"
+    assert [r["name"] for r in _audit_js(tmp_path, files, held, None, brief)[1]["removed"]] == ["default"]
+
+
 @pytest.mark.skipif(not _pinned_ast_grep(), reason="no ast-grep of the version package.json pins")
 def test_a_public_api_audit_reports_no_internal_export_as_added(tmp_path):
     """#702 end to end: the runner and the build with --scope-type public-api, then the diff. An internal export

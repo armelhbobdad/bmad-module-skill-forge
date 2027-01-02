@@ -321,14 +321,25 @@ Output:
                         public-api skill's public surface, left out of
                         added[]. Not drift, never in the exit code
     not_recorded:       list of current entries marked `exported_at_commit`
-                        that pair with no baseline entry
+                        that pair with no baseline entry, and of those marked
+                        `listed_default`, which keep that mark: exports
+                        skf-extraction-snapshot.py build found only through
+                        the default export a .js file names in an export
+                        list, which no earlier release of SKF read, so that
+                        the baseline lacks them says nothing of the source.
+                        Such an entry pairs with no baseline entry in
+                        another file: that one is removed, not moved. One
+                        also marked `public: false`, which an earlier
+                        release read but off the public surface, pairs as
+                        any other, and stays in added[] when ambiguous
     read_differently:   list of the removed, changed and moved rows of files
                         that are what the baseline's commit holds, each with
                         read_as, the name of its list, and type, the
                         baseline's; the summary counts
-                        their exports. Both only for an inventory read at
-                        the baseline's own commit (see there). Not drift,
-                        never in the exit code
+                        their exports. Only for an inventory read at the
+                        baseline's own commit (see there), as not_recorded
+                        is but for its `listed_default` entries. Neither is
+                        drift, nor in the exit code
     no_source_file:     list of baseline entries that name no file, pair
                         with no current entry and are proven not dropped
                         (see Matching), each with held_at_commit: the map
@@ -1013,6 +1024,8 @@ def _normalize_entries(
             record["public"] = entry["public"]
         if entry.get("exported_at_commit") is True:
             record["exported_at_commit"] = True
+        if entry.get("listed_default") is True:
+            record["listed_default"] = True
         if entry.get("unread"):
             record["unread"] = entry["unread"]
         if (is_async := _async(entry, stamped)) is not None:
@@ -1252,7 +1265,8 @@ def _signature_rows(held: dict, shown: dict, then: dict | None, now: dict | None
 
 LISTS = ["added", "removed", "changed", "moved", "ambiguous_names", "label_changes", "signature_unverified",
          "not_public", "not_recorded", "read_differently", "no_source_file", "folded_variants", "signature_differs"]
-# The two that only an inventory with files_at_map_commit gets, and the one only an inventory with declared_then does.
+# The two that only an inventory with files_at_map_commit gets (or, for the first, one with a `listed_default` mark),
+# and the one only an inventory with declared_then does.
 COMMIT_LISTS = ("not_recorded", "read_differently")
 DECLARED_LIST = "signature_differs"
 # What a record holds for the comparison alone: no list shows it.
@@ -1306,11 +1320,15 @@ def _diff_records(
         baseline, {key: base for key, base in (variants or {}).items() if (base, key[1]) in current}, current)
     removed_keys = sorted((k for k in baseline if k not in current), key=_key_order)
     added_keys = sorted((k for k in current if k not in baseline), key=_key_order)
+    # A `listed_default` entry that no earlier release read, so not one only marked off its public surface, is not
+    # recorded: a baseline entry of its name in another file is gone all the same, and only one with no file is it.
+    unrecorded = {k for k in added_keys if current[k].get("listed_default") and current[k].get("public") is not False}
+    unpaired = {k for k in unrecorded if (k[0], None) not in baseline}
 
     # A leftover is paired as a move only when its name occurs once on each
     # side; any other name left on both sides is ambiguous.
     base_names = collections.Counter(name for name, _ in baseline)
-    curr_names = collections.Counter(name for name, _ in current)
+    curr_names = collections.Counter(key[0] for key in current if key not in unpaired)
     if unchanged_names:
         base_names.update(unchanged_names)
         curr_names.update(unchanged_names)
@@ -1319,7 +1337,8 @@ def _diff_records(
     for key in removed_keys:
         removed_by_name[key[0]].append(key)
     for key in added_keys:
-        added_by_name[key[0]].append(key)
+        if key not in unpaired:
+            added_by_name[key[0]].append(key)
 
     pairs: list[tuple[tuple, tuple]] = [(key, key) for key in baseline if key in current]
     no_source_file: list[dict] = []
@@ -1367,7 +1386,9 @@ def _diff_records(
         if key in paired_curr:
             continue
         rec = {field: value for field, value in current[key].items() if field not in _COMPARED_ONLY}
-        if rec.get("public") is False and (rec["name"] not in ambiguous or unchanged_files(key[1])):
+        if key in unrecorded or (rec.get("listed_default") and rec["name"] not in ambiguous):
+            not_recorded.append(rec)
+        elif rec.get("public") is False and (rec["name"] not in ambiguous or unchanged_files(key[1])):
             not_public.append(rec)
         elif at_commit and current[key].get("exported_at_commit"):
             not_recorded.append(rec)
@@ -1614,7 +1635,8 @@ def diff_inventories(
         curr_groups[_group_of(entry, group_by) if group_by else None].append(entry)
     values = sorted(set(base_groups) | set(curr_groups), key=lambda v: (v is None, v or ""))
 
-    lists = [name for name in LISTS if (at_commit or name not in COMMIT_LISTS)
+    listed = any(isinstance(entry, dict) and entry.get("listed_default") for entry in current_entries)
+    lists = [name for name in LISTS if (at_commit or name not in COMMIT_LISTS or (listed and name == "not_recorded"))
              and (declared is not None or name != DECLARED_LIST)]
     total: dict = {name: [] for name in LISTS}
     total.update(unchanged_count=0, changed_exports=0, read_exports=0)

@@ -1711,6 +1711,171 @@ class TestApplyGapDriven:
         assert out.read_bytes().endswith(b"}\n") and b'\n  "provenance_version"' in out.read_bytes()
 
 
+class TestApplyNamesTheNotesItDrops:
+    """An entry the update drops with a field SKF does not write (a note, `deprecated`) is named in one warning."""
+
+    SEARCH = {"name": "search", "type": "function", "location": "pkg/b.py:5", "parameters": [], "confidence": "T1",
+              "extraction_method": "ast-grep", "ast_node_type": "function_definition"}
+
+    @staticmethod
+    def _said(summary: dict) -> list[str]:
+        return [w for w in summary["warnings"] if "held fields SKF does not write" in w]
+
+    def _run(self, entries: list[dict], per_file: list[dict], exports: list[dict] = (), renamed: list[dict] = (),
+             **more) -> tuple[dict, dict]:
+        files = [{"file_path": "pkg/b.py", "exports": list(exports)}] if exports else []
+        return mod.apply_update(update_type="incremental", provenance={**_old_map(), "entries": entries}, skill_name="lib",
+                                manifest={"total_export_changes": 1, "per_file": per_file}, test_report_run_id=None,
+                                records={"mode": "normal", "files": files},
+                                categories={"category_c": {"renamed_exports": list(renamed)}}, **more, **BLOCK)
+
+    GONE = {"file_path": "pkg/a.py", "status": "DELETED", "exports_affected": []}
+    MOVED = {"file_path": "pkg/b.py", "status": "MOVED", "old_path": "pkg/a.py", "exports_affected": []}
+
+    @pytest.mark.parametrize("per_file, exports", [
+        ([GONE], []),
+        ([{"file_path": "pkg/a.py", "status": "MODIFIED", "exports_affected": [
+            {"name": "search", "change_type": "DELETED_EXPORT", "old_line": 1, "new_line": None}]}], []),
+        ([MOVED], [{**SEARCH, "name": "find"}]),
+        ([GONE, {"file_path": "pkg/b.py", "status": "ADDED", "exports_affected": []}], [SEARCH]),
+    ], ids=["deleted-file", "deleted-export", "moved-file-without-it", "deleted-and-added-file"])
+    def test_each_way_an_entry_goes_is_named(self, per_file: list, exports: list) -> None:
+        noted = _entry("search", "pkg/a.py", 1, note="see the guide", deprecated=True)
+        doc, summary = self._run([noted, _entry("stays", "pkg/c.py", 1, note="n")], per_file, exports,
+                                 earlier_map="forge-data/lib/1.0.0/provenance-map.json")
+        assert self._said(summary) == ["provenance: 1 dropped entry held fields SKF does not write: search in pkg/a.py "
+                                       "(note, deprecated); the earlier map still holds them: "
+                                       "forge-data/lib/1.0.0/provenance-map.json"]
+        # the words are all that is new: the map is the one a run without a note writes
+        plain, _ = self._run([_entry("search", "pkg/a.py", 1), _entry("stays", "pkg/c.py", 1, note="n")], per_file, exports)
+        assert doc == plain
+
+    def test_a_repair_that_drops_an_entry_names_it_without_a_path(self) -> None:
+        """A repair writes over the map, so no earlier one holds the note."""
+        doc, summary = mod.apply_update(
+            update_type="gap-driven", provenance={**_old_map(), "entries": [_entry("old_fn", "pkg/a.py", 20, note="n")]},
+            skill_name="lib", test_report_run_id="r", records={"mode": "gap-driven", "files": [], "verification": [
+                _verification("old_fn", "rescoped", "DELETED_EXPORT", in_map=True,
+                              map_entry={"source_file": "pkg/a.py", "source_line": 20})]}, **BLOCK)
+        assert doc["entries"] == [] and self._said(summary) == [
+            "provenance: 1 dropped entry held fields SKF does not write: old_fn in pkg/a.py (note)"]
+
+    @pytest.mark.parametrize("name, per_file, exports, renamed", [
+        ("search", [MOVED], [SEARCH], []),
+        ("search", [{**MOVED, "same_content": True}], [], []),
+        ("a.search", [MOVED], [SEARCH], []),
+        ("search", [{"file_path": "pkg/a.py", "status": "MODIFIED", "exports_affected": []}], [SEARCH],
+         [{"old_name": "search", "new_name": "search", "file": "pkg/b.py", "old_file": "pkg/a.py"}]),
+        ("find", [{"file_path": "pkg/a.py", "status": "MODIFIED", "exports_affected": []}], [SEARCH],
+         [{"old_name": "find", "new_name": "search", "file": "pkg/b.py", "old_file": "pkg/a.py"}]),
+    ], ids=["moved-file", "moved-unread", "module-path", "moved-export", "renamed-export"])
+    def test_an_entry_that_stays_under_another_name_or_file_is_not_named(self, name, per_file, exports, renamed) -> None:
+        """Nor is it taken for the one with the same field that goes."""
+        noted = _entry(name, "pkg/a.py", 5, deprecated=True)
+        doc, summary = self._run([noted, _entry("other", "pkg/d.py", 1, deprecated=True)], per_file, exports, renamed)
+        assert [e["deprecated"] for e in doc["entries"]] == [True, True] and self._said(summary) == []
+        doc, summary = self._run([noted, _entry("other", "pkg/d.py", 1, deprecated=True)],
+                                 [*per_file, {**self.GONE, "file_path": "pkg/d.py"}], exports, renamed)
+        assert [e["source_file"] for e in doc["entries"]] == ["pkg/b.py"] and doc["entries"][0]["deprecated"] is True
+        assert self._said(summary) == ["provenance: 1 dropped entry held fields SKF does not write: other in pkg/d.py "
+                                       "(deprecated)"]
+
+    @pytest.mark.parametrize("fields, named", [
+        ({}, None), ({"note": "", "notes": None, "exports": [], "extra": {}}, None), ({"internal": True}, None),
+        ({"async": True, "reexported_as": "s", "extracted_signature": {"params": []}}, None),
+        ({"note": "", "value": 0}, "value"), ({"deprecated": False}, "deprecated"),
+        ({"quote": "q", "description": "d"}, "quote, description"),
+        ({"quote": "q", "description": "d", "note": "n", "confidence": "t3"}, "note"),
+    ], ids=["none", "empty", "internal", "written-by-skf", "zero", "false", "of-source", "of-a-page"])
+    def test_an_empty_field_or_one_skf_writes_is_no_note(self, fields: dict, named: str | None) -> None:
+        _doc, summary = self._run([_entry("search", "pkg/a.py", 1, **fields)], [self.GONE])
+        assert self._said(summary) == ([] if named is None else [
+            f"provenance: 1 dropped entry held fields SKF does not write: search in pkg/a.py ({named})"])
+
+    def test_a_repair_of_a_docs_only_skill_names_no_quote_and_no_description(self) -> None:
+        """Update Skill wrote them from the page, whatever confidence the entry has."""
+        url = "https://docs.acme.io/a"
+        provenance = {**_old_map(), "entries": [_entry("kept", url, 1), _entry("gone", url, 2)]}
+        doc, summary = mod.apply_update(
+            update_type="incremental", provenance=provenance, skill_name="lib", test_report_run_id=None,
+            records={"mode": "docs-only", "changed_urls": [url], "exports": [
+                {"name": name, "type": "function", "url": url, "quote": "q", "description": "d"} for name in ("kept", "gone")]},
+            **BLOCK)
+        assert [(e["quote"], e["description"]) for e in doc["entries"]] == [("q", "d")] * 2
+        for confidence, note, said in (("T3", {}, []), ("T1", {}, []), ("T3", {"note": "n"}, [
+                f"provenance: 1 dropped entry held fields SKF does not write: gone in {url} (note)"])):
+            entries = [{**e, "confidence": confidence, **note} for e in doc["entries"]]
+            left, summary = mod.apply_update(
+                update_type="gap-driven", provenance={**doc, "entries": entries}, skill_name="lib", test_report_run_id="r",
+                records={"mode": "gap-driven", "files": [], "verification": [_verification(
+                    "gone", "rescoped", "DELETED_EXPORT", in_map=True, map_entry={"source_file": url, "source_line": 2})]},
+                **BLOCK)
+            assert [e["export_name"] for e in left["entries"]] == ["kept"] and self._said(summary) == said
+
+    @pytest.mark.parametrize("value", ["v", [1], {"a": 1}, 0], ids=["text", "list", "object", "number"])
+    def test_no_key_of_a_map_is_taken_for_the_mark(self, value) -> None:
+        """Whatever keys a map has, an entry that stays keeps them, and one that goes is named."""
+        odd = {"\0own": value, "_own": value}
+        doc, summary = self._run([_entry("search", "pkg/a.py", 1, **odd), _entry("stays", "pkg/c.py", 1, **odd)], [self.GONE])
+        assert [{k: e[k] for k in odd} for e in doc["entries"]] == [odd]
+        assert self._said(summary) == ["provenance: 1 dropped entry held fields SKF does not write: search in pkg/a.py "
+                                       "(\0own, _own)"]
+
+    def test_a_docs_only_run_names_none(self) -> None:
+        """It replaces the quotes and notes of each page it read again, as its description says."""
+        url = "https://docs.acme.io/a"
+        _doc, summary = mod.apply_update(
+            update_type="incremental", provenance={**_old_map(), "entries": [
+                _entry("search", url, 1, quote="q", note="n")]},
+            skill_name="lib", test_report_run_id=None,
+            records={"mode": "docs-only", "changed_urls": [url], "exports": []}, **BLOCK)
+        assert summary["entries"]["removed"] == ["search"] and self._said(summary) == []
+
+    def test_the_first_ten_are_listed_and_an_entry_without_a_name_or_file_is_told(self) -> None:
+        nameless = _entry("x", "pkg/a.py", 1, note="n")
+        del nameless["export_name"]
+        entries = [nameless, *(_entry(f"fn{i}", "pkg/a.py", i, note="n") for i in range(11))]
+        _doc, summary = self._run(entries, [self.GONE])
+        assert self._said(summary) == [
+            "provenance: 12 dropped entries held fields SKF does not write: (no name) in pkg/a.py (note), "
+            + ", ".join(f"fn{i} in pkg/a.py (note)" for i in range(9)) + ", and 2 more"]
+        loose = _entry("loose", "", 1, note="n")
+        _doc, summary = mod.apply_update(
+            update_type="gap-driven", provenance={**_old_map(), "entries": [loose]}, skill_name="lib",
+            test_report_run_id="r", records={"mode": "gap-driven", "files": [], "verification": [
+                _verification("loose", "rescoped", "DELETED_EXPORT", in_map=True, map_entry={"source_line": 1})]}, **BLOCK)
+        assert self._said(summary) == ["provenance: 1 dropped entry held fields SKF does not write: loose (no file; note)"]
+
+    @pytest.mark.parametrize("out, said", [
+        ("forge/2/map.json", "; the earlier map still holds them: forge/1/map.json"), ("forge/1/map.json", ""),
+        ("forge/2/../1/map.json", "")], ids=["new-version", "in-place", "in-place-another-way"])
+    def test_the_earlier_map_is_named_as_the_project_sees_it_when_it_stays(self, tmp_path: Path, out: str, said: str) -> None:
+        """And a name, a path or a field with odd characters in it stays one warning, on one line that UTF-8 can hold."""
+        odd = "a\n\"b\" \ud800"
+        for folder in ("forge/1", "forge/2"):
+            (tmp_path / folder).mkdir(parents=True)
+        entry = _entry(odd, f"pkg/{odd}.py", 1, **{odd: "n"})
+        (tmp_path / "forge/1/map.json").write_text(json.dumps({**_old_map(), "entries": [entry]}), encoding="utf-8")
+        (tmp_path / "manifest.json").write_text(json.dumps({"total_export_changes": 1, "per_file": [
+            {**self.GONE, "file_path": f"pkg/{odd}.py"}]}), encoding="utf-8")
+        result = _run_cli("apply", "--update-type", "incremental", "--provenance-map", str(tmp_path / "forge/1/map.json"),
+                          "--manifest", str(tmp_path / "manifest.json"), "--project-root", str(tmp_path), "--skill-name", "lib",
+                          "--generation-date", "2026-10-01T10:00:00Z", "--confidence-tier", "Forge",
+                          "--manual-sections-preserved", "0", "-o", str(tmp_path / out))
+        assert result.returncode == 0 and len(result.stdout.splitlines()) == 1, result.stderr
+        told = odd.replace("\ud800", "?")
+        assert self._said(json.loads(result.stdout)) == [
+            f"provenance: 1 dropped entry held fields SKF does not write: {told} in pkg/{told}.py ({told}){said}"]
+        assert json.loads((tmp_path / out).read_bytes())["entries"] == []
+
+    def test_a_full_rebuild_with_no_earlier_map_names_none(self, tmp_path: Path) -> None:
+        (tmp_path / "extraction.json").write_text(json.dumps({"exports": [self.SEARCH]}), encoding="utf-8")
+        result = _run_cli("apply", "--update-type", "full", "--extraction", str(tmp_path / "extraction.json"),
+                          "--skill-name", "lib", "--generation-date", "2026-10-01T10:00:00Z", "--confidence-tier", "Forge",
+                          "--manual-sections-preserved", "0", "-o", str(tmp_path / "map.json"))
+        assert result.returncode == 0 and self._said(json.loads(result.stdout)) == [], result.stderr
+
+
 class TestAnEntryMergeReadFromTheSource:
     """The map entry of storybook 11.0.7's `onMockCall` after a repair that read its signature from the source: it
     keeps the recipe runner's own reading as `extracted_signature`, so an update tells an unchanged declaration from a
@@ -5737,6 +5902,12 @@ class TestAMovedFileKeepsItsEntries:
         assert len(keys) == len(set(keys))
         return {"items": manifest["per_file"], "map": dict(zip(keys, doc["entries"])), "warnings": summary["warnings"]}
 
+    @staticmethod
+    def _notes_gone(*entries: str) -> str:
+        """The warning for these entries, whose place a record took without the note each row of `_run` holds."""
+        return (f"provenance: {len(entries)} dropped entr{'y' if len(entries) == 1 else 'ies'} held fields SKF does not "
+                f"write: {', '.join(f'{entry} (note)' for entry in entries)}")
+
     def test_a_file_that_only_moved_loses_nothing(self, tmp_path: Path) -> None:
         old, new = "pkg/app.py", "pkg/core/main.py"
         out = self._run(tmp_path, {old: new}, [
@@ -5750,7 +5921,7 @@ class TestAMovedFileKeepsItsEntries:
             "App": (new, 5, ["kept"]), "App.update": (new, 6, ["kept"]), "app.App.stop": (new, 9, ["kept"]),
             "__version__": (new, 2, ["kept"]), "Sub.far": (new, 12, ["kept"]), "run": (new, 14, None)}
         assert out["map"]["App.update", new]["note"] == "App.update"
-        assert not out["warnings"]
+        assert out["warnings"] == [self._notes_gone("_run in pkg/app.py")]
 
     def test_a_name_held_under_its_plain_form_is_not_kept_twice(self, tmp_path: Path) -> None:
         """A module prefix (`ops.cut`) and a bookkeeping variant (`Report_exact`) stand for a name the runner
@@ -5766,7 +5937,8 @@ class TestAMovedFileKeepsItsEntries:
              ("Report", "interface", moves[types], 3)])
         assert set(out["map"]) == {("Splitter", moves[ops]), ("cut", moves[ops]), ("ops.Splitter.run", moves[ops]),
                                    ("Report", moves[types]), ("addon_decorators", moves[types])}
-        assert not out["warnings"]
+        assert out["warnings"] == [self._notes_gone(
+            "ops.cut_def in pkg/ops/text.py", "Report_exact in src/types.ts", "a11y_Report in src/types.ts")]
 
     def test_another_declaration_under_the_plain_form_does_not_stand_for_the_entry(self, tmp_path: Path) -> None:
         """An alias (`parse_exact = parse`), a member of the default class of `App.ts` and one of the function of
@@ -5792,7 +5964,9 @@ class TestAMovedFileKeepsItsEntries:
             (None, "variable", "a.py", 3, {}), ("_I", "variable", "a.py", 4, {"reexported_as": ["Impl", "Base"]})],
             [("Impl", "variable", "b.py", 4)], paired={} if same else files)
         assert set(out["map"]) == {("Impl", "b.py"), *([("_I", "b.py")] if same else [])}
-        assert len(out["warnings"]) == (0 if same else 1)
+        assert out["warnings"] == ([] if same else [
+            "provenance: _I in a.py: no extraction record of that name at b.py, where the update paired the file, entry "
+            "removed", self._notes_gone("_I in a.py")])
 
     def test_a_renamed_package_folder(self, tmp_path: Path) -> None:
         """cocoindex 1.0.0 with `python/cocoindex` renamed and nothing else changed: about 30 names read as deleted
@@ -5819,7 +5993,8 @@ class TestAMovedFileKeepsItsEntries:
         # only the module's own name went with the old path
         assert out["warnings"] == [
             f"provenance: {name} in {at(file)}: it names the module after its old path, entry removed"
-            for name, file in (("cocoindex", "__init__.py"), ("cocoindex.kit", "kit.py"))]
+            for name, file in (("cocoindex", "__init__.py"), ("cocoindex.kit", "kit.py"))] + [self._notes_gone(
+                f"cocoindex in {at('__init__.py')}", f"cocoindex.kit in {at('kit.py')}")]
 
     def test_a_pair_category_c_made_still_loses_what_no_record_holds(self, tmp_path: Path) -> None:
         """Its content may differ, so an entry no record stands for goes, and a warning names it. `go` stands for
@@ -5836,7 +6011,8 @@ class TestAMovedFileKeepsItsEntries:
         assert out["map"]["go", "pkg/b.py"]["note"] == "pkg.go"
         assert out["warnings"] == [
             f"provenance: {name} in pkg/a.py: no extraction record of that name at pkg/b.py, where the update paired "
-            "the file, entry removed" for name in ("A.x", "a_exact", "a")]
+            "the file, entry removed" for name in ("A.x", "a_exact", "a")] + [
+                self._notes_gone(*(f"{name} in pkg/a.py" for name in ("A.x", "a_exact", "a", "_I")))]
 
 
 class TestANameAPackageStarPassesOn:

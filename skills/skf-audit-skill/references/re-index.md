@@ -70,13 +70,14 @@ rm -f "{auditDataFolder}/extraction.json"
 uv run {extractPublicApiHelper} --mode full \
     --source-root "{source_root}" \
     --files-from "{auditDataFolder}/scan-files.json" \
+    [--default-brief "{forge_data_folder}/{skill_name}/skill-brief.yaml"] \
     --head-cap 0 \
     [--scope-type public-api] \
     [--timeout "{runner_timeout}"] \
     -o "{auditDataFolder}/extraction.json"
 ```
 
-The runner stops its ast-grep runs after 540 seconds and still writes its JSON (status `incomplete`), so give the command your shell tool's longest timeout; when that is under 10 minutes, pass `--timeout` as `{runner_timeout}`, a little under it (`100` under a two-minute limit). Pass `--scope-type public-api` only when `{scope_type}` (step 1 §3) is `public-api`, and never pass the brief (`--brief`): its globs would leave out files on the scan list, which step 3 would then report removed. Never open the JSON: item 2's helper reads it and prints what this step acts on, its `status` included (never the exit code). At Quick tier no runner runs.
+The runner stops its ast-grep runs after 540 seconds and still writes its JSON (status `incomplete`), so give the command your shell tool's longest timeout; when that is under 10 minutes, pass `--timeout` as `{runner_timeout}`, a little under it (`100` under a two-minute limit). Pass `--scope-type public-api` only when `{scope_type}` (step 1 §3) is `public-api`, and never pass the brief (`--brief`): its globs would leave out files on the scan list, which step 3 would then report removed. Pass `--default-brief` when that file exists: it leaves out no file, and says only whether the default export a `.js` file names in an export list counts, as it does for Create Skill and Test Skill. Never open the JSON: item 2's helper reads it and prints what this step acts on, its `status` included (never the exit code). At Quick tier no runner runs.
 
 **2. Build the snapshot.** Use `{extractionSnapshotHelper}` (SKF's `skf-extraction-snapshot.py` helper under the module root) (if it is missing, HALT with **exit 3**, `halt_reason: "helper-missing"`, phase `re-index:snapshot`) and, from `{project-root}`, run:
 

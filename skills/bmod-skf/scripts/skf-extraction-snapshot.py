@@ -91,6 +91,17 @@ build
   null; only --scope-type public-api loads skf-extraction-inventory.py,
   from beside this script.
 
+  A default no earlier release read. The runner marks `listed_default` the
+  public name it gives the default export a .js file names in an export
+  list (`export { f as default }`). Each export the snapshot holds only
+  through it carries `listed_default: true`: its own record, one read by
+  eye for a gap it gave and, with --scope-type public-api, one that is
+  public through it alone (f's own, say), which keeps the `public: false`
+  an earlier release gave it. That the map lacks such an export says
+  nothing of the source, so step 3's diff lists it under `not_recorded[]`,
+  not `added[]`; one the map holds is compared as any other. While the map
+  holds no `default`, it makes no row of `outside_scope` either.
+
   Bookkeeping variants (with --provenance-map). An older map can hold one
   export twice, the second time under a variant of its name that no source
   declares: `X_def`, `X_exact` or `a11y_X` (the verifier's `fold_base`).
@@ -264,7 +275,7 @@ build
       "exports": [{"name", "type", "signature", "file", "line",
                    "confidence", "extraction_method", "ast_node_type",
                    "declared"?, "source_library"?, "public"?,
-                   "exported_at_commit"?}, ...],
+                   "exported_at_commit"?, "listed_default"?}, ...],
       "public_surface": {"problem": "<why no surface was read>" | null,
                          "marked_not_public": N} | null,
       "relocations": [{"name", "file", "line"}, ...],   # relocate's
@@ -410,6 +421,7 @@ sys.dont_write_bytecode = True
 STATUSES = ("extracted", "read-by-eye", "hash-tracked", "missing", "parse-failed", "unread")
 TO_READ = ("parse-failed", "unread")
 RUNNER_READ = frozenset({"ok", "incomplete"})
+LISTED_RECIPE = "skf-listed-default"  # the runner's `ast_recipe` of a default a .js file names in an export list
 # The files whose provenance entries a baseline gap checks: the ones read.
 BASELINE_GAP_STATUSES = ("extracted", "read-by-eye")
 AST_GREP_UNAVAILABLE = "all files (ast-grep unavailable)"
@@ -554,7 +566,6 @@ def _mark_public(exports: list[dict], runner: dict, scope_type: str | None) -> d
     if not _public_api(scope_type):
         return None
     surface, problem = _public_surface(runner, scope_type)
-    marked_not_public = 0
     if surface is not None:
         languages = {(e.get("export_name"), _posix(str(e.get("source_file") or ""))): e.get("language")
                      for e in runner.get("exports") or [] if isinstance(e, dict)}
@@ -562,9 +573,33 @@ def _mark_public(exports: list[dict], runner: dict, scope_type: str | None) -> d
             mark = surface.public(record["name"], record["file"], languages.get((record["name"], record["file"])))
             if mark is not None:
                 record["public"] = mark
-                if mark is False:
-                    marked_not_public += 1
-    return {"problem": problem, "marked_not_public": marked_not_public}
+    return {"problem": problem}
+
+
+def _mark_listed_default(exports: list[dict], runner: dict, scope_type: str | None) -> None:
+    """Mark `listed_default` each export the snapshot holds only through the default a .js file names in an export list
+    (the runner's `listed_default` row), which no earlier release read: its own record, one read by eye for a gap it
+    gave and, for a public-api scope type, each export that is public through it alone, whose `public` is then the
+    false it was."""
+    diff = _entry_point_diff(runner)
+    rows = {key: [row for row in diff.get(key) or [] if isinstance(row, dict)]
+            for key in ("public", "other_definitions", "extraction_gaps")}
+    if not any(row.get("listed_default") for row in rows["public"]):
+        return
+    marked = {(e.get("export_name"), _posix(str(e.get("source_file") or ""))) for e in runner.get("exports") or []
+              if isinstance(e, dict) and e.get("ast_recipe") == LISTED_RECIPE}
+    marked |= {(row.get("name"), _posix(str(row.get("file") or ""))) for row in rows["extraction_gaps"]
+               if row.get("listed_default")}
+    before = {key: [row for row in found if not row.get("listed_default")] for key, found in rows.items()}
+    surface = None
+    # with no other name at an entry point, every export was public before
+    if _public_api(scope_type) and any(row.get("language") == "javascript" for row in before["public"]):
+        surface, _ = _public_surface({**runner, "entry_point_diff": {**diff, **before}}, scope_type)
+    for record in exports:
+        if (record["name"], record["file"]) in marked:
+            record["listed_default"] = True
+        elif surface is not None and record.get("public") and surface.public(record["name"], record["file"]) is False:
+            record.update(public=False, listed_default=True)
 
 
 def _posix(path: str) -> str:
@@ -656,10 +691,15 @@ def _entry_point_diff(runner: dict) -> dict:
     return diff if isinstance(diff, dict) else {}
 
 
-def _outside_scope(runner: dict, held: set[str]) -> list[dict]:
+def _outside_scope(runner: dict, provenance: dict | None, held: set[str]) -> list[dict]:
+    """The runner's names in files out of scope, by file. A `listed_default` one is no new API while the map holds no
+    `default`, since no earlier release read it; when the map does, the row says where that default is now."""
     grouped: dict[str, dict] = {}
+    entries = (provenance or {}).get("entries")
+    known = isinstance(entries, list) and any(isinstance(e, dict) and e.get("export_name") == "default" for e in entries)
     for item in _entry_point_diff(runner).get("outside_scope") or []:
-        if not isinstance(item, dict) or not isinstance(item.get("file"), str) or not item.get("name"):
+        if not isinstance(item, dict) or not isinstance(item.get("file"), str) or not item.get("name") \
+                or (item.get("listed_default") and not known):
             continue
         group = grouped.setdefault(_posix(item["file"]), {"names": [], "entries": []})
         if item["name"] not in group["names"]:
@@ -1755,6 +1795,8 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
                             f"neither declares nor proves gone), so step 3 may {may.format(them)}: "
                             + ", ".join(f"{u['name']} ({u['file']})" for u in part))
     surface_state = _mark_public(ordered, runner, scope_type)
+    if ran:
+        _mark_listed_default(ordered, runner, scope_type)
     declared = _declared(provenance, pinned, source_root, variants, ordered, held) if provenance is not None else {}
     if held:
         _mark_exported_then(ordered, provenance, held)
@@ -1784,10 +1826,11 @@ def build(source_root: Path, tier: str, date: str, provenance: dict | None, runn
         "found_in_several": [],
         "truncated": bool(runner.get("truncated")) or bool(cap_hits),
         "cap_hits": cap_hits,
-        "outside_scope": _outside_scope(runner, held) if ran else [],
+        "outside_scope": _outside_scope(runner, provenance, held) if ran else [],
         "counts": _counts(ordered),
         "exports": ordered,
-        "public_surface": surface_state,
+        "public_surface": surface_state and {
+            **surface_state, "marked_not_public": sum(e.get("public") is False for e in ordered)},
         "relocations": [],
         "warnings": warnings,
     }
@@ -1925,6 +1968,10 @@ def relocate(snapshot: dict, diff: dict, runner: dict, at_commit: set[str] = fro
             if not isinstance(export, dict) or export.get("export_name") not in removed:
                 continue
             record = _runner_export(export)
+            if export.get("ast_recipe") == LISTED_RECIPE:
+                if record["name"] not in located:  # an entry with no file may be another file's default
+                    continue
+                record["listed_default"] = True
             if record["file"] not in scope and (record["name"], record["file"]) not in held:
                 found.setdefault(record["name"], {}).setdefault(record["file"], record)
     added, several = [], []

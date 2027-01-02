@@ -423,8 +423,9 @@ def test_a_documented_extra_s_internal_declarations_are_its_declarations_for_the
     declaration, as plan and score check the method there, and the one-declaration test, the method rule and the
     reading of a name declared more than once read that term with no wording of their own for it."""
     split_body = _flow(_read(REFS / "coverage-check-branches.md").split("\n## Split-Body Sources\n", 1)[1])
-    records = ("Here a name's `surface.json` records, a method's owner's among them, are its `exports` records or, for "
-               "a name with none, such as a documented extra, its `internalDeclarations` entries.")
+    records = ("Here a name's `surface.json` records, a method's owner's among them, are its `exports` records, less one "
+               "whose `origin` is `listed-default`, or, for a name with none, such as a documented extra, its "
+               "`internalDeclarations` entries.")
     one = ("against the export's declaration at the `file` and `line` `surface.json` gives, by its rules, when that "
            "one declaration decides")
     owner = "read from the `file` and `line` of the owner's `surface.json` record"

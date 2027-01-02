@@ -1434,6 +1434,48 @@ class TestExportsTheBaselineDoesNotRecord:
         # the item is the normalized record added[] holds, without the mark the list itself says
         assert set(r["not_recorded"][0]) == set(r["added"][0])
 
+    def test_so_is_one_found_through_a_listed_default_at_any_commit(self):
+        """`listed_default: true`: no earlier release read that default. An inventory with no such mark has no list."""
+        named = [_snap_export(), _snap_export(name="default", file="a.js", line=2, listed_default=True),
+                 _snap_export(name="fresh", file="a.js", line=9)]
+        r = diff_inventories([_prov_entry()], named)
+        assert ([a["name"] for a in r["added"]], [n["name"] for n in r["not_recorded"]]) == (["fresh"], ["default"])
+        assert r["not_recorded"][0]["listed_default"] is True and "read_differently" not in r
+        assert (r["summary"]["not_recorded"], r["summary"]["unchanged"]) == (1, 1)
+        r = diff_inventories([_prov_entry()], [_snap_export(), _snap_export(name="default", file="a.js", listed_default=False)])
+        assert [a["name"] for a in r["added"]] == ["default"] and "not_recorded" not in r
+        held = [_prov_entry(export_name="default", source_file="a.js", source_line=2)]
+        r = diff_inventories(held, [_snap_export(name="default", file="a.js", line=2, listed_default=True)])
+        assert r["added"] == r["removed"] == r["not_recorded"] == [] and r["summary"]["unchanged"] == 1
+        assert [x["name"] for x in diff_inventories(held, [_snap_export()])["removed"]] == ["default"]
+
+    @pytest.mark.parametrize("held, now, removed, moved, noted", [
+        (["x.ts"], [("i.js", {})], ["x.ts"], [], ["i.js"]),
+        (["x.ts", "y.ts"], [("y.ts", None), ("i.js", {})], ["x.ts"], [], ["i.js"]),
+        (["x.ts", "y.ts"], [("i.js", {}), ("j.js", {})], ["x.ts", "y.ts"], [], ["i.js", "j.js"]),
+        # beside a real move of that name
+        (["x.ts"], [("z.ts", None), ("i.js", {})], [], ["z.ts"], ["i.js"]),
+        # an entry that names no file is that default
+        ([None], [("i.js", {})], [], [], []),
+        ([None, "x.ts"], [("i.js", {})], [None, "x.ts"], [], ["i.js"]),
+        # one an earlier release read, off the public surface, pairs as it did
+        (["x.ts"], [("i.ts", {"public": False})], [], ["i.ts"], []),
+        ([], [("i.ts", {"public": False})], [], [], ["i.ts"]),
+    ], ids=["a-removal-elsewhere", "one-of-several", "several-removals", "beside-a-move", "no-file", "no-file-and-another",
+            "off-the-surface", "off-the-surface-and-new"])
+    def test_it_takes_no_part_in_the_pairing(self, held, now, removed, moved, noted):
+        """A default the source really dropped elsewhere is removed, never moved to one no earlier release read; the note
+        names the other, its new place when it did move."""
+        r = diff_inventories([_prov_entry(export_name="default", source_file=file) for file in held], [
+            _snap_export(name="default", file=file, **({} if mark is None else {"listed_default": True, **mark})) for file, mark in now])
+        assert sorted((e["file"] for e in r["removed"]), key=str) == removed
+        assert ([m["current_file"] for m in r["moved"]], [e["file"] for e in r["not_recorded"]], r["added"]) == (moved, noted, [])
+
+    def test_an_ambiguous_one_an_earlier_release_read_stays_added(self):
+        r = diff_inventories([_prov_entry(export_name="default", source_file=file) for file in ("x.ts", "y.ts")],
+                             [_snap_export(name="default", file="i.ts", listed_default=True, public=False)])
+        assert ([e["file"] for e in r["added"]], r["not_recorded"], len(r["ambiguous_names"])) == (["i.ts"], [], 1)
+
     @pytest.mark.parametrize("mark", [False, None, "true", 1], ids=repr)
     def test_only_true_is_a_mark(self, mark):
         r = _audited([], [_snap_export(exported_at_commit=mark)])

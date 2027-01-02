@@ -743,6 +743,9 @@ def init(skill: str, mode: str, tier: str, extraction: dict | None = None, detec
         diff = extraction.get("entry_point_diff")
         internal = {(i.get("name"), i.get("source_file"))
                     for i in (diff.get("internal") or [] if isinstance(diff, dict) else []) if isinstance(i, dict)}
+        # what a `.js` file's listed `default` stands for is in both lists, and is no internal export here
+        internal -= {(i.get("local"), i.get("file")) for i in (diff.get("public") or [] if isinstance(diff, dict) else [])
+                     if isinstance(i, dict) and i.get("listed_default")}
         surface, problem = public_surface(extraction)
         for record in extraction.get("exports") or []:
             if not isinstance(record, dict):

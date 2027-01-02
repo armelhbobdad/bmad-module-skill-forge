@@ -2373,8 +2373,8 @@ def test_the_runner_names_an_input_error_in_one_line(tmp_path):
     (forge / "lib" / "skill-brief.yaml").write_bytes(b"language: python\nscope: [\n")
     run_dir = tmp_path / "run"
     run_dir.mkdir()
-    values = {"source_root": str(src), "forge_data_folder": str(forge), "skill_name": "lib",
-              "run_dir": str(run_dir), "scope_type": "full-library", "language": "python"}
+    values = {"source_root": str(src), "forge_data_folder": str(forge), "skill_name": "lib", "run_dir": str(run_dir),
+              "scope_type": "full-library", "language": "python", "brief_path": str(forge / "lib" / "skill-brief.yaml")}
     calls = {
         "extraction.json": _fence(_slice(_read(DETECT), "**Category B: export-level changes.**", "**Category C"),
                                   "uv run {extractPublicApiHelper}"),
@@ -2422,8 +2422,9 @@ def test_write_counts_call_runs(tmp_path):
 def test_the_documented_runner_calls_run(tmp_path):
     """detect-changes Category B's runner call and gap-spot-check.md §4a's run as written (W2 handoff).
 
-    Category B passes no brief: a tracked file the brief's scope now excludes (rule R1's rescope) keeps its
-    exports, which a run with the brief would drop and the diff would then read as deleted.
+    Category B passes no `--brief`: a tracked file the brief's scope now excludes (rule R1's rescope) keeps its
+    exports, which a run with it would drop and the diff would then read as deleted. Both pass it as
+    `--default-brief`, which leaves out no file.
     """
     src = tmp_path / "src tree"
     (src / "pkg").mkdir(parents=True)
@@ -2439,8 +2440,8 @@ def test_the_documented_runner_calls_run(tmp_path):
     run_dir.mkdir()
     (run_dir / "extract-files.json").write_bytes(json.dumps(["pkg/api.py", "pkg/hidden.py"]).encode("utf-8"))
     (run_dir / "remediation-files.json").write_bytes(json.dumps(["internal/impl.py"]).encode("utf-8"))
-    values = {"source_root": str(src), "forge_data_folder": str(forge), "skill_name": "lib",
-              "run_dir": str(run_dir), "scope_type": "full-library", "language": "python"}
+    values = {"source_root": str(src), "forge_data_folder": str(forge), "skill_name": "lib", "run_dir": str(run_dir),
+              "scope_type": "full-library", "language": "python", "brief_path": str(forge / "lib" / "skill-brief.yaml")}
     calls = {
         "extraction.json": _fence(_slice(_read(DETECT), "**Category B: export-level changes.**", "**Category C"),
                                   "uv run {extractPublicApiHelper}"),
@@ -2454,9 +2455,9 @@ def test_the_documented_runner_calls_run(tmp_path):
         "remediation-exports.json": {("hidden_home", "internal/impl.py", 1)},
     }
     for output, call in calls.items():
-        proc = subprocess.run([sys.executable, str(EXTRACT_PUBLIC_API),
-                               *_call_args(call, "extractPublicApiHelper", values)],
-                              capture_output=True, encoding="utf-8")
+        args = _call_args(call, "extractPublicApiHelper", values)
+        assert Path(args[args.index("--default-brief") + 1]) == forge / "lib" / "skill-brief.yaml", output
+        proc = subprocess.run([sys.executable, str(EXTRACT_PUBLIC_API), *args], capture_output=True, encoding="utf-8")
         assert proc.returncode == 0, (output, proc.stderr)
         exports = json.loads((run_dir / output).read_text(encoding="utf-8"))["exports"]
         assert {(e["export_name"], e["source_file"], e["source_line"]) for e in exports} == expected[output]

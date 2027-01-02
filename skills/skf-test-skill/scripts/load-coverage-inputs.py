@@ -431,7 +431,7 @@ split-body pair only on a list.
 
 Internal declarations (surface `internalDeclarations`): for each name the
 extraction's entry_point_diff.internal lists that no record names (a
-nested Python top's included), each declaration of it the extraction's
+nested Python top's included, one of origin `listed-default` not), each declaration of it the extraction's
 exports[] holds (a re-export row declares nothing) in a file no
 scope.exclude glob matches and test-skill's classify-stale lookup reads
 (the --provenance entries and the extraction's package roots tell which:
@@ -788,6 +788,7 @@ RECIPE_LANGUAGES = frozenset({"python", "rust", "go", "golang", "typescript", "t
                               "jsx", "vue"})
 # The extensions of skf-extract-public-api.py's JavaScript family (its EXTENSION_LANGUAGES), whose `export *` from
 # another package the runner leaves unresolved (#1005).
+LISTED_RECIPE = "skf-listed-default"  # the runner's `ast_recipe` of a default a .js file names in an export list
 JS_FAMILY_EXTENSIONS = frozenset({".ts", ".mts", ".cts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".vue"})
 # A per-file result's `unresolved_stars` item: `<line>: <statement>` (groups: the line, the statement).
 STAR_ITEM_RE = re.compile(r"\s*(\d+)\s*:\s*(.*\S)\s*")
@@ -1994,6 +1995,14 @@ def from_extraction(data: dict, language: str | None = None, brief: dict | None 
     outside_keys = {(o.get("name"), o.get("file")) for o in outside}
     index = {(e.get("export_name"), e.get("source_file")): e
              for e in data.get("exports") or [] if isinstance(e, dict)}
+    # The signature of a `default` that a .js file lists (`listed_default`) is never compared, but another export of
+    # that name, such as an index.d.ts's `export { default } from`, is, as in a library where no .js file lists one: a
+    # record of its own where the entry points give no other name, else an internal declaration.
+    listed = [p for p in rows["public"] if p.get("listed_default")]
+    beside = [e for (name, file), e in index.items() if listed and name == "default" and e.get("ast_recipe") != LISTED_RECIPE
+              and posixpath.splitext(str(file))[1].lower() in JS_FAMILY_EXTENSIONS]
+    if beside and listed == [p for p in rows["public"] if p.get("language") == "javascript"]:
+        public.append({"name": "default", "file": beside[0]["source_file"], "line": beside[0].get("source_line")})
     records, nested_records = [], []
     # The names an aliased record's defining file gives it, for the other declarations (#918).
     aliases: dict[str, set[str]] = {}
@@ -2009,13 +2018,14 @@ def from_extraction(data: dict, language: str | None = None, brief: dict | None 
         # An aliased re-export (`export { Options as Config }`) is recorded
         # under the name its defining file gives it, `local`.
         local = info.get("local")
-        if isinstance(local, str) and local and local != name:
+        if isinstance(local, str) and local and local != name and not info.get("listed_default"):
             aliases.setdefault(name, set()).add(local)
         found = index.get((local or name, file)) or index.get((name, file))
         kind = found.get("export_type") if found else None
         line, signature_line = _declared_at(found) if found else (info.get("line"), None)
         (nested_records if info.get("entry") in nested else records).append(
-            _record(name, None if kind == "re-export" else kind, file, line, signature_line, "extraction"))
+            _record(name, None if kind == "re-export" else kind, file, line, signature_line,
+                    "listed-default" if info.get("listed_default") else "extraction"))
 
     # What a skill may call an ES module's `default`, which whoever imports it names: the name its file gives it, or the
     # package's own, less each name the package exports.
@@ -2029,7 +2039,7 @@ def from_extraction(data: dict, language: str | None = None, brief: dict | None 
     # declarations of a surface name come from these (#918).
     declarations = []
     for e in data.get("exports") or []:
-        if not isinstance(e, dict) or e.get("export_type") == "re-export":
+        if not isinstance(e, dict) or e.get("export_type") == "re-export" or e.get("ast_recipe") == LISTED_RECIPE:
             continue
         name, file = e.get("export_name"), e.get("source_file")
         if isinstance(name, str) and name and isinstance(file, str) and file.strip():
@@ -2039,7 +2049,8 @@ def from_extraction(data: dict, language: str | None = None, brief: dict | None 
     # The names no entry point exports that the extraction records (`internal`): a documented one's declarations
     # are the records its signature check reads.
     internal = sorted({i["name"] for i in diff.get("internal") or []
-                       if isinstance(i, dict) and isinstance(i.get("name"), str) and i["name"]})
+                       if isinstance(i, dict) and isinstance(i.get("name"), str) and i["name"]}
+                      | {"default" for e in beside if e["source_file"] == listed[0].get("file")})
     # The package roots classify-stale's lookup reads below (a Python top's folder, a package.json's, "." the
     # source root): a scripts or examples folder right below one holds no declaration it finds.
     package_roots = sorted({e["package"] for e in entry_files if isinstance(e.get("package"), str)
@@ -2420,13 +2431,14 @@ def surface(args: argparse.Namespace) -> dict:
     # Each other declaration of a surface name (#918), for the signature plan alone: no record, set or count. Only
     # a runner extraction looks for them, so with no extraction, or one the per-file scan replaces, the list is
     # null (never looked for), not [] (none found), and the split-body Source settles no pair on it (#1026).
-    others = (other_declarations(records, extracted["declarations"], extracted["aliases"], scope["exclude"])
+    compared = [r for r in records if r["origin"] != "listed-default"]
+    others = (other_declarations(compared, extracted["declarations"], extracted["aliases"], scope["exclude"])
               if extracted is not None and not extracted["extraction"]["fallback"]["needed"] else None)
     _provenance_cites(others or [], provenance)
     # Each declaration of a name no entry point exports and no record names, such as a documented extra, in a file
     # classify-stale's lookup reads: the records the signature plan and score read for it, and no record, set or
     # count. Looked for exactly when the other declarations are, so null too when they are.
-    internal = (internal_declarations(records, extracted["declarations"], extracted["internal"], scope["exclude"],
+    internal = (internal_declarations(compared, extracted["declarations"], extracted["internal"], scope["exclude"],
                                       extracted["packageRoots"], _entries(provenance))
                 if others is not None else None)
     # A tier A glob the runner lists as matching no file counts no name, and
