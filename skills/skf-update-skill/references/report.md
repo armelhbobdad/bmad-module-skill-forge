@@ -203,7 +203,7 @@ In `{headless_mode}`, print the line as §5b says, with `status: "dry-run"` and 
 | Moved (file relocated) | {count} |
 | Renamed (identifier, or module path dropped) | {count} |
 
-{if `{provenance_spot_check_warnings}` is non-empty: **WARN, provenance entry left for a person to decide (write.md §3):** {each `export_name: outcome`}}
+{when `{run_dir}/warnings.jsonl` holds a line: **Warnings:** {each different one the report does not state above, once}}
 
 ### Confidence Tier Breakdown
 
